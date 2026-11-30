@@ -61,8 +61,6 @@ Bouncer mode titles (decided 2026-11-25): Bouncer mode runs as the `bouncer` plu
 
 Before an assigned Bartender ends a turn, the plugin checks its six report fields, ticket and 400-character limit. It requests one correction in that turn. If the second answer still fails, the Bouncer checks the ticket evidence.
 
-The Bouncer runs [on-call triage](../plugins/bouncer/README.md#on-call-triage) in its own session through the configured skill when that skill supports the prompt.
-
 ### 2.2 Transcript tail (read only)
 
 Path: `~/.claude/projects/<cwd with "/" and "." replaced by "-">/<cliSessionId>.jsonl`. Read the last 64 KiB only. When the last line is longer than that (no complete line), read the last 1 MiB one time. Used for:

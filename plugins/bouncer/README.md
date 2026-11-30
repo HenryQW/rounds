@@ -26,10 +26,6 @@ The plugin manifest defines the defaults. The title, assignment and ledger scrip
 
 Models for Barbacks and the place of decision records come from your own rules (`CLAUDE.md`).
 
-## On-call triage
-
-Send `oncall ticket <KEY>, triage now` to the Bouncer. Set `bartender_skill` to a skill that handles this prompt. The Bouncer runs triage in its own session and requests each approval there.
-
 ## Questions and approvals
 The Bouncer asks you only before an outward action (a message other people read, a push, PR or merge, a delete that cannot be undone, money or access) or when no rule or default covers a choice. Your own rules can add actions. It does reversible steps, such as starting a Bartender or a spike, with no question and reports them in one line.
 
