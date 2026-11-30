@@ -110,8 +110,10 @@ const refreshDue = async ($: EngineInterface, records = '') => {
 }
 
 // Make the titles match the open questions and, given a report, its status code; set_session_title is the Bouncer's own call.
+// The status_codes option, set by register; a report's LINEAR maps to a title code through it.
+let codes: string | undefined
 const syncTitles = async ($: EngineInterface, report?: Report) => {
-  for (const [session_id, title] of synced(await read($, pool), await dataFile($, 'questions.md'), report, await repoOf($))) {
+  for (const [session_id, title] of synced(await read($, pool), await dataFile($, 'questions.md'), report, await repoOf($), codes)) {
     const ran = await $.tool.call({ tool: 'mcp__ccd_session_mgmt__set_session_title', session_id, title } as any).catch(() => undefined)
     if (ran && ran.deny === undefined && ran.isError !== true) await update($, pool, p => renamed(p, session_id, title))
   }
@@ -651,6 +653,7 @@ const draw = async ($: EngineInterface, e: any, next: any, inPane: boolean, reco
 export const register: Register = (on, options) => {
   const linear = String(options.linear_workspace_url ?? '').replace(/\/+$/, '')
   const records = String(options.records_dir ?? '').trim()
+  codes = String(options.status_codes ?? '').trim() || undefined
 
   on('tool.call', async ($, e, next) => {
     const ran = await next(e)
