@@ -211,18 +211,34 @@ export type Report = { status: string; ticket: string; linear: string | null; re
 
 export const bouncerTitle = (n: number, repo: string) => `${n ? `!${n} ` : ''}🚪 Bouncer${repo ? ` ${repo}` : ''}`
 
+// The status_codes option default in .claude-plugin/plugin.json; keep the two the same.
+export const STATUS_CODES = 'Backlog=Bklog; Todo=Todo; In Progress=Dev; In Review=CR; In QA=QA; Done=Done; Canceled=Cxl; Duplicate=Dup; Open=Open; Closed=Done'
+
+/** The status code that a report's LINEAR starts with (a status name or a code), or undefined for free text such as "unchanged". */
+export const statusCode = (linear: string, codes = STATUS_CODES): string | undefined => {
+  const keys = codes.split(';').flatMap(p => {
+    const [name, code] = p.split('=').map(s => s.trim())
+    return name && code ? [[name, code], [code, code]] : []
+  }).sort((a, b) => b[0]!.length - a[0]!.length)
+  const text = linear.trim().toLowerCase()
+  return keys.find(([k]) => text.startsWith(k!.toLowerCase()) && !/\w/.test(text[k!.length] ?? ''))?.[1]
+}
+
 /**
  * The renames that make the titles match the open questions and the latest report: a Bartender has the `!` CTA
  * exactly when `questions.md` has a line for its session, its status code is the report's LINEAR, and the
  * Bouncer's count is the number of question lines (its own questions use the session id `self`).
+ * Only the Bouncer renames: in any other session (a Bartender that runs bouncer-questions) there is nothing to sync.
  */
-export const synced = (pool: Pool, questionsText: string, report?: Report, repo = ''): Array<[string, string]> => {
+export const synced = (pool: Pool, questionsText: string, report?: Report, repo = '', codes = STATUS_CODES): Array<[string, string]> => {
+  if (!pool.isOn) return []
   const waiting = questionsBySession(questionsText)
   const out: Array<[string, string]> = []
   for (const [id, title] of Object.entries(pool.bartenders)) {
     const b = parseBartender(title)
     if (!b) continue
-    const status = report?.linear && b.ticket && b.ticket === report.ticket ? report.linear : b.status
+    const code = report?.linear && b.ticket && b.ticket === report.ticket ? statusCode(report.linear, codes) : undefined
+    const status = code ?? b.status
     const next = titleOf(b, status, id in waiting)
     if (next !== title) out.push([id, next])
   }

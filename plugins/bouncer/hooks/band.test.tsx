@@ -1135,9 +1135,42 @@ test('a Bartender title parses in the new format and the old one; a sync keeps t
   expect(parseBartender('🔧 [band] [Dev] Band layout')).toMatchObject({ status: 'Dev', ticket: 'band', name: 'Band layout' })
   expect(parseBartender('![Dev] 🍸 MIDI-1 rounds')).toMatchObject({ cta: true, status: 'Dev', ticket: 'MIDI-1', repo: 'rounds' })
   expect(parseBartender('🍸 MIDI-1 rounds')).toBe(undefined)
-  const pool = { ...EMPTY, bartenders: { a: '🍸 [MIDI-1] [Dev] Fix it', b: '[Dev] 🍸 MIDI-2 rounds', c: '🧹 [Idle] rounds' } }
+  const pool = { ...EMPTY, isOn: true, bartenders: { a: '🍸 [MIDI-1] [Dev] Fix it', b: '[Dev] 🍸 MIDI-2 rounds', c: '🧹 [Idle] rounds' } }
   const report = { status: 'DONE', ticket: 'MIDI-1', linear: 'QA', result: null, question: null }
   expect(synced(pool, 'MIDI-2 | b | Merge?\n', report)).toEqual([['a', '🍸 [MIDI-1] [QA] Fix it'], ['b', '![Dev] 🍸 MIDI-2 rounds'], ['self', '!1 🚪 Bouncer']])
+})
+
+test('a sync renames nothing outside the Bouncer', () => {
+  const pool = { ...EMPTY, bartenders: { a: '🍸 [MIDI-1] [Dev] Fix it' } }
+  expect(synced(pool, 'MIDI-1 | self | Merge?\n')).toEqual([])
+})
+
+test('a sync takes LINEAR only when it starts with a known status or code', () => {
+  const pool = { ...EMPTY, isOn: true, bartenders: { a: '🍸 [MIDI-1] [Dev] Fix it' } }
+  const status = (linear: string, codes?: string) => synced(pool, '', { status: 'DONE', ticket: 'MIDI-1', linear }, '', codes)
+  expect(status('unchanged')).toEqual([])
+  expect(status('Ready For Dev, no change')).toEqual([])
+  expect(status('Ready For Dev, no change', 'Ready For Dev=RFD')).toEqual([['a', '🍸 [MIDI-1] [RFD] Fix it']])
+  expect(status('In Review')).toEqual([['a', '🍸 [MIDI-1] [CR] Fix it']])
+  expect(status('QA (moved today)')).toEqual([['a', '🍸 [MIDI-1] [QA] Fix it']])
+})
+
+test('a bouncer-questions command in a Bartender does not rename it to the Bouncer', async ($, on) => {
+  const renames: string[] = []
+  on('tool.call', (_: unknown, e: any) => {
+    if (String(e.tool).endsWith('set_session_title')) renames.push(`${e.session_id}=${e.title}`)
+    return { result: {} }
+  })
+  base(on)
+  on('process.hookEnv', () => ({ value: { CLAUDE_PLUGIN_DATA: '/data', CLAUDE_PLUGIN_ROOT: '/plugin' } }))
+  on('fs.read', (_: unknown, e: { path?: string }) => {
+    if (e.path === '/data/rounds/questions.md') return { value: 'MIDI-1 | self | Merge? Default: yes\n' }
+    throw new Error('missing')
+  })
+  on('process.run', () => ({ value: { exitCode: 2, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+  await $.tool.call({ tool: 'Bash', command: 'scripts/bouncer-questions add "MIDI-1 | self | Merge?"' } as any)
+  await $.tool.call({ tool: 'Bash', command: 'grep -n bouncer-questions SKILL.md' } as any)
+  expect(renames).toEqual([])
 })
 
 test('a Bartender turn-end note turns its dot from yellow to white at once', async ($, on) => {
