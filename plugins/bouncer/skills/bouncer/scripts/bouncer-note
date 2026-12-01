@@ -2,7 +2,8 @@
 """bouncer-note [--session <local session id>]... < <turn-end note>
 One call for a Bartender's turn-end note: all that the Bouncer reads before it acts on the note.
 For each session that the note names (a line that starts `The session "<title>" you started (local_...) finished a
-turn`), and each --session:
+turn`), and each --session (one --session with a note that names no session, such as a Bartender's ping, reads
+the note as that session's):
   report: the 6 report fields as JSON (bouncer-report), and where they come from. The note quotes at most 400
           characters of the turn, often not the report. When the quote has no whole report, the script reads that
           Bartender's last answer from disk (bouncer-session last), but only while the note is about the session's
@@ -41,7 +42,7 @@ note = "" if sys.stdin.isatty() else sys.stdin.read()
 # One part of the note for each session: from its header to the next one.
 marks = list(HEADER.finditer(note))
 parts = {m.group(1): note[m.start():(marks[i + 1].start() if i + 1 < len(marks) else len(note))] for i, m in enumerate(marks)}
-for s in given: parts.setdefault(s, "")
+for s in given: parts.setdefault(s, note if not marks and len(given) == 1 else "")   # a ping: the report itself
 if not parts: print("no session: the note names none and no --session is given", file=sys.stderr); sys.exit(2)
 
 def report(session, part):

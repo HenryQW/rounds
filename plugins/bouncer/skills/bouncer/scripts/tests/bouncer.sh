@@ -272,6 +272,7 @@ grep -qF 'This wins over the app'"'"'s line to tell the user the outcome' <<<"$s
 grep -qF 'in the `DRAFTS` section of the ticket record, one `### <id>` heading each' <<<"$sk"; ok "skill: drafts go in the record's DRAFTS section" $? 0
 grep -qF 'in a message of its own, never next to other tool calls' <<<"$sk"; ok "skill: a state-changing Bash call goes alone" $? 0
 grep -qF '**Supervise each Bartender.**' <<<"$sk"; ok "skill: the Bouncer checks Bartender evidence before it relays" $? 0
+grep -qF '**A ping carries the report.**' <<<"$sk"; ok "skill: the Bouncer reads a Bartender ping through bouncer-note" $? 0
 grep -qF '[Load the `<skill>` skill (Skill tool) before any work' <<<"$sk"; ok "skill: the brief loads the bartender_skill" $? 0
 for o in bartender_skill ticket_effort; do grep -qF "\${user_config.$o}" ../SKILL.md; ok "skill: option $o is read" $? 0; done
 ok "plugin.json: bartender_skill default is blank, ticket_effort default is medium" "$(python3 -c 'import json;c=json.load(open("../../../.claude-plugin/plugin.json"))["userConfig"];print(repr(c["bartender_skill"]["default"]),c["ticket_effort"]["default"])')" "'' medium"
@@ -433,6 +434,7 @@ echo hi | nt >/dev/null 2>&1; ok "note: no session exits 2" $? 2
 echo hi | nt --session a1 >/dev/null 2>&1; ok "note: a bad --session exits 2" $? 2
 N=$(note local_a1 "$R" | nt)
 ok "note: the report comes from the note's quote" "$(printf '%s\n' "$N" | sed -n 2p | sed 's/.*} //')" "(from the note)"
+ok "note: a ping is the report of its one --session" "$(printf '%s\n' "$R" | nt --session local_a1 | sed -n 2p | sed 's/.*} //')" "(from the note)"
 ok "note: DONE gets the acceptance check" "$(printf '%s\n' "$N" | /usr/bin/grep '^accept: ')" "accept: note: https://github.com/o/r/pull/1 is MERGED | pass"
 ok "note: the grant" "$(printf '%s\n' "$N" | /usr/bin/grep '^grant: ')" "grant: ABC-1 | push, pr, merge | fix it and merge"
 ok "note: the record, its drafts and open ledger lines" "$(printf '%s\n' "$N" | /usr/bin/grep -A1 '^record: ' | tr '\n' ';')" "record: $tmp/sdata/tickets/ABC-1.md | drafts: pr-title, pr-body | ledger open: 1;  - [open] pr | https://github.com/o/r/pull/1 | trigger: merged | check: none | next: close | 2026-11-28;"
@@ -500,7 +502,9 @@ ok "assign: ledger uses the configured record folder" "$(printf '%s\n' "$A" | /u
 ok "assign: --drop, then the skill's load line" "$(printf '%s\n' "$A" | sed -n 5,6p | sed 's/ (Skill tool).*//' | tr '\n' ';')" "Drop the context of OLD-1; it is closed.;Load the \`henry\` skill;"
 ok "assign: another repo has no decision" "$(printf '%s\n' "$A" | /usr/bin/grep -c '^Decisions in force: none\. Work or')" 1
 ok "assign: a Mechanical ticket" "$(asg ABC-1 pf Mechanical "In Progress" | sed -n 2,3p | tr '\n' ';')" "model: claude-sonnet-5-5;effort: medium;"
-ok "assign: a Skill design has no load line" "$(asg ABC-1 pf Code "In Progress" --type Skill | sed -n '1,3p;5p' | sed 's/\. Ticket: .*//' | tr '\n' ';')" "title: 🔧 [ABC-1] [Doing] Fix A | B view;model: claude-opus-5-5;effort: medium;You are a Bartender in Bouncer mode;"
+ok "assign: a Skill design loads the skill too" "$(asg ABC-1 pf Code "In Progress" --type Skill | sed -n '1,3p;5p' | sed 's/ (Skill tool).*//' | tr '\n' ';')" "title: 🔧 [ABC-1] [Doing] Fix A | B view;model: claude-opus-5-5;effort: medium;Load the \`henry\` skill;"
+ok "assign: a Cleanup sweep loads the skill too" "$(asg sweep pf Mechanical "In Progress" --type Cleanup | sed -n 5p | sed 's/ (Skill tool).*//')" "Load the \`henry\` skill"
+ok "assign: DONE or NEEDS_INPUT pings the Bouncer with the ticket" "$(asg ABC-1 pf Code "In Progress" | /usr/bin/grep -Fc 'on DONE or NEEDS_INPUT, send the Bouncer (the session that started or briefed you) one SendMessage as your last tool call, with the six report lines of this turn as its whole text')" 1
 ok "assign: a plain Cleanup sweep" "$(asg sweep pf Mechanical "In Progress" --type Cleanup | sed -n 2,3p | tr '\n' ';')" "model: claude-haiku-5-5;effort: low;"
 ok "assign: a Cleanup sweep that needs judgment" "$(asg sweep pf Code "In Progress" --type Cleanup | sed -n 2,3p | tr '\n' ';')" "model: claude-sonnet-5-5;effort: medium;"
 ok "assign: an unknown status gives no title, and the brief still prints" "$(asg ABC-1 pf Code Nope | sed -n '1p;4p' | tr '\n' ';')" "title: none (unknown status: Nope (add it to the status_codes plugin option));brief:;"
