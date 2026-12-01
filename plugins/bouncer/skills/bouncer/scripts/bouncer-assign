@@ -12,7 +12,7 @@ Cleanup Bartender, Mechanical means a plain sweep and the others a sweep that ne
 <status>: the tracker's status name, as for bouncer-title. One argument a field: quote each one that has a space.
 <TICKET> is also the name of the ticket record (a-z, A-Z, 0-9, _ . -; no leading .), as for bouncer-ledger.
 --drop: the Bartender could not be cleared; the brief starts with the line that drops the old ticket's context.
-It writes nothing. Exit 2: bad usage. Exit 3: brief.md or SKILL.md lost a part that the script fills in."""
+It writes nothing. Exit 2: bad usage, or worktree_cmd set without {branch} in it and in worktree_path. Exit 3: brief.md or SKILL.md lost a part that the script fills in."""
 import os, re, subprocess, sys
 
 if getattr(sys.flags, "safe_path", False):
@@ -59,13 +59,27 @@ brief = fenced(os.path.join(SKILL, "references/brief.md"))
 code, decisions, err = run("bouncer-decisions", "list", repo, ticket)
 if code not in (0, 1): die(f"bouncer-decisions list: {err}", 3)   # 1: no decision is in force
 skill = plugin_option("bartender_skill") if kind == "Ticket" else ""
+wt_cmd, wt_path = plugin_option("worktree_cmd"), plugin_option("worktree_path")
+if wt_cmd and not ("{branch}" in wt_cmd and "{branch}" in wt_path):
+    die("the worktree_cmd and worktree_path options both need {branch} when worktree_cmd is set")
+branch = ticket.lower()   # the bartender-branch rule
+def wt_line(m):
+    return m.group(1).replace("<worktree command>", wt_cmd.replace("{branch}", branch)).replace(
+        "<worktree path>", wt_path.replace("{branch}", branch)) + "\n" if wt_cmd else ""
+barback = (f'the Agent tool with no isolation, in a worktree that you make first the same way (`{wt_cmd}` with '
+           f'`{{branch}}` = `{branch}-<part>`, which makes `{wt_path}`) and name in its brief as the only path it may change'
+           if wt_cmd else 'the Agent tool with isolation "worktree"')
 swaps = [   # (pattern, text): each pattern is in the template exactly as brief.md has it
     (r"\[Load the `<skill>` skill[^\n]*\]\n", lambda m: m.group(0)[1:-2].replace("<skill>", skill) + "\n" if skill else ""),
+    (r"<barback worktree>", barback),
     (r" <the lines of `bouncer-decisions list <repo> <TICKET>`, or none>\. ", f"\n{decisions}\n" if decisions else " none. "),
     (r"<ticket record path>", os.path.join(run("bouncer-ledger", "dir")[1], ticket + ".md")),
     (r"<report shape>", fenced(os.path.join(SKILL, "SKILL.md"), "## Report shape")),
     (r"<one line>", goal.rstrip(".")), (r"<acceptance criteria>", done.rstrip(".")),
     (r"<TICKET>", ticket), (r"<mode>", mode), (r"<repo>", repo), (r"\$\{CLAUDE_SKILL_DIR\}", SKILL),
+    # last: the [branch: ...] line holds the only ${CLAUDE_SKILL_DIR}
+    (r"\[branch: ([^\n]*)\]\n", lambda m: "" if wt_cmd else m.group(1) + "\n"),
+    (r"\[worktree_cmd: ([^\n]*<worktree command>[^\n]*<worktree path>[^\n]*)\]\n", wt_line),
 ]
 for pattern, text in swaps:
     brief, n = re.subn(pattern, text if callable(text) else (lambda m, t=text: t), brief)
