@@ -59,7 +59,7 @@ Bouncer mode titles (decided 2026-11-25): Bouncer mode runs as the `bouncer` plu
 - Bartender: a side session titled `🍸 [<TICKET>] [<status>] <ticket title>` or `🍸 [Idle] <repo>`, with an optional `!` (a call to action) before it (before plugin 0.10.5: `[<status>] 🍸 <TICKET> <repo>`, still read). The emoji is the Bartender type: 🍸 Ticket, 🔧 Skill (the ticket is a task name), 🧹 Cleanup. It is a subagent of its Bouncer (3.2): the user never opens it.
 - Bouncer: `!<n> 🚪 Bouncer <repo>` while `n` questions wait on the user, else `🚪 Bouncer <repo>` (one Bouncer a repo; a title from before plugin 0.10.4 has no repo). A count above 0 is a question (rule 9).
 
-Before an assigned Bartender ends a turn, the plugin checks its six report fields, ticket and 400-character limit. It requests one correction in that turn. If the second answer still fails, the Bouncer checks the ticket evidence.
+Before an assigned Bartender ends a turn, the plugin checks its six report fields, ticket and 400-character limit. It requests one correction in that turn. If the second answer still fails, the Bouncer checks the ticket evidence. The app holds a turn-end note until no linked session works, so a Bartender that ends on DONE or NEEDS_INPUT also sends the Bouncer its six report lines as one message first (plugin 0.11.12). The Bouncer reads that message through `bouncer-note`, like a note, and does no work for the held note of a report it already acted on. With the `bartender_skill` option set, every Bartender brief (Ticket, Skill, Cleanup) loads that skill.
 
 ### 2.2 Transcript tail (read only)
 
