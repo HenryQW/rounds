@@ -272,6 +272,7 @@ grep -qF 'This wins over the app'"'"'s line to tell the user the outcome' <<<"$s
 grep -qF 'in the `DRAFTS` section of the ticket record, one `### <id>` heading each' <<<"$sk"; ok "skill: drafts go in the record's DRAFTS section" $? 0
 grep -qF 'in a message of its own, never next to other tool calls' <<<"$sk"; ok "skill: a state-changing Bash call goes alone" $? 0
 grep -qF '**Supervise each Bartender.**' <<<"$sk"; ok "skill: the Bouncer checks Bartender evidence before it relays" $? 0
+grep -qF '**A ping is a cue, not a report.**' <<<"$sk"; ok "skill: a Bartender ping makes the Bouncer read the last answer, not act on the ping" $? 0
 grep -qF '[Load the `<skill>` skill (Skill tool) before any work' <<<"$sk"; ok "skill: the brief loads the bartender_skill" $? 0
 for o in bartender_skill ticket_effort; do grep -qF "\${user_config.$o}" ../SKILL.md; ok "skill: option $o is read" $? 0; done
 ok "plugin.json: bartender_skill default is blank, ticket_effort default is medium" "$(python3 -c 'import json;c=json.load(open("../../../.claude-plugin/plugin.json"))["userConfig"];print(repr(c["bartender_skill"]["default"]),c["ticket_effort"]["default"])')" "'' medium"
@@ -500,7 +501,9 @@ ok "assign: ledger uses the configured record folder" "$(printf '%s\n' "$A" | /u
 ok "assign: --drop, then the skill's load line" "$(printf '%s\n' "$A" | sed -n 5,6p | sed 's/ (Skill tool).*//' | tr '\n' ';')" "Drop the context of OLD-1; it is closed.;Load the \`henry\` skill;"
 ok "assign: another repo has no decision" "$(printf '%s\n' "$A" | /usr/bin/grep -c '^Decisions in force: none\. Work or')" 1
 ok "assign: a Mechanical ticket" "$(asg ABC-1 pf Mechanical "In Progress" | sed -n 2,3p | tr '\n' ';')" "model: claude-sonnet-5-5;effort: medium;"
-ok "assign: a Skill design has no load line" "$(asg ABC-1 pf Code "In Progress" --type Skill | sed -n '1,3p;5p' | sed 's/\. Ticket: .*//' | tr '\n' ';')" "title: 🔧 [ABC-1] [Doing] Fix A | B view;model: claude-opus-5-5;effort: medium;You are a Bartender in Bouncer mode;"
+ok "assign: a Skill design loads the skill too" "$(asg ABC-1 pf Code "In Progress" --type Skill | sed -n '1,3p;5p' | sed 's/ (Skill tool).*//' | tr '\n' ';')" "title: 🔧 [ABC-1] [Doing] Fix A | B view;model: claude-opus-5-5;effort: medium;Load the \`henry\` skill;"
+ok "assign: a Cleanup sweep loads the skill too" "$(asg sweep pf Mechanical "In Progress" --type Cleanup | sed -n 5p | sed 's/ (Skill tool).*//')" "Load the \`henry\` skill"
+ok "assign: DONE or NEEDS_INPUT pings the Bouncer with the ticket" "$(asg ABC-1 pf Code "In Progress" | /usr/bin/grep -Fc 'on DONE or NEEDS_INPUT, send the Bouncer (the session that started or briefed you) one SendMessage as your last tool call, with exactly this text: `ABC-1 <STATUS>: see turn-end note`')" 1
 ok "assign: a plain Cleanup sweep" "$(asg sweep pf Mechanical "In Progress" --type Cleanup | sed -n 2,3p | tr '\n' ';')" "model: claude-haiku-5-5;effort: low;"
 ok "assign: a Cleanup sweep that needs judgment" "$(asg sweep pf Code "In Progress" --type Cleanup | sed -n 2,3p | tr '\n' ';')" "model: claude-sonnet-5-5;effort: medium;"
 ok "assign: an unknown status gives no title, and the brief still prints" "$(asg ABC-1 pf Code Nope | sed -n '1p;4p' | tr '\n' ';')" "title: none (unknown status: Nope (add it to the status_codes plugin option));brief:;"

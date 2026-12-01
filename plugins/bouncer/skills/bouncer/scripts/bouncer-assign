@@ -5,7 +5,7 @@ One call for an assignment ("Reset and assign", and the `start` action): all tha
   model:  the full model id, and
   effort: the effort, for that type and mode (the "Decision table" rows of SKILL.md; the user's rules win)
   brief:  on the lines after it, the Bartender brief (references/brief.md) with every part filled in: the load line of the
-          bartender_skill option (Ticket type only), the decisions in force (bouncer-decisions list <repo> <TICKET>),
+          bartender_skill option (every type), the decisions in force (bouncer-decisions list <repo> <TICKET>),
           the ticket record path, the real path of the skill folder, and the report shape of SKILL.md
 <mode>: Code, Spike or Mechanical. For a Skill Bartender, Mechanical means an edit and the others a design; for a
 Cleanup Bartender, Mechanical means a plain sweep and the others a sweep that needs judgment.
@@ -58,7 +58,7 @@ def fenced(path, after=""):
 brief = fenced(os.path.join(SKILL, "references/brief.md"))
 code, decisions, err = run("bouncer-decisions", "list", repo, ticket)
 if code not in (0, 1): die(f"bouncer-decisions list: {err}", 3)   # 1: no decision is in force
-skill = plugin_option("bartender_skill") if kind == "Ticket" else ""
+skill = plugin_option("bartender_skill")
 wt_cmd, wt_path = plugin_option("worktree_cmd"), plugin_option("worktree_path")
 if wt_cmd and not ("{branch}" in wt_cmd and "{branch}" in wt_path):
     die("the worktree_cmd and worktree_path options both need {branch} when worktree_cmd is set")
