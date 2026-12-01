@@ -13,7 +13,7 @@ The steps that need no judgment are scripts in `scripts/` next to this file (`${
 |---|---|---|---|
 | Bouncer | This long-lived Code session | Routing, the pool, the queue, questions to the user, the closing chain, final acceptance | Set by the user in the model picker (see `references/permissions.md`) |
 | Bartender | A linked Code session in its own worktree of the repo | One ticket at a time: plan, Barbacks, checks, the ticket record | Set by the Bouncer per ticket |
-| Barback | An Agent subagent with `isolation: "worktree"` | One bounded part of the ticket in its own worktree and branch | Chosen by the Bartender (the user's rules, else the Agent default) |
+| Barback | An Agent subagent with `isolation: "worktree"` (or in a worktree that the `worktree_cmd` option makes) | One bounded part of the ticket in its own worktree and branch | Chosen by the Bartender (the user's rules, else the Agent default) |
 
 ### Bartender types
 A type picks the title emoji; the model comes from the "Decision table". Many Bartenders of one type can run in parallel. Each still does one task at a time and is cleared after it.

@@ -18,6 +18,8 @@ Start a new session that you open yourself, then say "bouncer mode" or run `/bou
 | `status_codes` | `Backlog=Bklog; Todo=Todo; In Progress=Dev; In Review=CR; In QA=QA; Done=Done; Canceled=Cxl; Duplicate=Dup; Open=Open; Closed=Done` | Maps each tracker status to the short code in a Bartender title, for example `🍸 [ABC-123] [Dev] Fix the login loop`. Use `Name=Code` pairs with `;` between them. |
 | `records_dir` | blank | The folder of the ticket records, for example `~/.tickets`. Blank: `tickets/` in the plugin data folder. |
 | `bartender_skill` | blank | A skill with your own routing and gates, for example post-merge checks and approvals. The Bouncer loads it, and each Ticket Bartender brief starts with a line to load it. |
+| `worktree_cmd` | blank | A command that makes a worktree, run from the main checkout, with `{branch}` for the branch, for example `make worktree-add BRANCH={branch}`. When set, each Bartender makes its worktree with it and makes one the same way for each Barback, in place of `bartender-branch` and Agent worktree isolation. Set `worktree_path` too. |
+| `worktree_path` | blank | The worktree that `worktree_cmd` makes, relative to the main checkout, with `{branch}`, for example `.worktrees/{branch}`. |
 | `ticket_effort` | `medium` | The effort of a Code or Spike Ticket Bartender. |
 
 Set it with `/plugin configure bouncer@rounds`, then start a new session.

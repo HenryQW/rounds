@@ -1,6 +1,6 @@
 {
   "name": "bouncer",
-  "version": "0.11.10",
+  "version": "0.11.11",
   "description": "Bouncer mode for the Claude desktop app: one Bouncer session routes tickets to Bartender sessions, one ticket each, in their own worktrees.",
   "author": {
     "name": "Henry Wang",
@@ -39,6 +39,18 @@
       "type": "string",
       "title": "Bartender skill",
       "description": "A skill with your own routing and gates, for example post-merge checks and approvals. The Bouncer loads it, and each Ticket Bartender brief starts with a line to load it. Blank: no skill.",
+      "default": ""
+    },
+    "worktree_cmd": {
+      "type": "string",
+      "title": "Worktree command",
+      "description": "A command that makes a Bartender or Barback worktree, run from the main checkout, with {branch} for the branch, for example make worktree-add BRANCH={branch}. Set worktree_path too. Blank: each Bartender runs bartender-branch in its own worktree, and Barbacks use Agent worktree isolation.",
+      "default": ""
+    },
+    "worktree_path": {
+      "type": "string",
+      "title": "Worktree path",
+      "description": "The worktree that worktree_cmd makes, relative to the main checkout, with {branch} for the branch, for example .worktrees/{branch}. Used only when worktree_cmd is set.",
       "default": ""
     },
     "ticket_effort": {

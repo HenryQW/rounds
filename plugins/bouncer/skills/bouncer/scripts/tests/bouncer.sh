@@ -504,6 +504,18 @@ ok "assign: a Skill design has no load line" "$(asg ABC-1 pf Code "In Progress" 
 ok "assign: a plain Cleanup sweep" "$(asg sweep pf Mechanical "In Progress" --type Cleanup | sed -n 2,3p | tr '\n' ';')" "model: claude-haiku-5-5;effort: low;"
 ok "assign: a Cleanup sweep that needs judgment" "$(asg sweep pf Code "In Progress" --type Cleanup | sed -n 2,3p | tr '\n' ';')" "model: claude-sonnet-5-5;effort: medium;"
 ok "assign: an unknown status gives no title, and the brief still prints" "$(asg ABC-1 pf Code Nope | sed -n '1p;4p' | tr '\n' ';')" "title: none (unknown status: Nope (add it to the status_codes plugin option));brief:;"
+# the worktree_cmd option: blank keeps bartender-branch and Agent isolation; set gives the command, the path and Barback worktrees
+ok "assign: blank worktree_cmd keeps bartender-branch and Agent isolation" "$(printf '%s\n' "$A" | /usr/bin/grep -c 'scripts/bartender-branch ABC-1 \|with isolation "worktree"\|worktree_cmd\|<worktree\|<barback\|<branch>')" 2
+jq -n '{pluginConfigs:{"bouncer@rounds":{options:{worktree_cmd:"make worktree-add BRANCH=me/{branch}",worktree_path:".worktrees/me-{branch}"}}}}' > "$ac/settings.json"
+W=$(asg ABC-1 pf Code "In Progress")
+ok "assign: worktree_cmd drops bartender-branch and Agent isolation" "$(printf '%s\n' "$W" | /usr/bin/grep -c 'bartender-branch\|isolation "worktree"\|<worktree\|<barback\|<branch>\|\[worktree_cmd')" 0
+ok "assign: worktree_cmd runs from the main checkout with the branch filled in" "$(printf '%s\n' "$W" | /usr/bin/grep -c 'from the main checkout of pf .*run `make worktree-add BRANCH=me/abc-1` in the background.*makes the worktree `.worktrees/me-abc-1` (relative')" 1
+ok "assign: Barbacks get worktrees from the same command" "$(printf '%s\n' "$W" | /usr/bin/grep -Fc 'no isolation, in a worktree that you make first the same way (`make worktree-add BRANCH=me/{branch}` with `{branch}` = `abc-1-<part>`, which makes `.worktrees/me-{branch}`)')" 1
+jq -n '{pluginConfigs:{"bouncer@rounds":{options:{worktree_cmd:"make worktree-add BRANCH={branch}"}}}}' > "$ac/settings.json"
+asg ABC-1 pf Code "In Progress" >/dev/null 2>&1; ok "assign: worktree_cmd without worktree_path exits 2" $? 2
+jq -n '{pluginConfigs:{"bouncer@rounds":{options:{worktree_cmd:"make worktree-add",worktree_path:".worktrees/{branch}"}}}}' > "$ac/settings.json"
+asg ABC-1 pf Code "In Progress" >/dev/null 2>&1; ok "assign: worktree_cmd without {branch} exits 2" $? 2
+ok "plugin.json: worktree_cmd and worktree_path default to blank" "$(python3 -c 'import json;c=json.load(open("../../../.claude-plugin/plugin.json"))["userConfig"];print(repr(c["worktree_cmd"]["default"]),repr(c["worktree_path"]["default"]))')" "'' ''"
 ok "assign: SKILL.md names each model the script gives" "$(for m in $(/usr/bin/grep -o 'claude-[a-z]*-[0-9]-[0-9]' bouncer-assign | sort -u); do /usr/bin/grep -q "\`$m\`" ../SKILL.md || echo "$m"; done)" ""
 
 exit $fail
