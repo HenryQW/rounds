@@ -61,13 +61,21 @@ struct FilterBar: View {
             .background(selected ? AnyShapeStyle(Color(nsColor: .controlBackgroundColor))
                         : AnyShapeStyle(Color.primary.opacity(state.hoveredControl == caption ? 0.08 : 0.03)), in: .rect(cornerRadius: 8))
             .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(selected ? AnyShapeStyle(.primary.opacity(0.3)) : AnyShapeStyle(.separator), lineWidth: 0.5) }
+            .overlay(alignment: .topTrailing) {
+                if selected {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 11)).foregroundStyle(.secondary).padding(4)
+                        .allowsHitTesting(false).accessibilityHidden(true)
+                }
+            }
             .contentShape(.rect(cornerRadius: 8))
         }
         .buttonStyle(.plain)
         .onHover { hover(caption, $0) }
-        .help(selected ? "Show all sessions (⌘1)" : "\(name): \(about) (⌘\(key))")
+        .help(selected ? "Clear status filter (⌘1)" : "\(name): \(about) (⌘\(key))")
         .accessibilityLabel("\(caption), \(name)")
         .accessibilityValue(count.map { "\($0)" } ?? "")
+        .accessibilityHint(selected ? "Clears the status filter" : "")
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
