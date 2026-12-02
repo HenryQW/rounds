@@ -760,8 +760,21 @@ const desk = pool.map(([name, src]) => {
   }
 
   .tiles :global(button[aria-pressed="true"]) {
+    position: relative;
     background: var(--win-bg);
     border-color: var(--win-muted);
+  }
+
+  .tiles :global(.clear-mark) {
+    position: absolute;
+    inset-block-start: 4px;
+    inset-inline-end: 4px;
+    width: 11px;
+    border-radius: 50%;
+    background: var(--win-muted);
+    color: var(--win-bg);
+    font: 600 10px/11px system-ui;
+    pointer-events: none;
   }
 
   .tiles :global(.top) {
@@ -1061,7 +1074,9 @@ const desk = pool.map(([name, src]) => {
     $("tiles").innerHTML = tiles.map(([key, name, color]) => {
       const n = key === "aged" ? null : rows.filter((r) => tileOf(r) === key).length;
       const tint = n ? color : "";
-      return `<button type="button" data-tile="${key}" aria-pressed="${filter === key}">` +
+      const selected = filter === key;
+      return `<button type="button" data-tile="${key}" aria-pressed="${selected}"${selected ? ' title="Clear status filter"' : ""}>` +
+        (selected ? `<span class="clear-mark" aria-hidden="true">×</span>` : "") +
         `<span class="top${n === 0 ? " empty" : ""}"><span style="color:${tint || "var(--win-muted)"};display:flex">${icons[key]}</span>` +
         `${n ?? ""}</span><span class="name">${name}</span></button>`;
     }).join("");
