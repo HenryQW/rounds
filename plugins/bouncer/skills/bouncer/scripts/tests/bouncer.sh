@@ -266,13 +266,14 @@ for r in $named; do grep -qF "| \`$r\` |" ../SKILL.md; ok "skill: $r has a route
 # SKILL.md: the Barback brief line that stops a double delivery of its result (each delivery starts a Bartender turn)
 grep -qF 'End your turn with the report as your final text. Never also send it' <<<"$sk"; ok "skill: Barback brief ends its turn with the report and never also sends it" $? 0
 grep -qF 'same agent id' <<<"$sk"; ok "skill: a second delivery of a Barback result gets no work" $? 0
-grep -qF 'End a turn only with STATUS DONE, NEEDS_INPUT or BLOCKED.' <<<"$sk"; ok "skill: the Bartender brief ends a turn only on DONE, NEEDS_INPUT or BLOCKED" $? 0
+grep -qF 'End a turn only with DONE (finished), NEEDS_INPUT' <<<"$sk"; ok "skill: the Bartender brief ends a turn only on DONE, NEEDS_INPUT or BLOCKED" $? 0
 grep -qF 'only for a turn cut short (a usage limit or an interrupt)' <<<"$sk"; ok "skill: WORKING only for a turn cut short" $? 0
 grep -qF 'This wins over the app'"'"'s line to tell the user the outcome' <<<"$sk"; ok "skill: a WORKING note or a partial result is a silent turn" $? 0
 grep -qF 'in the `DRAFTS` section of the ticket record, one `### <id>` heading each' <<<"$sk"; ok "skill: drafts go in the record's DRAFTS section" $? 0
 grep -qF 'in a message of its own, never next to other tool calls' <<<"$sk"; ok "skill: a state-changing Bash call goes alone" $? 0
 grep -qF '**Supervise each Bartender.**' <<<"$sk"; ok "skill: the Bouncer checks Bartender evidence before it relays" $? 0
-grep -qF '**A ping carries the report.**' <<<"$sk"; ok "skill: the Bouncer reads a Bartender ping through bouncer-note" $? 0
+grep -qF '**One report a turn.**' <<<"$sk"; ok "skill: a Bartender reports once, in the turn-end note" $? 0
+grep -qF 'The plugin drops a `BLOCKED` note with `QUESTION: none` and `RESULT: none`' <<<"$sk"; ok "skill: an empty BLOCKED note is dropped" $? 0
 grep -qF '[Load the `<skill>` skill (Skill tool) before any work' <<<"$sk"; ok "skill: the brief loads the bartender_skill" $? 0
 for o in bartender_skill ticket_effort; do grep -qF "\${user_config.$o}" ../SKILL.md; ok "skill: option $o is read" $? 0; done
 ok "plugin.json: bartender_skill default is blank, ticket_effort default is medium" "$(python3 -c 'import json;c=json.load(open("../../../.claude-plugin/plugin.json"))["userConfig"];print(repr(c["bartender_skill"]["default"]),c["ticket_effort"]["default"])')" "'' medium"
@@ -504,7 +505,7 @@ ok "assign: another repo has no decision" "$(printf '%s\n' "$A" | /usr/bin/grep 
 ok "assign: a Mechanical ticket" "$(asg ABC-1 pf Mechanical "In Progress" | sed -n 2,3p | tr '\n' ';')" "model: claude-sonnet-5-5;effort: medium;"
 ok "assign: a Skill design loads the skill too" "$(asg ABC-1 pf Code "In Progress" --type Skill | sed -n '1,3p;5p' | sed 's/ (Skill tool).*//' | tr '\n' ';')" "title: 🔧 [ABC-1] [Doing] Fix A | B view;model: claude-opus-5-5;effort: medium;Load the \`henry\` skill;"
 ok "assign: a Cleanup sweep loads the skill too" "$(asg sweep pf Mechanical "In Progress" --type Cleanup | sed -n 5p | sed 's/ (Skill tool).*//')" "Load the \`henry\` skill"
-ok "assign: DONE or NEEDS_INPUT pings the Bouncer with the ticket" "$(asg ABC-1 pf Code "In Progress" | /usr/bin/grep -Fc 'on DONE or NEEDS_INPUT, send the Bouncer (the session that started or briefed you) one SendMessage as your last tool call, with the six report lines of this turn as its whole text')" 1
+ok "assign: the turn-end note is the one report, no SendMessage copy" "$(asg ABC-1 pf Code "In Progress" | /usr/bin/grep -Fc 'send it no SendMessage with the report or any other message. End a turn only with DONE (finished), NEEDS_INPUT (a question only the user can answer) or BLOCKED (a real blocker: RESULT holds the exact error)')" 1
 ok "assign: a plain Cleanup sweep" "$(asg sweep pf Mechanical "In Progress" --type Cleanup | sed -n 2,3p | tr '\n' ';')" "model: claude-haiku-5-5;effort: low;"
 ok "assign: a Cleanup sweep that needs judgment" "$(asg sweep pf Code "In Progress" --type Cleanup | sed -n 2,3p | tr '\n' ';')" "model: claude-sonnet-5-5;effort: medium;"
 ok "assign: an unknown status gives no title, and the brief still prints" "$(asg ABC-1 pf Code Nope | sed -n '1p;4p' | tr '\n' ';')" "title: none (unknown status: Nope (add it to the status_codes plugin option));brief:;"
