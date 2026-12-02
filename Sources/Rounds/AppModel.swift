@@ -377,10 +377,10 @@ final class AppModel {
     /// Claude sessions and Codex threads open through their app's link (spec 5.5), which also brings the app to the
     /// front; herdr agents are focused in herdr.
     func open(_ row: SessionRow) {
-        updateMarks { $0.markSeen(row.id, at: Date()) }
+        updateMarks { $0.markSeen(row.openId, at: Date()) }
         switch row.source {
-        case .claude(let session):
-            NSWorkspace.shared.open(URL(string: "claude://code/continue")!.appending(queryItems: [URLQueryItem(name: "session", value: session.id)]))
+        case .claude:
+            NSWorkspace.shared.open(URL(string: "claude://code/continue")!.appending(queryItems: [URLQueryItem(name: "session", value: row.openId)]))
         case .codex(let thread):
             if let url = URL(string: "codex://threads/\(thread.id)") { NSWorkspace.shared.open(url) }
         case .herdr(let agent): herdr?.focus(agent)
@@ -447,7 +447,7 @@ final class AppModel {
         PushStore.shared.check(sessions)
         HistoryStore.shared.check(sessions) { URL(fileURLWithPath: root(for: $0.cwd)).lastPathComponent }
         // The pill shows the Last Call count; it rings only for a wait the user has not opened.
-        let g = allGroups, running = sessions.count { $0.status.group == .running }
+        let g = allGroups, running = g.countedSessions.count { $0.countedGroup == .running }
         if yourTurnCount != g.lastCallCount { yourTurnCount = g.lastCallCount }
         if waitCount != g.waitCount { waitCount = g.waitCount }
         if failedCount != g.failedCount { failedCount = g.failedCount }

@@ -61,10 +61,11 @@ public func projectSections(_ g: GroupedSessions, filter: StatusFilter, hiddenSo
     }
     func matching(_ r: SessionRow) -> SessionRow? {
         guard let want else { return r }
-        let children = r.children.filter { $0.status.group == want }
-        guard r.status.group == want || !children.isEmpty else { return nil }
+        let parentMatches = r.countedGroup == want
+        let children = r.children.filter { $0.bouncerId == r.id ? parentMatches : $0.status.group == want }
+        guard parentMatches || !children.isEmpty else { return nil }
         var r = r
-        (r.children, r.isContext) = (children, r.status.group != want)
+        (r.children, r.isContext) = (children, !parentMatches)
         return r
     }
     let rows = want == nil ? g.yourTurn + g.running + g.quiet + g.older + g.hidden

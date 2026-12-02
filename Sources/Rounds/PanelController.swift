@@ -25,6 +25,22 @@ final class PanelState {
     var expanded: Set<String> = []
     /// Ids of context rows the user folded; context rows start unfolded, so a filter's matches show at once.
     var foldedContext: Set<String> = []
+    /// A parent row shows its children when the user unfolded it, while a child session needs input, and during a search.
+    /// A Bouncer pool opens only by disclosure.
+    /// A context row shows them until the user folds it, even under Last Call, where every child needs the user.
+    func isExpanded(_ row: SessionRow, searching: Bool) -> Bool {
+        if row.hasBartenders { return expanded.contains(row.id) }
+        if row.isContext { return !foldedContext.contains(row.id) || searching }
+        return expanded.contains(row.id) || searching || row.children.contains { $0.status.group == .yourTurn }
+    }
+
+    func visibleChildren(_ row: SessionRow, searching: Bool) -> [SessionRow] {
+        if isExpanded(row, searching: searching) { return row.children }
+        guard row.hasBartenders else { return [] }
+        let others = row.children.filter { $0.bouncerId != row.id }
+        return searching || others.contains { $0.status.group == .yourTurn } ? others : []
+    }
+
     /// Ids of folded sections, kept across launches.
     var collapsed = Set(appDefaults.stringArray(forKey: "collapsedSections") ?? []) {
         didSet { appDefaults.set(Array(collapsed), forKey: "collapsedSections") }
@@ -121,17 +137,14 @@ final class PanelController: NSObject, NSWindowDelegate {
         projectSections(model.groups, filter: state.filter, hiddenSources: state.hiddenSources) { model.root(for: $0) }
     }
 
-    /// A parent row shows its children when the user unfolded it, while a child session needs input, and during a search.
-    /// A context row shows them until the user folds it, even under Last Call, where every child needs the user.
-    func isExpanded(_ row: SessionRow) -> Bool {
-        if row.isContext { return !state.foldedContext.contains(row.id) || !model.query.isEmpty }
-        return state.expanded.contains(row.id) || !model.query.isEmpty || row.children.contains { $0.status.group == .yourTurn }
-    }
+    func isExpanded(_ row: SessionRow) -> Bool { state.isExpanded(row, searching: !model.query.isEmpty) }
+
+    func visibleChildren(_ row: SessionRow) -> [SessionRow] { state.visibleChildren(row, searching: !model.query.isEmpty) }
 
     /// Session rows the user can see, in list order: rows of folded sections and children of folded rows are left out.
     func visibleRows() -> [SessionRow] {
         sections().filter { !state.collapsed.contains($0.id) }.flatMap(\.rows)
-            .flatMap { !isExpanded($0) ? ($0.isContext ? [] : [$0]) : $0.isContext ? $0.children : $0.withChildren }
+            .flatMap { ($0.isContext ? [] : [$0]) + visibleChildren($0) }
     }
 
     func row(_ id: String?) -> SessionRow? { sections().lazy.flatMap(\.rows).flatMap(\.withChildren).first { $0.id == id } }
