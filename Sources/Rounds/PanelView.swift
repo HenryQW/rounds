@@ -316,15 +316,13 @@ struct PanelView: View {
                     // under its title. It folds with the same chevron as other parent rows.
                     ContextRow(row: row).padding(.leading, Self.disclosureWidth + Self.disclosureSpacing).rowInsets()
                         .overlay(alignment: .leading) { disclosure(row).padding(.leading, 8) }
-                    if controller.isExpanded(row) { ForEach(row.children) { rowView($0, subtitle: label($0.status), child: true) } }
                 } else {
-                    rowView(row, subtitle: row.subtitle(folded: !controller.isExpanded(row), label: label(row.status)))
-                    if controller.isExpanded(row) {
-                        // Child sessions are rows like any other; background tasks are lines that cannot be selected.
-                        ForEach(row.children) { rowView($0, subtitle: label($0.status), child: true) }
-                        ForEach(Array(row.status.tasks.enumerated()), id: \.offset) {
-                            TaskLine(task: $1).childLine().padding(.leading, Self.childInset).rowInsets()
-                        }
+                    rowView(row, subtitle: row.subtitle(folded: !controller.isExpanded(row), label: label(row)))
+                }
+                ForEach(controller.visibleChildren(row)) { rowView($0, subtitle: label($0), child: true) }
+                if !row.isContext && controller.isExpanded(row) {
+                    ForEach(Array(row.status.tasks.enumerated()), id: \.offset) {
+                        TaskLine(task: $1).childLine().padding(.leading, Self.childInset).rowInsets()
                     }
                 }
             }
@@ -332,7 +330,10 @@ struct PanelView: View {
     }
 
     /// Under a status filter the filter names the state, so a row says only its detail (spec 5.2).
-    private func label(_ status: SessionStatus) -> String { state.filter == .all ? status.label : status.shortLabel }
+    private func label(_ row: SessionRow) -> String {
+        if state.filter == .all || row.bouncerId != nil || row.countedGroup != row.status.group { return row.status.label }
+        return row.status.shortLabel
+    }
 
     private func hover(_ id: String, _ inside: Bool) {
         if inside { state.hoveredControl = id } else if state.hoveredControl == id { state.hoveredControl = nil }
@@ -345,6 +346,7 @@ struct PanelView: View {
         let content = SessionRowView(row: row, subtitle: subtitle, icon: !child, state: state)
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+            .accessibilityHint(row.openLabel)
             .accessibilityAction { controller.open(row) }
         return Group {
             if child {
@@ -639,7 +641,7 @@ extension SessionRow {
         var parts = [label]
         if folded {
             let nouns = children.map(\.childNoun)
-            parts += ["fork", "session", "subagent"].compactMap { noun in
+            parts += ["fork", "session", "subagent", "Bartender"].compactMap { noun in
                 let n = nouns.count { $0 == noun }
                 return n == 0 ? nil : "\(n) \(noun)\(n == 1 ? "" : "s")"
             }
@@ -651,7 +653,7 @@ extension SessionRow {
     /// What a child session is to its parent: a fork the user made, a side session, or a subagent.
     private var childNoun: String {
         switch source {
-        case .claude(let s): isSubAgent ? "subagent" : s.spawnedFrom?.userFork == true ? "fork" : "session"
+        case .claude(let s): bouncerId != nil ? "Bartender" : s.spawnedFrom?.userFork == true ? "fork" : "session"
         case .pi(let s): s.isDelegate ? "subagent" : "fork"
         case .codex, .herdr: "subagent"
         }
@@ -659,7 +661,7 @@ extension SessionRow {
 
     var openLabel: String {
         switch source {
-        case .claude: "Open in Claude"
+        case .claude: bouncerId == nil ? "Open in Claude" : "Open Bouncer in Claude"
         case .codex: "Open in Codex"
         case .herdr: "Open in herdr"
         case .pi: "Open in Terminal"

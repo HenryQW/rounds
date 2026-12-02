@@ -23,6 +23,8 @@ public struct SessionRow: Sendable, Equatable, Identifiable {
     public let lastActivityAt: Date
     /// The row id of the session that started this one (a side session, fork or subagent); nil for a session of its own.
     public internal(set) var parentId: String?
+    /// The owning Claude session of a Bartender, used for disclosure, counts and opening.
+    public private(set) var bouncerId: String?
     /// The user opened the session since its current state began (`group`): from Rounds, or in Claude desktop.
     public internal(set) var isSeen = false
     /// Child sessions shown under this row (`group`), in status order.
@@ -40,6 +42,7 @@ public struct SessionRow: Sendable, Equatable, Identifiable {
         (source, self.status, id, title, cwd) = (.claude(session), status, session.id, session.title, session.cwd)
         (branch, pullRequests, lastActivityAt) = (session.branch, session.pullRequests, session.lastActivityAt)
         parentId = session.spawnedFrom?.sessionId
+        if session.spawnedFrom?.userFork == false, session.isBartender { bouncerId = parentId }
     }
 
     public init(agent: HerdrAgent, status: SessionStatus) {
@@ -62,6 +65,13 @@ public struct SessionRow: Sendable, Equatable, Identifiable {
         if case .claude(let s) = source { s } else { nil }
     }
 
+    public var openId: String { bouncerId ?? id }
+    public var hasBartenders: Bool { children.contains { $0.bouncerId == id } }
+
+    /// The pill and filters count a Bouncer pool once, in its most urgent visible group.
+    fileprivate var bartenderGroup: StatusGroup?
+    public var countedGroup: StatusGroup { bartenderGroup ?? status.group }
+
     public var withChildren: [SessionRow] { [self] + children }
 
     /// A child that another agent started to do part of its work (Codex, herdr, a pi acp_delegate run, which is one
@@ -71,7 +81,7 @@ public struct SessionRow: Sendable, Equatable, Identifiable {
         switch source {
         case .codex, .herdr: parentId != nil
         case .pi(let s): s.isDelegate
-        case .claude(let s): parentId != nil && s.isBartender
+        case .claude: bouncerId != nil
         }
     }
 
@@ -85,7 +95,7 @@ public struct SessionRow: Sendable, Equatable, Identifiable {
     }
 
     /// The list group of the row with its children: the most urgent of their groups.
-    public var listGroup: StatusGroup { children.map(\.status.group).reduce(status.group) { $1.rawValue < $0.rawValue ? $1 : $0 } }
+    public var listGroup: StatusGroup { children.map(\.status.group).reduce(countedGroup) { $1.rawValue < $0.rawValue ? $1 : $0 } }
 
     /// A side session or fork that kept its parent's title shows as "Fork", or as the title it was started with.
     func titled(under parent: SessionRow) -> SessionRow {
@@ -126,7 +136,7 @@ public struct SessionMarks: Codable, Equatable, Sendable {
     public mutating func markSeen(_ id: String, at date: Date) { seen[id] = date }
     /// Opened, here or in Claude desktop, since the current state began; a new wait makes the session unseen again.
     public func isSeen(_ r: SessionRow) -> Bool {
-        [seen[r.id], r.session?.lastFocusedAt].compactMap { $0 }.contains { $0 >= r.status.since }
+        [seen[r.openId], seen[r.id], r.session?.lastFocusedAt].compactMap { $0 }.contains { $0 >= r.status.since }
     }
 
     public func isDone(_ r: SessionRow) -> Bool { done[r.id].map { r.lastActivityAt <= $0 } ?? false }
@@ -143,18 +153,29 @@ public struct GroupedSessions: Sendable, Equatable {
 
     public init() {}
 
-    /// Every session of the list groups, children too: the filter and pill counts.
+    /// Every listed session, including individual Bartenders.
     public var sessions: [SessionRow] { (starred + yourTurn + running + quiet).flatMap(\.withChildren) }
+    /// Rows counted by the pill and tiles. Other consumers, including history, still receive each session.
+    public var countedSessions: [SessionRow] {
+        (starred + yourTurn + running + quiet).flatMap { row in
+            [row] + row.children.filter { $0.bouncerId != row.id }
+        }
+    }
+
     /// Every row of every group, children too: what the window can show.
     public var all: [SessionRow] { (starred + yourTurn + running + quiet + older + hidden).flatMap(\.withChildren) }
     /// Last Call sessions: the pill and the Last Call tile show this one number (spec 5.7).
-    public var lastCallCount: Int { sessions.count { $0.status.group == .yourTurn } }
+    public var lastCallCount: Int { countedSessions.count { $0.countedGroup == .yourTurn } }
+    private func countAlerts(where matches: (SessionRow) -> Bool) -> Int {
+        Set(sessions.compactMap { $0.status.group == .yourTurn && matches($0) ? $0.openId : nil }).count
+    }
+
     /// The waits among them (Needs input, Failed): the pill is orange while one waits, else green for the results.
-    public var waitCount: Int { sessions.count { $0.status.group == .yourTurn && $0.status.state.waits } }
+    public var waitCount: Int { countAlerts { $0.status.state.waits } }
     /// The Failed ones: the pill is red, over orange.
-    public var failedCount: Int { sessions.count { $0.status.group == .yourTurn && $0.status.state == .failed } }
+    public var failedCount: Int { countAlerts { $0.status.state == .failed } }
     /// The waits the user has not opened since they began: only these make the pill ring.
-    public var unseenWaitCount: Int { sessions.count { $0.status.group == .yourTurn && $0.status.state.waits && !$0.isSeen } }
+    public var unseenWaitCount: Int { countAlerts { $0.status.state.waits && !$0.isSeen } }
 }
 
 /// What Last Call counts and when a session is Older (Settings > Filters; spec 3.2, decided 2026-10-30). Last Call
@@ -201,7 +222,13 @@ public func group(_ rows: [SessionRow], query: String, marks: SessionMarks = Ses
         r.subAgentsAtWork = n
         return r
     }
-    let rows = rule.map { rule in waitingRows.map { rule.place($0, seen: trackSeen && marks.isSeen($0), now: now) } } ?? waitingRows
+    let focus = Dictionary(waitingRows.compactMap { row in row.session?.lastFocusedAt.map { (row.id, $0) } }, uniquingKeysWith: max)
+    let rows = waitingRows.map { row in
+        var r = row
+        let ownerSeen = r.bouncerId.flatMap { focus[$0] }.map { $0 >= r.status.since } ?? false
+        r.isSeen = trackSeen && (marks.isSeen(r) || ownerSeen)
+        return rule?.place(r, seen: r.isSeen, now: now) ?? r
+    }
     let q = query.trimmingCharacters(in: .whitespaces)
     func matches(_ r: SessionRow) -> Bool {
         guard !q.isEmpty else {
@@ -213,25 +240,36 @@ public func group(_ rows: [SessionRow], query: String, marks: SessionMarks = Ses
     // Listed: not archived, and without a search also not older, hidden or done.
     func listed(_ r: SessionRow) -> Bool { r.status.group != .hidden && (!q.isEmpty || matches(r)) }
     let byId = Dictionary(rows.map { ($0.id, $0) }) { first, _ in first }
+    let bouncers = Set(rows.compactMap { $0.status.group == .hidden ? nil : $0.bouncerId })
     func root(of r: SessionRow) -> SessionRow? {
         var seen: Set = [r.id], root: SessionRow?
-        while let id = (root ?? r).parentId, let parent = byId[id], listed(parent), seen.insert(id).inserted { root = parent }
-        return root
+        while !bouncers.contains((root ?? r).id), let id = (root ?? r).parentId,
+              let parent = byId[id], seen.insert(id).inserted {
+            // An old Bouncer still owns its visible Bartenders. Explicit marks and archives keep their usual effect.
+            let agedOwner = (root ?? r).bouncerId == id && parent.status.group == .older
+                && !marks.hidden.contains(id) && !marks.isDone(parent)
+            guard listed(parent) || agedOwner else { break }
+            root = parent
+        }
+        return root?.bouncerId == nil ? root : nil
     }
     var children: [String: [SessionRow]] = [:]
     var top: [SessionRow] = []
     for r in rows {
-        if let parent = root(of: r) { children[parent.id, default: []].append(r) } else { top.append(r) }
+        if let parent = root(of: r) { children[parent.id, default: []].append(r) }
+        else if r.bouncerId == nil { top.append(r) }
     }
     var g = GroupedSessions()
     for var r in top {
         // A search shows a matching row with all its children, else the row with its matching children.
-        let shown = (children[r.id] ?? []).filter { $0.status.group != .hidden && (!q.isEmpty && matches(r) || matches($0)) }
+        let members = children[r.id] ?? []
+        for child in members where child.bouncerId == r.id && !marks.hidden.contains(child.id) && !marks.isDone(child) {
+            if child.status.group.rawValue < r.countedGroup.rawValue { r.bartenderGroup = child.status.group }
+        }
+        let shown = members.filter { $0.status.group != .hidden && (!q.isEmpty && matches(r) || matches($0)) }
         guard matches(r) || !shown.isEmpty else { continue }
-        r.isSeen = trackSeen && marks.isSeen(r)
         r.children = shown.map { child in
             var c = child.titled(under: r)
-            c.isSeen = trackSeen && marks.isSeen(c)
             // A grandchild shows under the root: it drops the tickets of its own parent and of the root.
             let above = [r] + (child.parentId.flatMap { byId[$0] }.map { [$0] } ?? [])
             c.tickets.removeAll { t in above.contains { $0.tickets.contains { $0.url == t.url } } }

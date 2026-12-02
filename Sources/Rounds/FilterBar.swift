@@ -3,7 +3,7 @@ import SwiftUI
 
 /// The session window's filters (spec 5.2): four neutral status tiles with a hairline, each a symbol in its status
 /// colour and a count in the text colour, and one toggle per source with its icon and count. Names are in the hints and accessibility labels. A click on the
-/// selected tile goes back to All. Counts are of sessions, child sessions too, and never follow the search; the tile
+/// selected tile goes back to All. Counts include child sessions and count each Bouncer pool once. They never follow the search; the tile
 /// counts leave out hidden sources; the source counts leave out older rows (starred ones), so they add up to the tiles.
 struct FilterBar: View {
     @Bindable var model: AppModel
@@ -11,9 +11,9 @@ struct FilterBar: View {
     let controller: PanelController
 
     var body: some View {
-        let rows = model.allGroups.sessions
+        let rows = model.allGroups.countedSessions
         let shown = rows.filter { !state.hiddenSources.contains($0.sourceName) }
-        let count = { (group: StatusGroup) in shown.count { $0.status.group == group } }
+        let count = { (group: StatusGroup) in shown.count { $0.countedGroup == group } }
         VStack(spacing: 8) {
             HStack(spacing: 8) {
                 tile(.yourTurn, "Last Call", "Your Turn", "waits, and results you have not opened", "exclamationmark.circle.fill", .orange, count(.yourTurn), key: 2)
@@ -23,7 +23,7 @@ struct FilterBar: View {
                 tile(.older, "Aged", "Older", "quiet for more than a day", "clock", .gray, nil, key: 5)
             }
             HStack(spacing: 8) {
-                ForEach(sources(rows), id: \.self) { name in sourceToggle(name, count: rows.count { $0.sourceName == name && $0.status.group != .older }) }
+                ForEach(sources(rows), id: \.self) { name in sourceToggle(name, count: rows.count { $0.sourceName == name && $0.countedGroup != .older }) }
                 Spacer(minLength: 0)
             }
         }

@@ -3,10 +3,11 @@ import Testing
 @testable import RoundsCore
 
 private func row(_ id: String, _ group: StatusGroup?, activity: Double, since: Double = 0, title: String = "S", cwd: String = "/Users/test/proj", branch: String? = nil,
-                 parent: String? = nil, fork: Bool = false, state: SessionState = .finished) -> SessionRow {
+                 parent: String? = nil, fork: Bool = false, state: SessionState = .finished, focused: Double? = nil) -> SessionRow {
     var d: [String: Any] = ["sessionId": id, "cliSessionId": id, "cwd": cwd, "title": title, "isArchived": false,
                             "lastActivityAt": Int64(activity * 1000)]
     if let branch { d["branch"] = branch }
+    if let focused { d["lastFocusedAt"] = Int64(focused * 1000) }
     if let parent { d["spawnedFrom"] = ["sessionId": parent, "title": "\(title) (side)", "userFork": fork] }
     let s = try! DesktopSession(json: JSONSerialization.data(withJSONObject: d))
     return SessionRow(session: s, status: SessionStatus(state, since: Date(timeIntervalSince1970: since), group: group))
@@ -107,6 +108,50 @@ private func thread(_ id: String, _ state: SessionState, parent: String? = nil) 
     let side = [row("b", nil, activity: 3, title: "Bouncer", state: .working),
                 row("s", nil, activity: 2, title: "Bouncer Test Bartender", parent: "b", state: .ready)]
     #expect(group(side, query: "", rule: LastCallRule(), now: now).lastCallCount == 1)
+}
+
+@Test func bartenderPoolCountsOnceAndOpensItsOwner() throws {
+    let owner = row("b", nil, activity: 2, title: "🚪 Bouncer repo", state: .working)
+    let failed = row("a", nil, activity: 3, title: "!🍸 [ONE-1] [Dev] Fix build", parent: "b", state: .failed)
+    let asking = row("s", nil, activity: 3, title: "!🔧 [lint] [Dev] Check lint", parent: "b", state: .needsInput)
+    let idle = row("c", nil, activity: 2, title: "🧹 [Idle] repo", parent: "b", state: .offline)
+    let fork = row("f", nil, activity: 3, title: asking.title, parent: "b", fork: true, state: .working)
+    let rows = [owner, failed, asking, idle, fork]
+    var rule = LastCallRule()
+    rule.subAgents = true
+    var marks = SessionMarks()
+    marks.markSeen(failed.id, at: now)
+    let groups = group(rows, query: "", marks: marks, rule: rule, now: now)
+    #expect(groups.lastCallCount == 1 && groups.waitCount == 1 && groups.failedCount == 1 && groups.unseenWaitCount == 1)
+    #expect(groups.countedSessions.filter { $0.countedGroup == .running }.map(\.id) == [fork.id])
+    let pool = try #require(projectSections(groups, filter: .yourTurn) { $0 }.first?.rows.first)
+    #expect(pool.id == owner.id && pool.hasBartenders && !pool.isContext)
+    #expect(Set(pool.children.map(\.openId)) == [owner.id] && pool.children.count == 3)
+    #expect(fork.openId == fork.id)
+    marks.markSeen(asking.openId, at: now)
+    #expect(group(rows, query: "", marks: marks, rule: rule, now: now).unseenWaitCount == 0)
+    let focusedOwner = row("b", nil, activity: 3, title: owner.title, state: .working, focused: 3)
+    #expect(group([focusedOwner, failed, asking], query: "", rule: rule, now: now).unseenWaitCount == 0)
+    let idleMatch = group(rows, query: "Idle", rule: rule, now: now)
+    let match = try #require(projectSections(idleMatch, filter: .yourTurn) { $0 }.first?.rows.first)
+    #expect(match.id == owner.id && match.children.map(\.id) == [idle.id])
+    let search = group(rows, query: "lint", rule: rule, now: now)
+    #expect(search.yourTurn.first?.id == owner.id && search.yourTurn.first?.children.contains(asking) == true)
+}
+
+@Test func bartenderKeepsItsAgedOwnerAndNeverBecomesATopLevelRow() {
+    let owner = row("b", nil, activity: 0, title: "🚪 Bouncer repo", parent: "outer", state: .offline)
+    let child = row("t", nil, activity: 0, title: "[Dev] 🍸 ONE-1 repo", parent: "b", state: .working)
+    let outer = row("outer", nil, activity: 0, state: .working)
+    let later = now.addingTimeInterval(86400)
+    let groups = group([owner, child, outer], query: "", rule: LastCallRule(), now: later)
+    #expect(groups.running.first { $0.id == owner.id }?.children.map(\.id) == [child.id])
+    #expect(groups.countedSessions.filter { $0.countedGroup == .running }.count == 2)
+    #expect(group([child], query: "", rule: LastCallRule(), now: later).all.isEmpty)
+    var marks = SessionMarks()
+    marks.hide(owner.id)
+    let fork = row("fork", nil, activity: 1, parent: child.id, fork: true, state: .needsInput)
+    #expect(group([owner, child, fork], query: "", marks: marks, rule: LastCallRule(), now: later).yourTurn.map(\.id) == [fork.id])
 }
 
 @Test func olderOnlyWhenSearching() {
