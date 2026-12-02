@@ -1,13 +1,16 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import { EMPTY, ago, archived, columns, dots, ledgerItem, parseBartender, ledgerNext, openPrUrls, prInfo, ownPr, prMark, prUrl, prUrls, ticketLedger, queueLines, queueSummary, questionItem, questionsBySession, renamed, reportLine, sessionRows, synced } from './pool'
+import { EMPTY, ago, archived, askLine, columns, dots, ledgerItem, optionsLine, parseBartender, ledgerNext, openPrUrls, prInfo, ownPr, prMark, prUrl, prUrls, ticketLedger, queueLines, queueSummary, questionItem, questionsBySession, renamed, reportLine, sessionRows, synced } from './pool'
 import type { Column, Report } from './pool'
 
 const pool = atom({ plugin: 'bouncer', key: 'pool' } as const, EMPTY)
 // shortcut: an undecided item's key to the requestId of the Bouncer's last Decide reply that named it, drawn since the
 // module loaded; a reload forgets it until the reply draws again. Keep it in state once a render may write it.
 const asks = new Map<string, string>()
+// shortcut: a ticket to the questions.md line (no `at`) that the hook last wrote for it, since the module loaded; a reload
+// forgets it, and then the hook keeps the line it finds. Keep it in the pool if a reload must not stop the replace.
+const asked = new Map<string, string>()
 const PANE = 'bouncer'
 const ACTIONS = [['status', 'Status'], ['stop', 'Stop'], ['reset', 'Reset']] as const
 
@@ -127,7 +130,26 @@ const applyReport = async ($: EngineInterface, report: Report, text: string, fro
   if (from !== undefined && id !== from) return
   // A turn-end note means its turn ended: the dot leaves 🟡 now, not at the Bouncer's next list_sessions read.
   if (id) await update($, pool, p => ({ ...p, reports: { ...p.reports, [id]: report.status }, notes: { ...p.notes, [id]: reportLine(report) }, reportTexts: { ...p.reportTexts, [id]: text }, running: { ...p.running, [id]: false } }))
+  if (id && report.status === 'NEEDS_INPUT' && report.question && !/^none$/i.test(report.question.trim())) await autoAsk($, report.ticket, id, report.question).catch(() => undefined)
   await syncTitles($, report)
+}
+
+// A Bartender's NEEDS_INPUT question becomes its questions.md line at once (bouncer-questions add), so the Undecided
+// list never misses it. It replaces the ticket's line only when the hook wrote that line itself: a line the Bouncer
+// wrote or rewrote (its own Options, Pick, Default) stays, and a line the hook wrote once is never written again. A later
+// DONE or WORKING note removes nothing; the Bouncer runs done when the user answered, or when it settles the question itself.
+const autoAsk = async ($: EngineInterface, ticket: string, id: string, question: string) => {
+  const env = await $.process.hookEnv()
+  if (!env.CLAUDE_PLUGIN_ROOT) return
+  const line = askLine(ticket, id, question)
+  const old = queueLines(await dataFile($, 'questions.md')).find(l => questionItem(l).ticket === ticket)?.replace(/ \| at: \S+\s*$/, '')
+  // The same line again (a held turn-end note repeats the report the Bartender sent): written, or answered since.
+  if (asked.get(ticket) === line || (old !== undefined && asked.get(ticket) !== old)) return
+  const ran = await $.process.run([`${env.CLAUDE_PLUGIN_ROOT}/skills/bouncer/scripts/bouncer-questions`, 'add', line], { env: { ...env, BOUNCER_REPO: await repoOf($) } })
+  if (ran.exitCode !== 0) return
+  asked.set(ticket, line)
+  const text = await dataFile($, 'questions.md')
+  await update($, pool, p => ({ ...p, questions: questionsBySession(text), questionLines: queueLines(text) }))
 }
 
 // A plain report (a delivery, or a prompt that is not the desktop app's turn-end note): parse it with bouncer-report.
@@ -355,7 +377,8 @@ const draw = async ($: EngineInterface, e: any, next: any, inPane: boolean, reco
     )
   })
   // The clock only when a card shows a time.
-  const undecided = (p.questionLines ?? []).map(questionItem).filter(q => q.id && q.question)
+  // Numbered as `bouncer-questions list` numbers them: the place among the file's lines, oldest first.
+  const undecided = (p.questionLines ?? []).map((l, i) => ({ ...questionItem(l), n: i + 1 })).filter(q => q.id && q.question)
   const now = Object.values(p.sessions ?? {}).some(x => x.at) || undecided.some(q => q.at) ? await $.clock.now() : 0
   // A Bartender as Rounds row pieces: the title (dot and key, the key a link to its Linear issue), the status code as a
   // chip, the PR (`#17860 +1`, glyph in the PR state colour). The title is not a Button: a desktop Button adds its own
@@ -558,16 +581,17 @@ const draw = async ($: EngineInterface, e: any, next: any, inPane: boolean, reco
         <Box flexGrow={1} />
         {p.queue > 0 && <Button key="queue" plain onPress={() => toggle('queueOpen')}><Text color={t?.muted}>{`Queue ${p.queue}`}</Text></Button>}
       </Box>
-      {/* Every undecided item, oldest first: a Bartender's opens its session; the Bouncer's own scrolls this transcript to
-          the reply that asked it (the last one that named its key), else says why not. */}
+      {/* Every undecided item, oldest first and numbered, with its options under it, so the user answers several in one
+          reply (`1. yes`). A Bartender's opens its session; the Bouncer's own scrolls this transcript to the reply that
+          asked it (the last one that named its key), else says why not. */}
       {undecided.length > 0 && (
         <Box key="undecided" flexDirection="column" gap={isTerminal ? 0 : 'sm'}>
           <Box key="undecided:title"><Text size="footnote" weight="medium" color="error">{`Undecided ${undecided.length}`}</Text></Box>
           <Box flexDirection="column" gap={isTerminal ? 0 : 'xs'} backgroundColor="diffRemovedDimmed" paddingX={isTerminal ? 'xs' : 'md'} paddingY={isTerminal ? 0 : 'sm'} {...(t ? { borderStyle: 'round', borderColor: t.hairline } : {})}>
             {undecided.map((q, i) => {
               const b = bartenders.find(x => x.id === q.id)
-              // Only the head is asked, so only the head takes an answer. A button shows its whole option and sends it only
-              // while the file's head is still this question with this option.
+              // Only the head has answer buttons; the user answers any item by its number in the composer. A button shows
+              // its whole option and sends it only while the file's head is still this question with this option.
               const reply = (kind: 'Pick' | 'Default', text: string) => (
                 <Button key={`answer:${kind.toLowerCase()}:${q.ticket}`} plain {...(t ? { hover: { backgroundColor: t.hover } } : {})} onPress={async () => {
                   const head = queueLines(await dataFile($, 'questions.md')).map(questionItem)[0]
@@ -588,9 +612,13 @@ const draw = async ($: EngineInterface, e: any, next: any, inPane: boolean, reco
                 <Box key={`undecided:${q.ticket}`} flexDirection="column">
                   <Box flexDirection="row" alignItems="center" gap="sm" {...(t ? { hover: { backgroundColor: t.hover } } : {})}>
                     <Box flexGrow={1} flexShrink={1} minWidth={0}>
-                      <Button key={`ask:${q.ticket}`} plain onPress={go}><Text wrap="truncate-end" color={t?.ink}>{`🔴 ${q.ticket}: ${q.question}`}</Text></Button>
+                      <Button key={`ask:${q.ticket}`} plain onPress={go}><Text wrap="wrap" color={t?.ink}>{`${q.n}. 🔴 ${q.ticket}: ${q.question}`}</Text></Button>
                     </Box>
                     {q.at && now > 0 && <Text size="footnote" color={t?.subtle}>{ago(q.at, now)}</Text>}
+                  </Box>
+                  {/* The head's Pick button shows its pick, so its line does not mark it again. */}
+                  <Box key={`options:${q.ticket}`} paddingLeft={isTerminal ? 2 : 'md'}>
+                    <Text size="footnote" color={t?.muted} wrap="wrap">{optionsLine(i === 0 && q.pick !== undefined ? { options: q.options } : q)}</Text>
                   </Box>
                   {i === 0 && (q.pick !== undefined || q.default !== undefined) && (
                     <Box key={`answers:${q.ticket}`} flexDirection="row" flexWrap="wrap" gap="sm">

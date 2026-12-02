@@ -1,35 +1,58 @@
 #!/usr/bin/env bash
-# bouncer-questions add "<TICKET> | <session_id> | <question>"   add a question for the user at the end (replaces that ticket's old one in its place);
-#   the line gets " | at: <UTC time>", the time it was added, for the pane's age
+# bouncer-questions add "<TICKET> | <session_id> | <question>[ | Options: A=<text>; B=<text>][ | Pick: <a>][ | Default: <b>]"
+#   add a question for the user at the end (replaces that ticket's old one in its place); the line gets " | at: <UTC time>",
+#   the time it was added, for the pane's age. No Options field: a yes/no question. Exit 2: an Options field that is not
+#   two or more <key>=<text> parts with ; between them.
 # bouncer-questions next     print the head: the oldest question, the only one the user sees (exit 1 when none is open)
 # bouncer-questions done <TICKET> --decision D<n> | --none   remove that ticket's question once the user answered (exit 1 when
 #   it has none). Name how the answer was kept: --decision D<n>, the active decision that records it (bouncer-decisions);
 #   --none, an answer that holds for this turn only (a one-off go-ahead, a grant in grants.md). Exit 2 without one of them,
 #   or when D<n> is not an active decision: record the answer first.
-# bouncer-questions list     print the open questions, oldest first
+# bouncer-questions list     print the open questions, oldest first, numbered as the pane numbers them:
+#   <n>. <TICKET>: <question> [<options, or yes/no>] (pick: <a>; default: <b>). A number holds until a done removes a line above it.
+# bouncer-questions parse    read the user's reply on stdin; print each "<n>. <answer>" line as <n> | <TICKET> | <session_id> | <answer>,
+#   plus " | = <text>" when the answer is an option key. A number with no question goes to stderr as "no question <n>".
+#   Exit 1: no numbered line in the reply.
 # bouncer-questions count    print the number of open questions
 # The list is questions.md in this Bouncer's repo folder of the plugin's data (bouncer-data --repo); the band reads it to show each question.
 # Exit 2: bad usage or a line without a ticket, a session id and a question.
 set -euo pipefail
 trim() { local s=$1; s=${s#"${s%%[![:space:]]*}"}; printf '%s' "${s%"${s##*[![:space:]]}"}"; }
-usage() { echo "usage: bouncer-questions add <line> | next | done <ticket> --decision D<n>|--none | list | count" >&2; exit 2; }
+usage() { echo "usage: bouncer-questions add <line> | next | done <ticket> --decision D<n>|--none | list | parse | count" >&2; exit 2; }
 cmd=${1:-}
 [ -n "$cmd" ] || usage
 scripts=$(dirname "$0")
 source "$scripts/bouncer-ticket-rows.sh"
 f="$("$scripts/bouncer-data" --repo)/questions.md"
 touch "$f"
+# A line as parts split by the unit separator (\037, so an empty part stays a part): number, ticket, session id, question, options, pick, default (the pane's questionItem).
+items() {
+  awk '
+    function trim(s) { gsub(/^[ \t]+|[ \t]+$/, "", s); return s }
+    NF == 0 { next }
+    { n++; l = $0; sub(/ \| at: [^ ]+[ \t]*$/, "", l); k = split(l, f, "|"); for (i = 1; i <= k; i++) f[i] = trim(f[i])
+      lo = 3; hi = k; d = ""; p = ""; o = ""
+      if (hi > lo && f[hi] ~ /^Default:/) { d = trim(substr(f[hi], 9)); hi-- }
+      if (hi > lo && f[hi] ~ /^Pick:/) { p = trim(substr(f[hi], 6)); hi-- }
+      if (hi > lo && f[hi] ~ /^Options:/) { o = trim(substr(f[hi], 9)); hi-- }
+      q = f[lo]; for (i = lo + 1; i <= hi; i++) q = q " | " f[i]
+      printf "%d\037%s\037%s\037%s\037%s\037%s\037%s\n", n, f[1], f[2], q, o, p, d }' "$f"
+}
 case $cmd in
   add)
     IFS='|' read -r t s q <<<"${2:-}"   # q keeps any further | of the question
     t=$(trim "$t"); s=$(trim "${s:-}"); q=$(trim "${q:-}")
     q=$(trim "$(printf '%s' "$q" | sed -E 's/ ?\| at: [^ ]+$//')")   # a given at: is replaced
     [ -n "$t" ] && [ -n "$s" ] && [ -n "$q" ] || { echo "bad line: want TICKET | session_id | question" >&2; exit 2; }
+    opts=$(printf '%s\n' "$q" | awk -F' [|] ' '{ for (i = 2; i <= NF; i++) if ($i ~ /^Options:/) print substr($i, 9) }')
+    if [ -n "$opts" ] && ! printf '%s\n' "$opts" | awk -F';' '{ for (i = 1; i <= NF; i++) if ($i !~ /^ *[A-Za-z0-9]+ *= *[^ =]/) exit 1 } NF < 2 { exit 1 }'; then
+      echo "bad Options: want Options: A=<text>; B=<text>" >&2; exit 2
+    fi
     now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
     # A ticket's new question keeps the old one's place: questions block in order, so a reworded head stays the head.
     matching=$(ticket_rows find "$t" "$f")
     if [ -n "$matching" ]; then
-      tmp=$(mktemp); ticket_rows replace "$t" "$f" "$t | $s | $q | at: $now" > "$tmp"; mv "$tmp" "$f"
+      tmp=$(mktemp "$f.XXXXXX"); ticket_rows replace "$t" "$f" "$t | $s | $q | at: $now" > "$tmp"; mv "$tmp" "$f"
     else echo "$t | $s | $q | at: $now" >> "$f"; fi ;;
   next)
     [ -s "$f" ] || { echo "no open question" >&2; exit 1; }
@@ -45,8 +68,26 @@ case $cmd in
     esac
     matching=$(ticket_rows find "$t" "$f")
     [ -n "$matching" ] || { echo "no open question for $t" >&2; exit 1; }
-    tmp=$(mktemp); ticket_rows drop "$t" "$f" > "$tmp"; mv "$tmp" "$f" ;;
-  list) cat "$f" ;;
+    tmp=$(mktemp "$f.XXXXXX"); ticket_rows drop "$t" "$f" > "$tmp"; mv "$tmp" "$f" ;;
+  list)
+    items | while IFS=$'\037' read -r n t _ q o p d; do
+      extra=; [ -n "$p" ] && extra="pick: $p"; [ -n "$d" ] && extra="${extra:+$extra; }default: $d"
+      printf '%s. %s: %s [%s]%s\n' "$n" "$t" "$q" "${o:-yes/no}" "${extra:+ ($extra)}"
+    done ;;
+  parse)
+    all=$(items); found=0
+    while IFS= read -r line || [ -n "$line" ]; do
+      [[ $line =~ ^[[:space:]]*([0-9]+)[.\)][[:space:]]*(.*[^[:space:]])[[:space:]]*$ ]] || continue
+      found=1; n=$((10#${BASH_REMATCH[1]})); a=${BASH_REMATCH[2]}
+      row=$(printf '%s\n' "$all" | awk -F'\037' -v n="$n" '$1 == n')
+      [ -n "$row" ] || { echo "no question $n" >&2; continue; }
+      IFS=$'\037' read -r _ t s _ o _ _ <<<"$row"
+      # An answer that is an option key (any case) also prints that option's text.
+      text=$(printf '%s\n' "$o" | awk -F';' -v a="$a" '{ for (i = 1; i <= NF; i++) { k = $i; sub(/=.*/, "", k); gsub(/ /, "", k)
+        if (tolower(k) == tolower(a)) { v = $i; sub(/^[^=]*= */, "", v); sub(/ +$/, "", v); print v } } }')
+      printf '%s | %s | %s | %s%s\n' "$n" "$t" "$s" "$a" "${text:+ | = $text}"
+    done
+    [ "$found" = 1 ] || { echo "no numbered line: want <n>. <answer> a line" >&2; exit 1; } ;;
   count) grep -c . "$f" || true ;;
   *) usage ;;
 esac

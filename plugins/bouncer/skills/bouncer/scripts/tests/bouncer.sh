@@ -130,30 +130,53 @@ ok "questions: count on empty is 0" "$(./bouncer-questions count)" 0
 ./bouncer-questions done ABC-9 --none 2>/dev/null; ok "questions: done of a missing ticket exits 1" $? 1
 ./bouncer-questions nope 2>/dev/null; ok "questions: bad command exits 2" $? 2
 noat() { sed -E 's/ \| at: [0-9T:Z-]+$//'; }
+qf() { cat "$tmp/q/r/questions.md"; }
 ./bouncer-questions add "ABC-1 | local_a | Will Henry post it himself, or allow save_comment? Default: post"
 ./bouncer-questions add "ABC-2|local_b|Ship A | or B?"
 ./bouncer-questions add "ABC-1 | local_a | Post it or not?"
 ok "questions: a reworded head stays the head" "$(./bouncer-questions next | noat)" "ABC-1 | local_a | Post it or not?"
-ok "questions: a new question of the same ticket replaces the old in its place" "$(./bouncer-questions list | noat | tr '\n' ';')" "ABC-1 | local_a | Post it or not?;ABC-2 | local_b | Ship A | or B?;"
+ok "questions: a new question of the same ticket replaces the old in its place" "$(qf | noat | tr '\n' ';')" "ABC-1 | local_a | Post it or not?;ABC-2 | local_b | Ship A | or B?;"
 ok "questions: count" "$(./bouncer-questions count)" 2
 ./bouncer-questions next | grep -qE ' \| at: [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z$'; ok "questions: a line ends with the UTC time it was added" $? 0
-./bouncer-questions add "ABC-3 | self | Merge? | at: 1999-01-01T00:00:00Z"; ok "questions: a given at: is replaced, not doubled" "$(./bouncer-questions list | grep -c 'at: ')" 3
-./bouncer-questions list | grep -q 1999; ok "questions: the old at: is gone" $? 1
+./bouncer-questions add "ABC-3 | self | Merge? | at: 1999-01-01T00:00:00Z"; ok "questions: a given at: is replaced, not doubled" "$(qf | grep -c 'at: ')" 3
+qf | grep -q 1999; ok "questions: the old at: is gone" $? 1
 ./bouncer-questions done ABC-3 --none
-./bouncer-questions done ABC-2 --none; ok "questions: done removes only that ticket" "$(./bouncer-questions list | noat)" "ABC-1 | local_a | Post it or not?"
+./bouncer-questions done ABC-2 --none; ok "questions: done removes only that ticket" "$(qf | noat)" "ABC-1 | local_a | Post it or not?"
 ok "questions: the file is questions.md in the repo folder" "$(noat < "$tmp/q/r/questions.md")" "ABC-1 | local_a | Post it or not?"
 ./bouncer-questions add "cleanup-old | local_c | Keep A?"; ./bouncer-questions add "cleanup.old | local_d | Keep B?"
 ok "questions: a key matches literally, not as a regex" "$(./bouncer-questions count)" 3
-./bouncer-questions done cleanup.old --none; ok "questions: done matches the key literally" "$(./bouncer-questions list | noat | tr '\n' ';')" "ABC-1 | local_a | Post it or not?;cleanup-old | local_c | Keep A?;"
+./bouncer-questions done cleanup.old --none; ok "questions: done matches the key literally" "$(qf | noat | tr '\n' ';')" "ABC-1 | local_a | Post it or not?;cleanup-old | local_c | Keep A?;"
 ./bouncer-questions done cleanup-old --none
 ./bouncer-questions add "ABC-4 | self | Pin Node 24? Default: yes"
 ./bouncer-questions done ABC-4 2>/dev/null; ok "questions: done without --decision or --none exits 2" $? 2
 ./bouncer-questions done ABC-4 --decision D99 2>/dev/null; ok "questions: done with an unknown decision exits 2" $? 2
-ok "questions: a refused done keeps the question" "$(./bouncer-questions list | noat | grep -c ABC-4)" 1
+ok "questions: a refused done keeps the question" "$(qf | noat | grep -c ABC-4)" 1
 BOUNCER_TODAY=2026-11-28 ./bouncer-decisions add --about "Toolchain" "web | build | Pin Node 24 | CI image moved | Henry: yes" >/dev/null
-./bouncer-questions done ABC-4 --decision D1; ok "questions: done with an active decision removes the question" "$(./bouncer-questions list | noat | grep -c ABC-4)" 0
+./bouncer-questions done ABC-4 --decision D1; ok "questions: done with an active decision removes the question" "$(qf | noat | grep -c ABC-4)" 0
 chmod 000 "$tmp/q/memory.md"; ./bouncer-decisions list >/dev/null 2>&1; ok "decisions: list of an unreadable memory exits 2, not 1" $? 2; chmod 644 "$tmp/q/memory.md"
 rm -rf "$tmp/q/memory.md" "$tmp/q/decisions"
+# bouncer-questions: Options, the numbered list and a numbered reply
+nq() { BOUNCER_REPO=nq ./bouncer-questions "$@"; }
+nq add "N-1 | local_a | Which base? | Options: A=dev | Pick: A" 2>/dev/null; ok "questions: one option exits 2" $? 2
+nq add "N-1 | local_a | Which base? | Options: A; B=staging" 2>/dev/null; ok "questions: an option without = exits 2" $? 2
+nq add "N-1 | local_a | Which base? | Options: A=; B=staging" 2>/dev/null; ok "questions: an option without text exits 2" $? 2
+ok "questions: a refused add writes nothing" "$(nq count)" 0
+ok "questions: list of none prints nothing" "$(nq list)" ""
+nq add "N-1 | local_a | Merge it? | Pick: yes | Default: no"
+nq add "N-2 | self | Which base? | Options: A=dev; B=staging main | Pick: B"
+nq add "N-3 | local_c | Ship A | or B? | at: 2026-12-02T10:00:00Z"
+nq add "N-4 | local_d | The Options: field is text here"
+ok "questions: list numbers each line, oldest first, with its options (yes/no when none), pick and default" "$(nq list)" "$(printf '%s\n' \
+  '1. N-1: Merge it? [yes/no] (pick: yes; default: no)' '2. N-2: Which base? [A=dev; B=staging main] (pick: B)' \
+  '3. N-3: Ship A | or B? [yes/no]' '4. N-4: The Options: field is text here [yes/no]')"
+nq done N-1 --none
+ok "questions: a done renumbers only the lines after it" "$(nq list | cut -d: -f1 | tr '\n' ';')" "1. N-2;2. N-3;3. N-4;"
+ok "questions: parse maps each numbered line to its item; an option key adds its text" "$(printf '1. b\n 2) later\nnot numbered\n' | nq parse)" "$(printf '%s\n' \
+  '1 | N-2 | self | b | = staging main' '2 | N-3 | local_c | later')"
+ok "questions: parse of a number with no question says so on stderr" "$(printf '1. A\n9. yes\n' | nq parse 2>&1 >/dev/null)" "no question 9"
+printf '9. yes\n' | nq parse >/dev/null 2>&1; ok "questions: parse of only a missing number exits 0" $? 0
+echo yes | nq parse >/dev/null 2>&1; ok "questions: parse of a reply with no numbered line exits 1" $? 1
+ok "questions: parse changes no line" "$(nq count)" 3
 
 # bouncer-grants (in the data folder)
 ./bouncer-grants has ABC-1 push 2>/dev/null; ok "grants: has with no grant exits 1" $? 1

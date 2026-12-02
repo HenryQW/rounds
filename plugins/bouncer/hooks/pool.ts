@@ -183,16 +183,55 @@ export const ledgerItem = (line: string) => {
 
 export const queueLines = (text: string) => text.split('\n').filter(l => l.trim() !== '')
 
-/** A `questions.md` line (`<TICKET> | <session_id> | <question>[ | Pick: <a>][ | Default: <b>][ | at: <ISO time>]`) as its
- *  parts; `at` is absent in a line an earlier version wrote. Pick and Default are their own fields, kept verbatim: the
- *  pane's answer buttons send them. */
+/** A `questions.md` line (`<TICKET> | <session_id> | <question>[ | Options: A=<x>; B=<y>][ | Pick: <a>][ | Default: <b>][ | at: <ISO time>]`)
+ *  as its parts; `at` is absent in a line an earlier version wrote, and no Options means yes/no. Options, Pick and Default
+ *  are their own fields, kept verbatim: the pane's answer buttons send Pick and Default. */
 export const questionItem = (line: string) => {
   const m = / \| at: (\S+)\s*$/.exec(line)
   const [ticket = '', id = '', ...q] = (m ? line.slice(0, m.index) : line).split('|').map(s => s.trim())
   const last = (name: string) => q.length > 1 && q[q.length - 1]!.startsWith(`${name}:`) ? q.pop()!.slice(name.length + 1).trim() : undefined
   const dflt = last('Default')
   const pick = last('Pick')
-  return { ticket, id, question: q.join(' | '), pick, default: dflt, at: m?.[1] }
+  const options = last('Options')
+  return { ticket, id, question: q.join(' | '), options, pick, default: dflt, at: m?.[1] }
+}
+
+/** An undecided item's answers on one line: each option (yes and no when it has none), the pick marked; a pick that is
+ *  no option follows as `pick: <a>`. */
+export const optionsLine = (q: { options?: string; pick?: string }) => {
+  const opts = (q.options ?? 'yes; no').split(';').map(s => s.trim()).filter(Boolean)
+  const pick = q.pick?.trim().toLowerCase()
+  const isPick = (o: string) => pick !== undefined && [o.split('=')[0]!, o.slice(o.indexOf('=') + 1)].some(x => x.trim().toLowerCase() === pick)
+  const marked = opts.map(o => isPick(o) ? `${o} (pick)` : o)
+  return [...marked, ...(q.pick !== undefined && !opts.some(isPick) ? [`pick: ${q.pick}`] : [])].join(' · ')
+}
+
+/**
+ * The `bouncer-questions add` line for a Bartender's QUESTION: `Options:`, `Pick:` and `Default:` in its text (any case,
+ * with a colon; `default <x>` with no colon only at the end, after `(`, `,`, `;` or `.`) become their own fields. A `|`
+ * becomes `/`, as a field cannot hold one. Options that `add` would refuse (not two or more `<key>=<text>`) stay in the question.
+ */
+export const askLine = (ticket: string, id: string, text: string) => {
+  const clean = (s: string) => s.replace(/\|/g, '/').replace(/^[\s(]+|[\s.,;)]+$/g, '')
+  let rest = text.trim()
+  const fields: Record<string, string> = {}
+  const labels = [...rest.matchAll(/\b(options|pick|default):\s*/gi)]
+  labels.forEach((l, i) => {
+    const value = clean(rest.slice(l.index! + l[0].length, labels[i + 1]?.index ?? rest.length))
+    if (value) fields[l[1]!.toLowerCase()] = value
+  })
+  if (labels.length) rest = rest.slice(0, labels[0]!.index)
+  else {
+    const d = /[(,;.]\s*default\s+([^()|;]+?)\)?\s*\.?$/i.exec(rest)
+    if (d) { fields.default = clean(d[1]!); rest = rest.slice(0, d.index + 1) }
+  }
+  let question = clean(rest.replace(/[,;(]\s*$/, '')) || clean(text)
+  const opts = fields.options?.split(';') ?? []
+  if (fields.options && (opts.length < 2 || !opts.every(o => /^\s*[A-Za-z0-9]+\s*=\s*[^\s=]/.test(o)))) {
+    question = `${question} Options: ${fields.options}`
+    delete fields.options
+  }
+  return [ticket, id, question, ...(['options', 'pick', 'default'] as const).flatMap(k => fields[k] ? [`${k[0]!.toUpperCase()}${k.slice(1)}: ${fields[k]}`] : [])].join(' | ')
 }
 
 /** `questions.md` lines as session id to its oldest question, in file order. */
