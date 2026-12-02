@@ -182,8 +182,11 @@ const noteContext = async ($: EngineInterface, text: string, records: string) =>
   if (!ran || ran.exitCode !== 0 || !ran.stdout.trim()) return undefined
   let from = ''
   const reports: Report[] = []
+  let sessions = 0
   for (const line of ran.stdout.split('\n')) {
-    from = /^session: (local_[\w-]+)$/.exec(line)?.[1] ?? from
+    const named = /^session: (local_[\w-]+)$/.exec(line)?.[1]
+    if (named) sessions++
+    from = named ?? from
     const json = /^report: (\{.*\}) \(from /.exec(line)?.[1]
     if (!json || !from) continue
     let report: Report
@@ -191,8 +194,9 @@ const noteContext = async ($: EngineInterface, text: string, records: string) =>
     reports.push(report)
     await applyReport($, report, json, from).catch(() => undefined)
   }
-  // A BLOCKED report with no question and no error says nothing the Bouncer can act on: its note starts no Bouncer turn.
-  const silent = reports.length > 0 && reports.every(r => r.status === 'BLOCKED' && !r.question && !r.result)
+  // A BLOCKED report with no question and no error says nothing the Bouncer can act on: its note starts no Bouncer turn,
+  // but only when every session of the digest has such a parsed report (a `report: none` session needs the Bouncer).
+  const silent = reports.length > 0 && reports.length === sessions && reports.every(r => r.status === 'BLOCKED' && !r.question && !r.result)
   return { text: `${NOTE}\n${ran.stdout.trim()}`, silent }
 }
 
