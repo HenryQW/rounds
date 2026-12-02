@@ -1239,6 +1239,9 @@ test('a Bartender QUESTION becomes a questions.md line with its options, pick an
   expect(askLine('MIDI-1', 'local_a', 'Which base? Options: A=dev; B=staging. Pick: B, default: A')).toBe('MIDI-1 | local_a | Which base? | Options: A=dev; B=staging | Pick: B | Default: A')
   expect(askLine('MIDI-1', 'local_a', 'Merge now? (default yes)')).toBe('MIDI-1 | local_a | Merge now? | Default: yes')
   expect(askLine('MIDI-1', 'local_a', 'Ship A | or B?')).toBe('MIDI-1 | local_a | Ship A / or B?')
+  // Brackets that belong to an answer stay; only an unpaired closing bracket of the prose goes.
+  expect(askLine('MIDI-1', 'local_a', 'Which function? Options: A=foo(); B=bar(). Pick: foo() Default: bar()')).toBe('MIDI-1 | local_a | Which function? | Options: A=foo(); B=bar() | Pick: foo() | Default: bar()')
+  expect(askLine('MIDI-1', 'local_a', 'Merge now? (Pick: yes, Default: no)')).toBe('MIDI-1 | local_a | Merge now? | Pick: yes | Default: no')
   // "default" inside the question is text, not a field; options that add would refuse stay in the question.
   expect(askLine('MIDI-1', 'local_a', 'Is main the default branch?')).toBe('MIDI-1 | local_a | Is main the default branch?')
   expect(askLine('MIDI-1', 'local_a', 'Which? Options: dev or staging')).toBe('MIDI-1 | local_a | Which? Options: dev or staging')

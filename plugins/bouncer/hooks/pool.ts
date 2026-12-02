@@ -212,7 +212,18 @@ export const optionsLine = (q: { options?: string; pick?: string }) => {
  * becomes `/`, as a field cannot hold one. Options that `add` would refuse (not two or more `<key>=<text>`) stay in the question.
  */
 export const askLine = (ticket: string, id: string, text: string) => {
-  const clean = (s: string) => s.replace(/\|/g, '/').replace(/^[\s(]+|[\s.,;)]+$/g, '')
+  // Strip prose punctuation, and a bracket only when it has no partner in the value: `foo()` keeps its brackets.
+  const clean = (s: string) => {
+    let t = s.replace(/\|/g, '/')
+    for (;;) {
+      let v = t.replace(/^\s+|[\s.,;]+$/g, '')
+      const open = v.split('(').length, close = v.split(')').length
+      if (v.startsWith('(') && open > close) v = v.slice(1)
+      else if (v.endsWith(')') && close > open) v = v.slice(0, -1)
+      if (v === t) return v
+      t = v
+    }
+  }
   let rest = text.trim()
   const fields: Record<string, string> = {}
   const labels = [...rest.matchAll(/\b(options|pick|default):\s*/gi)]
