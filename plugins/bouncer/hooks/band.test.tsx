@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { EMPTY, dot, questionItem, parseBartender, ticketLedger, questionsBySession, renamed, reportLine, sessionRows, synced } from './pool'
+import { EMPTY, askLine, dot, optionsLine, questionItem, parseBartender, ticketLedger, questionsBySession, renamed, reportLine, sessionRows, synced } from './pool'
 
 const BAND = { plugin: 'bouncer', component: 'AbovePrompt', props: { hasSurvey: false, bodyColumns: 120 } } as const
 const PANE = { plugin: 'bouncer', component: 'Pane', requestId: 'bouncer', props: { bodyColumns: 120 } } as const
@@ -236,7 +236,7 @@ test('only the head question shows; it opens its Bartender, or asks the Bouncer 
   await title($, 'self', '🚪 Bouncer')
 
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' } as any)
-  expect((await ui.find({ type: 'Text', text: /MIDI-1616:/ }))?.text).toBe('🔴 MIDI-1616: Post the draft yourself? Default: yes')
+  expect((await ui.find({ type: 'Text', text: /MIDI-1616:/ }))?.text).toBe('1. 🔴 MIDI-1616: Post the draft yourself? Default: yes')
   // Questions block in order: MIDI-3 waits (its `!` shows) but its line stays hidden until the head is answered.
   expect(await ui.find({ type: 'Text', text: /MIDI-3:/ })).toBe(undefined)
   expect(chip(await ui.find({ key: 'title:' + 'act:local_c' }))).toBe('🔴 web')
@@ -804,7 +804,7 @@ test('Details: the ask row shows only while a question waits; a report fills the
 
   questions = 'MIDI-1 | local_a | Merge it? Default: yes\n'
   await $.tool.call({ tool: 'Bash', command: 'scripts/bouncer-questions add "MIDI-1 | local_a | Merge it?"' } as any)
-  expect((await ui.find({ type: 'Text', text: /^🔴 / }))?.text).toBe('🔴 MIDI-1: Merge it? Default: yes')
+  expect((await ui.find({ type: 'Text', text: /^1\. 🔴 / }))?.text).toBe('1. 🔴 MIDI-1: Merge it? Default: yes')
   expect(await ui.find({ key: 'ask:MIDI-1' })).not.toBe(undefined)
   await ui.unmount()
 })
@@ -828,8 +828,8 @@ test('the pane lists every undecided item, oldest first, with its age; a Bartend
   await endTurn($)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' } as any)
   expect((await ui.find({ key: 'undecided:title' }))?.text).toBe('Undecided 3')
-  const rows = (await ui.findAll({ type: 'Text', text: /^🔴 / })).map((x: any) => x.text)
-  expect(rows).toEqual(['🔴 rounds-36: Merge PR 36? Default: yes', '🔴 MIDI-1: Post the comment?', '🔴 MIDI-2: Old line, no time'])
+  const rows = (await ui.findAll({ type: 'Text', text: /^\d+\. 🔴 / })).map((x: any) => x.text)
+  expect(rows).toEqual(['1. 🔴 rounds-36: Merge PR 36? Default: yes', '2. 🔴 MIDI-1: Post the comment?', '3. 🔴 MIDI-2: Old line, no time'])
   expect((await ui.find({ key: 'undecided:rounds-36' }))?.text).toContain('30m')
   expect((await ui.find({ key: 'undecided:MIDI-1' }))?.text).toContain('20m')
 
@@ -850,7 +850,9 @@ test('the pane lists every undecided item, oldest first, with its age; a Bartend
 
 test('a question line gives the pane its pick and its default as fields, verbatim', () => {
   expect(questionItem('rounds-36 | self | Replace D3? | Pick: write Default: off in the U.K. | Default: keep D3. | at: 2026-11-27T10:00:00Z'))
-    .toEqual({ ticket: 'rounds-36', id: 'self', question: 'Replace D3?', pick: 'write Default: off in the U.K.', default: 'keep D3.', at: '2026-11-27T10:00:00Z' })
+    .toEqual({ ticket: 'rounds-36', id: 'self', question: 'Replace D3?', options: undefined, pick: 'write Default: off in the U.K.', default: 'keep D3.', at: '2026-11-27T10:00:00Z' })
+  expect(questionItem('MIDI-1 | local_a | Which base? | Options: A=dev; B=staging | Pick: B | Default: A | at: 2026-12-02T10:00:00Z'))
+    .toMatchObject({ question: 'Which base?', options: 'A=dev; B=staging', pick: 'B', default: 'A' })
   expect(questionItem('MIDI-1 | local_a | Merge PR 36? Default: yes')).toMatchObject({ question: 'Merge PR 36? Default: yes', pick: undefined, default: undefined })
   expect(questionItem('MIDI-1 | local_a | Default: yes')).toMatchObject({ question: 'Default: yes', default: undefined })
 })
@@ -1222,4 +1224,93 @@ test('a record named by its branch takes the session repo when two repos share t
   // One record of another repo stays: a folder may be another repo than its work.
   expect(ticketLedger(lines.slice(1), 'band', 'other')).toEqual([lines[1]])
   expect(ticketLedger(lines, 'MIDI-1', 'Rounds')).toEqual([lines[2]])
+})
+
+test('an undecided item shows its options, yes and no when it has none, with the pick marked', () => {
+  expect(optionsLine({})).toBe('yes · no')
+  expect(optionsLine({ pick: 'Yes' })).toBe('yes (pick) · no')
+  expect(optionsLine({ options: 'A=dev; B=staging main', pick: 'B' })).toBe('A=dev · B=staging main (pick)')
+  expect(optionsLine({ options: 'A=dev; B=staging', pick: 'staging' })).toBe('A=dev · B=staging (pick)')
+  expect(optionsLine({ options: 'A=dev; B=staging', pick: 'wait a day' })).toBe('A=dev · B=staging · pick: wait a day')
+})
+
+test('a Bartender QUESTION becomes a questions.md line with its options, pick and default as fields', () => {
+  expect(askLine('MIDI-1', 'local_a', 'Post the draft yourself? Default: yes')).toBe('MIDI-1 | local_a | Post the draft yourself? | Default: yes')
+  expect(askLine('MIDI-1', 'local_a', 'Which base? Options: A=dev; B=staging. Pick: B, default: A')).toBe('MIDI-1 | local_a | Which base? | Options: A=dev; B=staging | Pick: B | Default: A')
+  expect(askLine('MIDI-1', 'local_a', 'Merge now? (default yes)')).toBe('MIDI-1 | local_a | Merge now? | Default: yes')
+  expect(askLine('MIDI-1', 'local_a', 'Ship A | or B?')).toBe('MIDI-1 | local_a | Ship A / or B?')
+  // "default" inside the question is text, not a field; options that add would refuse stay in the question.
+  expect(askLine('MIDI-1', 'local_a', 'Is main the default branch?')).toBe('MIDI-1 | local_a | Is main the default branch?')
+  expect(askLine('MIDI-1', 'local_a', 'Which? Options: dev or staging')).toBe('MIDI-1 | local_a | Which? Options: dev or staging')
+})
+
+test('the pane numbers every undecided item and shows its options under it, whole', async ($, on) => {
+  on('tool.call', () => ({ result: {} }))
+  base(on, { details: true })
+  on('session.start', (_: unknown, e: { cwd: string }) => ({ cwd: e.cwd }))
+  on('process.hookEnv', () => ({ value: { CLAUDE_PLUGIN_DATA: '/data' } }))
+  const long = Array.from({ length: 30 }, (_, i) => `option ${i}`).join(' ')
+  on('fs.read', (_: unknown, e: { path?: string }) => {
+    if (e.path === '/data/rounds/questions.md') return { value: `MIDI-1 | local_a | Merge it? | Pick: yes\nMIDI-2 | self | Which base? | Options: A=dev; B=${long} | Pick: B\n` }
+    throw new Error('missing')
+  })
+  on('turn.complete', (_: unknown, e: { answer: string }) => ({ text: e.answer }))
+  await $.session.start({ cwd: '/w', surface: 'desktop', isInteractive: true } as any)
+  await title($, 'self', '!2 🚪 Bouncer')
+  await endTurn($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' } as any)
+  expect((await ui.findAll({ type: 'Text', text: /^\d+\. 🔴 / })).map((x: any) => x.text)).toEqual(['1. 🔴 MIDI-1: Merge it?', '2. 🔴 MIDI-2: Which base?'])
+  // The head's pick is on its Pick button; a later item marks it in its options line, which wraps and is never cut.
+  expect((await ui.find({ key: 'options:MIDI-1' }))?.text).toBe('yes · no')
+  const opts = (await ui.findAll({ type: 'Text', text: /^A=dev/ }))[0]
+  expect(opts?.text).toBe(`A=dev · B=${long} (pick)`)
+  expect(opts?.props.wrap).toBe('wrap')
+  await ui.unmount()
+})
+
+test('a NEEDS_INPUT turn-end note adds its question line once; a line the Bouncer rewrote stays', async ($, on) => {
+  let questions = ''
+  let question = 'Post the draft yourself? Default: yes'
+  const adds: string[] = []
+  on('tool.call', () => ({ result: {} }))
+  base(on)
+  on('process.hookEnv', () => ({ value: { CLAUDE_PLUGIN_DATA: '/data', CLAUDE_PLUGIN_ROOT: '/plugin' } }))
+  on('fs.read', (_: unknown, e: { path?: string }) => {
+    if (e.path === '/data/rounds/questions.md') return { value: questions }
+    throw new Error('missing')
+  })
+  on('session.receive', (_: unknown, e: any) => ({ text: e.text }))
+  const ran = (stdout: string, exitCode = 0) => ({ value: { exitCode, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
+  on('process.run', (_: unknown, e: any) => {
+    if (e.argv[0] === '/plugin/skills/bouncer/scripts/bouncer-report')
+      return ran(JSON.stringify({ status: /DONE/.test(e.init?.stdin) ? 'DONE' : 'NEEDS_INPUT', ticket: 'MIDI-1', linear: 'Dev', question }))
+    if (e.argv[0] === '/plugin/skills/bouncer/scripts/bouncer-questions' && e.argv[1] === 'add') {
+      expect(e.init?.env?.BOUNCER_REPO).toBe('rounds')
+      adds.push(e.argv[2]); questions = `${e.argv[2]} | at: 2026-12-02T10:00:00Z\n`
+      return ran('')
+    }
+    return ran('', 1)
+  })
+  await title($, 'self', '🚪 Bouncer')
+  await title($, 'local_a', '🍸 [MIDI-1] [Dev] aspire')
+  const note = (status: string) => $.session.receive({ origin: { kind: 'task-notification' }, text: `STATUS: ${status}\nTICKET: MIDI-1` } as any)
+
+  await note('NEEDS_INPUT')
+  expect(adds).toEqual(['MIDI-1 | local_a | Post the draft yourself? | Default: yes'])
+  // The held note repeats the report: nothing new, even after the Bouncer settled it and ran done.
+  await note('NEEDS_INPUT')
+  questions = ''
+  await note('NEEDS_INPUT')
+  expect(adds.length).toBe(1)
+  // A new question replaces the hook's own line; a DONE note removes nothing.
+  question = 'Merge now? (default no)'
+  await note('NEEDS_INPUT')
+  expect(adds[1]).toBe('MIDI-1 | local_a | Merge now? | Default: no')
+  await note('DONE')
+  expect(questions).toContain('Merge now?')
+  // The Bouncer rewrote the line: the hook keeps it.
+  questions = 'MIDI-1 | local_a | Merge now? | Options: A=squash; B=merge | Pick: A | at: 2026-12-02T10:05:00Z\n'
+  question = 'Merge now, or wait for QA? Default: wait'
+  await note('NEEDS_INPUT')
+  expect(adds.length).toBe(2)
 })

@@ -6,3 +6,4 @@ plugins/bouncer/skills/bouncer/scripts/__pycache__/
 website/node_modules/
 website/.blume/
 website/dist/
+plugins/bouncer/evals/results/
