@@ -14,13 +14,16 @@ struct FilterBar: View {
         let rows = model.allGroups.countedSessions
         let shown = rows.filter { !state.hiddenSources.contains($0.sourceName) }
         let count = { (group: StatusGroup) in shown.count { $0.countedGroup == group } }
+        let hours = model.lastCall.agedHours
+        let age = hours % 24 == 0 ? hours / 24 : hours
+        let unit = hours % 24 == 0 ? (age == 1 ? "day" : "days") : (age == 1 ? "hour" : "hours")
         VStack(spacing: 8) {
             HStack(spacing: 8) {
                 tile(.yourTurn, "Last Call", "Your Turn", "waits, and results you have not opened", "exclamationmark.circle.fill", .orange, count(.yourTurn), key: 2)
                     .contextMenu { Button("Mark All as Seen") { model.markAllSeen() } }
                 tile(.running, "On Tap", "Running", "sessions at work", "spigot.fill", .blue, count(.running), key: 3)
                 tile(.quiet, "Served", "Quiet", "opened results, stopped or offline sessions", "checkmark.circle.fill", .green, count(.quiet), key: 4)
-                tile(.older, "Aged", "Older", "quiet for more than a day", "clock", .gray, nil, key: 5)
+                tile(.older, "Aged", "Older", "quiet for more than \(age) \(unit)", "clock", .gray, nil, key: 5)
             }
             HStack(spacing: 8) {
                 ForEach(sources(rows), id: \.self) { name in sourceToggle(name, count: rows.count { $0.sourceName == name && $0.countedGroup != .older }) }
@@ -75,7 +78,7 @@ struct FilterBar: View {
         .help(selected ? "Clear status filter (⌘1)" : "\(name): \(about) (⌘\(key))")
         .accessibilityLabel("\(caption), \(name)")
         .accessibilityValue(count.map { "\($0)" } ?? "")
-        .accessibilityHint(selected ? "Clears the status filter" : "")
+        .accessibilityHint(selected ? "Clears the status filter" : about)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 

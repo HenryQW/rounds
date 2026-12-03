@@ -17,8 +17,6 @@ final class PanelState {
     var shown = false
     /// The height the list's rows and the bars around them take, from SwiftUI layout; the window fits it (spec 5.7).
     @ObservationIgnored var contentHeight: CGFloat = 0
-    /// The Quit confirmation shows on the window.
-    var confirmQuit = false
     /// The open Why This State… popover, under its row.
     var why: WhyThisState?
     /// Ids of parent rows the user unfolded; parent rows start folded.
@@ -74,7 +72,7 @@ final class PanelController: NSObject, NSWindowDelegate {
     private static let frameName = "RoundsWindow"
 
     func toggle() {
-        if panel?.isKeyWindow == true { close() } else { show() }
+        if state.shown && panel?.isKeyWindow == true { close() } else { show() }
     }
 
     /// Makes the window at launch and lays it out, hidden, so SwiftUI knows the list and the bars around it before the
@@ -86,18 +84,21 @@ final class PanelController: NSObject, NSWindowDelegate {
         panel.contentView?.layoutSubtreeIfNeeded()
     }
 
-    func show() {
+    func show(on screen: NSScreen? = nil, preview: Bool = false) {
+        if preview && state.shown { return }
         let panel = self.panel ?? makePanel()
         self.panel = panel
         // No row is selected at rest: a selection marks a row the user chose (↓, ↑ or a click), never one at random.
-        state.selectedId = nil
+        if !state.shown { state.selectedId = nil }
         // While the pill calls (orange, red or green), a hidden window opens on Last Call, where every session it counts
         // is. Demo scenes keep the filter they set.
         if !panel.isVisible, model.yourTurnCount > 0, !Demo.isOn { state.filter = .yourTurn }
-        NSApp.activate()
         state.shown = true
-        EdgeDrawer.shared.slideIn(panel)
-        state.focusToken += 1
+        EdgeDrawer.shared.present(panel, on: screen, preview: preview)
+        if !preview {
+            NSApp.activate(ignoringOtherApps: true)
+            panel.makeKeyAndOrderFront(nil)
+        }
         keyMonitor = keyMonitor ?? NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, event.window === self.panel else { return event }
             return self.handle(event) ? nil : event
@@ -117,19 +118,21 @@ final class PanelController: NSObject, NSWindowDelegate {
         close()
     }
 
+    func windowDidBecomeKey(_ notification: Notification) {
+        EdgeDrawer.shared.didBecomeKey()
+        state.focusToken += 1
+    }
+
     func windowDidResize(_ notification: Notification) {
         guard let panel else { return }
         frameLog.debug("resized h=\(panel.frame.height) w=\(panel.frame.width) y=\(panel.frame.minY) live=\(panel.inLiveResize)")
     }
 
     func windowWillClose(_ notification: Notification) {
+        state.shown = false
         HoverCard.shared.close()
         model.query = ""
-        // The window is still visible here; the drawer pill shows once it is gone.
-        Task { @MainActor in
-            await Task.yield()
-            EdgeDrawer.shared.apply()
-        }
+        EdgeDrawer.shared.windowWillClose()
     }
 
     /// One section per project folder, for the toolbar filter; the id (the project root) keys the folded state.
@@ -238,8 +241,11 @@ final class PanelController: NSObject, NSWindowDelegate {
             if let row = row(state.selectedId) { explain(row) }
             return true
         case (.command, "s"):
-            // The row under the pointer, else the selected row.
-            if let row = row(state.hoveredId ?? state.selectedId) { toggleStar(row) }
+            // A keyboard command follows selection. Hover is the fallback.
+            let rows = visibleRows()
+            if let target = rows.first(where: { $0.id == state.selectedId }) ?? rows.first(where: { $0.id == state.hoveredId }) {
+                toggleStar(target)
+            }
             return true
         case (.command, _) where event.keyCode == 51 && model.query.isEmpty:
             if let row = row(state.selectedId) { toggleHidden(row) }

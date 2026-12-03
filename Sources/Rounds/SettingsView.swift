@@ -559,8 +559,8 @@ struct SettingsView: View {
         }
     }
 
-    /// An agent row with hooks or an extension: Install… opens the preview sheet; the status menu repairs or removes
-    /// them. An agent not on the Mac shows "Not found".
+    /// An agent row with hooks or an extension: Install… opens the preview sheet; a problem shows its repair action
+    /// and a secondary removal menu. An agent not on the Mac shows "Not found".
     private func hookRow(_ target: HookTarget, _ title: String, _ explanation: String, found: Bool) -> some View {
         let status = model.hookStatus(target)
         let remove = target == .pi ? "Remove Extension" : "Remove Hooks"
@@ -574,9 +574,20 @@ struct SettingsView: View {
             case .installed:
                 statusMenu(title, "Installed", .green) { Button(remove) { run { try model.removeHooks(target) } } }
             case .wrongPath:
-                statusMenu(title, target == .pi ? "Needs update" : "Needs repair", .orange) {
+                HStack {
+                    Menu {
+                        Button(remove) { run { try model.removeHooks(target) } }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .padding(4)
+                    .background(Color.primary.opacity(state.hoveredButton == title ? 0.08 : 0), in: .rect(cornerRadius: 6))
+                    .onHover { if $0 { state.hoveredButton = title } else if state.hoveredButton == title { state.hoveredButton = nil } }
+                    .help("More actions for \(title)")
+                    .accessibilityLabel("More actions for \(title)")
                     Button(target == .pi ? "Update Extension" : "Repair Hooks") { run { try model.installHooks(target) } }
-                    Button(remove) { run { try model.removeHooks(target) } }
                 }
             case .missing: Button("Install…") { state.installTarget = target }
             case nil: statusLabel("Not found", .gray)
@@ -594,7 +605,8 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                 // A long workspace or account name ends in "…".
-                Text(line).font(.callout).foregroundStyle(problem ? Color.orange : .secondary).lineLimit(1)
+                Text(line).font(.callout).foregroundStyle(problem ? Color.orange : .secondary)
+                    .lineLimit(problem ? nil : 1).fixedSize(horizontal: false, vertical: true)
             }
             // The words take the room before the gap, so they stay on one line next to the control.
             .layoutPriority(1)
