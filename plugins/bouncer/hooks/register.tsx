@@ -181,15 +181,25 @@ const noteContext = async ($: EngineInterface, text: string, records: string) =>
   }).catch(() => undefined)
   if (!ran || ran.exitCode !== 0 || !ran.stdout.trim()) return undefined
   let from = ''
+  const reports: Report[] = []
+  let sessions = 0
+  let mismatch = false
   for (const line of ran.stdout.split('\n')) {
-    from = /^session: (local_[\w-]+)$/.exec(line)?.[1] ?? from
+    const named = /^session: (local_[\w-]+)$/.exec(line)?.[1]
+    if (named) sessions++
+    if (/^ticket: /.test(line)) mismatch = true
+    from = named ?? from
     const json = /^report: (\{.*\}) \(from /.exec(line)?.[1]
     if (!json || !from) continue
     let report: Report
     try { report = JSON.parse(json) as Report } catch { continue /* not a report */ }
+    reports.push(report)
     await applyReport($, report, json, from).catch(() => undefined)
   }
-  return `${NOTE}\n${ran.stdout.trim()}`
+  // A BLOCKED report with no question and no error says nothing the Bouncer can act on: its note starts no Bouncer turn,
+  // but only when every session of the digest has such a parsed report (a `report: none` session or a `ticket:` mismatch line needs the Bouncer).
+  const silent = reports.length > 0 && !mismatch && reports.length === sessions && reports.every(r => r.status === 'BLOCKED' && !r.question && !r.result)
+  return { text: `${NOTE}\n${ran.stdout.trim()}`, silent }
 }
 
 // The due ledger items go with a prompt when they differ from the ones this session last got, so the Bouncer runs no
@@ -724,12 +734,13 @@ export const register: Register = (on, options) => {
   on('prompt.submit', async ($, e, next) => {
     const isNote = IS_NOTE.test(e.text)
     const note = isNote ? await noteContext($, e.text, records).catch(() => undefined) : undefined
+    if (note?.silent) return { drop: 'A BLOCKED report with no question and no error: nothing to act on.' }
     if (!isNote) await onNote($, e.text).catch(() => undefined)
     await update($, pool, p => (p.working ? p : { ...p, working: true }))
     if ((await read($, pool)).isOn) {
       await refreshSessions($).catch(() => undefined)
       const added = [
-        await memoryContext($).catch(() => undefined), note,
+        await memoryContext($).catch(() => undefined), note?.text,
         await dueContext($).catch(() => undefined), await sizeContext($).catch(() => undefined),
       ].filter((c): c is string => c !== undefined)
       if (added.length) return next({ ...e, context: [...(e.context === undefined ? [] : [e.context].flat()), ...added] })
