@@ -68,7 +68,7 @@ components:
   hover-card: { width: 280pt, rounded: "{rounded.md}", fill: windowBackgroundColor, hairline: "{colors.hairline} 0.5pt", content: "up to 3 items: identifier and service, title (2 lines), state, person and update time; grey hover fill per item" }
   row-hover: { fill: "{colors.hover}" }
   row-selected: { fill: "{colors.selection}", text: white }
-  settings-integration-row: { logo-tile: "28pt, logo 18pt, corner 7pt, {colors.hairline} 0.5pt, no fill or shadow", content: "two lines 2pt apart: the name, one callout line in secondary (orange for what is wrong) that never wraps", end: "right-aligned, centred: a status menu (7pt state dot, then a borderless Menu labelled with the status word, default indicator, grey hover fill), a native button (Install…, Connect…), or the dot and word only", width: "full, no label column (Agents and Tickets pages)" }
+  settings-integration-row: { logo-tile: "28pt, logo 18pt, corner 7pt, {colors.hairline} 0.5pt, no fill or shadow", content: "two lines 2pt apart: the name, one callout line in secondary, or a wrapping orange explanation when action is needed", end: "right-aligned, centred: a status menu (7pt state dot and borderless menu), a native button, a repair or update button with a secondary removal menu, or the dot and word only", width: "full, no label column (Agents and Tickets pages)" }
   keycap: { padding: "6 by 2pt", min-width: 20pt, rounded: "{rounded.xs}", hairline: "{colors.hairline} 0.5pt" }
   settings-sidebar: { width: 230pt, head: "app icon 32pt, name, version", foot: "Report a Bug, author signature" }
 ---
@@ -87,7 +87,7 @@ System fonts only (SF Pro, SF Mono). Counts and titles take a small negative tra
 
 ## Layout
 
-The session window has three left edges: 16 pt for the filter bar, the section icon, the chevron and the bottom bar; 40 pt for the section name and the row dot under it; 82 pt for the row title, where child rows start. Hover and selection fills start 8 pt from the window edge. Every gap comes from 4, 8, 12, 16 or 24 pt. The window fits its rows in one step, with no height animation; slides move only the origin.
+The session window has three left edges: 16 pt for the filter bar, the section icon, the chevron and the bottom bar; 40 pt for the section name and the row dot under it; 82 pt for the row title, where child rows start. Hover and selection fills start 8 pt from the window edge. Every gap comes from 4, 8, 12, 16 or 24 pt. Child disclosure targets are 24 by 24 pt without shifting their symbols or titles. Waiting and failed reasons can use two lines; at narrow widths, times and links move below the text. The footer has Settings; Quit is in the pill menu. Hover previews the drawer without focus; a click or shortcut activates it. The window fits its rows in one step, with no height animation; slides move only the origin.
 
 ## Elevation
 
@@ -95,7 +95,7 @@ Flat. Depth comes from the system's glass toolbar and from hairlines (0.5 pt sep
 
 ## Motion
 
-Only live work moves, and it moves like a round of drinks. A working row shows a small glass that fills to 80 %, stays full and empties to 10 %, 2.4 to 3.2 s a pour at 20 frames a second, each glass with its own speed and start. The running pill has the same tumbler, in white over the count, and it pours like the rows while fizz rises behind it. The attention pill shakes a cocktail shaker as it peeks 12 pt out every 2 s with an orange ring; the count stays still. While a failure waits the pill is red, and its glass shakes and breaks at each peek. A Failed row shows the broken glass, still. With Reduce Motion, nothing moves.
+Only live work moves, and it moves like a round of drinks. A working row shows a small glass that fills to 80 %, stays full and empties to 10 %, 2.4 to 3.2 s a pour at 20 frames a second, each glass with its own speed and start. The running pill has the same tumbler, in white over the count, and it pours like the rows while fizz rises behind it. The attention pill shakes a cocktail shaker as it peeks 12 pt out every 2 s with an orange ring; the count stays still. While a failure waits the pill is red, and its glass shakes and breaks at each peek. A Failed row shows the broken glass, still. With Reduce Motion, the drawer and pill take their final frames immediately; the state symbols and counts stay visible and still.
 
 ## Do and Don't
 

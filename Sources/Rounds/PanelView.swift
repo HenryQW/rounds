@@ -5,6 +5,7 @@ import SwiftUI
 /// One look per standard state (GLOSSARY.md): filled for states that want the user (orange, red, green), a ring once
 /// seen and for quiet ones, a dashed ring when the live state is unknown.
 struct StatusDot: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let status: SessionStatus
     /// A session in Your Turn that the user opened since is a ring, not a filled dot.
     var seen = false
@@ -13,7 +14,7 @@ struct StatusDot: View {
         switch status.state {
         case .needsInput: dot(seen ? "circle" : "circle.fill", .orange)
         case .failed: dot(seen ? "circle" : "circle.fill", .red)
-        case .working: dot("circle.fill", .blue).symbolEffect(.pulse, isActive: PanelController.shared.state.shown)
+        case .working: dot("circle.fill", .blue).symbolEffect(.pulse, isActive: !reduceMotion && PanelController.shared.state.shown)
         case .background: dot("circle", .blue)
         // A result waiting in Last Call is green like the pill; once opened, or out of Last Call, it is a grey ring.
         case .ready, .finished, .stopped: status.group == .yourTurn && !seen ? dot("circle.fill", .green) : dot("circle", .gray)
@@ -192,24 +193,12 @@ struct PanelView: View {
                     .buttonStyle(.borderless)
                     .help("Settings (⌘,)")
                     .accessibilityLabel("Settings")
-                // Red: quitting stops the pill and every alert.
-                Button("Quit Rounds", systemImage: "power") { state.confirmQuit = true }
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.borderless)
-                    .foregroundStyle(.red)
-                    .help("Quit Rounds")
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
         }
         .scrollEdgeEffectStyle(.hard, for: .bottom)
         .navigationTitle("Rounds")
-        .alert("Quit Rounds?", isPresented: $state.confirmQuit) {
-            Button("Quit", role: .destructive) { NSApp.terminate(nil) }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("The pill and its alerts stop until you open Rounds again.")
-        }
         // The search field takes the toolbar width; the title still names the window in Mission Control.
         .toolbar(removing: .title)
         .searchable(text: $model.query, placement: .toolbar, prompt: "Search Sessions")
@@ -396,7 +385,8 @@ struct PanelView: View {
             } label: {
                 Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
                     .rotationEffect(.degrees(open ? 90 : 0))
-                    .frame(width: Self.disclosureWidth, height: 20)
+                    .frame(width: Self.disclosureWidth, height: 24)
+                    .frame(width: Self.disclosureWidth + Self.disclosureSpacing, height: 24, alignment: .leading)
                     .contentShape(.rect)
             }
             .buttonStyle(.plain)
@@ -478,18 +468,45 @@ struct SessionRowView: View {
             if icon {
                 Badge.origin(row.sourceName, size: 18).alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + capMiddle }
             }
-            VStack(alignment: .leading, spacing: 2) {
-                if let task = row.session?.scheduledTaskId {
-                    // A scheduled run: a grey calendar with a clock, so the dot colour still means the state.
-                    Text("\(Text(Image(systemName: "calendar.badge.clock")).foregroundStyle(.secondary).font(.caption)) \(row.title)")
-                        .fontWeight(.medium).lineLimit(1).help("Scheduled: \(task)")
-                } else {
-                    Text(row.title).fontWeight(.medium).lineLimit(1)
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    text
+                    Spacer(minLength: 4)
+                    metadata(capMiddle: capMiddle)
                 }
-                (icon ? Text(subtitle) : Text("\(subtitle) · \(kind)"))
-                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                .frame(minWidth: 300, idealWidth: 300, maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 2) {
+                    text
+                    HStack {
+                        Spacer(minLength: 0)
+                        metadata(capMiddle: capMiddle)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            Spacer(minLength: 4)
+        }
+        .padding(.vertical, 2)
+    }
+
+    private var text: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if let task = row.session?.scheduledTaskId {
+                // A scheduled run: a grey calendar with a clock, so the dot colour still means the state.
+                Text("\(Text(Image(systemName: "calendar.badge.clock")).foregroundStyle(.secondary).font(.caption)) \(row.title)")
+                    .fontWeight(.medium).lineLimit(1).help("Scheduled: \(task)")
+            } else {
+                Text(row.title).fontWeight(.medium).lineLimit(1)
+            }
+            (icon ? Text(subtitle) : Text("\(subtitle) · \(kind)"))
+                .font(.caption).foregroundStyle(.secondary)
+                .lineLimit(row.status.state.waits ? 2 : 1)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func metadata(capMiddle: CGFloat) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
             if row.status.state == .working {
                 PourGlass(seed: row.id.hashValue).frame(width: 12, height: 14).alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + capMiddle }
             } else if row.status.state == .failed {
@@ -513,7 +530,6 @@ struct SessionRowView: View {
             // The marks are never cut: the title gives way first.
             .fixedSize()
         }
-        .padding(.vertical, 2)
     }
 }
 

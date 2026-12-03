@@ -53,7 +53,7 @@ pi has no hooks. Rounds gets the live state of pi sessions from a small pi exten
 
 ## After a rename or a move
 
-If the Claude Code or Codex row says "Needs repair", the hook command points to a path that is not valid now. Open the status menu of that row and choose Repair Hooks.
+If the Claude Code or Codex row says the hooks point to an old path, click Repair Hooks. If the pi extension is out of date, click Update Extension.
 
 ## Other ways to install
 

@@ -70,6 +70,8 @@ final class EdgeDrawer {
     private var screen: NSScreen?
     /// The slide back that waits for the set time; a return to the app cancels it.
     private var pendingClose: Task<Void, Never>?
+    private var isPreview = false
+    private var pendingPreview: Task<Void, Never>?
     /// Counts slides, so a slide that a newer one interrupted does not finish (hide the pill or the window).
     private var slides = 0
     /// True while the window slides in: a new height then aims the slide again (`fit`), with no second animation.
@@ -94,7 +96,7 @@ final class EdgeDrawer {
             (NSApplication.didResignActiveNotification, { $0.closeLater() }),
             (NSApplication.didBecomeActiveNotification, { $0.pendingClose?.cancel() }),
             // A menu (a mark's menu, a row's right-click menu) also closes the hover card, or stops one that waits.
-            (NSMenu.didBeginTrackingNotification, { $0.menuOpen = true; HoverCard.shared.close() }),
+            (NSMenu.didBeginTrackingNotification, { $0.menuOpen = true; $0.pendingPreview?.cancel(); HoverCard.shared.close() }),
             (NSMenu.didEndTrackingNotification, { $0.menuOpen = false }),
             (NSApplication.didChangeScreenParametersNotification, { $0.apply() }),
         ]
@@ -132,7 +134,7 @@ final class EdgeDrawer {
             let last = pillFrames[info.id] ?? pill.frame
             if last != frame {
                 pillFrames[info.id] = frame
-                if pill.isVisible, last.size != frame.size {
+                if pill.isVisible, last.size != frame.size, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
                     NSAnimationContext.animate(.spring(duration: 0.6, bounce: 0.25)) { pill.animator().setFrame(frame, display: true) }
                 } else {
                     pill.setFrame(frame, display: false)
@@ -177,6 +179,7 @@ final class EdgeDrawer {
         pill.hasShadow = false
         pill.contentView = NSHostingView(rootView: EdgePill(model: AppModel.shared,
                                                             open: { [weak self] in self?.open(display: display) },
+                                                            hover: { [weak self] inside in self?.hover(display: display, inside: inside) },
                                                             drag: { [weak self] ended in self?.drag(display: display, ended: ended) }))
         return pill
     }
@@ -200,13 +203,21 @@ final class EdgeDrawer {
         }
     }
 
-    private func open(display: String) {
-        pendingClose?.cancel()
-        screen = NSScreen.screens.first { $0.displayInfo.id == display }
-        // A hover, or a click on a panel that takes no focus, does not activate the app, and the cooperative
-        // `activate()` leaves the other app in front: without focus the drawer would never slide back.
-        NSApp.activate(ignoringOtherApps: true)
-        PanelController.shared.show()
+    private func hover(display: String, inside: Bool) {
+        pendingPreview?.cancel()
+        guard inside, !menuOpen, !PanelController.shared.state.shown else { return }
+        // Leave time for the pill's click or context menu before showing a preview.
+        pendingPreview = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled, !NSEvent.modifierFlags.contains(.command) else { return }
+            open(display: display, preview: true)
+        }
+    }
+
+    private func open(display: String, preview: Bool = false) {
+        pendingPreview?.cancel()
+        let displayScreen = NSScreen.screens.first { $0.displayInfo.id == display }
+        PanelController.shared.show(on: displayScreen, preview: preview)
     }
 
     /// Where the window slides out when no pill chose it (the shortcut): the display under the pointer if it has a
@@ -217,17 +228,37 @@ final class EdgeDrawer {
     }
 
     /// Puts the window at the edge, as tall as its rows, sliding in from off the screen when hidden.
-    func slideIn(_ window: NSWindow) {
+    func present(_ window: NSWindow, on display: NSScreen?, preview: Bool) {
         pendingClose?.cancel()
-        guard let screen = screen ?? shortcutScreen() else { return }
+        guard let screen = display ?? screen ?? shortcutScreen() else { return }
+        let alreadyOnScreen = self.screen == screen && window.isVisible
         self.screen = screen
+        isPreview = preview
+        watchPointer(window, entered: preview)
+        slideIn(window, on: screen, alreadyOnScreen: alreadyOnScreen)
+    }
+
+    func didBecomeKey() {
+        isPreview = false
+    }
+
+    private func slideIn(_ window: NSWindow, on screen: NSScreen, alreadyOnScreen: Bool) {
         // SwiftUI lays out every row now, also in a hidden window, so the slide starts at the right height.
         window.contentView?.layoutSubtreeIfNeeded()
         let target = fittedFrame(window, on: screen)
         // An open window of the same size stays (`fit` keeps it at the target), and a slide on its way there goes on: a
         // fit, a second hover on the fading pill or a click just after the hover started the slide again.
-        if window.isVisible, target.size == window.frame.size { return window.makeKeyAndOrderFront(nil) }
+        if alreadyOnScreen, target.size == window.frame.size { return }
         frameLog.debug("slideIn h=\(window.frame.height) -> \(target.height) visible=\(window.isVisible) content=\(PanelController.shared.state.contentHeight)")
+        slides += 1
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            sliding = false
+            window.setFrame(target, display: true)
+            window.alphaValue = 1
+            window.orderFrontRegardless()
+            for pill in pills.values { pill.orderOut(nil); pill.alphaValue = 1 }
+            return
+        }
         let start = hidden(target, on: screen)
         if !window.isVisible {
             window.setFrame(start.frame, display: false)
@@ -237,9 +268,7 @@ final class EdgeDrawer {
             // height): an animated height resizes the window on every frame, and each resize draws the toolbar again.
             window.setFrame(NSRect(origin: NSPoint(x: window.frame.minX, y: target.minY), size: target.size), display: true)
         }
-        window.makeKeyAndOrderFront(nil)
-        watchPointer(window)
-        slides += 1
+        window.orderFrontRegardless()
         sliding = true
         let slide = slides
         // The pills fade while the window comes out of the edge, so the edge is never empty.
@@ -276,7 +305,7 @@ final class EdgeDrawer {
         let target = fittedFrame(window, on: screen, keepTop: !sliding)
         guard target != window.frame else { return }
         frameLog.debug("fit h=\(window.frame.height) -> \(target.height) sliding=\(self.sliding)")
-        if sliding { return slideIn(window) }
+        if sliding { return slideIn(window, on: screen, alreadyOnScreen: true) }
         window.setFrame(target, display: true)
     }
 
@@ -299,15 +328,34 @@ final class EdgeDrawer {
     /// fitted window back up, and the fit and AppKit would resize it in turns.
     static let minHeight: CGFloat = 300
 
-    /// Slides the window back into the edge while the pills fade in; then hides the window.
-    func slideOut(_ window: NSWindow) {
-        pendingClose?.cancel()
-        pointerTimer?.invalidate()
-        guard let screen = screen ?? shortcutScreen() else { return }
-        self.screen = nil
+    private func endPresentation() {
         slides += 1
         sliding = false
+        isPreview = false
+        screen = nil
+        pendingPreview?.cancel()
+        pendingClose?.cancel()
+        pointerTimer?.invalidate()
+        pointerTimer = nil
+    }
+
+    func windowWillClose() {
+        endPresentation()
+        // AppKit removes the window after its delegate returns.
+        DispatchQueue.main.async { self.apply() }
+    }
+
+    /// Slides the window back into the edge while the pills fade in; then hides the window.
+    func slideOut(_ window: NSWindow) {
+        guard let screen = screen ?? shortcutScreen() else { return }
+        endPresentation()
         let slide = slides
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            window.orderOut(nil)
+            window.alphaValue = 1
+            apply()
+            return
+        }
         apply()
         for pill in pills.values where !pill.isVisible {
             pill.alphaValue = 0
@@ -322,6 +370,7 @@ final class EdgeDrawer {
             guard let self, slide == slides else { return }
             window.orderOut(nil)
             window.alphaValue = 1
+            apply()
         }
     }
 
@@ -335,10 +384,10 @@ final class EdgeDrawer {
 
     /// Once the pointer has been in the window, leaving it for the set time slides the window back. Until it enters
     /// (the shortcut opened the window with the pointer elsewhere) only focus loss does. A demo window stays open.
-    private func watchPointer(_ window: NSWindow) {
+    private func watchPointer(_ window: NSWindow, entered: Bool) {
         pointerTimer?.invalidate()
         guard !Demo.isOn else { return }
-        (pointerEntered, pointerLeftAt) = (false, nil)
+        (pointerEntered, pointerLeftAt) = (entered, nil)
         let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.checkPointer(window) }
         }
@@ -349,11 +398,12 @@ final class EdgeDrawer {
     private func checkPointer(_ window: NSWindow) {
         guard window.isVisible else {
             pointerTimer?.invalidate()
+            pointerTimer = nil
             return
         }
-        // A menu, a sheet (the Quit confirmation), Settings or the Why This State… popover keeps the window open while it
+        // A menu, a sheet, Settings or the Why This State… popover keeps the window open while it
         // shows; so does the pointer on the hover card. The card and the popover can hang past the window's edge.
-        if menuOpen || window.attachedSheet != nil || SettingsState.shared.isOpen || PanelController.shared.state.why != nil
+        if menuOpen || window.attachedSheet != nil || (!isPreview && SettingsState.shared.isOpen) || PanelController.shared.state.why != nil
             || HoverCard.shared.onCard || NSMouseInRect(NSEvent.mouseLocation, window.frame, false) {
             (pointerEntered, pointerLeftAt) = (true, nil)
         } else if pointerEntered {
@@ -365,7 +415,7 @@ final class EdgeDrawer {
 
     /// After the set time without focus the window slides back, unless the app takes focus again first.
     private func closeLater() {
-        guard !Demo.isOn, let window = PanelController.shared.panel, window.isVisible else { return }
+        guard !Demo.isOn, !isPreview, let window = PanelController.shared.panel, window.isVisible else { return }
         pendingClose?.cancel()
         pendingClose = Task { @MainActor in
             try? await Task.sleep(for: .seconds(settings.delay))
@@ -396,6 +446,7 @@ private struct EdgePill: View {
     }
     let model: AppModel
     let open: () -> Void
+    let hover: (Bool) -> Void
     /// Called while the pill is dragged (false) and once at the end (true).
     let drag: (_ ended: Bool) -> Void
     @Environment(\.openSettings) private var openSettings
@@ -425,7 +476,7 @@ private struct EdgePill: View {
             // A ringing pill keeps its rest width; its layers peek and ring past it, into the panel's spare room.
             .frame(maxWidth: peeking ? EdgePill.width : .infinity, maxHeight: ringing ? EdgePill.height : .infinity)
             .contentShape(EdgePill.shape)
-            .animation(.smooth(duration: 0.6), value: ringing)
+            .animation(reduceMotion ? nil : .smooth(duration: 0.6), value: ringing)
         }
         .buttonStyle(.plain)
         .glassEffect(waiting > 0 || running > 0 ? .identity : .clear, in: EdgePill.shape)
@@ -436,7 +487,7 @@ private struct EdgePill: View {
         .highPriorityGesture(DragGesture(minimumDistance: 2).modifiers(.command)
             .onChanged { _ in drag(false) }
             .onEnded { _ in drag(true) })
-        .onHover { if $0, !NSEvent.modifierFlags.contains(.command) { open() } }
+        .onHover { hover($0 && !NSEvent.modifierFlags.contains(.command)) }
         .contextMenu {
             Button("Settings…") {
                 NSApp.activate(ignoringOtherApps: true)

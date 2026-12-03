@@ -9,7 +9,7 @@ description: "The keyboard shortcuts of the Rounds session window: filter the li
 | ↑ ↓ | Move through the rows. |
 | ↵ | Open the selected row (or the first row) and close the window. |
 | ⌘D | Mark as Done. |
-| ⌘S | Star or Unstar. |
+| ⌘S | Star or Unstar the selected row, or the row under the pointer if none is selected. |
 | ⌘⌫ | Hide, while the search field is empty. |
 | ⌘1 to ⌘5 | Pick All, Last Call, On Tap, Served or Aged. |
 | ⌘Z, ⇧⌘Z | Undo and redo Mark as Done and Hide. |
