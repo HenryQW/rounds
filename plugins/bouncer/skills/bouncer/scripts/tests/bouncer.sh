@@ -428,13 +428,6 @@ sc="$tmp/scfg"; sd="$tmp/desk"; mkdir -p "$sc/projects/p" "$sd/acct/org" "$tmp/s
 row() { printf '{"type":"assistant"%s,"message":{"content":[{"type":"tool_use","name":"Bash"},{"type":"text","text":%s}],"usage":{"input_tokens":%s,"cache_read_input_tokens":%s,"cache_creation_input_tokens":10,"output_tokens":5}}}\n' "${4:-}" "$(printf '%s' "$1" | jq -Rs .)" "$2" "$3"; }
 ses() { BOUNCER_DATA="$tmp/sdata" BOUNCER_REPO=r CLAUDE_CONFIG_DIR="$sc" BOUNCER_DESKTOP_SESSIONS="$sd" PATH="$fb:$PATH" "$@"; }
 { row "old" 5 100; row "new" 5 150000; row "side" 5 9 ',"isSidechain":true'; echo '{"type":"user"}'; } > "$sc/projects/p/own.jsonl"
-ok "session: context is the last main answer's usage" "$(ses ./bouncer-session context own)" "context: 150020 tok (over 150000)"
-ok "session: context at the cap is not over" "$(ses ./bouncer-session context --cap 150020 own)" "context: 150020 tok"
-echo own > "$tmp/sdata/r/bouncer"
-ok "session: context defaults to this repo's Bouncer" "$(ses ./bouncer-session context --cap 200000)" "context: 150020 tok"
-ok "session: no transcript prints unknown" "$(ses ./bouncer-session context nope)" "context: unknown"
-ses ./bouncer-session context nope >/dev/null; ok "session: no transcript exits 1" $? 1
-ses ./bouncer-session context ../x >/dev/null; ok "session: a path as an id exits 1" $? 1
 ses ./bouncer-session >/dev/null 2>&1; ok "session: no command exits 2" $? 2
 ses ./bouncer-session last own >/dev/null 2>&1; ok "session: last takes a local id only" $? 2
 LONG="Checked the build and the tests first, as the brief says. $(fill 600)
@@ -525,7 +518,6 @@ echo '{"permissions":{"allow":["mcp__ccd_session_mgmt__clear_session"]}}' > "$tm
 st >/dev/null; ok "start: all checks pass exits 0" $? 0
 ok "start: empty parts say none" "$(st | /usr/bin/grep -cE '^(decisions|questions|queue): none$|^preflight: ok$')" 4
 ok "start: grants and the records folder" "$(st | /usr/bin/grep '^grants: \|^records: ' | tr '\n' ';')" "grants: ABC-1 | push, pr, merge | fix it and merge;records: $tmp/sdata/tickets;"
-ok "start: the last line is the context" "$(st | tail -1)" "context: unknown"
 BOUNCER_DATA="$tmp/sdata" ./bouncer-decisions add --about "tracker rules" "pf | tracker | Comment before a close | owner said | user 2026-11-28" >/dev/null
 BOUNCER_DATA="$tmp/sdata" BOUNCER_REPO=pf ./bouncer-queue add "B-2 | pf | Code | linear" >/dev/null
 ok "start: decisions and the queue head" "$(st | /usr/bin/grep '^decisions: \|^queue: ' | sed 's/D1 | [0-9-]* /D1 /' | tr '\n' ';')" "decisions: D1 | pf | tracker | Comment before a close;queue: 1 | head: B-2 | pf | Code | linear;"
