@@ -8,7 +8,7 @@ import Testing
         var fields: [String: Any] = ["sessionId": id, "cwd": "/repo", "title": title, "isArchived": false, "lastActivityAt": 0]
         if let parent { fields["spawnedFrom"] = ["sessionId": parent] }
         let desktop = try DesktopSession(json: JSONSerialization.data(withJSONObject: fields))
-        return SessionRow(session: desktop, status: SessionStatus(parent == nil ? .working : .needsInput, since: .distantPast))
+        return SessionRow(session: desktop, status: SessionStatus(parent == nil ? .working : .needsInput, parent == nil ? "Agent" : "", since: .distantPast))
     }
     let owner = try session("owner", "🚪 Bouncer repo")
     var bartender = try session("child", "!🍸 [T-1] [Dev] Fix login", parent: owner.id)
@@ -20,7 +20,7 @@ import Testing
     #expect(!state.isExpanded(row, searching: false))
     #expect(state.visibleChildren(row, searching: false).map(\.id) == [side.id])
     #expect(!state.isExpanded(row, searching: true))
-    #expect(row.subtitle(folded: true, label: row.status.label).contains("0/1 Bartender · 2 Barbacks"))
+    #expect(row.subtitle(folded: true, label: row.status.label) == "Working · 1 session · 0/1 Bartender · 2 Barbacks · repo")
     state.expanded.insert(row.id)
     #expect(state.isExpanded(row, searching: true))
     #expect(Set(state.visibleChildren(row, searching: true).map(\.id)) == [side.id, bartender.id])

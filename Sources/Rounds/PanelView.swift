@@ -653,9 +653,11 @@ extension Ticket {
 extension SessionRow {
     /// "Question · repo" for a Claude session or Codex thread; "Blocked · pi · repo" for a herdr agent. A folded parent
     /// row adds its child sessions after the state: "Working · Bash · 1 fork · 2 subagents · repo". A Bouncer gives its
-    /// working Bartenders of all, and their Barbacks: "Working · 3/4 Bartenders · 5 Barbacks · repo".
+    /// working Bartenders of all, and their Barbacks, in place of its tool: "Working · 3/4 Bartenders · 5 Barbacks · repo".
     func subtitle(folded: Bool, label: String) -> String {
-        var parts = [label]
+        let bouncer = folded && hasBartenders
+        // `label` is the full label, or under a status filter the detail alone.
+        var parts = [!bouncer ? label : label == status.label ? status.state.title : label == status.detail ? nil : label].compactMap { $0 }
         if folded {
             let nouns = children.map(\.childNoun)
             parts += ["fork", "session", "subagent", "Bartender"].compactMap { noun in
