@@ -702,6 +702,88 @@ test('a Bouncer of another repo does not block this one, and a repo title turns 
   await ui.unmount()
 })
 
+// Two lane Bouncers on one repo: bbk (local_B) was started by oncall (local_A), so each linked family lists the other
+// Bouncer's Bartenders too. Each lane has its own questions.md, owner file and title.
+const LANE_ROWS = {
+  oncall: [
+    { sessionId: 'local_a1', title: '🍸 [ON-1] [Dev] Triage', isRunning: true, startedBy: 'local_A' },
+    { sessionId: 'local_B', title: '🚪 Bouncer rounds bbk', isRunning: false, startedBy: 'local_A' },
+    { sessionId: 'local_b1', title: '🍸 [BBK-1] [CR] Bug one', isRunning: true, startedBy: 'local_B' },
+    { sessionId: 'local_b2', title: '🍸 [BBK-2] [Dev] Bug two', isRunning: true, startedBy: 'local_B' },
+  ],
+  bbk: [
+    { sessionId: 'local_A', title: '🚪 Bouncer rounds oncall', isRunning: false },
+    { sessionId: 'local_a1', title: '🍸 [ON-1] [Dev] Triage', isRunning: true, startedBy: 'local_A' },
+    { sessionId: 'local_b1', title: '🍸 [BBK-1] [CR] Bug one', isRunning: true, startedBy: 'local_B' },
+    { sessionId: 'local_b2', title: '🍸 [BBK-2] [Dev] Bug two', isRunning: true, startedBy: 'local_B' },
+  ],
+} as const
+const laneBouncer = async ($: any, on: any, lane: 'oncall' | 'bbk') => {
+  const writes: string[] = []
+  const titles: Array<[string, string]> = []
+  on('tool.call', { tool: 'mcp__ccd_session_mgmt__list_sessions' }, () => ({ result: JSON.stringify(LANE_ROWS[lane]) }))
+  on('tool.call', (_: unknown, e: any) => { if (String(e.tool).endsWith('set_session_title')) titles.push([e.session_id, e.title]); return { result: {} } })
+  on('session.id', () => ({ value: 'me' }))
+  on('session.cwd', () => ({ value: '/w/rounds' }))
+  on('fs.write', (_: unknown, e: any) => { writes.push(e.path); return { value: undefined } })
+  on('process.hookEnv', () => ({ value: { CLAUDE_PLUGIN_DATA: '/data' } }))
+  on('fs.read', (_: unknown, e: { path?: string }) => {
+    if (e.path === '/data/rounds/oncall/questions.md') return { value: 'ON-1 | local_a1 | Page the owner?\n' }
+    if (e.path === '/data/rounds/bbk/questions.md') return { value: 'BBK-1 | local_b1 | Merge it?\nBBK-2 | local_b2 | Which base? | Options: A=dev; B=staging\n' }
+    if (e.path === '/data/rounds/questions.md') return { value: 'R-1 | local_r | Not a lane question\n' }
+    throw new Error('missing')
+  })
+  await $.tool.call({ tool: 'Skill', skill: 'bouncer:bouncer', args: lane } as any)
+  await $.tool.call({ tool: 'Bash', command: 'scripts/bouncer-questions list' } as any)
+  return { writes, titles }
+}
+
+test('two lane Bouncers on one repo: the oncall band shows only its own Bartenders and its own question count', async ($, on) => {
+  const { writes, titles } = await laneBouncer($, on, 'oncall')
+  expect([...new Set(writes)]).toEqual(['/data/rounds/oncall/bouncer'])
+  expect(titles).toEqual([['local_a1', '!🍸 [ON-1] [Dev] Triage'], ['self', '!1 🚪 Bouncer rounds oncall']])
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' } as any)
+  expect((await ui.find({ type: 'Text', text: /waits on you/ }))?.text).toBe('1 waits on you')
+  expect(chip(await ui.find({ key: 'title:act:local_a1' }))).toBe('🔴 ON-1')
+  expect(await ui.find({ key: 'title:act:local_b1' })).toBe(undefined)
+  expect(await ui.find({ key: 'title:act:local_b2' })).toBe(undefined)
+  await ui.unmount()
+})
+
+test('two lane Bouncers on one repo: the bbk band shows only its own Bartenders and its own question count', async ($, on) => {
+  const { writes, titles } = await laneBouncer($, on, 'bbk')
+  expect([...new Set(writes)]).toEqual(['/data/rounds/bbk/bouncer'])
+  expect(titles.filter(([id]) => id === 'local_a1')).toEqual([])
+  expect(titles.find(([id]) => id === 'self')).toEqual(['self', '!2 🚪 Bouncer rounds bbk'])
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' } as any)
+  expect((await ui.find({ type: 'Text', text: /waits on you/ }))?.text).toBe('2 waits on you')
+  expect(chip(await ui.find({ key: 'title:act:local_b1' }))).toBe('🔴 BBK-1')
+  expect(chip(await ui.find({ key: 'title:act:local_b2' }))).toBe('🔴 BBK-2')
+  expect(await ui.find({ key: 'title:act:local_a1' })).toBe(undefined)
+  await ui.unmount()
+})
+
+test('a bad lane argument turns no band on and claims no key', async ($, on) => {
+  const writes: string[] = []
+  on('tool.call', () => ({ result: {} }))
+  on('session.id', () => ({ value: 'me' }))
+  on('session.cwd', () => ({ value: '/w/rounds' }))
+  on('fs.write', (_: unknown, e: any) => { writes.push(e.path); return { value: undefined } })
+  on('process.hookEnv', () => ({ value: { CLAUDE_PLUGIN_DATA: '/data' } }))
+  on('fs.read', () => { throw new Error('missing') })
+  await $.tool.call({ tool: 'Skill', skill: 'bouncer:bouncer', args: 'On Call' } as any)
+  expect(writes).toEqual([])
+  const ui = await $.ui.mount({ ...BAND, surface: 'desktop' } as any)
+  expect(await ui.find({ key: 'details' })).toBe(undefined)
+  await ui.unmount()
+})
+
+test('a lane Bouncer title parses with its lane; a lane needs a repo', () => {
+  expect(renamed(EMPTY, 'self', '!3 🚪 Bouncer rounds oncall')).toMatchObject({ isOn: true, waiting: 3, lane: 'oncall' })
+  expect(renamed(EMPTY, 'self', '🚪 Bouncer rounds')).toMatchObject({ isOn: true, waiting: 0, lane: '' })
+  expect(renamed(EMPTY, 'self', '🚪 Bouncer rounds On Call')).toEqual(EMPTY)
+})
+
 test('two Bouncer questions keep the oldest as the head', () => {
   const q = questionsBySession('A-1 | self | Approve A?\nC-1 | self | Approve C?\nB-1 | local_b | Why?\n')
   expect(Object.entries(q)).toEqual([['self', 'Approve A?'], ['local_b', 'Why?']])

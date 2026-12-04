@@ -21,6 +21,7 @@ Start a new session that you open yourself, then say "bouncer mode" or run `/bou
 | `worktree_cmd` | blank | A command that makes a worktree, run from the main checkout, with `{branch}` for the branch, for example `make worktree-add BRANCH={branch}`. When set, each Bartender makes its worktree with it and makes one the same way for each Barback, in place of `bartender-branch` and Agent worktree isolation. Set `worktree_path` too. |
 | `worktree_path` | blank | The worktree that `worktree_cmd` makes, relative to the main checkout, with `{branch}`, for example `.worktrees/{branch}`. |
 | `ticket_effort` | `medium` | The effort of a Code or Spike Ticket Bartender. |
+| `lanes` | blank | Which tickets each lane Bouncer takes, as `<lane>=<rule>` pairs with `;` between them, for example `oncall=triage tickets; bbk=Linear project Bug Be Killed`. The Bouncer judges each ticket against the rules. A ticket is in one lane only. |
 
 Set it with `/plugin configure bouncer@rounds`, then start a new session.
 
@@ -49,15 +50,16 @@ The band also lets you act:
 - The pane's `Undecided N` list shows every open question (the lines of `questions.md` in the plugin data folder), oldest first, numbered, with its options under it (`yes · no` when it has none) and the pick marked. Long text wraps; it is never cut. Answer several in one reply, one `<n>. <answer>` line each (`1. yes`, `2. B`); the Bouncer acts on each answered item and keeps the others open. A number stays the same until an item above it is answered. The head row has Pick and Default buttons: a click sends that answer to the Bouncer, as if you typed it. A click on a row opens that Bartender's conversation in split view beside the Bouncer; if the app refuses, the band asks the Bouncer to open it. You still answer the Bouncer. When a Bartender ends a turn with `NEEDS_INPUT`, the plugin adds its question to the list at once.
 - In the pane, click `Queue N` to list the queued tickets, one line each (`KEY · repo · mode`). Pop and Remove send the Bouncer `queue: pop` or `queue: remove ABC-123`; the Bouncer runs `bouncer-queue`.
 
-- One Bouncer a repo: a Bouncer runs in a repo's main checkout and routes only that repo; Bouncers of other repos run beside it. Its title is `🚪 Bouncer <repo>`. The first Bouncer of a repo claims `<repo>/bouncer` in the plugin data folder and frees it when its session ends. The band of a second Bouncer of the same repo shows only "another session is the Bouncer of <repo>" and Take Over.
+- One Bouncer a key: a Bouncer runs in a repo's main checkout and routes only that repo; Bouncers of other repos run beside it. Its title is `🚪 Bouncer <repo>`. The first Bouncer of a repo claims `<repo>/bouncer` in the plugin data folder and frees it when its session ends. The band of a second Bouncer of the same key shows only "another session is the Bouncer of <key>" and Take Over.
+- Lanes: several Bouncers can share one repo, one for each lane. Start each one in the repo's main checkout with its lane as the skill argument, for example `/bouncer:bouncer oncall` and `/bouncer:bouncer bbk`. A lane is lowercase letters, digits and `-`. The key of a lane Bouncer is `<repo>:<lane>`, its title is `🚪 Bouncer <repo> <lane>`, and it claims `<repo>/<lane>/bouncer`. Each lane has its own queue, questions, band and caps; grants, decisions, the ledger and the ticket records stay shared. A Bouncer lists, titles and counts only the Bartenders that it started. The `lanes` option says which tickets each lane takes; a lane Bouncer that gets a ticket of another lane names the Bouncer that owns it. With no lane, a Bouncer works as before.
 
 ## Data
 The plugin keeps its state in the data folder that Claude Code gives it: `~/.claude/plugins/data/bouncer-rounds/` (`bouncer-inline` for a `--plugin-dir` checkout). `skills/bouncer/scripts/bouncer-data` prints the path.
 
 | File | Holds |
 |---|---|
-| `<repo>/queue.md` | One Bouncer's tickets above the Bartender cap, one line each |
-| `<repo>/questions.md` | One Bouncer's questions that wait on you, one line each, oldest first |
+| `<repo>/queue.md` | One Bouncer's tickets above the Bartender cap, one line each (a lane Bouncer: `<repo>/<lane>/queue.md`) |
+| `<repo>/questions.md` | One Bouncer's questions that wait on you, one line each, oldest first (a lane Bouncer: `<repo>/<lane>/questions.md`) |
 | `grants.md` | Your one yes for each ticket's closing chain, one line each |
 | `memory.md` | The decision memory, read whole in each new session: one short line a decision (`D<n> \| date \| scope \| domain \| decision`). The Bouncer adds each decision of yours and each default that a later session must follow, and asks you when new information conflicts with a decision. The decisions in force have a cap of 8000 characters, so the whole list fits in context; a replaced decision stays as history, marked `superseded by`, and does not count |
 | `decisions/<domain>.md` | One record a decision of that domain: the decision, why, and the source (your words or the default's reason). Read only on demand |
@@ -67,7 +69,7 @@ The plugin keeps its state in the data folder that Claude Code gives it: `~/.cla
 
 Each command matches the ticket key as literal text. Queue and grant replacements go to the end of their lists. A replacement question keeps its position. If an older file has multiple grants for one ticket, the plugin requires a new grant or removal of the saved grants.
 
-The pool is in the session titles, so it needs no file. Every Bouncer sees the same folder; the queue and the questions are per repo, in `<repo>/`. The first run of 0.10.4 moves an older `queue.md` and `questions.md` into the first Bouncer's repo folder, once. Plugin updates keep the folder. `claude plugin uninstall bouncer@rounds` deletes it unless you add `--keep-data`.
+The pool is in the session titles, so it needs no file. Every Bouncer sees the same folder; the queue and the questions are per key, in `<repo>/` or `<repo>/<lane>/`. The first run of 0.10.4 moves an older `queue.md` and `questions.md` into the first Bouncer's repo folder, once. Plugin updates keep the folder. `claude plugin uninstall bouncer@rounds` deletes it unless you add `--keep-data`.
 
 ## Token use
 Each model call of the Bouncer reads its whole context again, so a call costs more than the text it writes. The plugin does in a script each step that needs no judgment, and one script covers one event:

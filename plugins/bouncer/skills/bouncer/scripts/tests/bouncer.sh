@@ -14,6 +14,10 @@ ok "title: bouncer at 0" "$(./bouncer-title --bouncer 0 rounds)" "🚪 Bouncer r
 ok "title: bouncer count" "$(./bouncer-title --bouncer 2 rounds)" "!2 🚪 Bouncer rounds"
 ./bouncer-title --bouncer -1 rounds 2>/dev/null; ok "title: negative count exits 2" $? 2
 ./bouncer-title --bouncer 1 2>/dev/null; ok "title: bouncer without a repo exits 2" $? 2
+ok "title: lane bouncer at 0" "$(./bouncer-title --bouncer 0 rounds oncall)" "🚪 Bouncer rounds oncall"
+ok "title: lane bouncer count" "$(./bouncer-title --bouncer 2 rounds bug-be-killed)" "!2 🚪 Bouncer rounds bug-be-killed"
+./bouncer-title --bouncer 1 rounds On 2>/dev/null; ok "title: a bad lane exits 2" $? 2
+./bouncer-title --bouncer 1 rounds oncall x 2>/dev/null; ok "title: two lanes exit 2" $? 2
 ./bouncer-title "Not A Status" ABC-1 r 2>/dev/null; ok "title: unknown status exits 2" $? 2
 ./bouncer-title "In Progress" ABC-1 2>/dev/null; ok "title: missing ticket title exits 2" $? 2
 ./bouncer-title "In Progress" "ABC 1" t 2>/dev/null; ok "title: a ticket with a space exits 2" $? 2
@@ -57,6 +61,9 @@ repo_session=$(jq -nc --arg title "$repo_title" '{sessionId:"spaced", title:$tit
 ok "route: exact repo with spaces gets its idle Bartender" "$(route "{\"sessions\": [$repo_session], \"request\": {\"ticket\": \"ABC-9\", \"repo\": \"my  repo\"}}" '.action+" "+.sessionId')" 'assign spaced'
 ok "route: repo suffix cannot take another repo's idle Bartender" "$(route "{\"sessions\": [$repo_session], \"request\": {\"ticket\": \"ABC-9\", \"repo\": \"repo\"}}" .action)" start
 ok "route: Idle as a ticket key still counts as busy" "$(route '{"sessions":[{"sessionId":"busy","title":"🍸 [Idle] [Dev] repo"}],"request":{"ticket":"ABC-9","repo":"repo"},"caps":{"active":1}}' .action)" queue
+LS='[{"sessionId":"B","title":"🚪 Bouncer r bbk"},{"sessionId":"b1","title":"🍸 [Idle] r","startedBy":"B"},{"sessionId":"b2","title":"🍸 [B-1] [Dev] t","startedBy":"B"},{"sessionId":"a1","title":"🍸 [A-1] [Dev] t","startedBy":"A"}]'
+ok "route: another lane's idle Bartender is not assigned" "$(route "{\"sessions\": $LS, \"request\": {\"ticket\": \"A-2\", \"repo\": \"r\"}, \"caps\": {\"active\": 3}}" .action)" start
+ok "route: the cap counts only this Bouncer's Bartenders" "$(route "{\"sessions\": $LS, \"request\": {\"ticket\": \"A-2\", \"repo\": \"r\"}, \"caps\": {\"active\": 2}}" .reason)" "no idle Ticket Bartender in r; 1 of 2 active"
 ok "route: an idle Bartender with a question waiting (!) is not reassigned" "$(route "{\"sessions\": $S, \"request\": {\"ticket\": \"ABC-9\", \"repo\": \"k\"}, \"caps\": {\"active\": 9}}" .action)" start
 ok "route: idle title but running is busy" "$(route "{\"sessions\": $S, \"request\": {\"ticket\": \"ABC-9\", \"repo\": \"e\"}}" .action)" queue
 ok "route: busy repo under cap starts (one per ticket)" "$(route "{\"sessions\": $S, \"request\": {\"ticket\": \"ABC-9\", \"repo\": \"a\"}, \"caps\": {\"active\": 9}}" .action)" start
@@ -94,6 +101,19 @@ ok "data: an old questions.md moves too" "$(cat "$tmp/old/r/questions.md")" "OLD
 echo "NEW | r | Code | y" > "$tmp/old/queue.md"; BOUNCER_DATA="$tmp/old" BOUNCER_REPO=r ./bouncer-queue list >/dev/null
 ok "data: the move runs once" "$(cat "$tmp/old/r/queue.md")" "OLD-1 | r | Code | x"
 ok "data: another repo has its own queue" "$(BOUNCER_DATA="$tmp/old" BOUNCER_REPO=web ./bouncer-queue list)" ""
+# lanes: <data>/<repo>/<lane> with BOUNCER_LANE; no lane keeps <data>/<repo>
+ok "data: a lane folder is under its repo" "$(BOUNCER_DATA="$tmp/ln" BOUNCER_REPO=r BOUNCER_LANE=oncall ./bouncer-data --repo)" "$tmp/ln/r/oncall"
+ok "data: an empty lane is no lane" "$(BOUNCER_DATA="$tmp/ln" BOUNCER_REPO=r BOUNCER_LANE= ./bouncer-data --repo)" "$tmp/ln/r"
+for bad in On on/x "on call" ../x .x; do BOUNCER_DATA="$tmp/ln" BOUNCER_REPO=r BOUNCER_LANE="$bad" ./bouncer-data --repo >/dev/null 2>&1; ok "data: bad lane '$bad' exits 2" $? 2; done
+BOUNCER_DATA="$tmp/ln" BOUNCER_REPO=r BOUNCER_LANE=On ./bouncer-queue list >/dev/null 2>&1; ok "queue: a bad lane exits 2" $? 2
+lq() { BOUNCER_DATA="$tmp/ln" BOUNCER_REPO=r BOUNCER_LANE="$1" "${@:2}"; }
+lq oncall ./bouncer-queue add "ON-1 | r | Code | triage" >/dev/null; lq bbk ./bouncer-queue add "BBK-1 | r | Code | bug" >/dev/null
+lq oncall ./bouncer-questions add "ON-1 | local_a | Page the owner?" >/dev/null
+lq bbk ./bouncer-questions add "BBK-1 | local_b | Merge it?" >/dev/null; lq bbk ./bouncer-questions add "BBK-2 | local_c | Which base?" >/dev/null
+ok "lanes: two lanes of one repo keep separate queues" "$(lq oncall ./bouncer-queue list; lq bbk ./bouncer-queue list)" "ON-1 | r | Code | triage
+BBK-1 | r | Code | bug"
+ok "lanes: two lanes of one repo keep separate question counts" "$(lq oncall ./bouncer-questions count) $(lq bbk ./bouncer-questions count)" "1 2"
+ok "lanes: the repo with no lane sees neither" "$(lq "" ./bouncer-queue list)$(lq "" ./bouncer-questions count)" "0"
 
 export BOUNCER_REPO=r
 export BOUNCER_DATA="$tmp/data"
@@ -389,6 +409,18 @@ mkdir -p "$pf/sub"; ok "preflight: a subfolder needs a fix" "$(pre "$pf/sub" | /
 echo '{}' > "$tmp/pfcfg/settings.json"; ok "preflight: clear_session not allowed needs a fix" "$(pre "$pf" | /usr/bin/grep -c '^fix clear-allowed')" 1
 for v in 1.0.0 1.10.0; do c="$tmp/cache/plugins/cache/m/bouncer/$v/skills/bouncer/scripts"; mkdir -p "$c"; cp bouncer-preflight "$c/"; done
 ok "preflight: an old cached version needs a fix" "$(pre "$pf" "$tmp/cache/plugins/cache/m/bouncer/1.0.0/skills/bouncer/scripts/bouncer-preflight" | /usr/bin/grep -c 'runs 1.0.0 but 1.10.0')" 1
+# one-bouncer: the owner file of the key (repo, or repo:lane) names another session: refuse; the same session or another lane: fine
+pk() { (cd "$pf" && CLAUDE_CONFIG_DIR="$tmp/pfcfg" BOUNCER_DATA="$tmp/pfd" CLAUDE_CODE_SESSION_ID=me "$@" "$S/bouncer-preflight"); }
+mkdir -p "$tmp/pfd/pf/oncall"; echo other > "$tmp/pfd/pf/oncall/bouncer"
+ok "preflight: a second Bouncer of the same lane key is refused" "$(pk env BOUNCER_LANE=oncall | /usr/bin/grep '^fix one-bouncer' | sed 's/;.*//')" "fix one-bouncer: session other is the Bouncer of pf:oncall"
+pk env BOUNCER_LANE=oncall >/dev/null; ok "preflight: a held key exits 1" $? 1
+ok "preflight: a second lane of the same repo is allowed" "$(pk env BOUNCER_LANE=bbk | /usr/bin/grep -c '^fix one-bouncer')" 0
+ok "preflight: the repo with no lane is another key" "$(pk env | /usr/bin/grep -c '^fix one-bouncer')" 0
+echo other > "$tmp/pfd/pf/bouncer"
+ok "preflight: a second Bouncer of the same repo is refused" "$(pk env | /usr/bin/grep -c '^fix one-bouncer: session other is the Bouncer of pf;')" 1
+echo me > "$tmp/pfd/pf/oncall/bouncer"
+ok "preflight: the session that holds the key passes" "$(pk env BOUNCER_LANE=oncall | /usr/bin/grep -c '^fix one-bouncer')" 0
+ok "preflight: a bad lane needs a fix" "$(pk env BOUNCER_LANE=On | /usr/bin/grep -c '^fix one-bouncer: bad lane')" 1
 ok "preflight: the newest cached version is ok" "$(pre "$pf" "$tmp/cache/plugins/cache/m/bouncer/1.10.0/skills/bouncer/scripts/bouncer-preflight" | /usr/bin/grep -c '^ok plugin-version')" 1
 
 # bouncer-session: transcripts and desktop sessions are fixtures
