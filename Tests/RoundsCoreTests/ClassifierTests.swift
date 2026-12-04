@@ -134,7 +134,9 @@ func rule5Running(l: HookLine, label: String) {
     expect(classify(session(["title": "!2 🚪 Bouncer", "postTurnSummary": review]), stop), .needsInput, "Question")
     expect(classify(session(["title": "Bouncer", "postTurnSummary": review]), stop), .ready, "review")
     expect(classify(session(["title": "!2 🚪 Bouncer rounds", "postTurnSummary": review]), stop), .needsInput, "Question")
-    expect(classify(session(["title": "!2 🚪 Bouncer two words", "postTurnSummary": review]), stop), .ready, "review")
+    expect(classify(session(["title": "!2 🚪 Bouncer rounds oncall", "postTurnSummary": review]), stop), .needsInput, "Question")
+    expect(classify(session(["title": "!2 🚪 Bouncer two Words", "postTurnSummary": review]), stop), .ready, "review")
+    expect(classify(session(["title": "!2 🚪 Bouncer three words here", "postTurnSummary": review]), stop), .ready, "review")
 }
 
 @Test func staleSummaryIgnored() {

@@ -132,9 +132,9 @@ extension DesktopSession {
     }
 
     /// The questions that wait on the user, from the Bouncer's title `!<n> 🚪 Bouncer <repo>` (no repo before
-    /// plugin 0.10.4); 0 for any other title.
+    /// plugin 0.10.4), or `!<n> 🚪 Bouncer <repo> <lane>` for a lane Bouncer (plugin 0.13.0); 0 for any other title.
     public var bouncerQuestions: Int {
-        title.wholeMatch(of: #/!([0-9]{1,3}) 🚪 Bouncer(?: \S+)?/#).flatMap { Int($0.1) } ?? 0
+        title.wholeMatch(of: #/!([0-9]{1,3}) 🚪 Bouncer(?: \S+(?: [a-z0-9-]+)?)?/#).flatMap { Int($0.1) } ?? 0
     }
 }
 

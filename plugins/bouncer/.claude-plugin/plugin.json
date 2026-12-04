@@ -1,6 +1,6 @@
 {
   "name": "bouncer",
-  "version": "0.12.1",
+  "version": "0.13.0",
   "description": "Bouncer mode for the Claude desktop app: one Bouncer session routes tickets to Bartender sessions, one ticket each, in their own worktrees.",
   "author": {
     "name": "Henry Wang",
@@ -58,6 +58,12 @@
       "title": "Ticket effort",
       "description": "The effort of a Code or Spike Ticket Bartender: low, medium, high, xhigh or max.",
       "default": "medium"
+    },
+    "lanes": {
+      "type": "string",
+      "title": "Lanes",
+      "description": "Which tickets each lane Bouncer takes, as lane=rule pairs with ; between them, for example oncall=triage tickets; bbk=Linear project Bug Be Killed. A ticket is in one lane only. Blank: no lanes.",
+      "default": ""
     }
   }
 }

@@ -9,8 +9,8 @@ export type Bartender = { cta: boolean; status: string; type: string; emoji: str
 const TYPES: Record<string, string> = { '🍸': 'Ticket', '🔧': 'Skill', '🧹': 'Cleanup' }
 const BARTENDER = /^(!)?(🍸|🔧|🧹) \[([^\]\s]+)\](?: \[([^\]]+)\])? (.+)$/u
 const OLD_BARTENDER = /^(!)?\[([^\]]+)\] (🍸|🔧|🧹) (?:(\S+) )?(\S+)$/u
-// `!2 🚪 Bouncer rounds`; a title from before 0.10.4 has no repo.
-const BOUNCER = /^(?:!(\d+) )?🚪 Bouncer(?: \S+)?$/
+// `!2 🚪 Bouncer rounds`, or `!2 🚪 Bouncer rounds oncall` for a lane Bouncer; a title from before 0.10.4 has no repo.
+export const BOUNCER = /^(?:!(\d+) )?🚪 Bouncer(?: \S+(?: ([a-z0-9-]+))?)?$/
 
 export const parseBartender = (title: string): Bartender | undefined => {
   const n = BARTENDER.exec(title)
@@ -33,7 +33,7 @@ const titleOf = (b: Bartender, status: string, cta: boolean) => b.isOld
 /** The pool after the Bouncer renamed a session; unchanged for any other title. */
 export const renamed = (pool: Pool, sessionId: string, title: string): Pool => {
   const own = BOUNCER.exec(title)
-  if (sessionId === 'self' && own) return { ...pool, isOn: true, waiting: Number(own[1] ?? 0) }
+  if (sessionId === 'self' && own) return { ...pool, isOn: true, waiting: Number(own[1] ?? 0), lane: own[2] ?? '' }
   const b = parseBartender(title)
   if (!b) return pool
   // A last report belongs to the old task: drop it when the session goes idle or takes another ticket.
@@ -94,7 +94,7 @@ export const reportLine = (r: Report) =>
   ((r.status === 'NEEDS_INPUT' || r.status === 'BLOCKED') && r.question ? r.question : r.result) ?? ''
 
 /** A linked session as the band uses it (from `list_sessions`). */
-export type SessionRow = { id: string; title: string; isRunning: boolean; cwd?: string; branch?: string; at?: string; pr?: { number: number; state?: string } }
+export type SessionRow = { id: string; title: string; isRunning: boolean; cwd?: string; branch?: string; at?: string; pr?: { number: number; state?: string }; startedBy?: string }
 
 /**
  * The Bouncer's linked sessions from `list_sessions {linked: true}` (a JSON array, maybe in MCP text blocks or a JSON
@@ -115,7 +115,17 @@ export const sessionRows = (raw: string): SessionRow[] | undefined => {
     ...(typeof r.branch === 'string' && r.branch ? { branch: r.branch } : {}),
     ...(typeof r.lastActivityAt === 'string' ? { at: r.lastActivityAt } : {}),
     ...(typeof r.prNumber === 'number' ? { pr: { number: r.prNumber, ...(typeof r.prState === 'string' ? { state: r.prState.toLowerCase() } : {}) } } : {}),
+    ...(typeof r.startedBy === 'string' ? { startedBy: r.startedBy } : {}),
   }] : [])
+}
+
+/**
+ * This Bouncer's own rows: `list_sessions {linked: true}` omits this session, so a row whose `startedBy` names another
+ * listed session belongs to someone else in the family (another lane Bouncer's Bartender, a Bartender's own session).
+ */
+export const ownRows = (rows: readonly SessionRow[]) => {
+  const ids = new Set(rows.map(r => r.id))
+  return rows.filter(r => r.startedBy === undefined || !ids.has(r.startedBy))
 }
 
 /**
@@ -259,7 +269,7 @@ export const questionsBySession = (text: string): Record<string, string> => {
 /** A Bartender's report fields that the band uses (bouncer-report's JSON). */
 export type Report = { status: string; ticket: string; linear: string | null; result?: string | null; question?: string | null }
 
-export const bouncerTitle = (n: number, repo: string) => `${n ? `!${n} ` : ''}🚪 Bouncer${repo ? ` ${repo}` : ''}`
+export const bouncerTitle = (n: number, repo: string, lane = '') => `${n ? `!${n} ` : ''}🚪 Bouncer${repo ? ` ${repo}${lane ? ` ${lane}` : ''}` : ''}`
 
 // The status_codes option default in .claude-plugin/plugin.json; keep the two the same.
 export const STATUS_CODES = 'Backlog=Bklog; Todo=Todo; In Progress=Dev; In Review=CR; In QA=QA; Done=Done; Canceled=Cxl; Duplicate=Dup; Open=Open; Closed=Done'
@@ -277,7 +287,7 @@ export const statusCode = (linear: string, codes = STATUS_CODES): string | undef
 /**
  * The renames that make the titles match the open questions and the latest report: a Bartender has the `!` CTA
  * exactly when `questions.md` has a line for its session, its status code is the report's LINEAR, and the
- * Bouncer's count is the number of question lines (its own questions use the session id `self`).
+ * Bouncer's count is the number of question lines (its own questions use the session id `self`); a lane Bouncer keeps its lane.
  * Only the Bouncer renames: in any other session (a Bartender that runs bouncer-questions) there is nothing to sync.
  */
 export const synced = (pool: Pool, questionsText: string, report?: Report, repo = '', codes = STATUS_CODES): Array<[string, string]> => {
@@ -293,6 +303,6 @@ export const synced = (pool: Pool, questionsText: string, report?: Report, repo 
     if (next !== title) out.push([id, next])
   }
   const n = queueLines(questionsText).length
-  if (n !== pool.waiting) out.push(['self', bouncerTitle(n, repo)])
+  if (n !== pool.waiting) out.push(['self', bouncerTitle(n, repo, pool.lane)])
   return out
 }

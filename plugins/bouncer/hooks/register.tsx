@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import { EMPTY, ago, archived, askLine, columns, dots, ledgerItem, optionsLine, parseBartender, ledgerNext, openPrUrls, prInfo, ownPr, prMark, prUrl, prUrls, ticketLedger, queueLines, queueSummary, questionItem, questionsBySession, renamed, reportLine, sessionRows, synced } from './pool'
+import { BOUNCER, EMPTY, ago, archived, askLine, columns, dots, ledgerItem, optionsLine, parseBartender, ledgerNext, openPrUrls, prInfo, ownPr, prMark, prUrl, prUrls, ticketLedger, queueLines, queueSummary, questionItem, questionsBySession, ownRows, renamed, reportLine, sessionRows, synced } from './pool'
 import type { Column, Report } from './pool'
 
 const pool = atom({ plugin: 'bouncer', key: 'pool' } as const, EMPTY)
@@ -18,12 +18,20 @@ const ACTIONS = [['status', 'Status'], ['stop', 'Stop'], ['reset', 'Reset']] as 
 const LINEAR_KEY = /^[A-Z][A-Z0-9]*-\d+$/
 
 // The queue, the open questions and the ledger in the plugin's data folder, the one bouncer-data prints (CLAUDE_PLUGIN_DATA).
-// One Bouncer a repo: its repo is the folder name of its folder (the main checkout), and its queue, questions and
-// owner file live in <data>/<repo>/ (bouncer-data --repo). Another repo's Bouncer has its own.
+// One Bouncer a key: its repo is the folder name of its folder (the main checkout), and its queue, questions and
+// owner file live in <data>/<repo>/ (bouncer-data --repo), or <data>/<repo>/<lane>/ for a lane Bouncer (key <repo>:<lane>).
+// Another repo's or another lane's Bouncer has its own.
 const repoOf = async ($: EngineInterface) => (await $.session.cwd()).split('/').pop() ?? ''
-const repoDir = async ($: EngineInterface) => {
+const laneOf = async ($: EngineInterface) => (await read($, pool)).lane ?? ''
+const repoDir = async ($: EngineInterface, lane?: string) => {
   const data = (await $.process.hookEnv()).CLAUDE_PLUGIN_DATA
-  return data ? `${data}/${await repoOf($)}` : undefined
+  const l = lane ?? await laneOf($)
+  return data ? `${data}/${await repoOf($)}${l ? `/${l}` : ''}` : undefined
+}
+// The scripts find the same folder with BOUNCER_REPO and BOUNCER_LANE.
+const keyEnv = async ($: EngineInterface) => {
+  const lane = await laneOf($)
+  return { BOUNCER_REPO: await repoOf($), ...(lane ? { BOUNCER_LANE: lane } : {}) }
 }
 const dataFile = async ($: EngineInterface, name: string) => {
   const dir = await repoDir($)
@@ -44,10 +52,10 @@ const ledgerList = async ($: EngineInterface, records: string) => {
   const ran = await ledgerRun($, records, 'list')
   return ran ? queueLines(ran.stdout) : undefined
 }
-// One Bouncer a repo: `bouncer` in <data>/<repo>/ holds the engine session id of that repo's Bouncer.
+// One Bouncer a key: `bouncer` in the key's folder holds the engine session id of that key's Bouncer.
 // A session claims it when it is free; another one takes it over only on the user's Take Over.
-const writeOwner = async ($: EngineInterface, id: string) => {
-  const dir = await repoDir($)
+const writeOwner = async ($: EngineInterface, id: string, lane?: string) => {
+  const dir = await repoDir($, lane)
   if (dir) await $.fs.write(`${dir}/bouncer`, id).catch(() => undefined)
 }
 const isOtherBouncer = async ($: EngineInterface) => {
@@ -56,12 +64,21 @@ const isOtherBouncer = async ($: EngineInterface) => {
   if (!owner) await writeOwner($, me)
   return owner !== '' && owner !== me
 }
+// A new lane moves this Bouncer to another key: free the old key when this session holds it.
+const setLane = async ($: EngineInterface, lane: string) => {
+  const old = await laneOf($)
+  if (old === lane) return
+  if ((await dataFile($, 'bouncer')).trim() === await $.session.id()) await writeOwner($, '', old)
+  await update($, pool, p => ({ ...p, lane }))
+}
 // The Bouncer's linked sessions: the Bartenders' current titles, whether each runs a turn, their folder, last activity and PR.
 // They also fill the pool after a reload, before the Bouncer renames anything.
 const refreshSessions = async ($: EngineInterface) => {
   const ran = await $.tool.call({ tool: 'mcp__ccd_session_mgmt__list_sessions', linked: true, limit: 100 } as any).catch(() => undefined)
   if (!ran || ran.deny !== undefined || ran.isError === true) return
-  const rows = sessionRows(ran.text ?? JSON.stringify(ran.result ?? ''))?.filter(r => parseBartender(r.title))
+  // Only the Bartenders this Bouncer started: another lane Bouncer's are never listed, titled or counted here.
+  const all = sessionRows(ran.text ?? JSON.stringify(ran.result ?? ''))
+  const rows = all && ownRows(all).filter(r => parseBartender(r.title))
   if (!rows) return
   const sessions = Object.fromEntries(rows.map(r => [r.id, { cwd: r.cwd, branch: r.branch, at: r.at, pr: r.pr }] as const))
   await update($, pool, p => ({
@@ -145,7 +162,7 @@ const autoAsk = async ($: EngineInterface, ticket: string, id: string, question:
   const old = queueLines(await dataFile($, 'questions.md')).find(l => questionItem(l).ticket === ticket)?.replace(/ \| at: \S+\s*$/, '')
   // The same line again (a held turn-end note repeats the report the Bartender sent): written, or answered since.
   if (asked.get(ticket) === line || (old !== undefined && asked.get(ticket) !== old)) return
-  const ran = await $.process.run([`${env.CLAUDE_PLUGIN_ROOT}/skills/bouncer/scripts/bouncer-questions`, 'add', line], { env: { ...env, BOUNCER_REPO: await repoOf($) } })
+  const ran = await $.process.run([`${env.CLAUDE_PLUGIN_ROOT}/skills/bouncer/scripts/bouncer-questions`, 'add', line], { env: { ...env, ...await keyEnv($) } })
   if (ran.exitCode !== 0) return
   asked.set(ticket, line)
   const text = await dataFile($, 'questions.md')
@@ -177,7 +194,7 @@ const noteContext = async ($: EngineInterface, text: string, records: string) =>
   const env = await $.process.hookEnv()
   if (!env.CLAUDE_PLUGIN_ROOT) return undefined
   const ran = await $.process.run(['/bin/bash', '-lc', 'exec "$0"', `${env.CLAUDE_PLUGIN_ROOT}/skills/bouncer/scripts/bouncer-note`], {
-    stdin: text, env: { ...env, BOUNCER_REPO: await repoOf($), ...(records ? { BOUNCER_RECORDS: records } : {}) },
+    stdin: text, env: { ...env, ...await keyEnv($), ...(records ? { BOUNCER_RECORDS: records } : {}) },
   }).catch(() => undefined)
   if (!ran || ran.exitCode !== 0 || !ran.stdout.trim()) return undefined
   let from = ''
@@ -267,13 +284,15 @@ const draw = async ($: EngineInterface, e: any, next: any, inPane: boolean, reco
     await update($, pool, q => ({ ...q, pending: true }))
     await $.prompt.submit({ text }).catch(() => update($, pool, q => ({ ...q, pending: false })))
   }
+  const lane = await laneOf($)
   const ownRepo = await repoOf($)
+  const ownKey = lane ? `${ownRepo}:${lane}` : ownRepo
   if (p.isOther) {
     const take = async () => { await writeOwner($, await $.session.id()); await refreshData($, records) }
     const row = (
       <Box flexDirection="row" alignItems="center" gap={2} flexWrap="wrap" width={width}>
         <Text bold>Bouncer</Text>
-        <Text>{`another session is the Bouncer of ${ownRepo}`}</Text>
+        <Text>{`another session is the Bouncer of ${ownKey}`}</Text>
         <Button key="takeover" plain onPress={take}>Take Over</Button>
       </Box>
     )
@@ -587,7 +606,7 @@ const draw = async ($: EngineInterface, e: any, next: any, inPane: boolean, reco
         {/* Each card shows its own dot, so the pane header has no dot strip. */}
         {all.length === 0 && strip}
         <Text bold weight="semibold" color={t?.ink}>Bouncer</Text>
-        <Text color={t?.muted}>{ownRepo}</Text>
+        <Text color={t?.muted}>{lane ? `${ownRepo} ${lane}` : ownRepo}</Text>
         <Box flexGrow={1} />
         {p.queue > 0 && <Button key="queue" plain onPress={() => toggle('queueOpen')}><Text color={t?.muted}>{`Queue ${p.queue}`}</Text></Button>}
       </Box>
@@ -699,11 +718,18 @@ export const register: Register = (on, options) => {
 
     const tool = String(e.tool)
     if (tool === 'Skill' && /(^|:)bouncer$/.test(String((e as { skill?: unknown }).skill ?? ''))) {
+      // `/bouncer:bouncer oncall`: the argument is the lane, set before the first read claims a key. A bad one claims no
+      // key at all; the scripts refuse it (bouncer-preflight prints the fix).
+      const arg = String((e as { args?: unknown }).args ?? '').trim()
+      if (arg && !/^[a-z0-9-]+$/.test(arg)) return ran
+      if (arg) await setLane($, arg)
       await update($, pool, p => ({ ...p, isOn: true }))
       await refreshData($, records)
       await refreshDue($, records).catch(() => undefined)
     } else if (tool.endsWith('__set_session_title')) {
       const { session_id, title } = e as { session_id?: unknown; title?: unknown }
+      const own = String(session_id) === 'self' ? BOUNCER.exec(String(title)) : null
+      if (own) await setLane($, own[2] ?? '')
       const before = (await read($, pool)).waiting
       await update($, pool, p => renamed(p, String(session_id), String(title)))
       const after = (await read($, pool)).waiting

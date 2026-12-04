@@ -5,7 +5,9 @@ Rules: a Bartender title contains its type emoji (Ticket 🍸, the default; Skil
 Idle: the title is "<emoji> [Idle] <repo>" (before plugin 0.10.5 "[Idle] <emoji> <repo>") and isRunning is not true.
 A current title stores the whole repo name. An old title stores its last word.
 Below caps.active non-idle Bartenders (default 3), assign a free Bartender of the same type and repo if one exists.
-Otherwise, start a new Bartender for the ticket. At the cap, queue new work. Archived rows are ignored."""
+Otherwise, start a new Bartender for the ticket. At the cap, queue new work. Archived rows are ignored.
+Only this Bouncer's own Bartenders count: a row whose startedBy names another listed session (a Bartender of another
+Bouncer in the linked family, such as another lane's) is ignored, so the cap is per Bouncer."""
 import json, re, sys
 
 def bad(msg):
@@ -37,10 +39,11 @@ def title_identity(title):
             return icon, words[-1] if status == "Idle" and len(words) in (1, 2) else None
     return None, None
 
+listed = {r.get("sessionId") for r in rows}
 busy = 0
 free = None
 for session in rows:
-    if session.get("isArchived"):
+    if session.get("isArchived") or session.get("startedBy") in listed - {None}:
         continue
     title = session.get("title") or ""
     icon, name = title_identity(title.lstrip("!"))

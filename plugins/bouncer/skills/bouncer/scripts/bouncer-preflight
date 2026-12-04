@@ -5,6 +5,8 @@ Prints "ok <check>" or "fix <check>: <what to do>" for each check:
   hook-paths     each hook command in the user, project and local settings that names a script path points at a file
   plugin-version this plugin copy is the newest version in the plugin cache (skipped for a --plugin-dir checkout)
   clear-allowed  mcp__ccd_session_mgmt__clear_session is in a permissions.allow list
+  one-bouncer    printed only as a fix: another session ($CLAUDE_CODE_SESSION_ID differs) holds this Bouncer's key, <repo> or
+                 <repo>:<lane> with $BOUNCER_LANE (the owner file `bouncer` in bouncer-data --repo), or the lane is bad
 Exit 0 when all pass, 1 when any needs a fix."""
 import json, os, re, shlex, subprocess, sys
 
@@ -57,6 +59,20 @@ else:
     try: newest = max(os.listdir(os.path.dirname(vdir)), key=key)
     except ValueError: newest = m.group(1)
     report("plugin-version", newest != m.group(1) and f"this session runs {m.group(1)} but {newest} is installed; start a new Bouncer session")
+
+try: data = subprocess.run([os.path.join(here, "bouncer-data"), "--repo"], capture_output=True, text=True, cwd=cwd)
+except OSError: data = subprocess.CompletedProcess([], 1, "", "")   # a copy without its sibling scripts
+lane = os.environ.get("BOUNCER_LANE", "")
+if data.returncode == 0:
+    folder = data.stdout.strip()
+    try: owner = open(os.path.join(folder, "bouncer")).read().strip()
+    except OSError: owner = ""
+    me = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+    name = f"{os.path.basename(os.path.dirname(folder))}:{lane}" if lane else os.path.basename(folder)
+    if owner and owner != me:
+        report("one-bouncer", f"session {owner} is the Bouncer of {name}; use that session, or press Take Over in this band if it is gone")
+elif "bad lane" in data.stderr:
+    report("one-bouncer", data.stderr.strip())
 
 allowed = any("mcp__ccd_session_mgmt__clear_session" in ((load(p).get("permissions") or {}).get("allow") or []) for p in settings)
 report("clear-allowed", not allowed and 'add "mcp__ccd_session_mgmt__clear_session" to permissions.allow (the user decides; never edit it for the user)')
