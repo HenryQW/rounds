@@ -1,8 +1,5 @@
 #!/usr/bin/env python3
 """What a session's transcript says, read from disk so the Bouncer spends no model call on it.
-bouncer-session context [--cap N] [<session id>]   print "context: <n> tok": the size of that session's context, from the
-    usage of its last answer; above the cap (default 150000) it adds " (over <cap>)". <session id> is a Claude Code
-    session id; default: the Bouncer of this repo (<data>/<repo>/bouncer, which the plugin writes).
 bouncer-session last <local session id>   print the last answer of a Claude desktop session (the id that list_sessions
     and a turn-end note give, local_...): its text, without tool calls.
 bouncer-session title <local session id>  print that session's title.
@@ -13,9 +10,8 @@ Transcripts are <config>/projects/*/<session id>.jsonl (CLAUDE_CONFIG_DIR, else 
 each session's Claude Code id in claude-code-sessions/*/*/<local id>.json ($BOUNCER_DESKTOP_SESSIONS names that folder,
 else ~/Library/Application Support/Claude/claude-code-sessions).
 Exit 1: the session, its transcript or the value is not found. Exit 2: bad usage."""
-import glob, json, os, re, subprocess, sys
+import glob, json, os, re, sys
 
-HERE = os.path.dirname(os.path.realpath(__file__))
 CONFIG = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
 DESKTOP = os.environ.get("BOUNCER_DESKTOP_SESSIONS") or os.path.expanduser("~/Library/Application Support/Claude/claude-code-sessions")
 TAIL = 4 << 20   # an answer and its usage are in the last rows; a transcript can be many MB
@@ -37,24 +33,7 @@ def rows(session_id):
 
 a = sys.argv[1:]
 cmd = a[0] if a else ""
-if cmd == "context":
-    cap, ids = 150000, []
-    rest = a[1:]
-    while rest:
-        if rest[0] == "--cap" and len(rest) > 1 and rest[1].isdigit(): cap = int(rest[1]); rest = rest[2:]
-        elif not rest[0].startswith("-") and not ids: ids.append(rest[0]); rest = rest[1:]
-        else: die("usage: bouncer-session context [--cap N] [<session id>]")
-    if not ids:
-        data = subprocess.run([os.path.join(HERE, "bouncer-data"), "--repo"], capture_output=True, text=True).stdout.strip()
-        try: ids.append(open(os.path.join(data, "bouncer")).read().strip())
-        except OSError: pass
-    for row in rows(ids[0] if ids else ""):
-        u = (row.get("message") or {}).get("usage") or {}
-        n = sum(int(u.get(k) or 0) for k in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "output_tokens"))
-        if n:
-            print(f"context: {n} tok" + (f" (over {cap})" if n > cap else "")); sys.exit(0)
-    print("context: unknown"); sys.exit(1)
-elif (cmd in ("last", "title", "quote") and len(a) == 2) or (cmd == "assigned" and len(a) == 3):
+if (cmd in ("last", "title", "quote") and len(a) == 2) or (cmd == "assigned" and len(a) == 3):
     if not re.fullmatch(r"local_[\w-]+", a[1]): die(f"usage: bouncer-session {cmd} <local session id>")
     for path in glob.glob(os.path.join(DESKTOP, "*", "*", a[1] + ".json")):
         try: d = json.load(open(path))
@@ -82,4 +61,4 @@ elif (cmd in ("last", "title", "quote") and len(a) == 2) or (cmd == "assigned" a
                     print(text.strip()); sys.exit(0)
     sys.exit(1)
 else:
-    die("usage: bouncer-session context [--cap N] [<session id>] | last|title|quote <local session id> | assigned <local session id> <Claude Code session id>")
+    die("usage: bouncer-session last|title|quote <local session id> | assigned <local session id> <Claude Code session id>")

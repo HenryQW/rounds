@@ -7,7 +7,6 @@ One call for Bouncer start and after each clear. Run it in the session folder.
   stale:     the records to refresh (bouncer-ledger stale, with the --turn values: one for each Bartender)
   questions, queue: the count and the head line; grants: every line
   records:   the folder of the ticket records
-  context:   the size of the Bouncer's context (bouncer-session context)
 A part with nothing in it prints "<part>: none"; one that cannot be read, "<part>: unknown (<error>)".
 Exit 0; 1 when preflight has a fix line; 2 on bad usage or a bad --turn time."""
 import os, re, subprocess, sys
@@ -42,5 +41,4 @@ for name, script, head in (("questions", "bouncer-questions", "next"), ("queue",
     part(name, [f"unknown ({err})"] if code else [f"{len(lines)} | head: {first[0]}"] if lines and first else [])
 part("grants", run("bouncer-grants", "list")[1].splitlines())
 part("records", [run("bouncer-ledger", "dir")[1]])
-print(run("bouncer-session", "context")[1])
 sys.exit(1 if fixes else 0)
