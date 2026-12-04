@@ -13,7 +13,7 @@ private final class EmptyDefaults: UserDefaults {
 
 /// Demo mode, for the README picture (`scripts/screenshots.sh`) and the frame checks (`scripts/check-frames.sh`). `--demo` shows fixed placeholder
 /// sessions and reads no source, hook file or setting; every source is on. `--demo-scene <name>` opens one window after
-/// launch, with no key or pointer events (window-why: with the Why This State… popover); `--demo-appearance light|dark`
+/// launch, with no key or pointer events (window-why: with the Why This State… popover; window-bouncer: with a Bouncer pool); `--demo-appearance light|dark`
 /// sets the appearance.
 enum Demo {
     static let isOn = CommandLine.arguments.contains("--demo")
@@ -119,6 +119,13 @@ enum Demo {
             claude("demo-cache", "Tune the cache settings", "harbor", SessionStatus(.offline, "remote", since: ago(95))),
             claude("demo-plan", "Plan the next release", "notes", SessionStatus(.finished, since: ago(130)), prs: [(110, "MERGED")], starred: true),
         ]
+        // window-bouncer: a Bouncer with a working Bartender (three Barbacks) and a finished one.
+        var bartender = claude("demo-bar-1", "🍸 [T-1] [Dev] Speed up search", "atlas-t1", SessionStatus(.working, "Agent", since: ago(1)), parent: "demo-bouncer")
+        bartender.barbacks = 3
+        let bouncerRows = scene != "window-bouncer" ? [] : [
+            claude("demo-bouncer", "🚪 Bouncer atlas", "atlas", SessionStatus(.working, "Agent", since: ago(1))), bartender,
+            claude("demo-bar-2", "🍸 [T-2] [Review] Fix the index", "atlas-t2", SessionStatus(.finished, since: ago(6)), parent: "demo-bouncer"),
+        ]
         let codexRows = [
             SessionRow(thread: CodexThread(id: "demo-tests", title: "Speed up the test suite", cwd: root + "harbor", branch: "main",
                                            updatedAt: ago(1), rolloutPath: ""), status: SessionStatus(.working, "Thinking", since: ago(1))),
@@ -136,7 +143,7 @@ enum Demo {
         let herdrRows = try! parseHerdrAgents(response).enumerated().map { i, agent in
             SessionRow(agent: agent, status: herdrStatus(agent.agentStatus, since: ago(i == 0 ? 2 : 15)))
         }
-        return (claudeRows, codexRows, herdrRows)
+        return (bouncerRows + claudeRows, codexRows, herdrRows)
     }
 
     private static let loginBranch = "fix/bbq-123-login-redirect"

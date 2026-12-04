@@ -74,6 +74,20 @@ public func transcriptURL(cwd: String, cliSessionId: String, projectsRoot: URL, 
     return nil
 }
 
+/// The subagents (Barbacks) of a Claude session that wrote to their transcripts, `<id>/subagents/agent-*.jsonl` next
+/// to the session transcript, in the last `window` seconds.
+/// shortcut: a Barback inside one tool call longer than `window` drops out, and a done one stays for up to `window`;
+/// the last line cannot tell (a done Barback also ends on a tool result). Use SubagentStart/SubagentStop hooks if that matters.
+public func liveSubagents(transcript: URL, now: Date = Date(), window: TimeInterval = 120) -> Int {
+    let dir = transcript.deletingPathExtension().appending(path: "subagents")
+    let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+    return files.count { f in
+        f.lastPathComponent.hasPrefix("agent-") && f.pathExtension == "jsonl"
+            && (try? f.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)
+                .map { now.timeIntervalSince($0) <= window } == true
+    }
+}
+
 /// A tail read again when the first one gives no result: one long line or a far turn edge, not the whole file.
 public let largeTailBytes = 1_048_576
 

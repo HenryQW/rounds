@@ -37,6 +37,8 @@ public struct SessionRow: Sendable, Equatable, Identifiable {
     public var tickets: [Ticket] = []
     /// The subagents at work that made a result Background (`group`); 0 when the state is the classifier's.
     public internal(set) var subAgentsAtWork = 0
+    /// The Barbacks of a working Bartender (`liveSubagents`); the app sets them, 0 for other rows.
+    public var barbacks = 0
 
     public init(session: DesktopSession, status: SessionStatus) {
         (source, self.status, id, title, cwd) = (.claude(session), status, session.id, session.title, session.cwd)
