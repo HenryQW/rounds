@@ -191,7 +191,13 @@ final class AppModel {
             let wrapUpQuestion = s.hasWrapUp && s.wrapUpNeedsUser == nil
             let tail = !s.isArchived && (needsTail(session: s, hook: hook) || wrapUpQuestion) ? cachedTail(s) : nil
             let input = ClassifierInput(session: s, hook: hook, tail: tail, claudeRunning: claude != nil, claudeLaunchedAt: claude?.launchDate, now: now)
-            return (SessionRow(session: s, status: classify(input)), .claude(input))
+            var row = SessionRow(session: s, status: classify(input))
+            // A Barback works only while its Bartender works (spec 5.2).
+            if row.bouncerId != nil, row.status.state.group == .running, let id = s.cliSessionId,
+               let url = transcriptURL(cwd: s.cwd, cliSessionId: id, projectsRoot: projectsRoot) {
+                row.barbacks = liveSubagents(transcript: url, now: now)
+            }
+            return (row, .claude(input))
         }
     }
 

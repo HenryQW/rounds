@@ -652,15 +652,22 @@ extension Ticket {
 
 extension SessionRow {
     /// "Question · repo" for a Claude session or Codex thread; "Blocked · pi · repo" for a herdr agent. A folded parent
-    /// row adds its child sessions after the state: "Working · Bash · 1 fork · 2 subagents · repo".
+    /// row adds its child sessions after the state: "Working · Bash · 1 fork · 2 subagents · repo". A Bouncer gives its
+    /// working Bartenders of all, and their Barbacks: "Working · 3/4 Bartenders · 5 Barbacks · repo".
     func subtitle(folded: Bool, label: String) -> String {
         var parts = [label]
         if folded {
             let nouns = children.map(\.childNoun)
             parts += ["fork", "session", "subagent", "Bartender"].compactMap { noun in
                 let n = nouns.count { $0 == noun }
-                return n == 0 ? nil : "\(n) \(noun)\(n == 1 ? "" : "s")"
+                guard n > 0 else { return nil }
+                let plural = "\(noun)\(n == 1 ? "" : "s")"
+                guard noun == "Bartender" else { return "\(n) \(plural)" }
+                let working = children.count { $0.bouncerId != nil && $0.status.state.group == .running }
+                return "\(working)/\(n) \(plural)"
             }
+            let barbacks = children.reduce(0) { $0 + $1.barbacks }
+            if barbacks > 0 { parts.append("\(barbacks) Barback\(barbacks == 1 ? "" : "s")") }
         }
         if case .herdr(let agent) = source { parts.append(agent.agent) }
         return (parts + [URL(fileURLWithPath: cwd).lastPathComponent]).joined(separator: " · ")

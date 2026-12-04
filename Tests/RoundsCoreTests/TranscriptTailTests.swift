@@ -124,3 +124,18 @@ private func tail(_ lines: [String]) -> LastMessage { LastMessage.parse(Data((li
     let lines = [sidechain, user("\n  <system-reminder>BBQ-8</system-reminder>"), user("fix BBQ-1")]
     #expect(firstUserPrompt(claudeTranscript: Data(lines.joined(separator: "\n").utf8)) == "fix BBQ-1")
 }
+
+@Test func countsOnlyRecentSubagentTranscripts() throws {
+    let root = try tempDir()
+    let transcript = root.appending(path: "abc.jsonl")
+    #expect(liveSubagents(transcript: transcript) == 0)
+    let dir = root.appending(path: "abc/subagents")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let now = Date()
+    for (name, age) in [("agent-a.jsonl", 10.0), ("agent-b.jsonl", 300), ("agent-a.meta.json", 10)] {
+        let f = dir.appending(path: name)
+        try Data().write(to: f)
+        try FileManager.default.setAttributes([.modificationDate: now.addingTimeInterval(-age)], ofItemAtPath: f.path)
+    }
+    #expect(liveSubagents(transcript: transcript, now: now) == 1)
+}

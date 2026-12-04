@@ -72,7 +72,7 @@ An agent that carries out a repository task in its own worktree on its own branc
 _Avoid_: repository agent, network server
 
 **Barback**:
-A subagent that carries out bounded work for a Bartender and reports to that Bartender. It cannot delegate further or request input directly from the user.
+A subagent that carries out bounded work for a Bartender and reports to that Bartender. It cannot delegate further or request input directly from the user. Rounds counts the Barbacks of working Bartenders on the folded Bouncer row.
 _Avoid_: worker, runner
 
 **Claim**:
