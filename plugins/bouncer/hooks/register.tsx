@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import { BOUNCER, EMPTY, ago, archived, askLine, columns, dots, ledgerItem, optionsLine, parseBartender, ledgerNext, openPrUrls, prInfo, ownPr, prMark, prUrl, prUrls, ticketLedger, queueLines, queueSummary, questionItem, questionsBySession, ownRows, renamed, reportLine, sessionRows, synced } from './pool'
+import { BOUNCER, EMPTY, ago, archived, askLine, columns, dots, ledgerItem, optionsLine, parseBartender, ledgerNext, openPrUrls, prInfo, ownPr, prMark, selfLane, prUrl, prUrls, ticketLedger, queueLines, queueSummary, questionItem, questionsBySession, ownRows, renamed, reportLine, sessionRows, synced } from './pool'
 import type { Column, Report } from './pool'
 
 const pool = atom({ plugin: 'bouncer', key: 'pool' } as const, EMPTY)
@@ -70,6 +70,12 @@ const setLane = async ($: EngineInterface, lane: string) => {
   if (old === lane) return
   if ((await dataFile($, 'bouncer')).trim() === await $.session.id()) await writeOwner($, '', old)
   await update($, pool, p => ({ ...p, lane }))
+}
+// After a restart the pool has no lane, and a skill call with no argument would take the no-lane key (its questions,
+// queue and title). The app keeps this session's title, `!<n> 🚪 Bouncer <repo> <lane>`: the lane comes back from it.
+const titleLane = async ($: EngineInterface) => {
+  const ran = await $.tool.call({ tool: 'mcp__ccd_session_mgmt__get_session', session_id: 'self' } as any).catch(() => undefined)
+  return ran && ran.deny === undefined && ran.isError !== true ? selfLane(ran.text ?? JSON.stringify(ran.result ?? '')) : ''
 }
 // The Bouncer's linked sessions: the Bartenders' current titles, whether each runs a turn, their folder, last activity and PR.
 // They also fill the pool after a reload, before the Bouncer renames anything.
@@ -229,19 +235,6 @@ const dueContext = async ($: EngineInterface) => {
   if (p.dueFor === dueFor) return undefined
   await update($, pool, q => ({ ...q, dueFor }))
   return due ? `${DUE}\n${due}` : undefined
-}
-
-// The Bouncer cannot see the size of its own context: bouncer-session reads it from the transcript. Past the cap, with
-// no Bartender at work, the prompt says so, and the Bouncer clears itself ("Token rules" in SKILL.md).
-const sizeContext = async ($: EngineInterface) => {
-  if (Object.values((await read($, pool)).running ?? {}).some(Boolean)) return undefined
-  const env = await $.process.hookEnv()
-  if (!env.CLAUDE_PLUGIN_ROOT) return undefined
-  const ran = await $.process.run([`${env.CLAUDE_PLUGIN_ROOT}/skills/bouncer/scripts/bouncer-session`, 'context', await $.session.id()], { env })
-    .catch(() => undefined)
-  return ran?.exitCode === 0 && /\(over \d+\)/.test(ran.stdout)
-    ? `Bouncer ${ran.stdout.trim()}, and no Bartender works: clear yourself at the end of this turn (\`clear_session "self"\`, "Token rules").`
-    : undefined
 }
 
 // The decision memory goes with the first prompt of each session that is already the Bouncer (a clear or a restart gives
@@ -723,6 +716,7 @@ export const register: Register = (on, options) => {
       const arg = String((e as { args?: unknown }).args ?? '').trim()
       if (arg && !/^[a-z0-9-]+$/.test(arg)) return ran
       if (arg) await setLane($, arg)
+      else if (!await laneOf($)) await setLane($, await titleLane($))
       await update($, pool, p => ({ ...p, isOn: true }))
       await refreshData($, records)
       await refreshDue($, records).catch(() => undefined)
@@ -755,8 +749,8 @@ export const register: Register = (on, options) => {
   })
   // A Bartender's turn-end note reaches the Bouncer inside its next turn (a side-sessions event), not always as a
   // report that onNote parses: read list_sessions there too, so a finished Bartender's dot leaves 🟡 at once.
-  // The prompt also carries what the Bouncer would else spend a call to read: the decision memory, the note digest,
-  // the due ledger items and the context size.
+  // The prompt also carries what the Bouncer would else spend a call to read: the decision memory, the note digest
+  // and the due ledger items. It never asks the Bouncer to clear itself: auto-compaction handles the size.
   on('prompt.submit', async ($, e, next) => {
     const isNote = IS_NOTE.test(e.text)
     const note = isNote ? await noteContext($, e.text, records).catch(() => undefined) : undefined
@@ -766,8 +760,7 @@ export const register: Register = (on, options) => {
     if ((await read($, pool)).isOn) {
       await refreshSessions($).catch(() => undefined)
       const added = [
-        await memoryContext($).catch(() => undefined), note?.text,
-        await dueContext($).catch(() => undefined), await sizeContext($).catch(() => undefined),
+        await memoryContext($).catch(() => undefined), note?.text, await dueContext($).catch(() => undefined),
       ].filter((c): c is string => c !== undefined)
       if (added.length) return next({ ...e, context: [...(e.context === undefined ? [] : [e.context].flat()), ...added] })
     }

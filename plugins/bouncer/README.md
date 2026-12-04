@@ -76,12 +76,12 @@ Each model call of the Bouncer reads its whole context again, so a call costs mo
 
 | Event | One call | It prints |
 |---|---|---|
-| Bouncer start, and after a clear | `bouncer-start` | The preflight checks, the decisions, the due and stale ledger items, the questions, the queue, the grants and the context size |
+| Bouncer start, and after a clear | `bouncer-start` | The preflight checks, the decisions, the due and stale ledger items, the questions, the queue and the grants |
 | Before an assigned Bartender ends its turn | `bouncer-report --stop` | One correction request if the report has the wrong fields, ticket, status or length |
 | A Bartender's turn-end note | `bouncer-note` | The report (from the Bartender's last answer when the note's 400 characters lost it), the acceptance check, the grant, the record's drafts and open ledger items |
 | An assignment | `bouncer-assign` | The title, the model, the effort and the filled brief |
 
-The plugin hook runs `bouncer-note` on a turn-end note and attaches the result to the prompt, so the Bouncer spends no call on it. In the same way it attaches the due ledger items when they change, and one line when the Bouncer's context is past 150K and no Bartender works (`bouncer-session context`); the Bouncer then clears itself.
+The plugin hook runs `bouncer-note` on a turn-end note and attaches the result to the prompt, so the Bouncer spends no call on it. In the same way it attaches the due ledger items when they change. It never asks the Bouncer to clear itself: auto-compaction handles the Bouncer's context size.
 
 ## Known limits
 

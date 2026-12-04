@@ -96,18 +96,23 @@ export const reportLine = (r: Report) =>
 /** A linked session as the band uses it (from `list_sessions`). */
 export type SessionRow = { id: string; title: string; isRunning: boolean; cwd?: string; branch?: string; at?: string; pr?: { number: number; state?: string }; startedBy?: string }
 
+// A tool result as a JSON value: a string result arrives JSON-encoded once more, and text blocks are joined.
+const toolValue = (raw: string): unknown => {
+  const parse = (t: string): unknown => { try { return JSON.parse(t) } catch { return undefined } }
+  let v = parse(raw)
+  if (typeof v === 'string') v = parse(v)
+  const blocks = (x: unknown) => Array.isArray(x) && x.length > 0 && x.every(b => (b as { type?: unknown })?.type === 'text')
+  if (v && typeof v === 'object' && !Array.isArray(v) && blocks((v as { content?: unknown }).content)) v = (v as { content: unknown }).content
+  if (blocks(v)) v = parse((v as Array<{ text: string }>).map(b => b.text).join(''))
+  return v
+}
+
 /**
  * The Bouncer's linked sessions from `list_sessions {linked: true}` (a JSON array, maybe in MCP text blocks or a JSON
  * string): id, title, whether a turn runs, its folder and branch, its last activity and its PR. Undefined when the text is not such a list.
  */
 export const sessionRows = (raw: string): SessionRow[] | undefined => {
-  const parse = (t: string): unknown => { try { return JSON.parse(t) } catch { return undefined } }
-  let v = parse(raw)
-  // A tool result that is a string arrives JSON-encoded once more.
-  if (typeof v === 'string') v = parse(v)
-  const blocks = (x: unknown) => Array.isArray(x) && x.length > 0 && x.every(b => (b as { type?: unknown })?.type === 'text')
-  if (v && typeof v === 'object' && !Array.isArray(v) && blocks((v as { content?: unknown }).content)) v = (v as { content: unknown }).content
-  if (blocks(v)) v = parse((v as Array<{ text: string }>).map(b => b.text).join(''))
+  const v = toolValue(raw)
   if (!Array.isArray(v)) return undefined
   return v.flatMap(r => typeof r?.sessionId === 'string' && typeof r?.title === 'string' ? [{
     id: r.sessionId as string, title: r.title as string, isRunning: r.isRunning === true,
@@ -117,6 +122,12 @@ export const sessionRows = (raw: string): SessionRow[] | undefined => {
     ...(typeof r.prNumber === 'number' ? { pr: { number: r.prNumber, ...(typeof r.prState === 'string' ? { state: r.prState.toLowerCase() } : {}) } } : {}),
     ...(typeof r.startedBy === 'string' ? { startedBy: r.startedBy } : {}),
   }] : [])
+}
+
+/** The lane in a `get_session` result's Bouncer title; '' for a Bouncer with no lane or any other title. */
+export const selfLane = (raw: string) => {
+  const title = (toolValue(raw) as { title?: unknown } | undefined)?.title
+  return (typeof title === 'string' ? BOUNCER.exec(title)?.[2] : undefined) ?? ''
 }
 
 /**
