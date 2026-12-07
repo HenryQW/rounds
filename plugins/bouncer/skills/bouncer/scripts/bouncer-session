@@ -2,6 +2,8 @@
 """What a session's transcript says, read from disk so the Bouncer spends no model call on it.
 bouncer-session last <local session id>   print the last answer of a Claude desktop session (the id that list_sessions
     and a turn-end note give, local_...): its text, without tool calls.
+A cli_... id is a Bartender of the Claude Code CLI: each command reads its record (bouncer-sessions), which holds the
+    title and the whole last answer; $BOUNCER_SESSION_FILE names the record in the Bartender's own turn.
 bouncer-session title <local session id>  print that session's title.
 bouncer-session assigned <local session id> <Claude Code session id>  print the ticket in the current Bartender title.
 bouncer-session quote <local session id>  print what the app quotes of that session's last turn in a turn-end note
@@ -10,7 +12,7 @@ Transcripts are <config>/projects/*/<session id>.jsonl (CLAUDE_CONFIG_DIR, else 
 each session's Claude Code id in claude-code-sessions/*/*/<local id>.json ($BOUNCER_DESKTOP_SESSIONS names that folder,
 else ~/Library/Application Support/Claude/claude-code-sessions).
 Exit 1: the session, its transcript or the value is not found. Exit 2: bad usage."""
-import glob, json, os, re, sys
+import glob, json, os, re, subprocess, sys
 
 CONFIG = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
 DESKTOP = os.environ.get("BOUNCER_DESKTOP_SESSIONS") or os.path.expanduser("~/Library/Application Support/Claude/claude-code-sessions")
@@ -31,9 +33,28 @@ def rows(session_id):
             except ValueError: continue   # the tail's first line may be cut
             if isinstance(row, dict) and row.get("type") == "assistant" and not row.get("isSidechain"): yield row
 
+ASSIGNED = (r"!?[🍸🔧🧹] \[([^\]\s]+)\] \[[^\]]+\] .+", r"!?\[(?!Idle\])[^\]]+\] [🍸🔧🧹] (\S+) \S+")   # the second: titles before 0.10.5
+
+def cli(cmd, a):
+    """The same answers for a CLI Bartender, from its record."""
+    path = os.environ.get("BOUNCER_SESSION_FILE", "")
+    if os.path.basename(path) != a[1] + ".json":
+        key = subprocess.run([os.path.join(os.path.dirname(os.path.realpath(__file__)), "bouncer-data"), "--repo"], capture_output=True, text=True)
+        path = os.path.join(key.stdout.strip(), "sessions", a[1] + ".json")
+    try: d = json.load(open(path))
+    except (OSError, ValueError): sys.exit(1)
+    answer = (d.get("lastAnswer") or "").strip()
+    if cmd == "assigned":
+        match = next((m for m in (re.fullmatch(p, d.get("title") or "") for p in ASSIGNED) if m), None)
+        value = match[1] if match and a[2] and d.get("claudeSessionId") == a[2] and not d.get("archived") else ""
+    else: value = {"last": answer, "title": (d.get("title") or "").strip(), "quote": re.sub(r"\s*\n\s*", " ⏎ ", answer)[:400]}[cmd]
+    if not value: sys.exit(1)
+    print(value); sys.exit(0)
+
 a = sys.argv[1:]
 cmd = a[0] if a else ""
 if (cmd in ("last", "title", "quote") and len(a) == 2) or (cmd == "assigned" and len(a) == 3):
+    if re.fullmatch(r"cli_[0-9a-f]{8}", a[1]): cli(cmd, a)
     if not re.fullmatch(r"local_[\w-]+", a[1]): die(f"usage: bouncer-session {cmd} <local session id>")
     for path in glob.glob(os.path.join(DESKTOP, "*", "*", a[1] + ".json")):
         try: d = json.load(open(path))
@@ -41,10 +62,7 @@ if (cmd in ("last", "title", "quote") and len(a) == 2) or (cmd == "assigned" and
         if cmd == "assigned":
             # A nested Claude process can inherit the desktop id. Only its current main session owns the ticket.
             if not a[2] or d.get("cliSessionId") != a[2] or d.get("isArchived"): continue
-            title = d.get("title") or ""
-            match = re.fullmatch(r"!?[🍸🔧🧹] \[([^\]\s]+)\] \[[^\]]+\] .+", title)
-            if not match:  # Titles before 0.10.5 put the status first.
-                match = re.fullmatch(r"!?\[(?!Idle\])[^\]]+\] [🍸🔧🧹] (\S+) \S+", title)
+            match = next((m for m in (re.fullmatch(p, d.get("title") or "") for p in ASSIGNED) if m), None)
             if match: print(match[1]); sys.exit(0)
             continue
         if cmd != "last":

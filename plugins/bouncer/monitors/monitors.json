@@ -1,0 +1,14 @@
+[
+  {
+    "name": "bouncer-watch",
+    "command": "CLAUDE_PLUGIN_DATA=\"${CLAUDE_PLUGIN_DATA}\" \"${CLAUDE_PLUGIN_ROOT}/skills/bouncer/scripts/bouncer-watch\"",
+    "description": "Bouncer: turn-end notes of the Bartenders",
+    "when": "on-skill-invoke:bouncer"
+  },
+  {
+    "name": "bouncer-watch-plugin-name",
+    "command": "CLAUDE_PLUGIN_DATA=\"${CLAUDE_PLUGIN_DATA}\" \"${CLAUDE_PLUGIN_ROOT}/skills/bouncer/scripts/bouncer-watch\"",
+    "description": "Bouncer: turn-end notes of the Bartenders",
+    "when": "on-skill-invoke:bouncer:bouncer"
+  }
+]

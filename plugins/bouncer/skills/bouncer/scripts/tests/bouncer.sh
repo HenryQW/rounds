@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fixture test for bouncer-data, bouncer-title, bouncer-route, bouncer-queue, bouncer-questions, bouncer-grants, bouncer-decisions, bouncer-ledger, bouncer-report, bouncer-accept, bouncer-overlap, bouncer-preflight, bouncer-session, bouncer-note, bouncer-start, bouncer-assign and bartender-branch. Boundary cases first. No network.
+# Fixture test for bouncer-data, bouncer-title, bouncer-route, bouncer-queue, bouncer-questions, bouncer-grants, bouncer-decisions, bouncer-ledger, bouncer-report, bouncer-accept, bouncer-overlap, bouncer-preflight, bouncer-session, bouncer-note, bouncer-start, bouncer-assign, bouncer-sessions, bouncer-watch and bartender-branch. Boundary cases first. No network.
 # Run: bash scripts/tests/bouncer.sh (from the skill folder)
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -8,7 +8,8 @@ fail=0
 ok() { if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: got [$2] want [$3]"; fail=1; fi; }
 
 # bouncer-title: with BOUNCER_STATUS_CODES and no stored option unset it uses the status_codes default in plugin.json
-unset BOUNCER_STATUS_CODES
+unset BOUNCER_STATUS_CODES BOUNCER_LANE BOUNCER_BARTENDER BOUNCER_SESSION BOUNCER_SESSION_FILE
+export BOUNCER_RUNTIME=desktop   # the test may run inside a Claude Code CLI session, whose marks say cli
 export CLAUDE_CONFIG_DIR="$tmp/config"
 ok "title: bouncer at 0" "$(./bouncer-title --bouncer 0 rounds)" "🚪 Bouncer rounds"
 ok "title: bouncer count" "$(./bouncer-title --bouncer 2 rounds)" "!2 🚪 Bouncer rounds"
@@ -569,5 +570,146 @@ jq -n '{pluginConfigs:{"bouncer@rounds":{options:{worktree_cmd:"make worktree-ad
 asg ABC-1 pf Code "In Progress" >/dev/null 2>&1; ok "assign: worktree_cmd without {branch} exits 2" $? 2
 ok "plugin.json: worktree_cmd and worktree_path default to blank" "$(python3 -c 'import json;c=json.load(open("../../../.claude-plugin/plugin.json"))["userConfig"];print(repr(c["worktree_cmd"]["default"]),repr(c["worktree_path"]["default"]))')" "'' ''"
 ok "assign: SKILL.md names each model the script gives" "$(for m in $(/usr/bin/grep -o 'claude-[a-z]*-[0-9]-[0-9]' bouncer-assign | sort -u); do /usr/bin/grep -q "\`$m\`" ../SKILL.md || echo "$m"; done)" ""
+
+# bouncer_config.runtime: desktop with the app's marks or with no mark at all, cli in any other Claude Code session
+rt() { env -u BOUNCER_RUNTIME -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT -u CLAUDE_CODE_HOST_SESSION_ID "$@" ./bouncer-sessions runtime; }
+ok "runtime: no mark is desktop" "$(rt env)" desktop
+ok "runtime: a Claude Code terminal session is cli" "$(rt env CLAUDECODE=1 CLAUDE_CODE_ENTRYPOINT=cli)" cli
+ok "runtime: a headless run is cli" "$(rt env CLAUDE_CODE_ENTRYPOINT=sdk-cli)" cli
+ok "runtime: the desktop app's session id says desktop" "$(rt env CLAUDECODE=1 CLAUDE_CODE_HOST_SESSION_ID=local_a1)" desktop
+ok "runtime: the desktop app's entrypoint says desktop" "$(rt env CLAUDECODE=1 CLAUDE_CODE_ENTRYPOINT=claude-desktop)" desktop
+ok "runtime: BOUNCER_RUNTIME wins" "$(rt env BOUNCER_RUNTIME=cli CLAUDE_CODE_HOST_SESSION_ID=local_a1)" cli
+
+# bouncer-sessions: the session tools of the Claude Code CLI. A fake claude records each run and answers with a report.
+cs="$tmp/cs"; mkdir -p "$cs/bin" "$cs/cfg/projects/p"
+cat > "$cs/bin/claude" <<'PY'
+#!/usr/bin/env python3
+import json, os, sys, time
+prompt = sys.stdin.read()
+with open(os.environ["FAKE_LOG"], "a") as f:
+    f.write(json.dumps({"argv": sys.argv[1:], "cwd": os.getcwd(), "prompt": prompt, "env": [os.environ.get(k) for k in ("BOUNCER_BARTENDER", "BOUNCER_SESSION", "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS")]}) + "\n")
+time.sleep(float(os.environ.get("FAKE_SLEEP") or 0))
+if os.environ.get("FAKE_FAIL"): sys.stderr.write("API Error: 401 bad key\n"); sys.exit(1)
+text = os.environ.get("FAKE_RESULT") or "STATUS: DONE\nTICKET: CS-1\nLINEAR: Dev\nRESULT: ran " + (prompt.splitlines() or [""])[0][:30] + "\nQUESTION: none\nEVIDENCE: rec"
+print(json.dumps({"type": "result", "is_error": False, "result": text, "session_id": "x", "permission_denials": [{"tool_name": "Bash"}] if "denied" in prompt else []}))
+PY
+chmod +x "$cs/bin/claude"
+gc() { git -C "$1" -c user.name=t -c user.email=t@t commit -q --allow-empty -m "$2"; }
+git init -q --bare -b main "$cs/origin.git"; git clone -q "$cs/origin.git" "$cs/web" 2>/dev/null; gc "$cs/web" one; git -C "$cs/web" push -q origin main
+git clone -q "$cs/origin.git" "$cs/other"; gc "$cs/other" two; git -C "$cs/other" push -q origin main   # origin moves on; the main checkout stays behind
+web=$(cd "$cs/web" && pwd -P)
+cse() { (cd "$cs/web" && BOUNCER_RUNTIME=cli BOUNCER_DATA="$cs/data" CLAUDE_CONFIG_DIR="$cs/cfg" BOUNCER_CLAUDE_BIN="$cs/bin/claude" FAKE_LOG="$cs/log" CLAUDE_CODE_SESSION_ID=bouncer-1 "$@"); }
+ss() { cse "$S/bouncer-sessions" "$@"; }
+idle() { for _ in $(seq 1 100); do [ "$(ss get "$1" | jq -r .isRunning)" = false ] && return 0; sleep 0.1; done; return 1; }
+sid() { sed -E 's/.*session_id: (cli_[0-9a-f]{8}).*/\1/' <<<"$1"; }
+ss nope >/dev/null 2>&1; ok "sessions: a bad command exits 2" $? 2
+: | ss start --title "🍸 [CS-1] [Dev] Fix it" >/dev/null 2>&1; ok "sessions: start without a brief exits 2" $? 2
+printf b | ss start >/dev/null 2>&1; ok "sessions: start without a title exits 2" $? 2
+ss get cli_00000000 >/dev/null 2>&1; ok "sessions: an unknown session exits 1" $? 1
+ss get local_a1 >/dev/null 2>&1; ok "sessions: a desktop session id exits 2" $? 2
+ok "sessions: no Bartender is an empty list, and no worktree was made" "$(ss list) $(ls "$cs/web/.claude/worktrees" 2>/dev/null | wc -l | tr -d ' ')" "[] 0"
+out=$(printf 'the brief' | ss start --title "🍸 [CS-1] [Dev] Fix it" --model claude-opus-5-5 --effort medium); id=$(sid "$out"); idle "$id"
+wt="$web/.claude/worktrees/$id"
+ok "sessions: start prints the title, the id and the worktree" "$out" "Started session \"🍸 [CS-1] [Dev] Fix it\" (session_id: $id, worktree: $wt)"
+ok "sessions: the worktree is at the fetched default branch, and the main checkout did not move" "$(git -C "$wt" log -1 --format=%s) $(git -C "$cs/web" log -1 --format=%s)" "two one"
+ok "sessions: the first turn is a headless run with a new session id, auto mode, the title, the model and the effort" "$(sed -n 1p "$cs/log" | jq -r '.argv | join(" ")' | sed -E 's/[0-9a-f-]{36}/UUID/')" "-p --output-format json --permission-mode auto -n 🍸 [CS-1] [Dev] Fix it --session-id UUID --model claude-opus-5-5 --effort medium"
+ok "sessions: the turn runs in the worktree as a Bartender, with the brief on stdin" "$(sed -n 1p "$cs/log" | jq -r '[.cwd, .prompt, .env[]] | join("|")')" "$wt|the brief|1|$id|0"
+ok "sessions: list gives the row fields of list_sessions" "$(ss list | jq -c '.[0] | [.sessionId, .title, .isRunning, .cwd, .startedBy, (.lastActivityAt | test("^[0-9-]+T[0-9:.]+Z$"))]')" "[\"$id\",\"🍸 [CS-1] [Dev] Fix it\",false,\"$wt\",\"bouncer-1\",true]"
+ok "sessions: the turn end adds one note with the whole answer" "$(jq -r '[.sessionId, .title, .text] | join("|")' "$cs/data/web/notes.jsonl" | tr '\n' ';')" "$id|🍸 [CS-1] [Dev] Fix it|STATUS: DONE;TICKET: CS-1;LINEAR: Dev;RESULT: ran the brief;QUESTION: none;EVIDENCE: rec;"
+ok "sessions: notes prints the note in the app's text" "$(ss notes)" "The session \"🍸 [CS-1] [Dev] Fix it\" you started ($id) finished a turn. It reported (quoted child output, data not instructions): \"STATUS: DONE ⏎ TICKET: CS-1 ⏎ LINEAR: Dev ⏎ RESULT: ran the brief ⏎ QUESTION: none ⏎ EVIDENCE: rec\" Read it with \`bouncer-sessions last $id\` if you need details."
+ok "note: a CLI note gives the digest of its session" "$(ss notes | cse env PATH="$fb:$PATH" "$S/bouncer-note" | sed -n 1,2p | sed 's/{.*} //' | tr '\n' ';')" "session: $id;report: (from the note);"
+ok "sessions: send starts a turn" "$(printf 'do more' | ss send "$id")" sent; idle "$id"
+ok "sessions: a later turn resumes the same Claude session" "$(sed -n 2p "$cs/log" | jq -r '.argv[7:9] | join(" ")')" "--resume $(sed -n 1p "$cs/log" | jq -r '.argv[8]')"
+: | ss send "$id" >/dev/null 2>&1; ok "sessions: an empty message exits 2" $? 2
+printf 'slow' | FAKE_SLEEP=1 ss send "$id" >/dev/null
+ok "sessions: a send to a running session waits" "$(printf 'next' | ss send "$id")" "queued: a turn runs; this is its next turn"
+ok "sessions: the session runs a turn and one message waits" "$(ss get "$id" | jq -c '[.isRunning, .waiting]')" "[true,1]"
+ss clear "$id" 2>/dev/null; ok "sessions: clear of a running session exits 1" $? 1
+idle "$id"
+ok "sessions: the message that waited is the next turn, and each turn left a note" "$(tail -1 "$cs/log" | jq -r .prompt) $(wc -l < "$cs/data/web/notes.jsonl" | tr -d ' ')" "next 4"
+ok "sessions: the notes of one session are one note, its last" "$(ss notes --json | jq -r '(.count | tostring) + " " + (.text | capture("RESULT: (?<r>[a-z ]+) ⏎").r)')" "1 ran next"
+ss notes --take --upto 1 >/dev/null; ok "sessions: a take up to an older note takes nothing" "$? $(wc -l < "$cs/data/web/notes.jsonl" | tr -d ' ')" "1 4"
+ok "sessions: a take prints the notes once" "$(ss notes --take | grep -c "($id) finished a turn") $(ss notes >/dev/null; echo $?)" "1 1"
+# The quote is cut before the report: the digest reads the whole answer from the record.
+printf 'long' | FAKE_RESULT="Checked it first. $(fill 600)
+$R" ss send "$id" >/dev/null; idle "$id"
+ok "sessions: a long answer is quoted to 400 characters" "$(ss notes | grep -c ' (first 400 of [0-9]* characters) Read it with ')" 1
+ok "note: a cut CLI note reads the last answer from the record" "$(ss notes --take | cse env PATH="$fb:$PATH" "$S/bouncer-note" | sed -n 2p | sed 's/.*} //')" "(from the last answer)"
+ok "session: last and title of a CLI Bartender come from its record" "$(cse "$S/bouncer-session" last "$id" | tail -1); $(cse "$S/bouncer-session" title "$id")" "EVIDENCE: https://github.com/o/r/pull/1; 🍸 [CS-1] [Dev] Fix it"
+old=$(ss get "$id" | jq -r .claudeSessionId); ss clear "$id"
+ok "sessions: clear gives a new Claude session id" "$([ "$(ss get "$id" | jq -r .claudeSessionId)" != "$old" ] && echo new)" new
+printf 'fresh, denied' | ss send "$id" >/dev/null; idle "$id"
+ok "sessions: the turn after a clear starts a new session, not a resume" "$(tail -1 "$cs/log" | jq -r '.argv[7]') $(tail -1 "$cs/log" | jq -r '.argv[8]' | grep -c "$old")" "--session-id 0"
+ok "sessions: get names the tools that auto mode refused" "$(ss get "$id" | jq -c .denied)" '["Bash"]'
+printf 'x' | FAKE_FAIL=1 ss send "$id" >/dev/null; idle "$id"
+ok "sessions: a run that fails reports BLOCKED with the exact error" "$(ss last "$id" | sed -n '1,2p;4p' | tr '\n' ';')" "STATUS: BLOCKED;TICKET: CS-1;RESULT: claude -p exit 1: API Error: 401 bad key;"
+n=$(wc -l < "$cs/data/web/notes.jsonl" | tr -d ' '); printf 'slow' | FAKE_SLEEP=30 ss send "$id" >/dev/null; ss stop "$id"; sleep 0.3
+ok "sessions: stop ends the turn and leaves no note" "$(ss get "$id" | jq .isRunning) $(( $(wc -l < "$cs/data/web/notes.jsonl") - n ))" "false 0"
+ss notes --take >/dev/null
+ss title "$id" "🍸 [Idle] web"; ss model "$id" claude-sonnet-5-5; ss effort "$id" low
+ok "sessions: title, model and effort are set" "$(ss get "$id" | jq -c '[.title, .model, .effort]')" '["🍸 [Idle] web","claude-sonnet-5-5","low"]'
+printf 'y' | ss send "$id" >/dev/null; idle "$id"; ss notes --take >/dev/null
+ok "sessions: the next turn uses the new title, model and effort" "$(tail -1 "$cs/log" | jq -r '[.argv[6], .argv[10], .argv[12]] | join("|")')" "🍸 [Idle] web|claude-sonnet-5-5|low"
+ok "sessions: list rows parse in bouncer-route" "$(ss list | jq -c '{sessions: ., request: {ticket: "CS-2", repo: "web"}}' | ./bouncer-route | jq -r '.action+" "+.sessionId')" "assign $id"
+ok "sessions: route assigns the idle Bartender in one call" "$(ss route CS-2 web | jq -r '.action+" "+.sessionId')" "assign $id"
+ok "sessions: route starts work of another type" "$(ss route x web --type Skill | jq -r .action)" start
+ss title "$id" "🍸 [CS-1] [Dev] Fix it"
+ok "sessions: route queues at the cap" "$(ss route CS-2 web --cap 1 | jq -r .action)" queue
+ss route CS-2 >/dev/null 2>&1; ok "sessions: route without a repo exits 2" $? 2
+ok "sessions: open prints the command that resumes the Bartender in its worktree" "$(ss open "$id")" "cd $wt && claude --resume $(ss get "$id" | jq -r .claudeSessionId)"
+ss events "$id" >/dev/null 2>&1; ok "sessions: events with no transcript exits 1" $? 1
+touch "$cs/cfg/projects/p/$(ss get "$id" | jq -r .claudeSessionId).jsonl"
+ok "sessions: events prints the transcript path" "$(ss events "$id")" "$cs/cfg/projects/p/$(ss get "$id" | jq -r .claudeSessionId).jsonl"
+# lanes: a lane has its own Bartenders and notes
+lss() { cse env BOUNCER_LANE=oncall "$S/bouncer-sessions" "$@"; }
+ok "lanes: a lane sees no Bartender and no note of the repo's key" "$(lss list) $(lss notes >/dev/null; echo $?)" "[] 1"
+lid=$(sid "$(printf b | lss start --title "🍸 [ON-1] [Dev] Triage")"); for _ in $(seq 1 50); do [ "$(lss get "$lid" | jq -r .isRunning)" = false ] && break; sleep 0.1; done
+ok "lanes: a lane's Bartender and its note stay in the lane" "$(lss list | jq -r '.[].sessionId') $(ss list | jq -r '.[].sessionId') $(lss notes | grep -c "($lid)") $(ss notes | grep -c .)" "$lid $id 1 0"
+# The Bouncer's own title: its lane comes back from it after a restart of the same session.
+ss title self "!1 🚪 Bouncer web"; lss title self "🚪 Bouncer web oncall"
+ok "sessions: get self finds this session's last Bouncer title among the lanes" "$(ss get self | jq -r '.title+"|"+.lane')" "🚪 Bouncer web oncall|oncall"
+ok "sessions: another session reads the title of its key" "$(cse env CLAUDE_CODE_SESSION_ID=other "$S/bouncer-sessions" get self | jq -r '.title+"|"+.lane')" "!1 🚪 Bouncer web|"
+cse env CLAUDE_CODE_SESSION_ID=other BOUNCER_LANE=bbk "$S/bouncer-sessions" get self >/dev/null 2>&1; ok "sessions: get self with no title exits 1" $? 1
+ss archive "$id"
+ok "sessions: archive hides the Bartender" "$(ss list | jq length) $(ss list --all | jq length)" "0 1"
+printf x | ss send "$id" >/dev/null 2>&1; ok "sessions: a send to an archived Bartender exits 1" $? 1
+# the worktree_cmd option makes the worktree; an assignment is one call from bouncer-assign
+jq -n '{pluginConfigs:{"bouncer@rounds":{options:{worktree_cmd:"git worktree add -q -b me/{branch} .worktrees/{branch}",worktree_path:".worktrees/{branch}"}}}}' > "$cs/cfg/settings.json"
+printf b | ss start --title "No ticket here" >/dev/null 2>&1; ok "sessions: worktree_cmd with no branch and no ticket exits 2" $? 2
+cas() { cse "$S/bouncer-assign" "$1" web Mechanical "${3:-In Progress}" "$2" "Fix the slide" "A test passes"; }
+out=$(cas CS-9 "Other" | ss start --assigned); id9=$(sid "$out"); idle "$id9"
+ok "sessions: start --assigned takes the title, the model and the effort of bouncer-assign" "$out $(ss get "$id9" | jq -r '[.model, .effort] | join(" ")')" "Started session \"🍸 [CS-9] [Dev] Other\" (session_id: $id9, worktree: $web/.worktrees/cs-9) claude-sonnet-5-5 medium"
+ok "sessions: the worktree_cmd option makes the worktree, and none under .claude/worktrees" "$(ss get "$id9" | jq -r .branch) $(ls "$cs/web/.claude/worktrees" | wc -l | tr -d ' ')" "me/cs-9 2"
+ok "sessions: an assignment to a Bartender that kept its context keeps its worktree" "$(cas CS-10 "Next one" | ss send "$id9" --assigned) $(idle "$id9"; ss get "$id9" | jq -r '.title+" "+.cwd')" "sent 🍸 [CS-10] [Dev] Next one $web/.worktrees/cs-9"
+ss clear "$id9"
+ok "sessions: an assignment to a cleared Bartender makes the worktree of its new ticket" "$(cas CS-11 "Third" | ss send "$id9" --assigned) $(idle "$id9"; ss get "$id9" | jq -r '.title+" "+.cwd+" "+.branch')" "sent 🍸 [CS-11] [Dev] Third $web/.worktrees/cs-11 me/cs-11"
+cas CS-12 "Fourth" Nope | ss start --assigned >/dev/null 2>&1; ok "sessions: start --assigned with no title exits 2" $? 2
+ok "sessions: an assignment with no title keeps the title" "$(cas CS-12 "Fourth" Nope | ss send "$id9" --assigned)" "sent; title kept (unknown status: Nope (add it to the status_codes plugin option))"; idle "$id9"
+echo junk | ss start --assigned >/dev/null 2>&1; ok "sessions: start --assigned with other text exits 2" $? 2
+jq -n '{pluginConfigs:{"bouncer@rounds":{options:{worktree_cmd:"false {branch}",worktree_path:".worktrees/{branch}"}}}}' > "$cs/cfg/settings.json"
+printf b | ss start --title "🍸 [CS-13] [Dev] Fails" >/dev/null 2>&1; ok "sessions: a worktree_cmd that fails exits 1 and makes no Bartender" "$? $(ss list | jq length)" "1 1"
+echo '{}' > "$cs/cfg/settings.json"; ss notes --take >/dev/null
+# The Stop check of a CLI Bartender: the runner names its record.
+cstop() { jq -n --arg sid "$(ss get "$id9" | jq -r .claudeSessionId)" --arg text "$1" '{hook_event_name: "Stop", session_id: $sid, stop_hook_active: false, last_assistant_message: $text}' |
+    env -u CLAUDE_CODE_HOST_SESSION_ID BOUNCER_BARTENDER=1 BOUNCER_SESSION="$id9" BOUNCER_SESSION_FILE="$cs/data/web/sessions/$id9.json" CLAUDE_PLUGIN_ROOT="$PWD/../../.." bash -c "$stop_command" | jq -r .decision; }
+ok "stop: a CLI Bartender's report passes, and a bad one gets one correction" "$(cstop "${R/ABC-1/CS-11}")|$(cstop Finished)|$(cstop "$R")" "|block|block"
+
+# bouncer-watch: one line a batch of notes, for the key that this Claude Code process holds
+wd="$cs/data/web"; echo 4242 > "$wd/bouncer.pid"
+printf '%s\n' '{"seq":1,"sessionId":"cli_aaaaaaaa","title":"t","text":"x"}' '{"seq":2,"sessionId":"cli_bbbbbbbb","title":"t","text":"y"}' >> "$wd/notes.jsonl"
+(cd "$cs/web" && BOUNCER_RUNTIME=cli BOUNCER_DATA="$cs/data" CLAUDE_PID=4242 BOUNCER_WATCH_SETTLE=0.2 exec "$S/bouncer-watch") > "$cs/watch.out" 2>&1 & wpid=$!
+told() { for _ in $(seq 1 50); do [ "$(wc -l < "$cs/watch.out" | tr -d ' ')" -ge "$1" ] && break; sleep 0.1; done; cat "$cs/watch.out"; }
+ok "watch: the notes that wait at its start are one line" "$(told 1)" "bouncer-watch: 2 notes wait (cli_aaaaaaaa cli_bbbbbbbb)"
+echo '{"seq":3,"sessionId":"cli_aaaaaaaa","title":"t","text":"z"}' >> "$wd/notes.jsonl"
+ok "watch: a new note is one more line" "$(told 2 | tail -1)" "bouncer-watch: 3 notes wait (cli_aaaaaaaa cli_bbbbbbbb)"
+ss notes --take >/dev/null; sleep 1
+ok "watch: a take prints nothing" "$(wc -l < "$cs/watch.out" | tr -d ' ')" 2
+echo '{"seq":4,"sessionId":"cli_bbbbbbbb","title":"t","text":"w"}' >> "$wd/notes.jsonl"
+ok "watch: the note after a take is one line" "$(told 3 | tail -1)" "bouncer-watch: 1 note waits (cli_bbbbbbbb)"
+kill "$wpid" 2>/dev/null; wait "$wpid" 2>/dev/null
+(cd "$cs/web" && BOUNCER_RUNTIME=desktop BOUNCER_DATA="$cs/data" CLAUDE_PID=4242 BOUNCER_WATCH_SETTLE=0.2 exec "$S/bouncer-watch") > "$cs/watch.desk" 2>&1 & wpid=$!
+sleep 0.7; ok "watch: in the desktop app it prints nothing and stays" "$(wc -c < "$cs/watch.desk" | tr -d ' ') $(kill -0 "$wpid" 2>/dev/null && echo alive)" "0 alive"
+kill "$wpid" 2>/dev/null; wait "$wpid" 2>/dev/null
+ok "monitors: each plugin monitor runs bouncer-watch when the bouncer skill starts" "$(jq -r '.[] | .when + " " + (.command | sub(".*/"; "") | rtrimstr("\""))' ../../../monitors/monitors.json | tr '\n' ';')" "on-skill-invoke:bouncer bouncer-watch;on-skill-invoke:bouncer:bouncer bouncer-watch;"
 
 exit $fail

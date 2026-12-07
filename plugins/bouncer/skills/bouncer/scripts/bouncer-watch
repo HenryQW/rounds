@@ -1,0 +1,72 @@
+#!/usr/bin/env python3
+"""bouncer-watch   the plugin monitor of Bouncer mode in the Claude Code CLI. It waits for turn-end notes of this
+Bouncer's Bartenders (new lines of <key dir>/notes.jsonl, which bouncer-sessions writes) and prints one line a batch:
+  bouncer-watch: <n> notes wait (<session id> ...)
+Claude Code gives each line to the Bouncer session as a notification, which wakes it; the plugin (or, without it, the
+Bouncer) then takes the notes with `bouncer-sessions notes --take`. It blocks on `tail -F` (file events of the system),
+so an idle Bouncer runs no turn. Notes that wait at its start are one batch.
+The key dir: $BOUNCER_LANE when set (bouncer-data --repo). Else the key that this session holds, <data>/<repo> or
+<data>/<repo>/<lane>: its `bouncer.pid` names this Claude Code process ($CLAUDE_PID, which a /clear keeps), or its owner
+file `bouncer` names this session ($CLAUDE_CODE_SESSION_ID). The plugin writes both when the session becomes the
+Bouncer, so the watch waits for them, and looks again when the session loses the key. One watch a key: a second one
+waits for the first to end. In the desktop app (bouncer_config.runtime) it prints nothing and waits: the app delivers
+the notes itself. $BOUNCER_WATCH_SETTLE: seconds to wait for more notes of the same batch (default 1)."""
+import fcntl, glob, json, os, select, signal, subprocess, sys, time
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+if getattr(sys.flags, "safe_path", False):
+    sys.path.insert(0, HERE)
+from bouncer_config import runtime
+
+SETTLE = float(os.environ.get("BOUNCER_WATCH_SETTLE") or 1)
+MARKS = (("bouncer.pid", os.environ.get("CLAUDE_PID", "")), ("bouncer", os.environ.get("CLAUDE_CODE_SESSION_ID", "")))
+
+def read(path):
+    try: return open(path).read().strip()
+    except OSError: return ""
+
+def mine(folder):
+    return any(value and read(os.path.join(folder, name)) == value for name, value in MARKS)
+
+def owned(repo):
+    """The key dir (the repo's folder, or a lane's under it) that this session holds, or None."""
+    lanes = sorted({os.path.dirname(p) for p in glob.glob(os.path.join(repo, "*", "bouncer*"))})
+    return next((f for f in [repo, *lanes] if mine(f)), None)
+
+def watch(key, lane_given):
+    """Report the notes of one key until this session loses it (never, with a given lane)."""
+    path = os.path.join(key, "notes.jsonl")
+    open(path, "a").close()
+    lock = open(os.path.join(key, "watch.lock"), "a")
+    fcntl.flock(lock, fcntl.LOCK_EX)   # a second watch of the key waits here
+    tail = subprocess.Popen(["tail", "-n", "+1", "-F", path], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    signal.signal(signal.SIGTERM, lambda *_: (tail.terminate(), sys.exit(0)))
+    told = set()
+    try:
+        while os.read(tail.stdout.fileno(), 65536):
+            while select.select([tail.stdout], [], [], SETTLE)[0]:   # more of the same batch
+                if not os.read(tail.stdout.fileno(), 65536): return
+            if not lane_given and not mine(key): return   # the key went to another session, or to no one
+            lines = [l for l in read(path).splitlines() if l.strip()]
+            if not set(lines) - told:   # a take, or lines this watch reported already
+                told &= set(lines); continue
+            told = set(lines)
+            ids = []
+            for l in lines:
+                try: sid = str(json.loads(l).get("sessionId"))
+                except (ValueError, AttributeError): continue
+                if sid not in ids: ids.append(sid)
+            print(f"bouncer-watch: {len(lines)} note{'' if len(lines) == 1 else 's'} wait{'s' if len(lines) == 1 else ''} ({' '.join(ids)})", flush=True)
+    finally:
+        tail.terminate(); lock.close()
+
+if sys.argv[1:]: print(__doc__, file=sys.stderr); sys.exit(2)
+if runtime() != "cli":
+    while True: signal.pause()   # an exit would give the session a notification
+lane = os.environ.get("BOUNCER_LANE", "")
+data = subprocess.run([os.path.join(HERE, "bouncer-data"), "--repo"], capture_output=True, text=True)
+if data.returncode: print(data.stderr.strip() or "bouncer-data --repo failed", file=sys.stderr); sys.exit(2)
+while True:
+    key = data.stdout.strip() if lane else owned(data.stdout.strip())
+    if key: watch(key, bool(lane))
+    time.sleep(2)   # not the Bouncer yet, or no longer: only this process wakes, never the model
