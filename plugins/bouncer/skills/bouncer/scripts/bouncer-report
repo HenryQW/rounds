@@ -33,8 +33,10 @@ def parse(text, full=False):
 def check_stop():
     event = json.load(sys.stdin)
     host = os.environ.get("CLAUDE_CODE_HOST_SESSION_ID", "")
+    # A Bartender of the Claude Code CLI has no desktop id: its runner (bouncer-sessions) names its record.
+    if not host and os.environ.get("BOUNCER_BARTENDER") == "1": host = os.environ.get("BOUNCER_SESSION", "")
     if (event.get("hook_event_name") != "Stop" or event.get("agent_id") or event.get("stop_hook_active")
-            or not re.fullmatch(r"local_[\w-]+", host)): return
+            or not re.fullmatch(r"(?:local|cli)_[\w-]+", host)): return
     script = os.path.join(os.path.dirname(os.path.realpath(__file__)), "bouncer-session")
     assigned = subprocess.run([script, "assigned", host, event["session_id"]], capture_output=True, text=True)
     if assigned.returncode == 1: return  # Ordinary, idle, or no current desktop session.

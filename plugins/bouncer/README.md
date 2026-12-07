@@ -1,6 +1,6 @@
 # Bouncer plugin
 
-Bouncer mode for the Code tab of the Claude desktop app. You talk to one session, the Bouncer. It routes ticket work to a Bartender: a linked Code session in its own worktree, one ticket at a time. A Bartender runs bounded parts of its ticket in Barbacks (Agent subagents with worktree isolation). Rounds shows each Bartender as a subagent of its Bouncer ([spec 2.1](../../docs/spec.md#21-desktop-session-files-read-only)). The names are in [GLOSSARY.md](../../GLOSSARY.md#bouncer-mode-roles).
+Bouncer mode for the Code tab of the Claude desktop app and for the Claude Code CLI. You talk to one session, the Bouncer. It routes ticket work to a Bartender: a linked Code session in its own worktree (in the CLI, a headless Claude Code run), one ticket at a time. A Bartender runs bounded parts of its ticket in Barbacks (Agent subagents with worktree isolation). Rounds shows each Bartender as a subagent of its Bouncer ([spec 2.1](../../docs/spec.md#21-desktop-session-files-read-only)). The names are in [GLOSSARY.md](../../GLOSSARY.md#bouncer-mode-roles).
 
 ## Install
 
@@ -10,6 +10,24 @@ Bouncer mode for the Code tab of the Claude desktop app. You talk to one session
 ```
 
 Start a new session that you open yourself, then say "bouncer mode" or run `/bouncer:bouncer`.
+
+## Claude Code CLI
+The same plugin runs Bouncer mode in a Claude Code terminal session, with the same workflow: routing, the pool and its caps, the queue, the questions, the grants, the decisions, the ledger, the report shape, the closing chain, the titles and the band. Only the session tools differ, because the CLI has none of the app's session tools.
+
+1. Start `claude` in the main checkout of the repo, then run `/bouncer:bouncer` (a lane Bouncer: `/bouncer:bouncer oncall`). `bouncer-start` prints `runtime: cli`, and the Bouncer then reads `references/cli.md`, which gives the command for each session tool.
+2. A Bartender is a record in the plugin data folder (`<repo>/sessions/<id>.json`, with an id such as `cli_1a2b3c4d`). Each of its turns is one headless run in its worktree: `claude -p --permission-mode auto`, with the model and the effort that the Bouncer set. `skills/bouncer/scripts/bouncer-sessions` has one command for each session tool of the app: `list`, `get`, `start`, `send`, `clear`, `stop`, `archive`, `title`, `model`, `effort`, `last`, `events` and `open`. A message to a Bartender whose turn runs waits and is its next turn.
+3. With the `worktree_cmd` and `worktree_path` options, `bouncer-sessions` makes each Bartender worktree with your command. Without them it runs `git worktree add` under `.claude/worktrees/` of the main checkout, at the default branch of `origin`.
+4. When a Bartender's turn ends, its report goes to `<repo>/notes.jsonl`. A plugin monitor (`monitors/monitors.json`, which runs `bouncer-watch`) starts with the skill. It waits on that file with no model turn and wakes the Bouncer with one line for each batch of notes. The plugin turns that line into the app's note text with the `bouncer-note` digest: one prompt for all notes that wait. A note that comes while the Bouncer works goes when that turn ends.
+5. To read or steer a Bartender yourself, click its pill or its card. The band copies `cd <worktree> && claude --resume <id>`: run it in another terminal. Your answers still go to the Bouncer.
+
+Cost: each Bartender turn is a Claude Code run on the same Claude plan as the Bouncer. The plugin uses no other account and no API key.
+
+Limits of the CLI:
+- A headless Bartender cannot answer a permission prompt. An action that auto mode refuses comes back as a `BLOCKED` report with the exact error.
+- The monitor starts when the `bouncer` skill starts, and never in a `claude -p` session. After you restart the Bouncer session, run `/bouncer:bouncer` again. Without the monitor, a note goes to the Bouncer when its next turn ends.
+- Nothing watches a PR for a Bartender: it watches its PR checks inside its turn.
+- Rounds groups Bartenders under a Bouncer only for the Claude desktop app. It does not read the CLI records.
+- The scripts and the plugin find the runtime themselves: the app's host session id or its entrypoint name means `desktop`, and any other Claude Code session means `cli`. `BOUNCER_RUNTIME=cli` or `BOUNCER_RUNTIME=desktop` overrides it.
 
 ## Configure
 
@@ -65,6 +83,9 @@ The plugin keeps its state in the data folder that Claude Code gives it: `~/.cla
 | `decisions/<domain>.md` | One record a decision of that domain: the decision, why, and the source (your words or the default's reason). Read only on demand |
 | `decisions/INDEX.md` | The router: one line a domain, with what it covers, its active count and its file, so the Bouncer opens only the domain it needs |
 | `decision-table.md` | Rows that the Bouncer adds to its decision table when you answer a question that no row covered |
+| `<repo>/sessions/<id>.json` | Claude Code CLI only: one Bartender each (its title, model, effort, worktree, Claude session id and last answer), with its lock and its log. A lane Bouncer: `<repo>/<lane>/sessions/` |
+| `<repo>/notes.jsonl` | Claude Code CLI only: the turn-end notes that the Bouncer did not get yet, one line each |
+| `<repo>/self.json`, `<repo>/bouncer.pid` | Claude Code CLI only: the Bouncer's own title, and the Claude Code process that holds the key (for `bouncer-watch`) |
 | `tickets/<TICKET>.md` | Ticket records, unless the `records_dir` option names another folder. Each record's `LEDGER` section holds its work to revisit (an open PR, a held message, a follow-up, a staging check); `bouncer-ledger due` lists what is due |
 
 Each command matches the ticket key as literal text. Queue and grant replacements go to the end of their lists. A replacement question keeps its position. If an older file has multiple grants for one ticket, the plugin requires a new grant or removal of the saved grants.
@@ -81,9 +102,13 @@ Each model call of the Bouncer reads its whole context again, so a call costs mo
 | A Bartender's turn-end note | `bouncer-note` | The report (from the Bartender's last answer when the note's 400 characters lost it), the acceptance check, the grant, the record's drafts and open ledger items |
 | An assignment | `bouncer-assign` | The title, the model, the effort and the filled brief |
 
+In the Claude Code CLI, one call also covers a route (`bouncer-sessions route`), a start (`bouncer-assign ... | bouncer-sessions start --assigned`) and a reset with its assignment (`bouncer-assign ... | bouncer-sessions send <id> --assigned`), so the Bouncer copies no brief and no session row.
+
 The plugin hook runs `bouncer-note` on a turn-end note and attaches the result to the prompt, so the Bouncer spends no call on it. In the same way it attaches the due ledger items when they change. It never asks the Bouncer to clear itself: auto-compaction handles the Bouncer's context size.
 
 ## Known limits
+
+The first four limits are for the Claude desktop app. The limits of the CLI are in "Claude Code CLI".
 
 - The Bouncer must be a session that you open, in the main checkout of the repo it routes. Do not move it with `change_directory`: hook paths stay on the old folder and Bash breaks. `bouncer-preflight` checks the folder, the hook paths, the plugin version and the `clear_session` allow rule. With Remote Control on, a session that another session started cannot start Bartenders. A request for another repo goes to that repo's Bouncer.
 - Never detach a Bartender: its reports then do not reach the Bouncer.
@@ -114,7 +139,13 @@ The plugin hook runs `bouncer-note` on a turn-end note and attaches the result t
    echo '{"status_codes":"Todo=Todo; Doing=Dev"}' | claude plugin configure bouncer@rounds --values-stdin
    ```
    While the option is unset, Claude Code shows `${user_config.status_codes}` as plain text in the skill, so `bouncer-title` reads the default from `.claude-plugin/plugin.json`.
-6. To remove the local install:
+6. To try the Claude Code CLI runtime, use a test repo, as each Bartender turn is a real Claude Code run:
+   ```
+   cd <main checkout of a test repo> && claude
+   /bouncer:bouncer
+   ```
+   Check that `bouncer-start` printed `runtime: cli`, that `/tasks` lists the monitor "Bouncer: turn-end notes of the Bartenders", and that a routed ticket starts a Bartender (`bouncer-sessions list`). When its turn ends, the Bouncer must start a turn by itself with the note and its digest. `claude --debug` logs each `prompt.submit` hook result. Without a model call, `BOUNCER_CLAUDE_BIN=<a script that prints {"result": "...", "session_id": "x"}>` makes each turn a fake run, as the fixture test does.
+7. To remove the local install:
    ```
    claude plugin uninstall bouncer@rounds
    claude plugin marketplace remove rounds

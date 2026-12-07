@@ -7,11 +7,20 @@ One call for Bouncer start and after each clear. Run it in the session folder.
   stale:     the records to refresh (bouncer-ledger stale, with the --turn values: one for each Bartender)
   questions, queue: the count and the head line; grants: every line
   records:   the folder of the ticket records
+In the Claude Code CLI (bouncer_config.runtime) two more parts print, and the stale check needs no --turn:
+  runtime:    "cli", first: read references/cli.md, which gives the command for each session tool
+  bartenders: this key's Bartenders (bouncer-sessions list), "<id> | <title> | running or idle | <last activity>"; each
+              one with a ticket gives the stale check its --turn value
+It also sets the Bouncer's own title there (bouncer-sessions title self, from bouncer-title --bouncer with the number of
+open questions), unless another session holds the key: the plugin reads it to turn the band on and to keep the lane.
 A part with nothing in it prints "<part>: none"; one that cannot be read, "<part>: unknown (<error>)".
 Exit 0; 1 when preflight has a fix line; 2 on bad usage or a bad --turn time."""
-import os, re, subprocess, sys
+import json, os, re, subprocess, sys
 
 HERE = os.path.dirname(os.path.realpath(__file__))
+if getattr(sys.flags, "safe_path", False):
+    sys.path.insert(0, HERE)
+from bouncer_config import runtime
 
 def run(script, *args):
     p = subprocess.run([os.path.join(HERE, script), *args], capture_output=True, text=True)
@@ -24,6 +33,16 @@ turns = sys.argv[1:]
 if any(x != "--turn" for x in turns[0::2]) or len(turns) % 2 or not all(re.fullmatch(r"[^=\s]+=\S+", x) for x in turns[1::2]):
     print("usage: bouncer-start [--turn <record>=<ISO time>]...", file=sys.stderr); sys.exit(2)
 
+bartenders = None
+if runtime() == "cli":
+    print("runtime: cli (read references/cli.md now: it gives the command for each session tool)")
+    code, out, err = run("bouncer-sessions", "list")
+    try: bartenders = json.loads(out) if code == 0 else [f"unknown ({err})"]
+    except ValueError: bartenders = [f"unknown ({out})"]
+    for b in bartenders:   # the stale check compares each record with its Bartender's last turn
+        ticket = isinstance(b, dict) and re.match(r"^!?\S+ \[([^\]\s]+)\] \[", b.get("title") or "")
+        if ticket and b.get("lastActivityAt") and not any(t.startswith(ticket.group(1) + "=") for t in turns[1::2]):
+            turns += ["--turn", f"{ticket.group(1)}={b['lastActivityAt']}"]
 code, out, err = run("bouncer-preflight")
 fixes = [l for l in out.splitlines() if l.startswith("fix ")]
 part("preflight", fixes or (["ok"] if code == 0 else [err or f"exit {code}"]))
@@ -39,6 +58,12 @@ for name, script, head in (("questions", "bouncer-questions", "next"), ("queue",
     lines = out.splitlines()
     first = run(script, head)[1].splitlines()[:1]
     part(name, [f"unknown ({err})"] if code else [f"{len(lines)} | head: {first[0]}"] if lines and first else [])
+if bartenders is not None:
+    key, lane = run("bouncer-data", "--repo")[1], os.environ.get("BOUNCER_LANE", "")
+    asked = len(run("bouncer-questions", "list")[1].splitlines())
+    code, title, err = run("bouncer-title", "--bouncer", str(asked), os.path.basename(os.path.dirname(key) if lane else key), *([lane] if lane else []))
+    if code == 0 and key and not any("one-bouncer" in f for f in fixes): run("bouncer-sessions", "title", "self", title)
+    part("bartenders", [b if isinstance(b, str) else f"{b['sessionId']} | {b['title']} | {'running' if b['isRunning'] else 'idle'} | {b['lastActivityAt']}" for b in bartenders])
 part("grants", run("bouncer-grants", "list")[1].splitlines())
 part("records", [run("bouncer-ledger", "dir")[1]])
 sys.exit(1 if fixes else 0)

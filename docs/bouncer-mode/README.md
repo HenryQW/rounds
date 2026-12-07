@@ -1,8 +1,8 @@
 # Bouncer mode
 
-Bouncer mode runs as the `bouncer` Claude Code plugin ([`plugins/bouncer`](../../plugins/bouncer/README.md)) in Claude desktop. Claude desktop stores sessions and task state. Rounds reads the session titles and parent links to group each Bartender under its Bouncer. See [specification section 2.1](../spec.md#21-desktop-session-files-read-only).
+Bouncer mode runs as the `bouncer` Claude Code plugin ([`plugins/bouncer`](../../plugins/bouncer/README.md)) in Claude desktop and in the Claude Code CLI. Claude desktop stores sessions and task state. Rounds reads the session titles and parent links to group each Bartender under its Bouncer. See [specification section 2.1](../spec.md#21-desktop-session-files-read-only). In the CLI, the plugin keeps each Bartender as a record in its data folder and runs each turn as a headless Claude Code run ([Claude Code CLI](../../plugins/bouncer/README.md#claude-code-cli)).
 
-An experimental Pi Bouncer runs beside it in a Herdr pane and claims GitHub issues. See [the Pi Bouncer claim loop](pi-loop.md). The [test report](pi-loop-test.md) gives the results of its first live test.
+The Pi Bouncer experiment was dropped on 2026-12-07 ([decision log](decisions.md)). Its design, [the Pi Bouncer claim loop](pi-loop.md), and its [test report](pi-loop-test.md) stay for reference only.
 
 The [archive](archive/README.md) holds the Rounds-hosted design. The [decision log](decisions.md) records the owner’s decisions.
 

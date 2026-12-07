@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import { BOUNCER, EMPTY, ago, archived, askLine, columns, dots, ledgerItem, optionsLine, parseBartender, ledgerNext, openPrUrls, prInfo, ownPr, prMark, selfLane, prUrl, prUrls, ticketLedger, queueLines, queueSummary, questionItem, questionsBySession, ownRows, renamed, reportLine, sessionRows, synced } from './pool'
+import { BOUNCER, EMPTY, ago, archived, askLine, columns, dots, ledgerItem, optionsLine, parseBartender, ledgerNext, openPrUrls, prInfo, ownPr, prMark, selfLane, selfTitle, prUrl, prUrls, ticketLedger, queueLines, queueSummary, questionItem, questionsBySession, ownRows, renamed, reportLine, sessionRows, synced } from './pool'
 import type { Column, Report } from './pool'
 
 const pool = atom({ plugin: 'bouncer', key: 'pool' } as const, EMPTY)
@@ -52,11 +52,37 @@ const ledgerList = async ($: EngineInterface, records: string) => {
   const ran = await ledgerRun($, records, 'list')
   return ran ? queueLines(ran.stdout) : undefined
 }
+// The runtime. The Claude desktop app gives the session tools (mcp__ccd_session_mgmt__...); any other Claude Code session
+// (the CLI) has none, and `bouncer-sessions` stands in for them. Decided as bouncer_config.runtime() decides it for the
+// scripts, then by the surface: BOUNCER_RUNTIME wins, the app's marks say desktop, the CLI's entrypoint or a terminal
+// says cli. With no mark it is the app, so nothing changes there.
+const isCli = async ($: EngineInterface) => {
+  // Each name is a literal: the engine lists the variables that a module reads.
+  const forced = await $.env.get('BOUNCER_RUNTIME').catch(() => undefined)
+  if (forced === 'cli' || forced === 'desktop') return forced === 'cli'
+  const entry = (await $.env.get('CLAUDE_CODE_ENTRYPOINT').catch(() => undefined)) ?? ''
+  const host = (await $.env.get('CLAUDE_CODE_HOST_SESSION_ID').catch(() => undefined)) ?? ''
+  if (/^local_[\w-]+$/.test(host) || entry.startsWith('claude-desktop')) return false
+  return entry === 'cli' || (await $.session.surface().catch(() => undefined)) === 'terminal'
+}
+// The CLI's session tools: `bouncer-sessions <args>` for this Bouncer's key. Its output, or undefined when it failed.
+const sessionsRun = async ($: EngineInterface, args: string[]) => {
+  const env = await $.process.hookEnv()
+  if (!env.CLAUDE_PLUGIN_ROOT) return undefined
+  const ran = await $.process.run([`${env.CLAUDE_PLUGIN_ROOT}/skills/bouncer/scripts/bouncer-sessions`, ...args], {
+    env: { ...env, CLAUDE_CODE_SESSION_ID: await $.session.id(), ...await keyEnv($) },
+  }).catch(() => undefined)
+  return ran?.exitCode === 0 ? ran.stdout : undefined
+}
 // One Bouncer a key: `bouncer` in the key's folder holds the engine session id of that key's Bouncer.
 // A session claims it when it is free; another one takes it over only on the user's Take Over.
 const writeOwner = async ($: EngineInterface, id: string, lane?: string) => {
   const dir = await repoDir($, lane)
-  if (dir) await $.fs.write(`${dir}/bouncer`, id).catch(() => undefined)
+  if (!dir) return
+  await $.fs.write(`${dir}/bouncer`, id).catch(() => undefined)
+  // The CLI's note watch (bouncer-watch) finds its key by this process, which a /clear keeps.
+  const pid = (await $.process.hookEnv()).CLAUDE_PID
+  if (pid && await isCli($)) await $.fs.write(`${dir}/bouncer.pid`, id ? pid : '').catch(() => undefined)
 }
 const isOtherBouncer = async ($: EngineInterface) => {
   const me = await $.session.id()
@@ -74,16 +100,22 @@ const setLane = async ($: EngineInterface, lane: string) => {
 // After a restart the pool has no lane, and a skill call with no argument would take the no-lane key (its questions,
 // queue and title). The app keeps this session's title, `!<n> 🚪 Bouncer <repo> <lane>`: the lane comes back from it.
 const titleLane = async ($: EngineInterface) => {
+  if (await isCli($)) return selfLane((await sessionsRun($, ['get', 'self'])) ?? '')
   const ran = await $.tool.call({ tool: 'mcp__ccd_session_mgmt__get_session', session_id: 'self' } as any).catch(() => undefined)
   return ran && ran.deny === undefined && ran.isError !== true ? selfLane(ran.text ?? JSON.stringify(ran.result ?? '')) : ''
 }
 // The Bouncer's linked sessions: the Bartenders' current titles, whether each runs a turn, their folder, last activity and PR.
 // They also fill the pool after a reload, before the Bouncer renames anything.
-const refreshSessions = async ($: EngineInterface) => {
+const listSessions = async ($: EngineInterface) => {
+  if (await isCli($)) return sessionsRun($, ['list', '--linked'])
   const ran = await $.tool.call({ tool: 'mcp__ccd_session_mgmt__list_sessions', linked: true, limit: 100 } as any).catch(() => undefined)
-  if (!ran || ran.deny !== undefined || ran.isError === true) return
+  return !ran || ran.deny !== undefined || ran.isError === true ? undefined : ran.text ?? JSON.stringify(ran.result ?? '')
+}
+const refreshSessions = async ($: EngineInterface) => {
+  const listed = await listSessions($)
+  if (listed === undefined) return
   // Only the Bartenders this Bouncer started: another lane Bouncer's are never listed, titled or counted here.
-  const all = sessionRows(ran.text ?? JSON.stringify(ran.result ?? ''))
+  const all = sessionRows(listed)
   const rows = all && ownRows(all).filter(r => parseBartender(r.title))
   if (!rows) return
   const sessions = Object.fromEntries(rows.map(r => [r.id, { cwd: r.cwd, branch: r.branch, at: r.at, pr: r.pr }] as const))
@@ -139,10 +171,24 @@ const refreshDue = async ($: EngineInterface, records = '') => {
 // The status_codes option, set by register; a report's LINEAR maps to a title code through it.
 let codes: string | undefined
 const syncTitles = async ($: EngineInterface, report?: Report) => {
+  const cli = await isCli($)
   for (const [session_id, title] of synced(await read($, pool), await dataFile($, 'questions.md'), report, await repoOf($), codes)) {
-    const ran = await $.tool.call({ tool: 'mcp__ccd_session_mgmt__set_session_title', session_id, title } as any).catch(() => undefined)
-    if (ran && ran.deny === undefined && ran.isError !== true) await update($, pool, p => renamed(p, session_id, title))
+    // In the CLI no tool call tells the hook below about the new title, so the pool takes it here, with the notification.
+    if (cli) { if ((await sessionsRun($, ['title', session_id, title])) !== undefined) await titled($, session_id, title) }
+    else {
+      const ran = await $.tool.call({ tool: 'mcp__ccd_session_mgmt__set_session_title', session_id, title } as any).catch(() => undefined)
+      if (ran && ran.deny === undefined && ran.isError !== true) await update($, pool, p => renamed(p, session_id, title))
+    }
   }
+}
+// A title that is set: the pool follows it (a Bouncer title also gives the lane), and a waiting count that went up notifies.
+const titled = async ($: EngineInterface, session_id: string, title: string) => {
+  const own = session_id === 'self' ? BOUNCER.exec(title) : null
+  if (own) await setLane($, own[2] ?? '')
+  const before = (await read($, pool)).waiting
+  await update($, pool, p => renamed(p, session_id, title))
+  const after = (await read($, pool)).waiting
+  if (after > before) await $.ui.notify(`${after} waiting on you`, { title: 'Bouncer' }).catch(() => undefined)
 }
 
 // One report of a Bartender: keep it for the band, then set the titles. `text` holds the full PR URLs of its EVIDENCE.
@@ -193,7 +239,7 @@ const onNote = async ($: EngineInterface, text: string) => {
 // bouncer-note reads all that the Bouncer needs before it acts on the note (the report, from the Bartender's last answer
 // when the quote lost it; the acceptance check; the grant; the record), and the digest goes with the prompt, so the
 // Bouncer spends no call on it. The acceptance check runs gh: a login shell finds it, as for the ledger.
-const IS_NOTE = /^\s*The session ".*" you started \(local_[\w-]+\) finished a turn/m
+const IS_NOTE = /^\s*The session ".*" you started \((?:local|cli)_[\w-]+\) finished a turn/m
 const NOTE = 'Bouncer note digest (`bouncer-note` ran on this turn-end note; do not run it again):'
 const noteContext = async ($: EngineInterface, text: string, records: string) => {
   if (!(await read($, pool)).isOn) return undefined
@@ -208,7 +254,7 @@ const noteContext = async ($: EngineInterface, text: string, records: string) =>
   let sessions = 0
   let mismatch = false
   for (const line of ran.stdout.split('\n')) {
-    const named = /^session: (local_[\w-]+)$/.exec(line)?.[1]
+    const named = /^session: ((?:local|cli)_[\w-]+)$/.exec(line)?.[1]
     if (named) sessions++
     if (/^ticket: /.test(line)) mismatch = true
     from = named ?? from
@@ -223,6 +269,49 @@ const noteContext = async ($: EngineInterface, text: string, records: string) =>
   // but only when every session of the digest has such a parsed report (a `report: none` session or a `ticket:` mismatch line needs the Bouncer).
   const silent = reports.length > 0 && !mismatch && reports.length === sessions && reports.every(r => r.status === 'BLOCKED' && !r.question && !r.result)
   return { text: `${NOTE}\n${ran.stdout.trim()}`, silent }
+}
+
+// In the CLI no app delivers a Bartender's turn-end note. `bouncer-sessions` keeps each note, and the plugin monitor
+// (`bouncer-watch`) wakes this session with one line a batch. The notes that wait then go to the Bouncer as one prompt in
+// the app's note text, so the digest and the silent drop work as in the app: the watch line's own prompt becomes that
+// text (a prompt.submit hook may not submit a prompt), and the end of a turn submits the notes that came while it ran.
+// None goes while a turn runs. A note leaves the list only when its prompt entered, and never goes twice.
+const WATCH = /bouncer-watch: \d+ notes? waits?\b/
+const SILENT = 'A BLOCKED report with no question and no error: nothing to act on.'
+// shortcut: true while a note prompt of a turn end waits to enter, since the module loaded; a reload forgets it, and the
+// notes then go at the next watch line or turn end.
+let sending = false
+const waitingNotes = async ($: EngineInterface) => {
+  const p = await read($, pool)
+  if (!p.isOn || p.isOther || !await isCli($)) return undefined
+  let notes: { upto?: number; text?: string } = {}
+  try { notes = JSON.parse((await sessionsRun($, ['notes', '--json'])) ?? '{}') } catch { return undefined /* no note waits */ }
+  const { text, upto = 0 } = notes
+  return text && upto > (p.noteUpto ?? 0) ? { text, upto } : undefined
+}
+const tookNotes = async ($: EngineInterface, upto: number) => {
+  await update($, pool, p => ({ ...p, noteUpto: upto }))
+  await sessionsRun($, ['notes', '--take', '--upto', String(upto)])
+}
+// Each reader claims `sending` before its first await, so a watch line and a turn end never read the same notes twice.
+const sendNotes = async ($: EngineInterface) => {
+  if (sending) return
+  sending = true
+  const notes = await waitingNotes($).catch(() => undefined)
+  if (!notes) { sending = false; return }
+  // Not awaited: the prompt enters after the turn.complete hook that sends it returned.
+  void $.prompt.submit({ text: notes.text }).then(out => (out.drop === undefined || out.drop === SILENT ? tookNotes($, notes.upto) : undefined))
+    .catch(() => undefined).finally(() => { sending = false })
+}
+// In the CLI the Bouncer's session calls are Bash calls: `bouncer-start` sets its own title (`bouncer-sessions title self`),
+// and `bouncer-sessions` starts, titles and archives its Bartenders. Read both again after such a call.
+const refreshOwn = async ($: EngineInterface, records: string) => {
+  let self: { sessionId?: unknown } = {}
+  const raw = (await sessionsRun($, ['get', 'self'])) ?? ''
+  try { self = JSON.parse(raw || '{}') } catch { /* no title yet */ }
+  const title = selfTitle(raw)
+  if (BOUNCER.test(title) && self.sessionId === await $.session.id()) await titled($, 'self', title)
+  if ((await read($, pool)).isOn) await refreshData($, records)
 }
 
 // The due ledger items go with a prompt when they differ from the ones this session last got, so the Bouncer runs no
@@ -312,7 +401,7 @@ const draw = async ($: EngineInterface, e: any, next: any, inPane: boolean, reco
   // so an action on the grouped idle column is never ambiguous.
   const actions = (c: Column) => [
     ...c.ids.flatMap(id => ACTIONS.map(([a, label]) =>
-      ({ value: `${a} ${id}`, label: c.ids.length > 1 ? `${label} ${id.replace(/^local_/, '').slice(0, 8)}` : label }))),
+      ({ value: `${a} ${id}`, label: c.ids.length > 1 ? `${label} ${id.replace(/^(local|cli)_/, '').slice(0, 8)}` : label }))),
   ]
   // Stop and Reset send only on a second click: the first shows "Confirm …?" and Cancel, for 5 seconds.
   const menuCells = (c: Column) => {
@@ -343,6 +432,13 @@ const draw = async ($: EngineInterface, e: any, next: any, inPane: boolean, reco
   // `open claude://…` does not switch the app (tried 2026-11-26), so show the Bartender in split view.
   // The window tool takes only sessions the Bouncer started; when the call fails, the Bouncer opens it.
   const open = async (id: string, name: string) => {
+    if (await isCli($)) {
+      // The CLI has no window tool: the command that resumes the Bartender in its worktree goes to the clipboard.
+      const command = (await sessionsRun($, ['open', id]))?.trim()
+      if (!command) return ask(`${name}: open`)
+      const copied: { isCopied?: boolean } | undefined = await $.ui.copy({ text: command, surface: e.surface }).catch(() => undefined)
+      return $.ui.toast(copied?.isCopied ? `Copied: ${command}` : command)
+    }
     const ran = await $.tool.call({ tool: 'mcp__ccd_window__open_session_in', session_id: id, target: 'split' } as any)
       .catch(() => undefined)
     if (!ran || ran.deny !== undefined || ran.isError === true) await ask(`${name}: open`)
@@ -722,12 +818,7 @@ export const register: Register = (on, options) => {
       await refreshDue($, records).catch(() => undefined)
     } else if (tool.endsWith('__set_session_title')) {
       const { session_id, title } = e as { session_id?: unknown; title?: unknown }
-      const own = String(session_id) === 'self' ? BOUNCER.exec(String(title)) : null
-      if (own) await setLane($, own[2] ?? '')
-      const before = (await read($, pool)).waiting
-      await update($, pool, p => renamed(p, String(session_id), String(title)))
-      const after = (await read($, pool)).waiting
-      if (after > before) await $.ui.notify(`${after} waiting on you`, { title: 'Bouncer' }).catch(() => undefined)
+      await titled($, String(session_id), String(title))
     } else if (tool.endsWith('__start_session')) {
       // An offer or a proposal_id start has no title here; renamed() ignores a non-Bartender title.
       const { title, initiation } = e as { title?: unknown; initiation?: unknown }
@@ -736,9 +827,13 @@ export const register: Register = (on, options) => {
       if (id && initiation !== 'offer' && typeof title === 'string') await update($, pool, p => renamed(p, id, title))
     } else if (tool.endsWith('__archive_session')) {
       await update($, pool, p => archived(p, String((e as { session_id?: unknown }).session_id)))
-    } else if (tool === 'Bash' && /bouncer-(queue|questions|ledger)/.test(String((e as { command?: unknown }).command))) {
-      await refreshData($, records)
-      if (/bouncer-questions/.test(String((e as { command?: unknown }).command))) await syncTitles($)
+    } else if (tool === 'Bash') {
+      const command = String((e as { command?: unknown }).command)
+      if (/bouncer-(sessions|start)/.test(command) && await isCli($)) await refreshOwn($, records)
+      if (/bouncer-(queue|questions|ledger)/.test(command)) {
+        await refreshData($, records)
+        if (/bouncer-questions/.test(command)) await syncTitles($)
+      }
     }
     return ran
   })
@@ -751,20 +846,40 @@ export const register: Register = (on, options) => {
   // report that onNote parses: read list_sessions there too, so a finished Bartender's dot leaves 🟡 at once.
   // The prompt also carries what the Bouncer would else spend a call to read: the decision memory, the note digest
   // and the due ledger items. It never asks the Bouncer to clear itself: auto-compaction handles the size.
-  on('prompt.submit', async ($, e, next) => {
-    const isNote = IS_NOTE.test(e.text)
-    const note = isNote ? await noteContext($, e.text, records).catch(() => undefined) : undefined
-    if (note?.silent) return { drop: 'A BLOCKED report with no question and no error: nothing to act on.' }
-    if (!isNote) await onNote($, e.text).catch(() => undefined)
-    await update($, pool, p => (p.working ? p : { ...p, working: true }))
-    if ((await read($, pool)).isOn) {
-      await refreshSessions($).catch(() => undefined)
-      const added = [
-        await memoryContext($).catch(() => undefined), note?.text, await dueContext($).catch(() => undefined),
-      ].filter((c): c is string => c !== undefined)
-      if (added.length) return next({ ...e, context: [...(e.context === undefined ? [] : [e.context].flat()), ...added] })
+  on('prompt.submit', async ($, sent, next) => {
+    // The CLI's watch line only wakes this session: the notes that wait take its place as the prompt. While a turn runs,
+    // or with no note to give, it is dropped; the end of the turn sends what waits.
+    const isWatch = !IS_NOTE.test(sent.text) && WATCH.test(sent.text) && (await read($, pool)).isOn && await isCli($)
+    const claim = isWatch && !(await read($, pool)).working && !sending
+    if (claim) sending = true
+    const notes = claim ? await waitingNotes($).catch(() => undefined) : undefined
+    if (claim && !notes) sending = false
+    if (isWatch && !notes) return { drop: 'No turn-end note to give now: the notes that wait go when the turn ends.' }
+    try {
+      const e = notes ? { ...sent, text: notes.text } : sent
+      const isNote = IS_NOTE.test(e.text)
+      const note = isNote ? await noteContext($, e.text, records).catch(() => undefined) : undefined
+      if (note?.silent) {
+        if (notes) await tookNotes($, notes.upto)
+        return { drop: SILENT }
+      }
+      if (!isNote) await onNote($, e.text).catch(() => undefined)
+      await update($, pool, p => (p.working ? p : { ...p, working: true }))
+      let added: string[] = []
+      if ((await read($, pool)).isOn) {
+        await refreshSessions($).catch(() => undefined)
+        added = [
+          await memoryContext($).catch(() => undefined), note?.text, await dueContext($).catch(() => undefined),
+        ].filter((c): c is string => c !== undefined)
+      }
+      const entered = await next(added.length ? { ...e, context: [...(e.context === undefined ? [] : [e.context].flat()), ...added] } : e)
+      // The notes leave the list once their prompt entered. Dropped below this hook, they stay, and no turn runs for them.
+      if (notes && entered.drop === undefined) await tookNotes($, notes.upto)
+      else if (notes) await update($, pool, p => ({ ...p, working: false }))
+      return entered
+    } finally {
+      if (notes) sending = false
     }
-    return next(e)
   })
 
   // The queue, questions and ledger change outside the Bouncer's own calls (a Bartender, a shell, the last session):
@@ -791,6 +906,7 @@ export const register: Register = (on, options) => {
       if ((await read($, pool)).isOn) {
         await refreshData($, records).catch(() => undefined)
         await refreshDue($, records).catch(() => undefined)
+        await sendNotes($).catch(() => undefined)
       }
     }
     return next(e)

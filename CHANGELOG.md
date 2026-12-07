@@ -5,6 +5,12 @@ line for each change a user can see, in words a user knows, grouped under Breaki
 the commits of one feature on one line. Leave out commits that undo each other, fixes to work that was not released,
 and changes only to code, tests, docs or the build.
 
+## Unreleased
+
+### Features
+
+- The Bouncer plugin (0.14.0) runs Bouncer mode in the Claude Code CLI too: the same routing, questions, band and reports, with each Bartender as a headless Claude Code run in its own worktree.
+
 ## 0.1.5
 
 ### Features

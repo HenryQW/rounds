@@ -61,7 +61,7 @@ _Avoid_: repo, workspace, folder
 
 ## Bouncer mode roles
 
-Bouncer mode runs as the `bouncer` plugin (`plugins/bouncer`) in Claude desktop. Rounds reads the session titles (spec 2.1). An experimental Pi Bouncer runs beside it ([docs/bouncer-mode/pi-loop.md](docs/bouncer-mode/pi-loop.md)).
+Bouncer mode runs as the `bouncer` plugin (`plugins/bouncer`) in Claude desktop and in the Claude Code CLI. Rounds reads the session titles of Claude desktop (spec 2.1). The Pi Bouncer experiment was dropped on 2026-12-07; its design stays for reference ([docs/bouncer-mode/pi-loop.md](docs/bouncer-mode/pi-loop.md)).
 
 **Bouncer**:
 The user-facing agent that assigns repository tasks to Bartenders and coordinates their results. It makes routine decisions and decides which results need the user's attention.

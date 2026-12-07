@@ -51,6 +51,8 @@ export type Pool = {
   dueFor?: string
   /** The Stop or Reset action (its value) that waits for its second click; cleared after 5 seconds. */
   confirm?: string
+  /** In the Claude Code CLI, the `seq` of the last turn-end note that went to the Bouncer (`bouncer-sessions notes`). */
+  noteUpto?: number
 }
 
 declare module 'claude-code' {

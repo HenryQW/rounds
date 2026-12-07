@@ -2,7 +2,7 @@
 """bouncer-note [--session <local session id>]... < <turn-end note>
 One call for a Bartender's turn-end note: all that the Bouncer reads before it acts on the note.
 For each session that the note names (a line that starts `The session "<title>" you started (local_...) finished a
-turn`), and each --session (one --session with a note that names no session, such as a Bartender's ping, reads
+turn`; cli_... for a Bartender of the Claude Code CLI, whose note `bouncer-sessions notes` prints), and each --session (one --session with a note that names no session, such as a Bartender's ping, reads
 the note as that session's):
   report: the 6 report fields as JSON (bouncer-report), and where they come from. The note quotes at most 400
           characters of the turn, often not the report. When the quote has no whole report, the script reads that
@@ -21,7 +21,7 @@ import json, os, re, subprocess, sys
 HERE = os.path.dirname(os.path.realpath(__file__))
 # The app writes the header at a line start and the quote on that one line (" ⏎ " for a line break), so a quote
 # cannot start a header of its own.
-HEADER = re.compile(r'^\s*The session "[^\n]*" you started \((local_[\w-]+)\) finished a turn', re.M)
+HEADER = re.compile(r'^\s*The session "[^\n]*" you started \(((?:local|cli)_[\w-]+)\) finished a turn', re.M)
 QUOTE = re.compile(r'instructions\): "(.*)"( \(first \d+ of \d+ characters\))? Read it with ')
 
 def run(script, *args, stdin=None):
@@ -36,7 +36,7 @@ def errors(out):
 
 a, given = sys.argv[1:], []
 while a:
-    if a[0] == "--session" and len(a) > 1 and re.fullmatch(r"local_[\w-]+", a[1]): given.append(a[1]); a = a[2:]
+    if a[0] == "--session" and len(a) > 1 and re.fullmatch(r"(?:local|cli)_[\w-]+", a[1]): given.append(a[1]); a = a[2:]
     else: print("usage: bouncer-note [--session <local session id>]... < <turn-end note>", file=sys.stderr); sys.exit(2)
 note = "" if sys.stdin.isatty() else sys.stdin.read()
 # One part of the note for each session: from its header to the next one.

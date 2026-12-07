@@ -1,6 +1,6 @@
 ---
 name: bouncer
-description: Bouncer mode in the Claude desktop app. Use when the user asks for bouncer mode, asks you to act as the Bouncer, or asks to route tickets or requests to Bartenders (one linked Code session a ticket, each in its own worktree). Not for a Bartender's own ticket work.
+description: Bouncer mode in the Claude desktop app and the Claude Code CLI. Use when the user asks for bouncer mode, asks you to act as the Bouncer, or asks to route tickets or requests to Bartenders (one linked Code session a ticket, each in its own worktree). Not for a Bartender's own ticket work.
 ---
 
 # Bouncer mode
@@ -45,6 +45,7 @@ Read a file in `references/` (next to this file) only when its trigger applies, 
 | `references/ledger.md` | You add, close or check a ledger item, or `bouncer-ledger due` prints a line |
 | `references/permissions.md` | You set a Bartender's model or permission mode, or a permission prompt or refusal comes |
 | `references/band.md` | The user asks about the band or the pane, or you change what they show |
+| `references/cli.md` | `bouncer-start` prints `runtime: cli` (a Claude Code CLI session: no `mcp__ccd_` tool exists there, so skip the `ToolSearch`). It gives the command for each session tool |
 
 ## Hard rules
 - **Ledger checks (each turn).** The plugin attaches the due items to your prompt when they change, as context that starts with `Bouncer ledger due`; run `bouncer-ledger due` yourself only when the user asks what is due. Each item has its record path: read that one record, never all of them. Act on each due item through the "Decision table" (a held message still needs the user's yes to send), and `bouncer-ledger done <record> <key>` when it is settled. An `unsure` line: check it by hand.
