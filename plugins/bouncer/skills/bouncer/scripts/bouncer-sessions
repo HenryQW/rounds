@@ -171,13 +171,19 @@ def blocked(rec, error):
     return "\n".join(["STATUS: BLOCKED", f"TICKET: {ticket_of(rec.get('title')) or 'none'}", "LINEAR: unchanged",
                       f"RESULT: {' '.join(error.split())[:300]}", "QUESTION: none", f"EVIDENCE: {rec['id']}.log"])
 
+def cli_model(model):
+    """A full model id passes Claude Code's ANTHROPIC_DEFAULT_<FAMILY>_MODEL by. When the user set that variable (a gateway
+    or a provider of their own), give the family alias, so the Bartender runs the model the user mapped."""
+    m = re.fullmatch(r"claude-(opus|sonnet|haiku)-[\w.-]+", model)
+    return m.group(1) if m and os.environ.get(f"ANTHROPIC_DEFAULT_{m.group(1).upper()}_MODEL") else model
+
 def turn(folder, rec, prompt):
     """One headless run: its final answer (a BLOCKED report with the error of a run that failed), whether the Claude
     session exists now, and the tools that auto mode refused."""
     argv = [CLAUDE, "-p", "--output-format", "json", "--permission-mode", "auto", "-n", rec.get("title") or rec["id"],
             "--resume" if rec.get("started") or transcripts(rec)[1] else "--session-id", rec["claudeSessionId"]]
     for flag in ("model", "effort"):
-        if rec.get(flag): argv += [f"--{flag}", rec[flag]]
+        if rec.get(flag): argv += [f"--{flag}", cli_model(rec[flag]) if flag == "model" else rec[flag]]
     # The Bouncer's own Claude Code session marks must not reach its Bartender's run.
     inherited = {k: v for k, v in os.environ.items() if k not in ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID")}
     env = {**inherited, "BOUNCER_BARTENDER": "1", "BOUNCER_SESSION": rec["id"], "BOUNCER_SESSION_FILE": record_path(folder, rec["id"]),

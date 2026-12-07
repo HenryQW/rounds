@@ -664,6 +664,8 @@ ss clear "$id"
 new=$(ss get "$id" | jq -r .claudeSessionId); mkdir -p "$cs/cfg/projects/p"; : > "$cs/cfg/projects/p/$new.jsonl"
 printf 'again' | ss send "$id" >/dev/null; idle "$id"; ss notes --take >/dev/null
 ok "sessions: a session with a transcript resumes it" "$(tail -1 "$cs/log" | jq -r '.argv[7:9] | join(" ")')" "--resume $new"
+printf 'mapped' | ANTHROPIC_DEFAULT_SONNET_MODEL=gw/sonnet ss send "$id" >/dev/null; idle "$id"; ss notes --take >/dev/null
+ok "sessions: with ANTHROPIC_DEFAULT_SONNET_MODEL set, a full Sonnet id runs as the sonnet alias" "$(tail -1 "$cs/log" | jq -r '.argv | index("--model") as $i | .[$i+1]')" "sonnet"
 touch "$cs/cfg/projects/p/$(ss get "$id" | jq -r .claudeSessionId).jsonl"
 ok "sessions: events prints the transcript path" "$(ss events "$id")" "$cs/cfg/projects/p/$(ss get "$id" | jq -r .claudeSessionId).jsonl"
 # lanes: a lane has its own Bartenders and notes
