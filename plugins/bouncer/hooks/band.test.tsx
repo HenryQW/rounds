@@ -1478,7 +1478,8 @@ const cliEngine = (on: any, entry: string | undefined = 'cli') => {
       { sessionId: 'cli_bbbbbbbb', title: '🔧 [band] [Dev] Band', isRunning: false, cwd: '/w/rounds/.claude/worktrees/cli_bbbbbbbb', startedBy: 'me' },
     ]))
     if (args[0] === 'title') { state.titles.push([args[1]!, args[2]!, e.init?.env?.BOUNCER_LANE]); return ran('') }
-    if (args[0] === 'open') return ran(`cd /w/rounds/.claude/worktrees/${args[1]} && claude --resume u-1\n`)
+    // A live Bartender is shown in its Herdr pane; one with no live session gives the command that resumes it.
+    if (args[0] === 'open') return ran(args[1] === 'cli_aaaaaaaa' ? 'Shown in Herdr: bt-rounds-aaaaaaaa\n' : `cd /w/rounds/.claude/worktrees/${args[1]} && claude --resume u-1\n`)
     if (args.join(' ') === 'notes --json') return state.notes ? ran(JSON.stringify(state.notes)) : ran('', 1)
     if (args[0] === 'notes' && args[1] === '--take') { state.takes.push(args[3]!); state.notes = undefined; return ran('') }
     return ran('', 1)
@@ -1489,7 +1490,7 @@ const cliEngine = (on: any, entry: string | undefined = 'cli') => {
 declare const setTimeout: (run: () => void, ms: number) => unknown
 const settle = () => new Promise<void>(resolve => { setTimeout(resolve, 30) })
 
-test('in the Claude Code CLI the band reads the Bartenders from bouncer-sessions, sets titles through it, and Open copies the resume command', async ($, on) => {
+test('in the Claude Code CLI the band reads the Bartenders from bouncer-sessions, sets titles through it, and Open shows the Herdr pane or copies the resume command', async ($, on) => {
   const state = cliEngine(on)
   // bouncer-start set the Bouncer's own title: the band turns on with its lane, and this process holds the key for the watch.
   await $.tool.call({ tool: 'Bash', command: 'BOUNCER_LANE=oncall scripts/bouncer-start' } as any)
@@ -1502,9 +1503,11 @@ test('in the Claude Code CLI the band reads the Bartenders from bouncer-sessions
   }
   const band = await $.ui.mount({ ...BAND, surface: 'terminal' } as any)
   await band.press({ key: 'go:cli_aaaaaaaa' })
+  expect([state.copies, state.toasts]).toEqual([[], ['Shown in Herdr: bt-rounds-aaaaaaaa']])
+  await band.press({ key: 'go:cli_bbbbbbbb' })
   await band.unmount()
-  expect(state.copies).toEqual(['cd /w/rounds/.claude/worktrees/cli_aaaaaaaa && claude --resume u-1'])
-  expect(state.toasts).toEqual(['Copied: cd /w/rounds/.claude/worktrees/cli_aaaaaaaa && claude --resume u-1'])
+  expect(state.copies).toEqual(['cd /w/rounds/.claude/worktrees/cli_bbbbbbbb && claude --resume u-1'])
+  expect(state.toasts).toEqual(['Shown in Herdr: bt-rounds-aaaaaaaa', 'Copied: cd /w/rounds/.claude/worktrees/cli_bbbbbbbb && claude --resume u-1'])
   // A question for a Bartender: its CTA and the Bouncer's count go through bouncer-sessions, in this Bouncer's lane.
   state.questions = 'MIDI-1 | cli_aaaaaaaa | Ship it? Default: yes\n'
   await $.tool.call({ tool: 'Bash', command: 'scripts/bouncer-questions add "MIDI-1 | cli_aaaaaaaa | Ship it?"' } as any)

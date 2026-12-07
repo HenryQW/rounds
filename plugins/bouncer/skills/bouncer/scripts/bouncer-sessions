@@ -1,30 +1,40 @@
 #!/usr/bin/env python3
 """bouncer-sessions <command>   the session tools of Bouncer mode in the Claude Code CLI: one command for each session
 tool of the Claude desktop app. A Bartender is a record, <key dir>/sessions/<id>.json (key dir: bouncer-data --repo, so
-each lane has its own), and each of its turns is one headless `claude -p` run in its worktree.
+each lane has its own), and an interactive Claude Code session in a Herdr pane of its own, in its worktree.
   runtime                    print cli or desktop (bouncer_config.runtime)
   list [--linked] [--all]    this key's Bartenders as a JSON array with the row fields of list_sessions (sessionId, title,
                              isRunning, lastActivityAt, cwd: the worktree, branch, startedBy); --all: archived ones too
   route <TICKET> <repo> [--type Ticket|Skill|Cleanup] [--cap <n>]
                              what bouncer-route says for this key's Bartenders: {"action": assign|start|queue, ...}
   get <id>                   one Bartender as JSON: its row, claudeSessionId, mainCheckout, createdAt, waiting (the
-                             messages that wait) and denied (the tools that auto mode refused in its last turn)
+                             messages that wait), agent and pane (its Herdr agent and pane), state (what Herdr says
+                             of its session: idle, working, blocked, done or unknown; none with no live session) and
+                             permissionMode (what Claude Code said at the last turn end: auto, or default when it
+                             gave the session no auto mode)
   get self                   the Bouncer of this session ($CLAUDE_CODE_SESSION_ID) among this repo's keys, else of this
                              key: {sessionId, title, lane}
   start --title <title> [--model <id>] [--effort <level>] [--branch <branch>] < <brief>
   start --assigned [--title <title>] < <the output of bouncer-assign>
-                             make the worktree and the record, then send the brief as the first turn. --assigned takes
-                             the title, the model, the effort and the brief from bouncer-assign. Prints
+                             make the worktree, the record and the Herdr pane, start Claude Code in the pane, then give
+                             it the brief as its first prompt. --assigned takes the title, the model, the effort and the
+                             brief from bouncer-assign. Prints
                              `Started session "<title>" (session_id: cli_<8 hex>, worktree: <path>)`
-  send <id> < <message>      start a turn; while a turn runs, the message waits and is the next turn
+  send <id> < <message>      prompt the Bartender; while its turn runs, the message waits and is the next turn
   send <id> --assigned < <the output of bouncer-assign>   set the title, the model and the effort, then send the brief
-  clear <id>                 a new Claude session id: the next turn starts with an empty context
-  stop <id>                  stop the turn that runs, and drop the messages that wait
-  archive <id>               hide the record from list (its worktree stays)
-  title <id|self> <title>    model <id> <model id>    effort <id> <effort>
+  clear <id>                 close the pane: the next message starts a new Claude session with an empty context
+  stop <id>                  interrupt the turn that runs (Esc in the pane), and drop the messages that wait
+  archive <id>               close the pane and hide the record from list (its worktree stays)
+  title <id|self> <title>    the record holds the title (the band and list read it); the Herdr tab and pane get it too
+  model <id> <model id>      effort <id> <effort>
+                             an idle session starts again in a new pane with the new value and its context (--resume);
+                             one that works does so after its turn end, before the messages that wait. No command of
+                             Claude Code is typed into a session: its model command asks in a dialog and writes the
+                             model to the user's settings
   last <id>                  the final answer of the last turn
   events <id>                the path of the transcript (final acceptance only)
-  open <id>                  the command that opens the Bartender in a terminal: cd <worktree> && claude --resume <uuid>
+  open <id>                  show the Bartender's pane in Herdr. With no live session it prints the command that opens
+                             the Bartender in a terminal: cd <worktree> && claude --resume <uuid>
   notes [--json] [--take [--upto <seq>]]
                              the turn-end notes that the Bouncer did not get yet, in the app's note text, the last one
                              of each session. --json: {"count", "upto", "text"}. --take removes them (--upto: only the
@@ -33,24 +43,34 @@ Worktree: with the worktree_cmd and worktree_path options, `start` runs that com
 --branch, else the ticket key of the title in lower case), and an assignment to a cleared Bartender makes the worktree
 of its new ticket the same way; else `git worktree add --detach` under the main checkout's .claude/worktrees/ at the
 fetched default branch of origin (with no origin remote: the main checkout's HEAD).
-A turn: `claude -p --output-format json --permission-mode auto -n <title>` with --session-id <uuid> the first time and
---resume <uuid> after, --model and --effort, the message on stdin, in the worktree, with BOUNCER_BARTENDER=1 and
-CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0. $BOUNCER_CLAUDE_BIN names the binary (default claude). The turn runs in a
-process group of its own, so it outlives the call that sent it. At its end the runner keeps the final answer, and
-adds one line to <key dir>/notes.jsonl (the session, its title, the whole answer), which bouncer-watch reports.
-A run that fails gives a BLOCKED report with the exact error.
-Exit 1: not found, or refused in this state (the reason is on stderr). Exit 2: bad usage."""
-import datetime, fcntl, glob, json, os, re, shlex, signal, subprocess, sys, time, uuid
+Herdr ($BOUNCER_HERDR_BIN, default herdr) holds each session, and this script runs no Claude Code turn itself. A
+session gets a tab of its own in the Herdr workspace that has the repo's name (made if missing), with no focus, the
+worktree as its folder, and in its environment BOUNCER_BARTENDER=1, BOUNCER_SESSION, BOUNCER_SESSION_FILE and this
+session's ANTHROPIC_* and CLAUDE_CONFIG_DIR (no token is added). Then
+`herdr agent start bt-<repo>-<8 hex> --kind claude --pane <pane> -- --session-id <uuid> --model <id> --effort <level>
+--permission-mode auto -n <title>` starts it (--resume <uuid> for a session that has a transcript; --plugin-dir for a
+plugin checkout), and `herdr agent prompt` gives it each message. `send` starts the session again when its pane is gone.
+Auto mode: Claude Code decides it at each start. Claude Code 2.1.337 gives none to a Haiku model other than
+claude-haiku-5-5 (its model check: `o.includes("haiku")&&o!=="claude-haiku-5-5"`), nor to a model before
+claude-opus-4-6, and then runs the session in its default mode ("manual mode"): `start`, `send` and `model` say so.
+A turn ends at the Stop hook of the Bartender's own Claude session (bouncer-report --stop), once a turn: it keeps the
+final answer, adds one line to <key dir>/notes.jsonl (the session, its title, the whole answer), which bouncer-watch
+reports, and gives the session what waits when Herdr says it is idle again. A turn that an API error ends (the
+StopFailure hook) gives a BLOCKED report with the exact error.
+Exit 1: not found, refused in this state, or Herdr refused it (the reason is on stderr). Exit 2: bad usage."""
+import datetime, fcntl, glob, hashlib, json, os, re, shlex, subprocess, sys, time, uuid
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 if getattr(sys.flags, "safe_path", False):
     sys.path.insert(0, HERE)
 from bouncer_config import plugin_option, runtime
 
-CLAUDE = os.environ.get("BOUNCER_CLAUDE_BIN") or "claude"
+HERDR = os.environ.get("BOUNCER_HERDR_BIN") or "herdr"
+PLUGIN = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
 ME = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
 ID = re.compile(r"cli_[0-9a-f]{8}")
 QUOTE = 400   # the app's note quotes this many characters of a turn; the digest reads the rest from the record
+STARTED_WITH = ("model", "effort")   # what a session takes only at its start: a change starts it again
 
 def die(msg, code=2):
     print(msg, file=sys.stderr); sys.exit(code)
@@ -87,14 +107,47 @@ def transcripts(rec):
     config = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
     return config, glob.glob(os.path.join(config, "projects", "*", rec["claudeSessionId"] + ".jsonl"))
 
-def alive(pid):
-    try: os.kill(pid, 0)
-    except (OSError, TypeError): return False
-    return True
+class HerdrError(Exception):
+    def __init__(self, code, message):
+        super().__init__(message); self.code = code
 
-def running(rec):
-    """True while its runner lives; a runner that died left the mark behind."""
-    return bool(rec.get("isRunning")) and alive(rec.get("pid"))
+def herdr(*args):
+    """One Herdr call: its result. HerdrError: the error code that Herdr gave, `failed` with no code."""
+    # The Bouncer's own Claude Code session marks must not reach its Bartender's pane.
+    env = {k: v for k, v in os.environ.items() if k not in ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID")}
+    try: p = subprocess.run([HERDR, *args], capture_output=True, text=True, env=env)
+    except OSError as e: raise HerdrError("failed", f"{HERDR}: {e}")
+    try: out = json.loads(p.stdout if p.returncode == 0 else p.stderr)
+    except ValueError: out = None
+    out = out if isinstance(out, dict) else {}
+    if p.returncode:
+        error = out.get("error") if isinstance(out.get("error"), dict) else {}
+        raise HerdrError(str(error.get("code") or "failed"), str(error.get("message") or p.stderr.strip() or p.stdout.strip() or f"exit {p.returncode}"))
+    return out.get("result") if isinstance(out.get("result"), dict) else {}
+
+def agents(needed=False):
+    """The live Herdr agents by name; None when Herdr does not answer (with needed: exit 1)."""
+    try: return {a["name"]: a for a in herdr("agent", "list").get("agents") or [] if isinstance(a, dict) and a.get("name")}
+    except HerdrError as e:
+        if needed: die(f"Herdr does not answer ({e}): start herdr, or set BOUNCER_HERDR_BIN", 1)
+        return None
+
+def agent_name(rec):
+    """bt-<repo>-<8 hex>: a Herdr agent name is [a-z][a-z0-9_-]{0,31}, and one live agent has it."""
+    repo = re.sub(r"[^a-z0-9_-]+", "-", os.path.basename(rec.get("cwd") or "").lower()).strip("-")[:20]
+    return f"bt-{repo}-{rec['id'][4:]}" if repo else f"bt-{rec['id'][4:]}"
+
+def state(rec, live):
+    """What Herdr says of the Bartender's session: idle, working, blocked, done or unknown; "" with no live session;
+    None when Herdr does not answer."""
+    if live is None: return None
+    agent = live.get(agent_name(rec))
+    return str(agent.get("agent_status") or "unknown") if agent else ""
+
+def running(rec, live):
+    """True while its turn is open in Herdr: it works, or it waits at a dialog. The record's mark when Herdr does not answer."""
+    now_is = state(rec, live)
+    return bool(rec.get("isRunning")) if now_is is None else now_is in ("working", "blocked")
 
 def git(cwd, *a):
     return subprocess.run(["git", *a], cwd=cwd, capture_output=True, text=True)
@@ -150,72 +203,155 @@ def assigned(text):
     return {"title": "" if none else got.get("title", "").strip(), "why": none.group(1) if none else "",
             "model": got["model"].strip(), "effort": got["effort"].strip(), "brief": brief}
 
-def spawn(folder, sid):
+def blocked(rec, error):
+    return "\n".join(["STATUS: BLOCKED", f"TICKET: {ticket_of(rec.get('title')) or 'none'}", "LINEAR: unchanged",
+                      f"RESULT: {' '.join(error.split())[:300]}", "QUESTION: none", f"EVIDENCE: bouncer-sessions events {rec['id']}"])
+
+def cli_model(model):
+    """A full model id passes Claude Code's ANTHROPIC_DEFAULT_<FAMILY>_MODEL by. When the user set that variable (a gateway
+    or a provider of their own), give the family alias, so the Bartender runs the model the user mapped."""
+    m = re.fullmatch(r"claude-(opus|sonnet|haiku)-[\w.-]+", model)
+    return m.group(1) if m and os.environ.get(f"ANTHROPIC_DEFAULT_{m.group(1).upper()}_MODEL") else model
+
+def no_auto_mode(rec):
+    """A line for the Bouncer when Claude Code gives the record's model no auto mode, else "". Claude Code 2.1.337 checks
+    the model id at each start (`o.includes("haiku")&&o!=="claude-haiku-5-5"`): a Haiku model other than
+    claude-haiku-5-5 starts in the default mode, which asks before each action. A family alias is the id that the
+    user's ANTHROPIC_DEFAULT_<FAMILY>_MODEL names."""
+    sent = cli_model(rec.get("model") or "")
+    real = os.environ.get(f"ANTHROPIC_DEFAULT_{sent.upper()}_MODEL", "") if sent in ("opus", "sonnet", "haiku") else sent
+    if "haiku" not in real.lower() or real == "claude-haiku-5-5": return ""
+    return (f"No auto mode: Claude Code gives none to the model {real} (a Haiku model other than claude-haiku-5-5). This Bartender runs "
+            f"in manual mode and asks in its pane before each action: the user answers there (`bouncer-sessions open {rec['id']}`).")
+
+def close_pane(rec, live):
+    """Close the Bartender's pane, which ends its Claude Code process. A pane that the user moved has a new id: the live agent names it."""
+    agent = (live or {}).get(agent_name(rec)) or {}
+    for pane in dict.fromkeys([agent.get("pane_id"), rec.get("herdrPane")]):
+        if not pane: continue
+        try: herdr("pane", "close", pane)
+        except HerdrError: pass   # closed already
+    for k in ("herdrAgent", "herdrPane", "herdrTab", "applied"): rec.pop(k, None)
+
+def start_agent(folder, rec, live):
+    """A new pane and a Claude Code session in it. True: it is ready for a prompt. False: it waits at a dialog of its start."""
+    close_pane(rec, live)
+    if not os.path.isdir(rec["worktree"]): raise HerdrError("failed", f"the worktree {rec['worktree']} is gone")
+    title, repo = rec.get("title") or rec["id"], os.path.basename(rec["cwd"])
+    # The gateway and the config folder of this session go down with it. No token is added: the login stays the user's.
+    env = {"BOUNCER_BARTENDER": "1", "BOUNCER_SESSION": rec["id"], "BOUNCER_SESSION_FILE": record_path(folder, rec["id"]),
+           **{k: os.environ[k] for k in sorted(os.environ) if k.startswith("ANTHROPIC_") or k in ("CLAUDE_CONFIG_DIR", "BOUNCER_HERDR_BIN")}}
+    where = ["--cwd", rec["worktree"], "--no-focus", *(x for k, v in env.items() for x in ("--env", f"{k}={v}"))]
+    workspace = next((w.get("workspace_id") for w in herdr("workspace", "list").get("workspaces") or [] if isinstance(w, dict) and w.get("label") == repo), None)
+    made = herdr("tab", "create", "--workspace", workspace, *where) if workspace else herdr("workspace", "create", "--label", repo, *where)
+    pane, tab = (made.get("root_pane") or {}).get("pane_id"), (made.get("tab") or {}).get("tab_id")
+    if not pane: raise HerdrError("failed", "Herdr named no pane for the new tab")
+    name = agent_name(rec)
+    rec.update(herdrAgent=name, herdrPane=pane, herdrTab=tab, applied={k: rec.get(k) or "" for k in STARTED_WITH})
+    label(rec, None)
+    try:
+        args = ["--resume" if rec.get("started") or transcripts(rec)[1] else "--session-id", rec["claudeSessionId"]]
+        for flag in ("model", "effort"):
+            if rec.get(flag): args += [f"--{flag}", cli_model(rec[flag]) if flag == "model" else rec[flag]]
+        args += ["--permission-mode", "auto", "-n", title]
+        # An installed plugin loads in every session. A checkout does not, and the turn end is the plugin's Stop hook.
+        if not re.search(r"/plugins/cache/[^/]+/[^/]+/[^/]+$", PLUGIN): args += ["--plugin-dir", PLUGIN]
+        herdr("agent", "start", name, "--kind", "claude", "--pane", pane, "--", *args)
+    except HerdrError as e:
+        if e.code == "agent_not_ready": return False
+        close_pane(rec, None); raise
+    return True
+
+def stale(rec):
+    """True when the session started with another model or effort than the record holds now."""
+    return any((rec.get(k) or "") != (rec.get("applied") or {}).get(k, "") for k in STARTED_WITH)
+
+def label(rec, live):
+    """Give the Herdr tab and pane of the session the record's title. The title of the record is the one that counts."""
+    agent = (live or {}).get(agent_name(rec)) or {}
+    for kind, target in (("tab", agent.get("tab_id") or rec.get("herdrTab")), ("pane", agent.get("pane_id") or rec.get("herdrPane"))):
+        if not target: continue
+        try: herdr(kind, "rename", target, rec.get("title") or rec["id"])
+        except HerdrError: pass   # the user moved or closed it
+
+def deliver(folder, rec, live):
+    """To a session that is ready, under its record's lock: a new start when its model or effort changed, then the
+    messages that wait as one prompt, which opens a turn. The record is saved. False: the new session waits at a dialog."""
+    ready = not stale(rec) or start_agent(folder, rec, live)
+    text = "\n\n".join(m.strip() for m in rec.get("inbox") or [])
+    if ready and text:
+        # A first / ! or # starts a command, a shell line or a memory note in the terminal, and a first - reads as an option
+        # of herdr: a word before it keeps the text a prompt.
+        herdr("agent", "prompt", rec["herdrAgent"], ("Message: " if text.startswith(("/", "!", "#", "-")) else "") + text)
+        rec.update(inbox=[], isRunning=True, lastActivityAt=now())
+    save(folder, rec)
+    return ready
+
+def deliver_later(folder, sid):
+    """A process of its own: wait (in Herdr, with no timer) until the session is ready, then give it what waits."""
     log = open(os.path.join(folder, sid + ".log"), "ab")
-    return subprocess.Popen([sys.executable, os.path.realpath(__file__), "_run", folder, sid], stdin=subprocess.DEVNULL,
-                            stdout=log, stderr=log, start_new_session=True).pid
+    subprocess.Popen([sys.executable, os.path.realpath(__file__), "_deliver", folder, sid], stdin=subprocess.DEVNULL,
+                     stdout=log, stderr=log, start_new_session=True)
+
+def delivery(folder, sid):
+    """The process of deliver_later."""
+    try:
+        herdr("agent", "wait", agent_name(load(folder, sid)), "--until", "idle", "--until", "done")
+        with Lock(record_path(folder, sid) + ".lock"):
+            rec = load(folder, sid)
+            # A turn that opened in the wait gives what waits at its own end.
+            if rec.get("archived") or rec.get("isRunning") or not rec.get("herdrAgent"): return
+            if not deliver(folder, rec, agents()): deliver_later(folder, sid)   # a dialog at the new start
+    except HerdrError as e: print(f"{now()} {sid}: nothing given ({e.code}): {e}", flush=True)   # the session's log
 
 def send(folder, sid, text, change=None):
     if not text.strip(): die("send: the message is empty (give it on stdin)")
     with Lock(record_path(folder, sid) + ".lock"):
         rec = load(folder, sid)
         if rec.get("archived"): die(f"{sid} is archived", 1)
-        waits = running(rec)
-        if change: change(rec, waits)
-        rec["inbox"] = [*(rec.get("inbox") or []), text]
-        if not waits: rec.update(isRunning=True, lastActivityAt=now(), pid=spawn(folder, sid))
+        live = agents(needed=True)
+        at = state(rec, live)
+        waits = at in ("working", "blocked")
+        if change: change(rec, waits, live)
+        if waits:
+            rec["inbox"] = [*(rec.get("inbox") or []), text]; save(folder, rec)
+            # A turn that this record did not open (its Stop hook ran a moment ago, or the user typed in the pane) may
+            # give no turn end that takes the message: wait for the idle session here.
+            if not rec.get("isRunning"): deliver_later(folder, sid)
+            return "queued: a turn runs; this is its next turn" + (f" (it waits at a dialog in its pane: the user answers it, `bouncer-sessions open {sid}`)" if at == "blocked" else "")
+        try:
+            # No live session (a clear, a closed pane, a restart of Herdr): start it again, in the worktree of the record.
+            started = not (rec.get("herdrAgent") and agent_name(rec) in live) or stale(rec)
+            ready = bool(rec.get("herdrAgent")) and agent_name(rec) in live or start_agent(folder, rec, live)
+            rec["inbox"] = [*(rec.get("inbox") or []), text]
+            ready = ready and deliver(folder, rec, live)
+            if not ready: save(folder, rec); deliver_later(folder, sid)
+        except HerdrError as e:
+            rec["inbox"] = [m for m in rec.get("inbox") or [] if m is not text]; save(folder, rec)
+            die(f"send: not sent, Herdr refused it ({e.code}): {e}", 1)
+    said = "sent" if ready else f"queued: the session waits at a dialog of its start (the user answers it in its pane: `bouncer-sessions open {sid}`); the message goes when it is ready"
+    return said + ("\n" + no_auto_mode(rec) if started and no_auto_mode(rec) else "")
+
+def turn_end():
+    """The Stop or StopFailure event (stdin) of a Bartender's Claude session, from bouncer-report --stop. Once a turn:
+    keep the final answer, add the note for the Bouncer, and give the session what waits when it is idle again."""
+    path = os.environ.get("BOUNCER_SESSION_FILE", "")
+    folder, sid, event = os.path.dirname(path), os.path.basename(path)[:-len(".json")], json.load(sys.stdin)
+    with Lock(record_path(folder, sid) + ".lock"):
+        rec = load(folder, sid)
+        # Another Claude session with this environment (one that the Bartender started in its turn) is not the Bartender.
+        if rec.get("archived") or event.get("session_id") != rec["claudeSessionId"]: return
+        if event.get("hook_event_name") == "StopFailure":
+            answer = blocked(rec, f"{event.get('error') or 'error'}: {event.get('error_details') or event.get('last_assistant_message') or 'an API error ended the turn'}")
+        else: answer = (event.get("last_assistant_message") or "").strip() or blocked(rec, "the turn ended with no answer")
+        mark = hashlib.sha256(f"{event.get('session_id')}\n{answer}".encode()).hexdigest()   # identity only
+        if not rec.get("isRunning") and rec.get("noted") == mark: return   # the same turn end again
+        rec.update(lastAnswer=answer, lastActivityAt=now(), started=True, isRunning=False, noted=mark, permissionMode=event.get("permission_mode") or "")
         save(folder, rec)
-    return "queued: a turn runs; this is its next turn" if waits else "sent"
-
-def blocked(rec, error):
-    return "\n".join(["STATUS: BLOCKED", f"TICKET: {ticket_of(rec.get('title')) or 'none'}", "LINEAR: unchanged",
-                      f"RESULT: {' '.join(error.split())[:300]}", "QUESTION: none", f"EVIDENCE: {rec['id']}.log"])
-
-def turn(folder, rec, prompt):
-    """One headless run: its final answer (a BLOCKED report with the error of a run that failed), whether the Claude
-    session exists now, and the tools that auto mode refused."""
-    argv = [CLAUDE, "-p", "--output-format", "json", "--permission-mode", "auto", "-n", rec.get("title") or rec["id"],
-            "--resume" if rec.get("started") or transcripts(rec)[1] else "--session-id", rec["claudeSessionId"]]
-    for flag in ("model", "effort"):
-        if rec.get(flag): argv += [f"--{flag}", rec[flag]]
-    # The Bouncer's own Claude Code session marks must not reach its Bartender's run.
-    inherited = {k: v for k, v in os.environ.items() if k not in ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID")}
-    env = {**inherited, "BOUNCER_BARTENDER": "1", "BOUNCER_SESSION": rec["id"], "BOUNCER_SESSION_FILE": record_path(folder, rec["id"]),
-           "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS": "0"}
-    try: p = subprocess.run(argv, input=prompt, capture_output=True, text=True, cwd=rec["worktree"], env=env)
-    except OSError as e: return blocked(rec, f"{CLAUDE}: {e}"), False, []
-    try: out = json.loads(p.stdout)
-    except ValueError: out = None
-    out = out if isinstance(out, dict) else {}
-    text = out.get("result") if isinstance(out.get("result"), str) else ""
-    denied = sorted({str(d.get("tool_name")) for d in out.get("permission_denials") or [] if isinstance(d, dict)})
-    if p.returncode or out.get("is_error") or not text.strip():
-        print(f"{now()} {' '.join(argv)}: exit {p.returncode}\n{p.stderr}\n{p.stdout}", flush=True)   # the session's log
-        return blocked(rec, f"claude -p exit {p.returncode}: {text.strip() or p.stderr.strip() or p.stdout.strip() or 'no answer'}"), bool(out), denied
-    return text.strip(), True, denied
-
-def run(folder, sid):
-    """The runner: one turn for the messages that wait, then the next, until none waits."""
-    lock, key = record_path(folder, sid) + ".lock", os.path.dirname(folder)
-    while True:
-        with Lock(lock):
-            rec = load(folder, sid)
-            taken = list(rec.get("inbox") or [])   # kept in the record until the turn ends, so a killed runner loses none
-            prompt = "\n\n".join(taken)
-            if prompt and rec.get("pid") == os.getpid(): rec["taken"] = len(taken); save(folder, rec)
-            if not prompt or rec.get("pid") != os.getpid():   # all done, or a stop took the session back
-                if rec.get("pid") == os.getpid(): rec.update(isRunning=False, pid=None); save(folder, rec)
-                return
-        answer, started, denied = turn(folder, rec, prompt)
-        with Lock(lock):
-            rec = load(folder, sid)
-            if rec.get("pid") != os.getpid(): return
-            rec["inbox"], rec["taken"] = (rec.get("inbox") or [])[len(taken):], 0
-            rec.update(lastAnswer=answer, lastActivityAt=now(), started=bool(rec.get("started")) or started, denied=denied)
-            if not rec.get("inbox"): rec.update(isRunning=False, pid=None)
-            save(folder, rec)
-        with Lock(os.path.join(key, "notes.lock")), open(os.path.join(key, "notes.jsonl"), "a") as f:
-            f.write(json.dumps({"seq": time.time_ns(), "sessionId": sid, "title": rec.get("title") or "", "text": answer, "at": now()}, ensure_ascii=False) + "\n")
+    key = os.path.dirname(folder)
+    with Lock(os.path.join(key, "notes.lock")), open(os.path.join(key, "notes.jsonl"), "a") as f:
+        f.write(json.dumps({"seq": time.time_ns(), "sessionId": sid, "title": rec.get("title") or "", "text": answer, "at": now()}, ensure_ascii=False) + "\n")
+    if rec.get("herdrAgent") and (rec.get("inbox") or stale(rec)): deliver_later(folder, sid)
 
 def note_text(n):
     flat = re.sub(r"\s*\n\s*", " ⏎ ", n["text"].strip())
@@ -251,10 +387,10 @@ def notes(key, a):
     elif text: print(text)
     sys.exit(0 if last else 1)
 
-def row(rec):
-    live = git(rec["worktree"], "branch", "--show-current") if os.path.isdir(rec.get("worktree") or "") else None
-    return {"sessionId": rec["id"], "title": rec.get("title") or "", "isRunning": running(rec), "lastActivityAt": rec.get("lastActivityAt"),
-            "cwd": rec.get("worktree"), "branch": (live.stdout.strip() if live and live.returncode == 0 else "") or rec.get("branch") or "",
+def row(rec, live):
+    head = git(rec["worktree"], "branch", "--show-current") if os.path.isdir(rec.get("worktree") or "") else None
+    return {"sessionId": rec["id"], "title": rec.get("title") or "", "isRunning": running(rec, live), "lastActivityAt": rec.get("lastActivityAt"),
+            "cwd": rec.get("worktree"), "branch": (head.stdout.strip() if head and head.returncode == 0 else "") or rec.get("branch") or "",
             "startedBy": rec.get("startedBy") or "", "model": rec.get("model") or "", "effort": rec.get("effort") or "",
             **({"isArchived": True} if rec.get("archived") else {})}
 
@@ -290,17 +426,20 @@ def main():
     a = sys.argv[1:]
     cmd, a = (a[0] if a else ""), a[1:]
     if cmd == "runtime" and not a: print(runtime()); return
-    if cmd == "_run" and len(a) == 2: run(*a); return
+    if cmd == "_deliver" and len(a) == 2: delivery(*a); return
+    if cmd == "_turn-end" and not a: turn_end(); return
     key = key_dir()
     folder = os.path.join(key, "sessions"); os.makedirs(folder, exist_ok=True)
     stdin = lambda: "" if sys.stdin.isatty() else sys.stdin.read()
     if cmd == "notes": notes(key, a)
     elif cmd == "list" and all(x in ("--linked", "--all") for x in a):
-        print(json.dumps([row(r) for r in records(folder) if "--all" in a or not r.get("archived")], ensure_ascii=False))
+        live = agents()
+        print(json.dumps([row(r, live) for r in records(folder) if "--all" in a or not r.get("archived")], ensure_ascii=False))
     elif cmd == "route" and len(a) >= 2:
         o = options(a[2:], ("--type", "--cap"))
         if o is None or not o.get("cap", "3").isdigit(): die("usage: bouncer-sessions route <TICKET> <repo> [--type Ticket|Skill|Cleanup] [--cap <n>]")
-        asked = {"sessions": [row(r) for r in records(folder) if not r.get("archived")], "request": {"ticket": a[0], "repo": a[1], "type": o.get("type") or "Ticket"},
+        live = agents()
+        asked = {"sessions": [row(r, live) for r in records(folder) if not r.get("archived")], "request": {"ticket": a[0], "repo": a[1], "type": o.get("type") or "Ticket"},
                  "caps": {"active": int(o.get("cap", "3"))}}
         sys.exit(subprocess.run([os.path.join(HERE, "bouncer-route")], input=json.dumps(asked), text=True).returncode)
     elif cmd == "get" and a == ["self"]:
@@ -308,9 +447,10 @@ def main():
         if not rec: die("no Bouncer title is set for this session or this key", 1)
         print(json.dumps(rec, ensure_ascii=False))
     elif cmd == "get" and len(a) == 1:
-        rec = load(folder, a[0])   # not the last answer or the waiting messages: `last` prints the answer
-        print(json.dumps({**row(rec), "claudeSessionId": rec["claudeSessionId"], "mainCheckout": rec.get("cwd"), "createdAt": rec.get("createdAt"),
-                          "waiting": len(rec.get("inbox") or []) - (rec.get("taken") or 0 if running(rec) else 0), "denied": rec.get("denied") or []}, ensure_ascii=False))
+        rec, live = load(folder, a[0]), agents()   # not the last answer or the waiting messages: `last` prints the answer
+        print(json.dumps({**row(rec, live), "claudeSessionId": rec["claudeSessionId"], "mainCheckout": rec.get("cwd"), "createdAt": rec.get("createdAt"),
+                          "waiting": len(rec.get("inbox") or []), "agent": rec.get("herdrAgent") or "", "pane": rec.get("herdrPane") or "",
+                          "state": state(rec, live) or "none", "permissionMode": rec.get("permissionMode") or ""}, ensure_ascii=False))
     elif cmd == "start":
         o = options(a, ("--title", "--model", "--effort", "--branch"), ("--assigned",))
         usage = "usage: bouncer-sessions start --title <title> [--model <id>] [--effort <level>] [--branch <branch>] < <brief>\n       bouncer-sessions start --assigned [--title <title>] < <the output of bouncer-assign>"
@@ -323,38 +463,62 @@ def main():
         if not (o.get("title") or "").strip(): die(usage)
         if not brief.strip(): die("start: the brief is empty (give it on stdin)")
         title, main, sid = o["title"].strip(), main_checkout(), "cli_" + uuid.uuid4().hex[:8]
+        agents(needed=True)   # before the worktree: with no Herdr, nothing is made
         worktree, branch = make_worktree(main, sid, o.get("branch") or ticket_of(title).lower())
-        save(folder, {"id": sid, "claudeSessionId": str(uuid.uuid4()), "started": False, "title": title, "model": o.get("model") or "",
-                      "effort": o.get("effort") or "", "cwd": main, "worktree": worktree, "branch": branch, "startedBy": ME, "createdAt": now(),
-                      "lastActivityAt": now(), "isRunning": False, "pid": None, "archived": False, "inbox": []})
-        send(folder, sid, brief)
+        rec = {"id": sid, "claudeSessionId": str(uuid.uuid4()), "started": False, "title": title, "model": o.get("model") or "",
+               "effort": o.get("effort") or "", "cwd": main, "worktree": worktree, "branch": branch, "startedBy": ME, "createdAt": now(),
+               "lastActivityAt": now(), "isRunning": False, "archived": False, "inbox": [brief]}
+        with Lock(record_path(folder, sid) + ".lock"):
+            try:
+                ready = start_agent(folder, rec, None) and deliver(folder, rec, None)
+                if not ready: save(folder, rec); deliver_later(folder, sid)
+            except HerdrError as e:   # no Bartender is made: the pane goes, and the worktree that this call added
+                close_pane(rec, None)
+                if os.path.exists(record_path(folder, sid)): os.remove(record_path(folder, sid))
+                if worktree == os.path.join(main, ".claude", "worktrees", sid): git(main, "worktree", "remove", "--force", worktree)
+                die(f"start: no Bartender was made, Herdr refused it ({e.code}): {e}", 1)
         print(f'Started session "{title}" (session_id: {sid}, worktree: {worktree})')
+        if not ready: print(f"It waits at a dialog of its start: the user answers it in its pane (`bouncer-sessions open {sid}`). The brief goes when it is ready.")
+        if no_auto_mode(rec): print(no_auto_mode(rec))
     elif cmd == "send" and len(a) == 2 and a[1] == "--assigned":
         got = assigned(stdin())
-        def change(rec, waits):
+        def change(rec, waits, live):
             if waits: die(f"{a[0]} runs a turn: assign it after its note", 1)
             rec.update(model=got["model"], effort=got["effort"], title=got["title"] or rec.get("title"))
             # A cleared Bartender takes the worktree of its new ticket; one that kept its context stays where it is.
             wt = None if rec.get("started") else option_worktree(rec["cwd"], ticket_of(rec["title"]).lower())
+            if wt and wt != rec.get("worktree"):   # a session cannot change its folder: a new one starts there
+                close_pane(rec, live); rec["claudeSessionId"] = str(uuid.uuid4())
             if wt: rec.update(worktree=wt, branch=ticket_of(rec["title"]).lower())
+            if rec.get("herdrAgent"): label(rec, live)
         print(send(folder, a[0], got["brief"], change) + (f"; title kept ({got['why']})" if got["why"] else ""))
     elif cmd == "send" and len(a) == 1: print(send(folder, a[0], stdin()))
     elif cmd == "title" and len(a) == 2 and a[0] == "self" and a[1].strip():
         write_json(os.path.join(key, "self.json"), {"sessionId": ME, "title": a[1].strip()})
     elif cmd in ("title", "model", "effort") and len(a) == 2 and a[1].strip():
         with Lock(record_path(folder, a[0]) + ".lock"):
-            rec = load(folder, a[0]); rec[cmd] = a[1].strip(); save(folder, rec)
+            rec = load(folder, a[0]); rec[cmd] = a[1].strip()
+            save(folder, rec)   # the record holds what is wanted, whatever Herdr answers
+            live = agents() if rec.get("herdrAgent") else None
+            if cmd == "title": label(rec, live)
+            elif stale(rec) and state(rec, live) in ("idle", "done"):   # one that works starts again after its turn end
+                try:
+                    if not deliver(folder, rec, live): deliver_later(folder, a[0])
+                except HerdrError as e: die(f"{cmd}: set, but the session did not start again ({e.code}): {e}. Its next message starts it", 1)
+            if cmd == "model" and no_auto_mode(rec): print(no_auto_mode(rec))
     elif cmd in ("clear", "stop", "archive") and len(a) == 1:
         with Lock(record_path(folder, a[0]) + ".lock"):
-            rec = load(folder, a[0])
+            rec, live = load(folder, a[0]), agents()
             if cmd == "stop":
-                if running(rec):
-                    try: os.killpg(rec["pid"], signal.SIGTERM)   # the runner and its claude run
-                    except OSError: pass
-                rec.update(isRunning=False, pid=None, inbox=[], taken=0)
-            elif running(rec): die(f"{a[0]} runs a turn: wait for its note, or stop it first", 1)
-            elif cmd == "clear": rec.update(claudeSessionId=str(uuid.uuid4()), started=False)
-            else: rec["archived"] = True
+                if state(rec, live) in ("working", "blocked"):
+                    try: herdr("agent", "send-keys", agent_name(rec), "esc")   # Esc ends the turn; no Stop hook runs, so no note
+                    except HerdrError: pass
+                rec.update(isRunning=False, inbox=[])
+            elif running(rec, live): die(f"{a[0]} runs a turn: wait for its note, or stop it first", 1)
+            else:
+                close_pane(rec, live)
+                if cmd == "clear": rec.update(claudeSessionId=str(uuid.uuid4()), started=False, isRunning=False)
+                else: rec.update(archived=True, isRunning=False)
             save(folder, rec)
     elif cmd == "last" and len(a) == 1:
         answer = load(folder, a[0]).get("lastAnswer")
@@ -367,7 +531,8 @@ def main():
         print(paths[0])
     elif cmd == "open" and len(a) == 1:
         rec = load(folder, a[0])
-        print(f"cd {shlex.quote(rec['worktree'])} && claude --resume {rec['claudeSessionId']}")
+        try: herdr("agent", "focus", agent_name(rec)); print(f"Shown in Herdr: {agent_name(rec)}")
+        except HerdrError: print(f"cd {shlex.quote(rec['worktree'])} && claude --resume {rec['claudeSessionId']}")   # no live session
     else: die(__doc__.split("\nWorktree:")[0], 2)
 
 main()

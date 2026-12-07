@@ -433,11 +433,13 @@ const draw = async ($: EngineInterface, e: any, next: any, inPane: boolean, reco
   // The window tool takes only sessions the Bouncer started; when the call fails, the Bouncer opens it.
   const open = async (id: string, name: string) => {
     if (await isCli($)) {
-      // The CLI has no window tool: the command that resumes the Bartender in its worktree goes to the clipboard.
-      const command = (await sessionsRun($, ['open', id]))?.trim()
-      if (!command) return ask(`${name}: open`)
-      const copied: { isCopied?: boolean } | undefined = await $.ui.copy({ text: command, surface: e.surface }).catch(() => undefined)
-      return $.ui.toast(copied?.isCopied ? `Copied: ${command}` : command)
+      // The CLI has no window tool: `bouncer-sessions open` shows the Bartender's pane in Herdr and says so. With no live
+      // session it prints the command that resumes the Bartender in its worktree, which goes to the clipboard.
+      const shown = (await sessionsRun($, ['open', id]))?.trim()
+      if (!shown) return ask(`${name}: open`)
+      if (!shown.startsWith('cd ')) return $.ui.toast(shown)
+      const copied: { isCopied?: boolean } | undefined = await $.ui.copy({ text: shown, surface: e.surface }).catch(() => undefined)
+      return $.ui.toast(copied?.isCopied ? `Copied: ${shown}` : shown)
     }
     const ran = await $.tool.call({ tool: 'mcp__ccd_window__open_session_in', session_id: id, target: 'split' } as any)
       .catch(() => undefined)

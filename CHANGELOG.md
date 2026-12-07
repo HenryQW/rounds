@@ -9,7 +9,7 @@ and changes only to code, tests, docs or the build.
 
 ### Features
 
-- The Bouncer plugin (0.14.0) runs Bouncer mode in the Claude Code CLI too: the same routing, questions, band and reports, with each Bartender as a headless Claude Code run in its own worktree.
+- The Bouncer plugin (0.14.0) runs Bouncer mode in the Claude Code CLI too: the same routing, questions, band and reports, with each Bartender as an interactive Claude Code session in a Herdr pane, in its own worktree. It needs Herdr. No Bartender runs as headless `claude -p`, which draws the plan limits faster. A new model or effort starts the Bartender's session again with its context, and a Bartender whose model has no auto mode in Claude Code (a Haiku model other than `claude-haiku-5-5`) asks in its pane before each action.
 
 ## 0.1.5
 
