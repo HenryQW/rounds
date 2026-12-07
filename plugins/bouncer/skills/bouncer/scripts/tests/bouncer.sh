@@ -680,6 +680,8 @@ cas() { cse "$S/bouncer-assign" "$1" web Mechanical "${3:-In Progress}" "$2" "Fi
 out=$(cas CS-9 "Other" | ss start --assigned); id9=$(sid "$out"); idle "$id9"
 ok "sessions: start --assigned takes the title, the model and the effort of bouncer-assign" "$out $(ss get "$id9" | jq -r '[.model, .effort] | join(" ")')" "Started session \"🍸 [CS-9] [Dev] Other\" (session_id: $id9, worktree: $web/.worktrees/cs-9) claude-sonnet-5-5 medium"
 ok "sessions: the worktree_cmd option makes the worktree, and none under .claude/worktrees" "$(ss get "$id9" | jq -r .branch) $(ls "$cs/web/.claude/worktrees" | wc -l | tr -d ' ')" "me/cs-9 2"
+ok "assign: the CLI brief names the worktree that is made, and watches the PR in the turn" "$(tail -1 "$cs/log" | jq -r .prompt | /usr/bin/grep -c 'worktree `.worktrees/cs-9` (relative to the main checkout of web).*It is your folder now\|nothing watches the PR for you\|^You are a Bartender in Bouncer mode. Ticket: CS-9')" 3
+ok "assign: the CLI brief has no desktop tool and no second worktree command" "$(tail -1 "$cs/log" | jq -r .prompt | /usr/bin/grep -c 'mcp__ccd\|in the background (Bash `run_in_background`; it can take minutes)\|\[cli_\|\[desktop_')" 0
 ok "sessions: an assignment to a Bartender that kept its context keeps its worktree" "$(cas CS-10 "Next one" | ss send "$id9" --assigned) $(idle "$id9"; ss get "$id9" | jq -r '.title+" "+.cwd')" "sent 🍸 [CS-10] [Dev] Next one $web/.worktrees/cs-9"
 ss clear "$id9"
 ok "sessions: an assignment to a cleared Bartender makes the worktree of its new ticket" "$(cas CS-11 "Third" | ss send "$id9" --assigned) $(idle "$id9"; ss get "$id9" | jq -r '.title+" "+.cwd+" "+.branch')" "sent 🍸 [CS-11] [Dev] Third $web/.worktrees/cs-11 me/cs-11"
@@ -693,6 +695,17 @@ echo '{}' > "$cs/cfg/settings.json"; ss notes --take >/dev/null
 cstop() { jq -n --arg sid "$(ss get "$id9" | jq -r .claudeSessionId)" --arg text "$1" '{hook_event_name: "Stop", session_id: $sid, stop_hook_active: false, last_assistant_message: $text}' |
     env -u CLAUDE_CODE_HOST_SESSION_ID BOUNCER_BARTENDER=1 BOUNCER_SESSION="$id9" BOUNCER_SESSION_FILE="$cs/data/web/sessions/$id9.json" CLAUDE_PLUGIN_ROOT="$PWD/../../.." bash -c "$stop_command" | jq -r .decision; }
 ok "stop: a CLI Bartender's report passes, and a bad one gets one correction" "$(cstop "${R/ABC-1/CS-11}")|$(cstop Finished)|$(cstop "$R")" "|block|block"
+# bouncer-start and bouncer-preflight in the CLI
+ok "preflight: the CLI names its runtime, checks the claude binary and skips the app's clear rule" "$(cse "$S/bouncer-preflight" | tr '\n' ';')" "runtime: cli;ok main-checkout;ok hook-paths;ok plugin-version (not a cached install, skipped);ok claude-bin;"
+ok "preflight: a missing claude binary needs a fix" "$(cse env BOUNCER_CLAUDE_BIN=/nope/claude "$S/bouncer-preflight" | /usr/bin/grep -c '^fix claude-bin: /nope/claude is not on the PATH')" 1
+cse "$S/bouncer-ledger" add CS-11 follow-up CS-11 "the review" "" "ask again" >/dev/null; sleep 1.1
+printf 'z' | ss send "$id9" >/dev/null; idle "$id9"; ss notes --take >/dev/null
+B=$(cse "$S/bouncer-start")
+ok "start: the CLI names its runtime first, and lists the Bartenders" "$(printf '%s\n' "$B" | sed -n 1p); $(printf '%s\n' "$B" | /usr/bin/grep '^bartenders: ' | sed -E 's/ \| [0-9T:.Z-]+$//')" "runtime: cli (read references/cli.md now: it gives the command for each session tool); bartenders: $id9 | 🍸 [CS-11] [Dev] Third | idle"
+ok "start: the CLI sets the Bouncer's own title, with the number of open questions" "$(ss get self | jq -r '.title+"|"+.sessionId')" "🚪 Bouncer web|bouncer-1"
+echo other > "$cs/data/web/bouncer"; ss title self "!1 🚪 Bouncer web"; cse env CLAUDE_CODE_SESSION_ID=bouncer-2 "$S/bouncer-start" >/dev/null
+ok "start: a session that does not hold the key leaves the title" "$(ss get self | jq -r '.title+"|"+.sessionId')" "!1 🚪 Bouncer web|bouncer-1"; rm "$cs/data/web/bouncer"
+ok "start: the CLI takes each Bartender's last turn for the stale check" "$(printf '%s\n' "$B" | /usr/bin/grep -c "^stale: .*CS-11.md: older than its Bartender's last turn")" 1
 
 # bouncer-watch: one line a batch of notes, for the key that this Claude Code process holds
 wd="$cs/data/web"; echo 4242 > "$wd/bouncer.pid"

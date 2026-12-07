@@ -6,7 +6,7 @@
     {
       "name": "bouncer",
       "source": "./plugins/bouncer",
-      "description": "Bouncer mode for the Claude desktop app: one Bouncer session routes tickets to Bartender sessions in their own worktrees."
+      "description": "Bouncer mode for the Claude desktop app and the Claude Code CLI: one Bouncer session routes tickets to Bartender sessions in their own worktrees."
     }
   ]
 }

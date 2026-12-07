@@ -7,8 +7,16 @@ Prints "ok <check>" or "fix <check>: <what to do>" for each check:
   clear-allowed  mcp__ccd_session_mgmt__clear_session is in a permissions.allow list
   one-bouncer    printed only as a fix: another session ($CLAUDE_CODE_SESSION_ID differs) holds this Bouncer's key, <repo> or
                  <repo>:<lane> with $BOUNCER_LANE (the owner file `bouncer` in bouncer-data --repo), or the lane is bad
+In the Claude Code CLI (bouncer_config.runtime) the first line is "runtime: cli", clear-allowed is skipped (no app tool
+clears a session there), and one more check runs:
+  claude-bin     the binary that runs each Bartender turn ($BOUNCER_CLAUDE_BIN, else claude) is on the PATH
 Exit 0 when all pass, 1 when any needs a fix."""
-import json, os, re, shlex, subprocess, sys
+import json, os, re, shlex, shutil, subprocess, sys
+
+if getattr(sys.flags, "safe_path", False):
+    sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+try: from bouncer_config import runtime
+except ImportError: runtime = lambda: "desktop"   # a copy without its sibling scripts
 
 cwd = os.getcwd()
 home = os.path.expanduser("~")
@@ -16,6 +24,8 @@ config = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(home, ".claude")
 settings = [os.path.join(config, "settings.json"), os.path.join(cwd, ".claude/settings.json"),
             os.path.join(cwd, ".claude/settings.local.json")]
 fixes = []
+cli = runtime() == "cli"
+if cli: print("runtime: cli")
 
 def report(name, fix=None):
     if fix: fixes.append(name); print(f"fix {name}: {fix}")
@@ -74,6 +84,10 @@ if data.returncode == 0:
 elif "bad lane" in data.stderr:
     report("one-bouncer", data.stderr.strip())
 
-allowed = any("mcp__ccd_session_mgmt__clear_session" in ((load(p).get("permissions") or {}).get("allow") or []) for p in settings)
-report("clear-allowed", not allowed and 'add "mcp__ccd_session_mgmt__clear_session" to permissions.allow (the user decides; never edit it for the user)')
+if cli:
+    binary = os.environ.get("BOUNCER_CLAUDE_BIN") or "claude"
+    report("claude-bin", not shutil.which(binary) and f"{binary} is not on the PATH, so no Bartender can run; install Claude Code or set BOUNCER_CLAUDE_BIN")
+else:
+    allowed = any("mcp__ccd_session_mgmt__clear_session" in ((load(p).get("permissions") or {}).get("allow") or []) for p in settings)
+    report("clear-allowed", not allowed and 'add "mcp__ccd_session_mgmt__clear_session" to permissions.allow (the user decides; never edit it for the user)')
 sys.exit(1 if fixes else 0)
