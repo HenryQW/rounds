@@ -283,7 +283,7 @@ const SILENT = 'A BLOCKED report with no question and no error: nothing to act o
 let sending = false
 const waitingNotes = async ($: EngineInterface) => {
   const p = await read($, pool)
-  if (sending || !p.isOn || p.isOther || !await isCli($)) return undefined
+  if (!p.isOn || p.isOther || !await isCli($)) return undefined
   let notes: { upto?: number; text?: string } = {}
   try { notes = JSON.parse((await sessionsRun($, ['notes', '--json'])) ?? '{}') } catch { return undefined /* no note waits */ }
   const { text, upto = 0 } = notes
@@ -293,10 +293,12 @@ const tookNotes = async ($: EngineInterface, upto: number) => {
   await update($, pool, p => ({ ...p, noteUpto: upto }))
   await sessionsRun($, ['notes', '--take', '--upto', String(upto)])
 }
+// Each reader claims `sending` before its first await, so a watch line and a turn end never read the same notes twice.
 const sendNotes = async ($: EngineInterface) => {
-  const notes = await waitingNotes($)
-  if (!notes) return
+  if (sending) return
   sending = true
+  const notes = await waitingNotes($).catch(() => undefined)
+  if (!notes) { sending = false; return }
   // Not awaited: the prompt enters after the turn.complete hook that sends it returned.
   void $.prompt.submit({ text: notes.text }).then(out => (out.drop === undefined || out.drop === SILENT ? tookNotes($, notes.upto) : undefined))
     .catch(() => undefined).finally(() => { sending = false })
@@ -848,29 +850,36 @@ export const register: Register = (on, options) => {
     // The CLI's watch line only wakes this session: the notes that wait take its place as the prompt. While a turn runs,
     // or with no note to give, it is dropped; the end of the turn sends what waits.
     const isWatch = !IS_NOTE.test(sent.text) && WATCH.test(sent.text) && (await read($, pool)).isOn && await isCli($)
-    const notes = isWatch && !(await read($, pool)).working ? await waitingNotes($) : undefined
+    const claim = isWatch && !(await read($, pool)).working && !sending
+    if (claim) sending = true
+    const notes = claim ? await waitingNotes($).catch(() => undefined) : undefined
+    if (claim && !notes) sending = false
     if (isWatch && !notes) return { drop: 'No turn-end note to give now: the notes that wait go when the turn ends.' }
-    const e = notes ? { ...sent, text: notes.text } : sent
-    const isNote = IS_NOTE.test(e.text)
-    const note = isNote ? await noteContext($, e.text, records).catch(() => undefined) : undefined
-    if (note?.silent) {
-      if (notes) await tookNotes($, notes.upto)
-      return { drop: SILENT }
+    try {
+      const e = notes ? { ...sent, text: notes.text } : sent
+      const isNote = IS_NOTE.test(e.text)
+      const note = isNote ? await noteContext($, e.text, records).catch(() => undefined) : undefined
+      if (note?.silent) {
+        if (notes) await tookNotes($, notes.upto)
+        return { drop: SILENT }
+      }
+      if (!isNote) await onNote($, e.text).catch(() => undefined)
+      await update($, pool, p => (p.working ? p : { ...p, working: true }))
+      let added: string[] = []
+      if ((await read($, pool)).isOn) {
+        await refreshSessions($).catch(() => undefined)
+        added = [
+          await memoryContext($).catch(() => undefined), note?.text, await dueContext($).catch(() => undefined),
+        ].filter((c): c is string => c !== undefined)
+      }
+      const entered = await next(added.length ? { ...e, context: [...(e.context === undefined ? [] : [e.context].flat()), ...added] } : e)
+      // The notes leave the list once their prompt entered. Dropped below this hook, they stay, and no turn runs for them.
+      if (notes && entered.drop === undefined) await tookNotes($, notes.upto)
+      else if (notes) await update($, pool, p => ({ ...p, working: false }))
+      return entered
+    } finally {
+      if (notes) sending = false
     }
-    if (!isNote) await onNote($, e.text).catch(() => undefined)
-    await update($, pool, p => (p.working ? p : { ...p, working: true }))
-    let added: string[] = []
-    if ((await read($, pool)).isOn) {
-      await refreshSessions($).catch(() => undefined)
-      added = [
-        await memoryContext($).catch(() => undefined), note?.text, await dueContext($).catch(() => undefined),
-      ].filter((c): c is string => c !== undefined)
-    }
-    const entered = await next(added.length ? { ...e, context: [...(e.context === undefined ? [] : [e.context].flat()), ...added] } : e)
-    // The notes leave the list once their prompt entered. Dropped below this hook, they stay, and no turn runs for them.
-    if (notes && entered.drop === undefined) await tookNotes($, notes.upto)
-    else if (notes) await update($, pool, p => ({ ...p, working: false }))
-    return entered
   })
 
   // The queue, questions and ledger change outside the Bouncer's own calls (a Bartender, a shell, the last session):

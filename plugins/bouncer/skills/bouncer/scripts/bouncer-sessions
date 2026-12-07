@@ -83,6 +83,10 @@ def write_json(path, value):
 
 def save(folder, rec): write_json(record_path(folder, rec["id"]), rec)
 
+def transcripts(rec):
+    config = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
+    return config, glob.glob(os.path.join(config, "projects", "*", rec["claudeSessionId"] + ".jsonl"))
+
 def alive(pid):
     try: os.kill(pid, 0)
     except (OSError, TypeError): return False
@@ -121,7 +125,7 @@ def option_worktree(main, branch):
     cmd, path = plugin_option("worktree_cmd"), plugin_option("worktree_path")
     if not cmd: return None
     if not ("{branch}" in cmd and "{branch}" in path): die("the worktree_cmd and worktree_path options both need {branch} when worktree_cmd is set")
-    if not re.fullmatch(r"[\w./-]+", branch or ""): die("with the worktree_cmd option, give --branch <branch>, or a title that names the ticket")
+    if not re.fullmatch(r"[\w./-]+", branch or "") or ".." in branch.split("/"): die("with the worktree_cmd option, give --branch <branch>, or a title that names the ticket")
     wt = os.path.normpath(os.path.join(main, path.replace("{branch}", branch)))
     if not os.path.isdir(wt):   # there already: an earlier call made it
         p = subprocess.run(cmd.replace("{branch}", branch), shell=True, cwd=main, capture_output=True, text=True)
@@ -171,10 +175,12 @@ def turn(folder, rec, prompt):
     """One headless run: its final answer (a BLOCKED report with the error of a run that failed), whether the Claude
     session exists now, and the tools that auto mode refused."""
     argv = [CLAUDE, "-p", "--output-format", "json", "--permission-mode", "auto", "-n", rec.get("title") or rec["id"],
-            "--resume" if rec.get("started") else "--session-id", rec["claudeSessionId"]]
+            "--resume" if rec.get("started") or transcripts(rec)[1] else "--session-id", rec["claudeSessionId"]]
     for flag in ("model", "effort"):
         if rec.get(flag): argv += [f"--{flag}", rec[flag]]
-    env = {**os.environ, "BOUNCER_BARTENDER": "1", "BOUNCER_SESSION": rec["id"], "BOUNCER_SESSION_FILE": record_path(folder, rec["id"]),
+    # The Bouncer's own Claude Code session marks must not reach its Bartender's run.
+    inherited = {k: v for k, v in os.environ.items() if k not in ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID")}
+    env = {**inherited, "BOUNCER_BARTENDER": "1", "BOUNCER_SESSION": rec["id"], "BOUNCER_SESSION_FILE": record_path(folder, rec["id"]),
            "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS": "0"}
     try: p = subprocess.run(argv, input=prompt, capture_output=True, text=True, cwd=rec["worktree"], env=env)
     except OSError as e: return blocked(rec, f"{CLAUDE}: {e}"), False, []
@@ -194,15 +200,17 @@ def run(folder, sid):
     while True:
         with Lock(lock):
             rec = load(folder, sid)
-            prompt = "\n\n".join(rec.get("inbox") or [])
+            taken = list(rec.get("inbox") or [])   # kept in the record until the turn ends, so a killed runner loses none
+            prompt = "\n\n".join(taken)
+            if prompt and rec.get("pid") == os.getpid(): rec["taken"] = len(taken); save(folder, rec)
             if not prompt or rec.get("pid") != os.getpid():   # all done, or a stop took the session back
                 if rec.get("pid") == os.getpid(): rec.update(isRunning=False, pid=None); save(folder, rec)
                 return
-            rec["inbox"] = []; save(folder, rec)
         answer, started, denied = turn(folder, rec, prompt)
         with Lock(lock):
             rec = load(folder, sid)
             if rec.get("pid") != os.getpid(): return
+            rec["inbox"], rec["taken"] = (rec.get("inbox") or [])[len(taken):], 0
             rec.update(lastAnswer=answer, lastActivityAt=now(), started=bool(rec.get("started")) or started, denied=denied)
             if not rec.get("inbox"): rec.update(isRunning=False, pid=None)
             save(folder, rec)
@@ -302,7 +310,7 @@ def main():
     elif cmd == "get" and len(a) == 1:
         rec = load(folder, a[0])   # not the last answer or the waiting messages: `last` prints the answer
         print(json.dumps({**row(rec), "claudeSessionId": rec["claudeSessionId"], "mainCheckout": rec.get("cwd"), "createdAt": rec.get("createdAt"),
-                          "waiting": len(rec.get("inbox") or []), "denied": rec.get("denied") or []}, ensure_ascii=False))
+                          "waiting": len(rec.get("inbox") or []) - (rec.get("taken") or 0 if running(rec) else 0), "denied": rec.get("denied") or []}, ensure_ascii=False))
     elif cmd == "start":
         o = options(a, ("--title", "--model", "--effort", "--branch"), ("--assigned",))
         usage = "usage: bouncer-sessions start --title <title> [--model <id>] [--effort <level>] [--branch <branch>] < <brief>\n       bouncer-sessions start --assigned [--title <title>] < <the output of bouncer-assign>"
@@ -343,7 +351,7 @@ def main():
                 if running(rec):
                     try: os.killpg(rec["pid"], signal.SIGTERM)   # the runner and its claude run
                     except OSError: pass
-                rec.update(isRunning=False, pid=None, inbox=[])
+                rec.update(isRunning=False, pid=None, inbox=[], taken=0)
             elif running(rec): die(f"{a[0]} runs a turn: wait for its note, or stop it first", 1)
             elif cmd == "clear": rec.update(claudeSessionId=str(uuid.uuid4()), started=False)
             else: rec["archived"] = True
@@ -354,8 +362,7 @@ def main():
         print(answer)
     elif cmd == "events" and len(a) == 1:
         rec = load(folder, a[0])
-        config = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
-        paths = glob.glob(os.path.join(config, "projects", "*", rec["claudeSessionId"] + ".jsonl"))
+        config, paths = transcripts(rec)
         if not paths: die(f"no transcript of {a[0]} ({rec['claudeSessionId']}) under {config}/projects", 1)
         print(paths[0])
     elif cmd == "open" and len(a) == 1:
