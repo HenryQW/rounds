@@ -1,6 +1,6 @@
 {
   "name": "bouncer",
-  "version": "0.14.0",
+  "version": "0.14.1",
   "description": "Bouncer mode for the Claude desktop app and the Claude Code CLI: one Bouncer session routes tickets to Bartender sessions, one ticket each, in their own worktrees.",
   "author": {
     "name": "Henry Wang",

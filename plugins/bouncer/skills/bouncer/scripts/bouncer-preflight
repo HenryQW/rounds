@@ -8,9 +8,12 @@ Prints "ok <check>" or "fix <check>: <what to do>" for each check:
   one-bouncer    printed only as a fix: another session ($CLAUDE_CODE_SESSION_ID differs) holds this Bouncer's key, <repo> or
                  <repo>:<lane> with $BOUNCER_LANE (the owner file `bouncer` in bouncer-data --repo), or the lane is bad
 In the Claude Code CLI (bouncer_config.runtime) the first line is "runtime: cli", clear-allowed is skipped (no app tool
-clears a session there), and one more check runs:
+clears a session there), and these checks run:
   herdr          Herdr, which holds each Bartender's Claude Code session in a pane ($BOUNCER_HERDR_BIN, else herdr), is
                  on the PATH and its server answers
+  plugin-scope   printed only as a fix: this plugin copy is a cached install that the user settings do not enable
+                 (a local or project install). A Bartender starts in its own worktree, where only a plugin of the user
+                 scope loads, and the turn-end note is the plugin's Stop hook
 Exit 0 when all pass, 1 when any needs a fix."""
 import json, os, re, shlex, shutil, subprocess, sys
 
@@ -62,14 +65,14 @@ for path in settings:
 report("hook-paths", missing and ("fix or remove the hooks that name missing scripts, then start a new session: " + "; ".join(missing)))
 
 here = os.path.dirname(os.path.realpath(__file__))
-m = re.search(r"/plugins/cache/[^/]+/bouncer/([^/]+)/skills/bouncer/scripts$", here)
+m = re.search(r"/plugins/cache/(?P<market>[^/]+)/(?P<name>bouncer)/(?P<version>[^/]+)/skills/bouncer/scripts$", here)
 if not m: print("ok plugin-version (not a cached install, skipped)")
 else:
     vdir = os.path.dirname(os.path.dirname(os.path.dirname(here)))
     key = lambda v: [int(x) if x.isdigit() else x for x in re.split(r"[.-]", v)]
     try: newest = max(os.listdir(os.path.dirname(vdir)), key=key)
-    except ValueError: newest = m.group(1)
-    report("plugin-version", newest != m.group(1) and f"this session runs {m.group(1)} but {newest} is installed; start a new Bouncer session")
+    except ValueError: newest = m["version"]
+    report("plugin-version", newest != m["version"] and f"this session runs {m['version']} but {newest} is installed; start a new Bouncer session")
 
 try: data = subprocess.run([os.path.join(here, "bouncer-data"), "--repo"], capture_output=True, text=True, cwd=cwd)
 except OSError: data = subprocess.CompletedProcess([], 1, "", "")   # a copy without its sibling scripts
@@ -91,6 +94,11 @@ if cli:
     else:
         p = subprocess.run([binary, "agent", "list"], capture_output=True, text=True)
         report("herdr", p.returncode and f"Herdr does not answer ({' '.join((p.stderr or p.stdout).split())[:200] or p.returncode}), so no Bartender can start; start herdr")
+    # A checkout goes to each Bartender as --plugin-dir (bouncer-sessions). A cached install loads there only from the user scope.
+    plugin = m and f"{m['name']}@{m['market']}"
+    if m and (load(settings[0]).get("enabledPlugins") or {}).get(plugin) is not True:
+        report("plugin-scope", f"{plugin} is not enabled in {settings[0]} (the user scope), so a Bartender, which starts in its own worktree, "
+                               f"does not load the plugin and no turn-end note comes; the user installs it there: claude plugin install {plugin} --scope user")
 else:
     allowed = any("mcp__ccd_session_mgmt__clear_session" in ((load(p).get("permissions") or {}).get("allow") or []) for p in settings)
     report("clear-allowed", not allowed and 'add "mcp__ccd_session_mgmt__clear_session" to permissions.allow (the user decides; never edit it for the user)')
