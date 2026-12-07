@@ -9,7 +9,8 @@ Prints "ok <check>" or "fix <check>: <what to do>" for each check:
                  <repo>:<lane> with $BOUNCER_LANE (the owner file `bouncer` in bouncer-data --repo), or the lane is bad
 In the Claude Code CLI (bouncer_config.runtime) the first line is "runtime: cli", clear-allowed is skipped (no app tool
 clears a session there), and one more check runs:
-  claude-bin     the binary that runs each Bartender turn ($BOUNCER_CLAUDE_BIN, else claude) is on the PATH
+  herdr          Herdr, which holds each Bartender's Claude Code session in a pane ($BOUNCER_HERDR_BIN, else herdr), is
+                 on the PATH and its server answers
 Exit 0 when all pass, 1 when any needs a fix."""
 import json, os, re, shlex, shutil, subprocess, sys
 
@@ -85,8 +86,11 @@ elif "bad lane" in data.stderr:
     report("one-bouncer", data.stderr.strip())
 
 if cli:
-    binary = os.environ.get("BOUNCER_CLAUDE_BIN") or "claude"
-    report("claude-bin", not shutil.which(binary) and f"{binary} is not on the PATH, so no Bartender can run; install Claude Code or set BOUNCER_CLAUDE_BIN")
+    binary = os.environ.get("BOUNCER_HERDR_BIN") or "herdr"
+    if not shutil.which(binary): report("herdr", f"{binary} is not on the PATH, so no Bartender can start; install Herdr (https://herdr.dev) or set BOUNCER_HERDR_BIN")
+    else:
+        p = subprocess.run([binary, "agent", "list"], capture_output=True, text=True)
+        report("herdr", p.returncode and f"Herdr does not answer ({' '.join((p.stderr or p.stdout).split())[:200] or p.returncode}), so no Bartender can start; start herdr")
 else:
     allowed = any("mcp__ccd_session_mgmt__clear_session" in ((load(p).get("permissions") or {}).get("allow") or []) for p in settings)
     report("clear-allowed", not allowed and 'add "mcp__ccd_session_mgmt__clear_session" to permissions.allow (the user decides; never edit it for the user)')

@@ -1,6 +1,7 @@
 {
   "modules": ["./register.tsx"],
   "hooks": {
-    "Stop": [{ "hooks": [{ "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/skills/bouncer/scripts/bouncer-report\" --stop" }] }]
+    "Stop": [{ "hooks": [{ "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/skills/bouncer/scripts/bouncer-report\" --stop" }] }],
+    "StopFailure": [{ "hooks": [{ "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/skills/bouncer/scripts/bouncer-report\" --stop" }] }]
   }
 }
