@@ -600,8 +600,14 @@ def answer(result=None, error=None):
 def opt(name):
     return [a[i + 1] for i, x in enumerate(a[:-1]) if x == name]
 lock, s = held()
-if a[0] == "fake": s["agents"][a[1]]["agent_status"] = a[2]; answer()   # the test's own hand: fake <agent> <status>
-if kind not in ("agent list", "workspace list", "agent wait"):   # the calls that change Herdr
+if a[0] == "fake":   # the test's own hand
+    if a[1] == "pane":   # fake pane <pane> <cwd>: a pane with that id is in that folder, and no agent runs in it
+        s["panes"][a[2]] = {"cwd": a[3], "env": [], "tab_id": a[2].replace(":p", ":t")}
+        s["agents"] = {k: v for k, v in s["agents"].items() if v["pane_id"] != a[2]}
+    elif a[2] == "refuses": s["agents"][a[1]]["refuses"] = True   # fake <agent> refuses: its next prompt is refused
+    else: s["agents"][a[1]]["agent_status"] = a[2]   # fake <agent> <status>
+    answer()
+if kind not in ("agent list", "workspace list", "agent wait", "pane get"):   # the calls that change Herdr
     with open(os.environ["FAKE_LOG"], "a") as f:
         f.write(json.dumps({"argv": a, "outer": [os.environ.get(k) for k in ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID")]}) + "\n")
 if os.environ.get("FAKE_DOWN"): print("herdr: no server", file=sys.stderr); sys.exit(1)
@@ -615,6 +621,9 @@ if kind in ("workspace create", "tab create"):
     s["panes"][pane] = {"cwd": opt("--cwd")[0], "env": opt("--env"), "tab_id": tab}
     answer({"type": "tab_created", "tab": {"tab_id": tab, "workspace_id": ws}, "root_pane": {"pane_id": pane, "tab_id": tab}})
 if kind in ("tab rename", "pane rename"): answer({"type": kind.replace(" rename", "_info")})
+if kind == "pane get":
+    if a[2] not in s["panes"]: answer(error="pane_not_found")
+    answer({"type": "pane_info", "pane": {"pane_id": a[2], "tab_id": s["panes"][a[2]]["tab_id"], "cwd": s["panes"][a[2]]["cwd"]}})
 if kind == "pane close":
     if a[2] not in s["panes"]: answer(error="pane_not_found")
     del s["panes"][a[2]]; s["agents"] = {k: v for k, v in s["agents"].items() if v["pane_id"] != a[2]}; answer()
@@ -626,7 +635,7 @@ if kind == "agent start":
 agent = s["agents"].get(a[2])
 if not agent: answer(error="agent_not_found")
 if kind == "agent prompt":
-    if agent["agent_status"] == "blocked": answer(error="agent_blocked")
+    if agent["agent_status"] == "blocked" or agent.pop("refuses", None): answer(error="agent_blocked")
     if not a[3].startswith("/"): agent["agent_status"] = "working"   # a command of Claude Code starts no turn
     answer({"type": "agent_prompted", "agent": agent})
 if kind == "agent send-keys": agent["agent_status"] = "idle"; answer()
@@ -670,12 +679,12 @@ ok "sessions: with no answer from Herdr, start exits 1 and makes no worktree and
 printf b | FAKE_START=fail ss start --title "🍸 [CS-1] [Dev] Fix it" >/dev/null 2>&1
 ok "sessions: a session that does not start leaves no Bartender, no worktree and no pane" "$? $(ls "$cs/web/.claude/worktrees" | wc -l | tr -d ' ') $(ss list) $(jq '.panes | length' "$cs/herdr.json")" "1 0 [] 0"
 rm "$cs/herdr.json"; : > "$cs/log"
-out=$(printf 'the brief' | ANTHROPIC_BASE_URL=http://gw ss start --title "🍸 [CS-1] [Dev] Fix it" --model claude-opus-5-5 --effort medium); id=$(sid "$out")
+out=$(printf 'the brief' | ANTHROPIC_BASE_URL=http://gw ss start --title "🍸 [CS-1] [Dev] Fix it" --model claude-opus-5-5 --effort medium 2>"$cs/err"); id=$(sid "$out")
 wt="$web/.claude/worktrees/$id"
 ok "sessions: start prints the title, the id and the worktree" "$out" "Started session \"🍸 [CS-1] [Dev] Fix it\" (session_id: $id, worktree: $wt)"
 ok "sessions: the worktree is at the fetched default branch, and the main checkout did not move" "$(git -C "$wt" log -1 --format=%s) $(git -C "$cs/web" log -1 --format=%s)" "two one"
 ok "sessions: start makes a Herdr workspace with the repo's name: the worktree is its folder, with no focus, the Bartender's marks and the Bouncer's gateway" "$(sed -n 1p "$cs/log" | jq -r '.argv | join(" ")')" "workspace create --label web --cwd $wt --no-focus --env BOUNCER_BARTENDER=1 --env BOUNCER_SESSION=$id --env BOUNCER_SESSION_FILE=$cs/data/web/sessions/$id.json --env ANTHROPIC_BASE_URL=http://gw --env BOUNCER_HERDR_BIN=$cs/bin/herdr --env CLAUDE_CONFIG_DIR=$cs/cfg"
-ok "sessions: no token goes to the pane" "$(/usr/bin/grep -c 'TOKEN\|API_KEY' "$cs/log")" 0
+ok "sessions: a Bouncer with a gateway URL and no secret gets no warning" "$(wc -c < "$cs/err" | tr -d ' ')" 0
 ok "sessions: the Herdr tab and pane have the Bartender's title" "$(sed -n 2,3p "$cs/log" | jq -r '.argv | join(" ")' | tr '\n' ';')" "tab rename w1:t1 🍸 [CS-1] [Dev] Fix it;pane rename w1:p1 🍸 [CS-1] [Dev] Fix it;"
 ok "sessions: Claude Code starts in the pane as a Herdr agent: interactive, with a new session id, the model, the effort, auto mode and the title" "$(sed -n 4p "$cs/log" | jq -r '.argv | join(" ")' | sed -E 's/[0-9a-f-]{36}/UUID/')" "agent start $(bt "$id") --kind claude --pane w1:p1 -- --session-id UUID --model claude-opus-5-5 --effort medium --permission-mode auto -n 🍸 [CS-1] [Dev] Fix it --plugin-dir $plugin"
 ok "sessions: the brief is the first prompt" "$(sed -n 5p "$cs/log" | jq -r '.argv | join("|")') $(wc -l < "$cs/log" | tr -d ' ')" "agent|prompt|$(bt "$id")|the brief 5"
@@ -701,6 +710,7 @@ ok "sessions: send prompts an idle session, and returns at once" "$(printf 'do m
 ok "sessions: a send to a session that works waits" "$(printf 'next' | ss send "$id"; printf 'and more' | ss send "$id" >/dev/null) $(calls)" "queued: a turn runs; this is its next turn agent prompt $(bt "$id") do more;"
 ok "sessions: the session runs a turn and two messages wait" "$(ss get "$id" | jq -c '[.isRunning, .waiting]')" "[true,2]"
 ok "sessions: with no answer from Herdr, isRunning is the record's mark, and a send exits 1 with no message kept" "$(FAKE_DOWN=1 ss get "$id" | jq .isRunning) $(printf x | FAKE_DOWN=1 ss send "$id" >/dev/null 2>&1; echo $?) $(ss get "$id" | jq .waiting)" "true 1 2"
+ok "sessions: with no answer from Herdr, get prints the state unknown, not none" "$(FAKE_DOWN=1 ss get "$id" | jq -r .state)" unknown
 ss clear "$id" 2>/dev/null; ok "sessions: clear of a running session exits 1" $? 1
 ss title "$id" "🍸 [CS-1] [CR] Fix it"
 ok "sessions: a new title goes to the Herdr tab and pane at once, and nothing is typed into the session" "$(calls 3)" "agent prompt $(bt "$id") do more;tab rename w1:t1 🍸 [CS-1] [CR] Fix it;pane rename w1:p1 🍸 [CS-1] [CR] Fix it;"
@@ -715,6 +725,8 @@ ss notes --take --upto 1 >/dev/null; ok "sessions: a take up to an older note ta
 ok "sessions: a take prints the notes once" "$(ss notes --take | grep -c "($id) finished a turn") $(ss notes >/dev/null; echo $?)" "1 1"
 printf '!ls' | ss send "$id" >/dev/null
 ok "sessions: a message that starts as a command of the terminal goes as text" "$(calls)" "agent prompt $(bt "$id") Message: !ls;"
+turn "$id" "$A"; printf '&later' | ss send "$id" >/dev/null
+ok "sessions: a message that starts with & (a background session in the terminal) goes as text" "$(calls)" "agent prompt $(bt "$id") Message: &later;"
 turn "$id" "$A"; ss notes --take >/dev/null
 # A bad report gets one correction in the same turn; the answer after it ends the turn, whatever it is.
 uuid=$(ss get "$id" | jq -r .claudeSessionId); printf 'check' | ss send "$id" >/dev/null
@@ -725,6 +737,11 @@ $R" '{"stop_hook_active":true}'
 ok "stop: the answer after the correction ends the turn, and a long answer is quoted to 400 characters" "$(ss notes | grep -c ' (first 400 of [0-9]* characters) Read it with ')" 1
 ok "note: a cut CLI note reads the last answer from the record" "$(ss notes --take | cse env PATH="$fb:$PATH" "$S/bouncer-note" | sed -n 2p | sed 's/.*} //')" "(from the last answer)"
 ok "session: last and title of a CLI Bartender come from its record" "$(cse "$S/bouncer-session" last "$id" | tail -1); $(cse "$S/bouncer-session" title "$id")" "EVIDENCE: https://github.com/o/r/pull/1; 🍸 [CS-1] [CR] Fix it"
+# A Stop hook of another plugin blocks the stop after the Bartender's note (not supported): the later Stop of that turn adds no second note.
+printf 'go on' | ss send "$id" >/dev/null; hook "$id" "$uuid" "$A"; turn "$id" "${A/fixed the reply button/ran the tests too}" '{"stop_hook_active":true}'
+ok "stop: a later Stop of a turn that has its note adds no second note, and last prints the later answer" "$(wc -l < "$cs/data/web/notes.jsonl" | tr -d ' ') $(ss last "$id" | sed -n 4p)" "1 RESULT: ran the tests too"
+ss notes --take >/dev/null; hd fake "$(bt "$id")" working >/dev/null   # the user typed in the pane: the record opened no turn
+ok "stop: a turn that the user typed in the pane gets its note after its one correction" "$(hook "$id" "$uuid" Finished | jq -r .decision) $(turn "$id" "${A/fixed the reply button/typed in the pane}" '{"stop_hook_active":true}'; ss notes --take | grep -c 'typed in the pane')" "block 1"
 was=$(pane "$id"); ss clear "$id"
 ok "sessions: clear closes the pane and gives a new Claude session id" "$(calls) $([ "$(ss get "$id" | jq -r .claudeSessionId)" != "$uuid" ] && echo new) $(ss get "$id" | jq -r .state)" "pane close $was; new none"
 printf 'fresh' | ss send "$id" >/dev/null
@@ -735,9 +752,27 @@ printf 'slow' | ss send "$id" >/dev/null; printf 'waits' | ss send "$id" >/dev/n
 ok "sessions: stop sends Esc to the session, drops the message that waits and leaves no note" "$(calls) $(ss get "$id" | jq -c '[.isRunning, .waiting]') $(wc -l < "$cs/data/web/notes.jsonl" | tr -d ' ')" "agent send-keys $(bt "$id") esc; [false,0] 0"
 was=$(pane "$id"); ss title "$id" "🍸 [Idle] web"; ss model "$id" claude-sonnet-5-5
 ok "sessions: the model that the session has starts no new session" "$(calls 2) $(pane "$id")" "tab rename ${was/:p/:t} 🍸 [Idle] web;pane rename $was 🍸 [Idle] web; $was"
-ss effort "$id" low
+ANTHROPIC_BASE_URL=http://gw CLAUDE_CODE_USE_BEDROCK=1 ANTHROPIC_API_KEY=sk-hidden ANTHROPIC_AUTH_TOKEN=tok-hidden ANTHROPIC_CUSTOM_HEADERS='X-Api-Key: hdr-hidden' CLAUDE_CODE_OAUTH_TOKEN=oat-hidden ss effort "$id" low 2>"$cs/err"
 ok "sessions: title, model and effort are set" "$(ss get "$id" | jq -c '[.title, .model, .effort]')" '["🍸 [Idle] web","claude-sonnet-5-5","low"]'
 ok "sessions: an idle session starts again at once with a new effort, and resumes its Claude session" "$(calls 5)" "pane close $was;tab create --workspace w1 --cwd $wt --no-focus;tab rename $(tab "$id") 🍸 [Idle] web;pane rename $(pane "$id") 🍸 [Idle] web;agent start $(bt "$id") --kind claude --pane $(pane "$id") -- --resume UUID --model claude-sonnet-5-5 --effort low --permission-mode auto -n 🍸 [Idle] web;"
+ok "sessions: the pane gets the gateway and the provider of the Bouncer's session, and no secret is an argument of herdr" "$(jq -r --arg p "$(pane "$id")" '.panes[$p].env | join(" ")' "$cs/herdr.json") $(/usr/bin/grep -c 'hidden' "$cs/log")" "BOUNCER_BARTENDER=1 BOUNCER_SESSION=$id BOUNCER_SESSION_FILE=$cs/data/web/sessions/$id.json ANTHROPIC_BASE_URL=http://gw BOUNCER_HERDR_BIN=$cs/bin/herdr CLAUDE_CODE_USE_BEDROCK=1 CLAUDE_CONFIG_DIR=$cs/cfg 0"
+ok "sessions: one line names the secrets that the pane did not get" "$(cat "$cs/err")" "bouncer-sessions: not passed to the Bartender's pane: ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN, ANTHROPIC_CUSTOM_HEADERS, CLAUDE_CODE_OAUTH_TOKEN (an argument of herdr shows in \`ps\`). Set them in your shell profile, so that a new pane has them."
+# Herdr can still say idle a moment after a prompt: a new effort then waits for the turn end, so the pane of the open turn stays.
+printf 'long work' | ss send "$id" >/dev/null; hd fake "$(bt "$id")" idle >/dev/null; was=$(pane "$id"); ss effort "$id" high
+ok "sessions: a new effort right after a send does not close the pane of the open turn" "$(calls) $(pane "$id")" "agent prompt $(bt "$id") long work; $was"
+ss effort "$id" low; hd fake "$(bt "$id")" working >/dev/null; turn "$id" "$A"; ss notes --take >/dev/null
+# A message waits, and the session cannot take it when it is idle again (Herdr refuses the prompt): no turn end would tell the Bouncer.
+hd fake "$(bt "$id")" working >/dev/null; printf 'held' | ss send "$id" >/dev/null; hd fake "$(bt "$id")" refuses >/dev/null; hd fake "$(bt "$id")" idle >/dev/null
+waitfor "ss notes | grep -c 'STATUS: BLOCKED'" 1
+ok "sessions: a message that Herdr refuses when the session is idle again gives a BLOCKED note, and still waits" "$(ss last "$id" | sed -n '1p;4p' | tr '\n' ';') $(ss get "$id" | jq -c '[.isRunning, .waiting]')" "STATUS: BLOCKED;RESULT: 1 message to this Bartender still waits, and the next \`send\` gives it with its own. Not given: agent_blocked: agent prompt (agent_blocked); [false,1]"
+ss notes --take >/dev/null; printf 'first' | ss send "$id" >/dev/null
+ok "sessions: the next send gives the message that still waits with its own" "$(calls)" "agent prompt $(bt "$id") held;;first;"
+# The user presses Esc in the pane while a message waits: Herdr sees the session idle, and no Stop hook runs.
+printf 'second' | ss send "$id" >/dev/null; hd fake "$(bt "$id")" idle >/dev/null; waitfor "ss notes | grep -c 'STATUS: BLOCKED'" 1
+ok "sessions: a turn that ends with no Stop hook while a message waits gives a BLOCKED note, and the Bartender is idle" "$(ss notes --take | grep -c 'Not given: the turn ended with no Stop hook (Esc in the pane, or Claude Code ended) (no_turn_end)') $(ss get "$id" | jq -c '[.isRunning, .waiting]')" "1 [false,1]"
+turn "$id" "$A"; waitfor "ss get $id | jq .waiting" 0
+ok "sessions: a Stop hook that runs after that note still gives its own note, and the message goes" "$(ss notes --take | grep -c 'STATUS: DONE') $(calls)" "1 agent prompt $(bt "$id") second;"
+turn "$id" "$A"; ss notes --take >/dev/null
 ANTHROPIC_DEFAULT_OPUS_MODEL=gw/opus ss model "$id" claude-opus-5-5
 ok "sessions: with ANTHROPIC_DEFAULT_OPUS_MODEL set, a full Opus id starts as the opus alias" "$(calls)" "agent start $(bt "$id") --kind claude --pane $(pane "$id") -- --resume UUID --model opus --effort low --permission-mode auto -n 🍸 [Idle] web;"
 # Claude Code gives no auto mode to a Haiku model other than claude-haiku-5-5: the Bouncer is told, and Claude Code picks the mode.
@@ -755,7 +790,10 @@ ss events "$id" >/dev/null 2>&1; ok "sessions: events with no transcript exits 1
 uuid=$(ss get "$id" | jq -r .claudeSessionId); : > "$cs/cfg/projects/p/$uuid.jsonl"; hd pane close "$(pane "$id")" >/dev/null
 ok "sessions: events prints the transcript path" "$(ss events "$id")" "$cs/cfg/projects/p/$uuid.jsonl"
 ok "sessions: a Bartender with no live session is idle, and open prints the command that resumes it in its worktree" "$(ss get "$id" | jq -c '[.isRunning, .state]') $(ss open "$id")" "[false,\"none\"] cd $wt && claude --resume $uuid"
+# Herdr started again and counts its pane ids from the start: the saved id names another pane now (one in the main checkout, as the Bouncer's own).
+was=$(pane "$id"); hd fake pane "$was" "$web" >/dev/null; n=$(wc -l < "$cs/log"); ss title "$id" "🍸 [CS-1] [Dev] Fix it"
 printf 'again' | ANTHROPIC_DEFAULT_OPUS_MODEL=gw/opus ss send "$id" >/dev/null
+ok "sessions: a saved pane id that names another pane after a restart of Herdr is not renamed and not closed" "$(tail -n +$((n + 1)) "$cs/log" | jq -r '.argv[:3] | join(" ")' | /usr/bin/grep -cE "^(pane|tab) (rename|close) ($was|${was/:p/:t})\$") $(jq --arg p "$was" '.panes | has($p)' "$cs/herdr.json")" "0 true"
 ok "sessions: a send to a Bartender with no live session starts it again: it resumes the Claude session that has a transcript" "$(calls 2) $(tail -2 "$cs/log" | sed -n 1p | /usr/bin/grep -c -- "--resume\", \"$uuid\"")" "agent start $(bt "$id") --kind claude --pane $(pane "$id") -- --resume UUID --model opus --effort low --permission-mode auto -n 🍸 [CS-1] [Dev] Fix it;agent prompt $(bt "$id") again; 1"
 ss archive "$id" 2>/dev/null; ok "sessions: archive of a running session exits 1" $? 1
 # A dialog of Claude Code at the start (the trust of a new folder, a login): the brief waits until the user answers it in the pane.
@@ -776,8 +814,8 @@ ss title self "!1 🚪 Bouncer web"; lss title self "🚪 Bouncer web oncall"
 ok "sessions: get self finds this session's last Bouncer title among the lanes" "$(ss get self | jq -r '.title+"|"+.lane')" "🚪 Bouncer web oncall|oncall"
 ok "sessions: another session reads the title of its key" "$(cse env CLAUDE_CODE_SESSION_ID=other "$S/bouncer-sessions" get self | jq -r '.title+"|"+.lane')" "!1 🚪 Bouncer web|"
 cse env CLAUDE_CODE_SESSION_ID=other BOUNCER_LANE=bbk "$S/bouncer-sessions" get self >/dev/null 2>&1; ok "sessions: get self with no title exits 1" $? 1
-was=$(pane "$id"); ss stop "$id"; ss archive "$id"
-ok "sessions: archive closes the pane and hides the Bartender" "$(calls) $(ss list | jq length) $(ss list --all | jq length)" "pane close $was; 0 2"
+was=$(pane "$id"); ss stop "$id"; hd fake pane "$was" "$wt" >/dev/null; ss archive "$id"   # Claude Code ended in the pane: no live agent
+ok "sessions: archive closes the saved pane that Herdr shows in the Bartender's worktree, and hides the Bartender" "$(calls) $(ss list | jq length) $(ss list --all | jq length)" "pane close $was; 0 2"
 printf x | ss send "$id" >/dev/null 2>&1; ok "sessions: a send to an archived Bartender exits 1" $? 1
 # the worktree_cmd option makes the worktree; an assignment is one call from bouncer-assign
 jq -n '{pluginConfigs:{"bouncer@rounds":{options:{worktree_cmd:"git worktree add -q -b me/{branch} .worktrees/{branch}",worktree_path:".worktrees/{branch}"}}}}' > "$cs/cfg/settings.json"
@@ -808,6 +846,11 @@ ok "sessions: in the whole run no prompt started with a command of Claude Code" 
 ok "preflight: the CLI names its runtime, checks Herdr and skips the app's clear rule" "$(cse "$S/bouncer-preflight" | tr '\n' ';')" "runtime: cli;ok main-checkout;ok hook-paths;ok plugin-version (not a cached install, skipped);ok herdr;"
 ok "preflight: a missing herdr binary needs a fix" "$(cse env BOUNCER_HERDR_BIN=/nope/herdr "$S/bouncer-preflight" | /usr/bin/grep -c '^fix herdr: /nope/herdr is not on the PATH')" 1
 ok "preflight: a Herdr that does not answer needs a fix" "$(cse env FAKE_DOWN=1 "$S/bouncer-preflight" | /usr/bin/grep -c '^fix herdr: Herdr does not answer (herdr: no server)')" 1
+c="$tmp/cache/plugins/cache/m/bouncer/1.10.0/skills/bouncer/scripts"; cp bouncer_config.py "$c/"
+ok "preflight: in the CLI, a cached install that the user settings do not enable (a local or project install) needs a fix" "$(cse "$c/bouncer-preflight" | /usr/bin/grep -c "^fix plugin-scope: bouncer@m is not enabled in $cs/cfg/settings.json (the user scope)")" 1
+echo '{"enabledPlugins":{"bouncer@m":true}}' > "$cs/cfg/settings.json"
+ok "preflight: a cached install of the user scope has no such fix" "$(cse "$c/bouncer-preflight" | /usr/bin/grep -c 'plugin-scope\|^ok herdr')" 1
+echo '{}' > "$cs/cfg/settings.json"
 cse "$S/bouncer-ledger" add CS-11 follow-up CS-11 "the review" "" "ask again" >/dev/null; sleep 1.1
 printf 'z' | ss send "$id9" >/dev/null; turn "$id9" "${R/ABC-1/CS-11}"; ss notes --take >/dev/null
 B=$(cse "$S/bouncer-start")

@@ -5,7 +5,9 @@ QUESTION, EVIDENCE, one line each, in any order. Other lines are ignored. A fiel
 so the last block wins. The field lines must be at most 400 characters in all (the turn-end note quotes only 400).
 --stop: read a Claude Stop event. Ask an assigned Bartender for one correction if its final answer breaks the shape.
     In a Bartender of the Claude Code CLI (BOUNCER_SESSION names it) a turn that ends, or that an API error ends (a
-    StopFailure event), then goes to `bouncer-sessions _turn-end`, which writes the note for the Bouncer.
+    StopFailure event), then goes to `bouncer-sessions _turn-end`, which writes the note for the Bouncer, once a turn
+    (--corrected with a correction: the turn goes on). A Stop hook of another plugin that blocks the stop is not
+    supported in a Bartender: the note goes at the first Stop, while that hook keeps the Bartender at work.
 --full: the text is the Bartender's whole last message, not the note's quote, so the 400 limit does not apply.
 A turn-end note of the Claude desktop app quotes the report inside a sentence, with " ⏎ " for each line break
 (`...: "STATUS: DONE ⏎ TICKET: ... ⏎ EVIDENCE: ..." Read it with ...`); the script first puts that quote back on lines.
@@ -61,11 +63,12 @@ def check_stop():
     if kind not in ("Stop", "StopFailure") or event.get("agent_id") or not re.fullmatch(r"(?:local|cli)_[\w-]+", host): return
     reason = None if kind == "StopFailure" or event.get("stop_hook_active") else correction(host, event)
     if reason: print(json.dumps({"decision": "block", "reason": reason}))
-    elif cli:
+    if cli:
         # The turn of a CLI Bartender ends here (a valid report, the answer after its one correction, or an API error):
         # bouncer-sessions keeps the answer, adds the note that wakes the Bouncer, and gives the session what waits.
+        # With a correction the turn goes on, and bouncer-sessions marks that its note is still to come.
         script = os.path.join(os.path.dirname(os.path.realpath(__file__)), "bouncer-sessions")
-        subprocess.run([script, "_turn-end"], input=json.dumps(event), text=True, stdout=subprocess.DEVNULL)
+        subprocess.run([script, "_turn-end", *(["--corrected"] if reason else [])], input=json.dumps(event), text=True, stdout=subprocess.DEVNULL)
 
 if sys.argv[1:] == ["--stop"]:
     check_stop()

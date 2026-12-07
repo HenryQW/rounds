@@ -11,6 +11,10 @@ and changes only to code, tests, docs or the build.
 
 - The Bouncer plugin (0.14.0) runs Bouncer mode in the Claude Code CLI too: the same routing, questions, band and reports, with each Bartender as an interactive Claude Code session in a Herdr pane, in its own worktree. It needs Herdr. No Bartender runs as headless `claude -p`, which draws the plan limits faster. A new model or effort starts the Bartender's session again with its context, and a Bartender whose model has no auto mode in Claude Code (a Haiku model other than `claude-haiku-5-5`) asks in its pane before each action.
 
+### Fixes
+
+- The Bouncer plugin (0.14.1) in the Claude Code CLI: after Herdr starts again, a Bartender no longer closes or renames another pane. A message that a Bartender cannot take, or Esc in its pane while a message waits, gives the Bouncer a `BLOCKED` note. A key, a token or custom headers no longer show in the arguments of `herdr`: set them in your shell profile. A model or effort change right after a message no longer drops that message. `bouncer-preflight` names a plugin install that is not at the user scope.
+
 ## 0.1.5
 
 ### Features
