@@ -124,11 +124,14 @@ export const sessionRows = (raw: string): SessionRow[] | undefined => {
   }] : [])
 }
 
-/** The lane in a `get_session` result's Bouncer title; '' for a Bouncer with no lane or any other title. */
-export const selfLane = (raw: string) => {
+/** The title in a `get_session` result (in the CLI, `bouncer-sessions get self`); '' when it has none. */
+export const selfTitle = (raw: string) => {
   const title = (toolValue(raw) as { title?: unknown } | undefined)?.title
-  return (typeof title === 'string' ? BOUNCER.exec(title)?.[2] : undefined) ?? ''
+  return typeof title === 'string' ? title : ''
 }
+
+/** The lane in a `get_session` result's Bouncer title; '' for a Bouncer with no lane or any other title. */
+export const selfLane = (raw: string) => BOUNCER.exec(selfTitle(raw))?.[2] ?? ''
 
 /**
  * This Bouncer's own rows: `list_sessions {linked: true}` omits this session, so a row whose `startedBy` names another
