@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """bouncer-title <status> <ticket> <ticket title> [--cta] [--type T]  ->  🍸 [<ticket>] [<code>] <ticket title>  (! prefix with --cta)
 bouncer-title --idle <repo> [--type T]                                ->  🍸 [Idle] <repo>
---type picks the emoji: Ticket 🍸 (default), Skill 🔧, Cleanup 🧹. For Skill and Cleanup, <ticket> is a short task name.
+--type picks the emoji: Ticket 🍸 (default), Skill 🔧, Cleanup 🧹. For Skill and Cleanup, <ticket> is a short task name,
+and a status with no code (such as Design: no tracker holds the task) is its own code.
 The ticket title is cut to 40 characters (an ellipsis ends a cut one).
 bouncer-title --bouncer <n> <repo> [<lane>]        ->  !<n> 🚪 Bouncer <repo> [<lane>], or 🚪 Bouncer <repo> [<lane>] at 0
 A lane is lowercase letters, digits and - (see bouncer-data).
 Status codes come from BOUNCER_STATUS_CODES ("Name=Code; Name=Code"), else from the status_codes plugin option
 stored in Claude Code's settings.json, else from the option default in the plugin manifest.
-Exit 2: bad input, a bad code pair or an unknown status."""
+Exit 2: bad input, a bad code pair or an unknown status of a Ticket."""
 import os, re, sys
 
 if getattr(sys.flags, "safe_path", False):
@@ -51,6 +52,7 @@ status, ticket, name = a
 if " " in ticket or "]" in ticket: die(f"bad ticket: {ticket!r} (one word, no ])")
 name = " ".join(name.split())
 if len(name) > 40: name = name[:39].rstrip() + "…"
-code = codes().get(status)
+code = codes().get(status) or (" ".join(status.split()) if kind != "Ticket" else "")
 if not code: die(f"unknown status: {status} (add it to the status_codes plugin option)")
+if "]" in code: die(f"bad status: {status!r} (no ])")
 print(f"{'!' if cta else ''}{BARTENDER} [{ticket}] [{code}] {name}")

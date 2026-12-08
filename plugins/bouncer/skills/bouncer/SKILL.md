@@ -93,7 +93,7 @@ Read a file in `references/` (next to this file) only when its trigger applies, 
   - `🍸 [<TICKET>] [<status>] <ticket title>`, for example `🍸 [ABC-123] [Dev] Fix the login loop`: `bouncer-title "<tracker status>" <TICKET> "<ticket title>"`. The script cuts the title to 40 characters. Work with no ticket uses its short name as the ticket: `🔧 [band-layout] [Dev] Band layout`.
   - `🍸 [Idle] <repo>`: `bouncer-title --idle <repo>`
   - A title in the format before 0.10.5 (`[Dev] 🍸 ABC-123 my-repo`) still works; rename it to the new format at its next title change.
-  - Add `--type Skill` or `--type Cleanup` for those types (🔧, 🧹); Ticket is the default. A title with no type flag reads as Ticket.
+  - Add `--type Skill` or `--type Cleanup` for those types (🔧, 🧹); Ticket is the default. A title with no type flag reads as Ticket. A Skill or Cleanup task with no tracker gives its phase as the status (`Design`, `Edit`): a status with no code is its own code (`🔧 [band-layout] [Design] Band layout`).
 - A call to action (CTA) is not a status. It is a `!` prefix, put before the status and removed when the user answers:
   - Bartender: `!🍸 [<TICKET>] [Dev] <ticket title>`: add `--cta`
   - Bouncer (`self`): `!<n> 🚪 Bouncer <repo>`, where `<n>` is the number of questions that wait on the user; plain `🚪 Bouncer <repo>` at 0 (`bouncer-title --bouncer <n> <repo>`). A lane Bouncer: `!<n> 🚪 Bouncer <repo> <lane>` (`bouncer-title --bouncer <n> <repo> <lane>`); `<n>` counts only its own lane's questions. The user looks only at the Bouncer, so this is the CTA the user sees.
@@ -176,7 +176,7 @@ Rules:
 ## Reset and assign
 1. The Bartender reported `DONE` and is idle.
 2. `clear_session` on it. Its worktree, model and permissions stay. If the app refuses the clear, reuse the Bartender as it is: give `bouncer-assign` `--drop <old ticket>`. Never ask the user. If no ticket waits for it (the queue is empty and no new request), stop here: set the `bouncer-title --idle <repo>` title.
-3. Run `scripts/bouncer-assign [--type Skill|Cleanup] <TICKET> <repo> <mode> "<tracker status>" "<ticket title>" "<goal, one line>" "<done means: the acceptance criteria>"` (7 arguments; quote each one that has a space). It prints `title`, `model`, `effort` (the "Decision table" row for that type and mode) and, after `brief:`, the whole brief with the decisions in force, the record path and the report shape filled in. You write only the goal and the acceptance criteria. For a Skill Bartender, mode `Mechanical` means an edit; for a Cleanup Bartender, a sweep that needs no judgment.
+3. Run `scripts/bouncer-assign [--type Skill|Cleanup] <TICKET> <repo> <mode> "<tracker status>" "<ticket title>" "<goal, one line>" "<done means: the acceptance criteria>"` (7 arguments; quote each one that has a space). For Skill or Cleanup work with no tracker, `<tracker status>` is its phase (`Design`, `Edit`). It prints `title`, `model`, `effort` (the "Decision table" row for that type and mode), `branch` (the worktree branch, `<TICKET>` in lower case) and, after `brief:`, the whole brief with the decisions in force, the record path and the report shape filled in. You write only the goal and the acceptance criteria. For a Skill Bartender, mode `Mechanical` means an edit; for a Cleanup Bartender, a sweep that needs no judgment.
 4. In one message: `set_session_model` and `set_session_effort` with those values (the user's rules win when they name another model), `set_session_title` with the `title`, and `send_message` with the brief, word for word. `title: none (<error>)`: an unknown status ("Pool").
 
 ## Report shape (Bartender turn end)
@@ -185,10 +185,10 @@ STATUS: WORKING | NEEDS_INPUT | DONE | BLOCKED
 TICKET: <TICKET>
 LINEAR: <status code now>
 RESULT: <one line, or none>
-QUESTION: <one question with its default, or none>
+QUESTION: <one question>[ Options: A=<text>; B=<text>.] Default: <answer>; or none
 EVIDENCE: <record link, PR, or file:line>
 ```
-- The report is machine-facing: values only, ids, paths, `file:line`, numbers; no prose. `QUESTION` is the one field written for the user (the Bouncer relays it): one plain question with its default.
+- The report is machine-facing: values only, ids, paths, `file:line`, numbers; no prose. `QUESTION` is the one field written for the user (the Bouncer relays it as a numbered Decide item): one plain question, then `Options: A=<text>; B=<text>.` for a choice (none for yes/no), then `Default: <answer>`. `bouncer-report` exits 2 on a `NEEDS_INPUT` question with no default. A Bartender never asks the user in its own pane or in free words ("reply on?"): the user does not answer there, and a question goes up only in `QUESTION`.
 - `STATUS` is exactly one of the 4 words, with nothing after it: `bouncer-report` exits 2 on `DONE (Task B)`. Put the detail in RESULT.
 - `LINEAR` holds the status code of any tracker; the field name stays for the parser.
 - `EVIDENCE` points to the drafts: each draft for the user (PR title and body, tracker comment, Slack or DM text) is in the `DRAFTS` section of the ticket record, one `### <id>` heading each. The Bouncer reads the draft there, never in a transcript.

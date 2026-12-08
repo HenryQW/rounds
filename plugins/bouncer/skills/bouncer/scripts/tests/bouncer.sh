@@ -28,6 +28,8 @@ ok "title: cleanup type with cta" "$(./bouncer-title --type Cleanup "In Progress
 ok "title: ticket type is the default" "$(./bouncer-title --type Ticket Todo ABC-1 r)" "🍸 [ABC-1] [Todo] r"
 ./bouncer-title --type Draft Todo ABC-1 r 2>/dev/null; ok "title: unknown type exits 2" $? 2
 ./bouncer-title Todo ABC-1 r --type 2>/dev/null; ok "title: --type without a value exits 2" $? 2
+ok "title: a Skill status with no code is its own code" "$(./bouncer-title --type Skill Design skill-x "Fix the brief")" "🔧 [skill-x] [Design] Fix the brief"
+./bouncer-title --type Cleanup "a]b" sweep r 2>/dev/null; ok "title: a status with ] exits 2" $? 2
 ok "title: bartender (default codes)" "$(./bouncer-title "In Progress" ABC-1234 "Fix the  login page")" "🍸 [ABC-1234] [Dev] Fix the login page"
 ok "title: a long ticket title is cut to 40" "$(./bouncer-title "In QA" ABC-1 "Broadcast channel switch skips low bandwidth mode")" "🍸 [ABC-1] [QA] Broadcast channel switch skips low band…"
 ok "title: github closed (default codes)" "$(./bouncer-title Closed 12 my-repo)" "🍸 [12] [Done] my-repo"
@@ -338,6 +340,13 @@ rep "${R/STATUS: DONE/STATUS: FINISHED}" >/dev/null; ok "report: bad STATUS exit
 rep "${R/STATUS: DONE/STATUS: DONE (Task B)}" >/dev/null; ok "report: STATUS with a suffix exits 2" $? 2
 rep "${R/EVIDENCE: https:\/\/github.com\/o\/r\/pull\/1/}" >/dev/null; ok "report: missing EVIDENCE exits 2" $? 2
 rep "${R/STATUS: DONE/STATUS: NEEDS_INPUT}" >/dev/null; ok "report: NEEDS_INPUT without question exits 2" $? 2
+ask() { rep "$(printf '%s' "$R" | sed "s/^STATUS: DONE/STATUS: NEEDS_INPUT/; s/^QUESTION: none/QUESTION: $1/")"; }
+ok "report: a free-word question with no default exits 2" "$(ask "Reply on?" | jq -r '.error[0]' | cut -c1-41)" "NEEDS_INPUT QUESTION without its default:"
+ask "Is main the default branch?" >/dev/null; ok "report: the word default in the question is no default" $? 2
+ok "report: a question with options and a default parses" "$(ask "Which base? Options: A=dev; B=staging. Default: A" | jq -r .question)" "Which base? Options: A=dev; B=staging. Default: A"
+ask "Merge now? (default yes)" >/dev/null; ok "report: a question that ends with (default <answer>) passes" $? 0
+ask "Which base? Options: A=dev; B=staging (default A)" >/dev/null; ok "report: a bare (default) after an Options label is no default, as in askLine" $? 2
+ask "Which base? Default: . Options: A=dev; B=staging" >/dev/null; ok "report: an empty Default label is no default" $? 2
 rep "Done, report below.
 $R" >/dev/null; ok "report: leading prose passes" $? 0
 rep "$(fill 900)
@@ -463,6 +472,7 @@ $R")" block
 ok "stop: the report must name the assigned ticket" "$(stop_result cli-a1 "${R/ABC-1/ABC-2}")" block
 ok "stop: a voluntary end cannot report WORKING" "$(stop_result cli-a1 "${R/STATUS: DONE/STATUS: WORKING}")" block
 ok "stop: NEEDS_INPUT requires a question" "$(stop_result cli-a1 "${R/STATUS: DONE/STATUS: NEEDS_INPUT}")" block
+ok "stop: a NEEDS_INPUT question with no default gets a correction" "$(stop_result cli-a1 "$(printf '%s' "$R" | sed 's/^STATUS: DONE/STATUS: NEEDS_INPUT/; s/^QUESTION: none/QUESTION: Reply on?/')")" block
 max_report="$R$(fill 400)"
 ok "stop: a 400 character report passes" "$(stop_result cli-a1 "$max_report")" allow
 ok "stop: an emoji crossing the quote limit needs a correction" "$(stop_result cli-a1 "${max_report%?}🍸")" block
@@ -537,10 +547,10 @@ asg "ABC 1" pf Code "In Progress" >/dev/null 2>&1; ok "assign: a ticket with a s
 asg ../ABC-1 pf Code "In Progress" >/dev/null 2>&1; ok "assign: a ticket that is a path exits 2" $? 2
 asg ABC-1 pf Code "In Progress" --type Drinks >/dev/null 2>&1; ok "assign: a bad type exits 2" $? 2
 A=$(asg ABC-1 pf Code "In Progress")
-ok "assign: title, model and the default effort" "$(printf '%s\n' "$A" | sed -n 1,4p | tr '\n' ';')" "title: 🍸 [ABC-1] [Dev] Fix A | B view;model: claude-opus-5-5;effort: medium;brief:;"
-ok "assign: no skill option, no load line" "$(printf '%s\n' "$A" | sed -n 5p)" "You are a Bartender in Bouncer mode. Ticket: ABC-1. Mode: Code. Repo: pf."
-ok "assign: the goal, and done means keeps its |" "$(printf '%s\n' "$A" | sed -n 6p)" "Goal: Fix the slide. Done means: The drawer hides in 200 ms | and a test passes."
-ok "assign: the decisions in force for the repo" "$(printf '%s\n' "$A" | sed -n 7,8p | sed 's/D1 | [0-9-]* /D1 /' | tr '\n' ';')" "Decisions in force:;D1 | pf | tracker | Comment before a close;"
+ok "assign: title, model and the default effort" "$(printf '%s\n' "$A" | sed -n 1,5p | tr '\n' ';')" "title: 🍸 [ABC-1] [Dev] Fix A | B view;model: claude-opus-5-5;effort: medium;branch: abc-1;brief:;"
+ok "assign: no skill option, no load line" "$(printf '%s\n' "$A" | sed -n 6p)" "You are a Bartender in Bouncer mode. Ticket: ABC-1. Mode: Code. Repo: pf."
+ok "assign: the goal, and done means keeps its |" "$(printf '%s\n' "$A" | sed -n 7p)" "Goal: Fix the slide. Done means: The drawer hides in 200 ms | and a test passes."
+ok "assign: the decisions in force for the repo" "$(printf '%s\n' "$A" | sed -n 8,9p | sed 's/D1 | [0-9-]* /D1 /' | tr '\n' ';')" "Decisions in force:;D1 | pf | tracker | Comment before a close;"
 ok "assign: the record path and the skill folder are real paths" "$(printf '%s\n' "$A" | /usr/bin/grep -c "$tmp/sdata/tickets/ABC-1.md\|$(pwd -P | sed 's|/scripts$||')/scripts/bartender-branch ABC-1 ")" 2
 ok "assign: the report shape ends the brief" "$(printf '%s\n' "$A" | tail -6 | sed -n '1p;2p;6p' | tr '\n' ';')" "STATUS: WORKING | NEEDS_INPUT | DONE | BLOCKED;TICKET: ABC-1;EVIDENCE: <record link, PR, or file:line>;"
 ok "assign: no part is left to fill in" "$(printf '%s\n' "$A" | /usr/bin/grep -c '<TICKET>\|<mode>\|<repo>\|<skill>\|<report shape>\|<ticket record path>\|CLAUDE_SKILL_DIR\|<acceptance criteria>')" 0
@@ -548,15 +558,16 @@ jq -n --arg records "$tmp/custom-records" '{pluginConfigs:{"bouncer@rounds":{opt
 A=$(PYTHONSAFEPATH=1 asg ABC-1 web Code "In Progress" --drop OLD-1)
 ok "assign: title and brief use the same stored options" "$(printf '%s\n' "$A" | sed -n '1p;3p' | tr '\n' ';')" "title: 🍸 [ABC-1] [Doing] Fix A | B view;effort: high;"
 ok "assign: ledger uses the configured record folder" "$(printf '%s\n' "$A" | /usr/bin/grep -Fc "$tmp/custom-records/ABC-1.md")" 1
-ok "assign: --drop, then the skill's load line" "$(printf '%s\n' "$A" | sed -n 5,6p | sed 's/ (Skill tool).*//' | tr '\n' ';')" "Drop the context of OLD-1; it is closed.;Load the \`henry\` skill;"
+ok "assign: --drop, then the skill's load line" "$(printf '%s\n' "$A" | sed -n 6,7p | sed 's/ (Skill tool).*//' | tr '\n' ';')" "Drop the context of OLD-1; it is closed.;Load the \`henry\` skill;"
 ok "assign: another repo has no decision" "$(printf '%s\n' "$A" | /usr/bin/grep -c '^Decisions in force: none\. Work or')" 1
 ok "assign: a Mechanical ticket" "$(asg ABC-1 pf Mechanical "In Progress" | sed -n 2,3p | tr '\n' ';')" "model: claude-sonnet-5-5;effort: medium;"
-ok "assign: a Skill design loads the skill too" "$(asg ABC-1 pf Code "In Progress" --type Skill | sed -n '1,3p;5p' | sed 's/ (Skill tool).*//' | tr '\n' ';')" "title: 🔧 [ABC-1] [Doing] Fix A | B view;model: claude-opus-5-5;effort: medium;Load the \`henry\` skill;"
-ok "assign: a Cleanup sweep loads the skill too" "$(asg sweep pf Mechanical "In Progress" --type Cleanup | sed -n 5p | sed 's/ (Skill tool).*//')" "Load the \`henry\` skill"
+ok "assign: a Skill design loads the skill too" "$(asg ABC-1 pf Code "In Progress" --type Skill | sed -n '1,3p;6p' | sed 's/ (Skill tool).*//' | tr '\n' ';')" "title: 🔧 [ABC-1] [Doing] Fix A | B view;model: claude-opus-5-5;effort: medium;Load the \`henry\` skill;"
+ok "assign: a Cleanup sweep loads the skill too" "$(asg sweep pf Mechanical "In Progress" --type Cleanup | sed -n 6p | sed 's/ (Skill tool).*//')" "Load the \`henry\` skill"
 ok "assign: the turn-end note is the one report, no SendMessage copy" "$(asg ABC-1 pf Code "In Progress" | /usr/bin/grep -Fc 'send it no SendMessage with the report or any other message. End a turn only with DONE (finished), NEEDS_INPUT (a question only the user can answer) or BLOCKED (a real blocker: RESULT holds the exact error)')" 1
 ok "assign: a plain Cleanup sweep" "$(asg sweep pf Mechanical "In Progress" --type Cleanup | sed -n 2,3p | tr '\n' ';')" "model: claude-haiku-5-5;effort: low;"
 ok "assign: a Cleanup sweep that needs judgment" "$(asg sweep pf Code "In Progress" --type Cleanup | sed -n 2,3p | tr '\n' ';')" "model: claude-sonnet-5-5;effort: medium;"
-ok "assign: an unknown status gives no title, and the brief still prints" "$(asg ABC-1 pf Code Nope | sed -n '1p;4p' | tr '\n' ';')" "title: none (unknown status: Nope (add it to the status_codes plugin option));brief:;"
+ok "assign: an unknown status gives no title, and the brief still prints" "$(asg ABC-1 pf Code Nope | sed -n '1p;5p' | tr '\n' ';')" "title: none (unknown status: Nope (add it to the status_codes plugin option));brief:;"
+ok "assign: a Skill task with no tracker gives a title, and its branch" "$(asg skill-x pf Spike Design --type Skill | sed -n '1p;4p' | tr '\n' ';')" "title: 🔧 [skill-x] [Design] Fix A | B view;branch: skill-x;"
 # the worktree_cmd option: blank keeps bartender-branch and Agent isolation; set gives the command, the path and Barback worktrees
 ok "assign: blank worktree_cmd keeps bartender-branch and Agent isolation" "$(printf '%s\n' "$A" | /usr/bin/grep -c 'scripts/bartender-branch ABC-1 \|with isolation "worktree"\|worktree_cmd\|<worktree\|<barback\|<branch>')" 2
 jq -n '{pluginConfigs:{"bouncer@rounds":{options:{worktree_cmd:"make worktree-add BRANCH=me/{branch}",worktree_path:".worktrees/me-{branch}"}}}}' > "$ac/settings.json"
@@ -836,9 +847,25 @@ cas CS-12 "Fourth" Nope | ss start --assigned >/dev/null 2>&1; ok "sessions: sta
 turn "$id9" "${R/ABC-1/CS-11}"
 ok "sessions: an assignment with no title keeps the title" "$(cas CS-12 "Fourth" Nope | ss send "$id9" --assigned)" "sent; title kept (unknown status: Nope (add it to the status_codes plugin option))"
 echo junk | ss start --assigned >/dev/null 2>&1; ok "sessions: start --assigned with other text exits 2" $? 2
+out=$(cse "$S/bouncer-assign" --type Skill skill-a web Spike Design "Fix the brief" "g" "d" | ss start --assigned); ida=$(sid "$out")
+ok "sessions: a Skill task with no tracker starts from bouncer-assign alone, in the worktree of its branch" "$out" "Started session \"🔧 [skill-a] [Design] Fix the brief\" (session_id: $ida, worktree: $web/.worktrees/skill-a)"
+out=$(cas CS-15 "Own title" | ss start --assigned --title "Plain title"); idt=$(sid "$out")
+ok "sessions: start --assigned with a title of its own takes the branch from bouncer-assign" "$(ss get "$idt" | jq -r '.cwd+" "+.branch')" "$web/.worktrees/cs-15 me/cs-15"
+for x in "$ida" "$idt"; do ss stop "$x"; ss archive "$x"; done
 jq -n '{pluginConfigs:{"bouncer@rounds":{options:{worktree_cmd:"false {branch}",worktree_path:".worktrees/{branch}"}}}}' > "$cs/cfg/settings.json"
 printf b | ss start --title "🍸 [CS-13] [Dev] Fails" >/dev/null 2>&1; ok "sessions: a worktree_cmd that fails exits 1 and makes no Bartender" "$? $(ss list | jq length)" "1 1"
 echo '{}' > "$cs/cfg/settings.json"; turn "$id9" "${R/ABC-1/CS-11}"; ss notes --take >/dev/null
+# A command that names a Bartender works from any folder: a module repo of its own (another key), or a folder outside git.
+git init -q "$cs/module"; far() { local d=$1; shift; cse env -C "$d" "$S/bouncer-sessions" "$@"; }
+ok "sessions: send takes the message as an argument, from a module repo of its own" "$(far "$cs/module" send "$id9" "by arg" 2>&1) $(calls)" "sent agent prompt $(bt "$id9") by arg;"
+turn "$id9" "${R/ABC-1/CS-11}"; ss notes --take >/dev/null
+ok "sessions: get works from a folder outside git" "$(far "$tmp" get "$id9" | jq -r .sessionId)" "$id9"
+ok "sessions: BOUNCER_LANE finds a lane's Bartender from another repo" "$(cse env -C "$cs/module" BOUNCER_LANE=oncall "$S/bouncer-sessions" get "$lid" | jq -r .sessionId)" "$lid"
+far "$cs/module" get "$lid" >/dev/null 2>&1; ok "sessions: with no lane, a lane's Bartender is not found" $? 1
+far "$tmp" get cli_00000000 >/dev/null 2>&1; ok "sessions: an unknown id outside git exits 1" $? 1
+ok "sessions: a send to an unknown id from another repo says so, with no traceback" "$(far "$cs/module" send cli_deadbeef hi 2>&1 | tr '\n' ' '; echo "${PIPESTATUS[0]}")" "no session cli_deadbeef in lane (none) of any repo under $cs/data 1"
+mkdir -p "$cs/data/.dot/sessions"; cp "$cs/data/web/sessions/$id9.json" "$cs/data/.dot/sessions/cli_0d0d0d0d.json"
+ok "sessions: a repo folder that starts with a dot is searched too" "$(far "$tmp" get cli_0d0d0d0d 2>/dev/null | jq -r .sessionId)" "$id9"; rm -r "$cs/data/.dot"
 ok "sessions: no script and no hook runs a headless Claude Code turn" "$(/usr/bin/grep -rlE --exclude-dir=tests --exclude-dir=__pycache__ --exclude-dir=node_modules -- '"-[p]"|claude -[p]|BOUNCER_CLAUDE_[B]IN' . ../../../hooks | wc -l | tr -d ' ')" 0
 ok "sessions: no script and no hook holds a model, effort or rename command of Claude Code (the model command asks in a dialog and writes the user's settings)" "$(/usr/bin/grep -rlE --exclude-dir=tests --exclude-dir=__pycache__ --exclude-dir=node_modules -- '/(model|effort|rename)([^a-z_-]|$)' . ../../../hooks | wc -l | tr -d ' ')" 0
 ok "sessions: in the whole run no prompt started with a command of Claude Code" "$(jq -r 'select(.argv[1] == "prompt") | .argv[3]' "$cs/log" | /usr/bin/grep -c '^/')" 0
