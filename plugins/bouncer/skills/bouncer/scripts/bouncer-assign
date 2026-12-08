@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """bouncer-assign [--type Ticket|Skill|Cleanup] [--drop <old ticket>] <TICKET> <repo> <mode> <status> <ticket title> <goal> <done means>
 One call for an assignment ("Reset and assign", and the `start` action): all that the Bouncer sets on the Bartender.
-  title:  the session title (bouncer-title); "title: none (<error>)" when the status has no code
+  title:  the session title (bouncer-title); "title: none (<error>)" when a Ticket status has no code
+          (a Skill or Cleanup status with no code is its own code)
   model:  the full model id, and
   effort: the effort, for that type and mode (the "Decision table" rows of SKILL.md; the user's rules win)
   branch: the {branch} of the worktree_cmd option: <TICKET> in lower case (bartender-branch); bouncer-sessions makes it

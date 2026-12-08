@@ -345,6 +345,8 @@ ok "report: a free-word question with no default exits 2" "$(ask "Reply on?" | j
 ask "Is main the default branch?" >/dev/null; ok "report: the word default in the question is no default" $? 2
 ok "report: a question with options and a default parses" "$(ask "Which base? Options: A=dev; B=staging. Default: A" | jq -r .question)" "Which base? Options: A=dev; B=staging. Default: A"
 ask "Merge now? (default yes)" >/dev/null; ok "report: a question that ends with (default <answer>) passes" $? 0
+ask "Which base? Options: A=dev; B=staging (default A)" >/dev/null; ok "report: a bare (default) after an Options label is no default, as in askLine" $? 2
+ask "Which base? Default: . Options: A=dev; B=staging" >/dev/null; ok "report: an empty Default label is no default" $? 2
 rep "Done, report below.
 $R" >/dev/null; ok "report: leading prose passes" $? 0
 rep "$(fill 900)
@@ -861,6 +863,9 @@ ok "sessions: get works from a folder outside git" "$(far "$tmp" get "$id9" | jq
 ok "sessions: BOUNCER_LANE finds a lane's Bartender from another repo" "$(cse env -C "$cs/module" BOUNCER_LANE=oncall "$S/bouncer-sessions" get "$lid" | jq -r .sessionId)" "$lid"
 far "$cs/module" get "$lid" >/dev/null 2>&1; ok "sessions: with no lane, a lane's Bartender is not found" $? 1
 far "$tmp" get cli_00000000 >/dev/null 2>&1; ok "sessions: an unknown id outside git exits 1" $? 1
+ok "sessions: a send to an unknown id from another repo says so, with no traceback" "$(far "$cs/module" send cli_deadbeef hi 2>&1 | tr '\n' ' '; echo "${PIPESTATUS[0]}")" "no session cli_deadbeef in lane (none) of any repo under $cs/data 1"
+mkdir -p "$cs/data/.dot/sessions"; cp "$cs/data/web/sessions/$id9.json" "$cs/data/.dot/sessions/cli_0d0d0d0d.json"
+ok "sessions: a repo folder that starts with a dot is searched too" "$(far "$tmp" get cli_0d0d0d0d 2>/dev/null | jq -r .sessionId)" "$id9"; rm -r "$cs/data/.dot"
 ok "sessions: no script and no hook runs a headless Claude Code turn" "$(/usr/bin/grep -rlE --exclude-dir=tests --exclude-dir=__pycache__ --exclude-dir=node_modules -- '"-[p]"|claude -[p]|BOUNCER_CLAUDE_[B]IN' . ../../../hooks | wc -l | tr -d ' ')" 0
 ok "sessions: no script and no hook holds a model, effort or rename command of Claude Code (the model command asks in a dialog and writes the user's settings)" "$(/usr/bin/grep -rlE --exclude-dir=tests --exclude-dir=__pycache__ --exclude-dir=node_modules -- '/(model|effort|rename)([^a-z_-]|$)' . ../../../hooks | wc -l | tr -d ' ')" 0
 ok "sessions: in the whole run no prompt started with a command of Claude Code" "$(jq -r 'select(.argv[1] == "prompt") | .argv[3]' "$cs/log" | /usr/bin/grep -c '^/')" 0

@@ -17,8 +17,13 @@ with {"error": [...]} so the Bouncer checks the evidence instead."""
 import json, os, re, subprocess, sys
 
 KEYS = ["STATUS", "TICKET", "LINEAR", "RESULT", "QUESTION", "EVIDENCE"]
-# The default of a question, as askLine in hooks/pool.ts reads it into its questions.md line.
-DEFAULT = re.compile(r"\bdefault:\s*\S|[(,;.]\s*default\s+[^()|;]+?\)?\s*\.?$", re.I)
+def has_default(question):
+    """True when askLine in hooks/pool.ts gives the question's questions.md line a Default field: a `Default:` label
+    with a value, when the text has an Options, Pick or Default label; else `(default <answer>)` at its end."""
+    labels = list(re.finditer(r"\b(options|pick|default):\s*", question, re.I))
+    if not labels: return bool(re.search(r"[(,;.]\s*default\s+[^()|;]+?\)?\s*\.?$", question, re.I))
+    ends = [l.start() for l in labels[1:]] + [len(question)]
+    return any(l.group(1).lower() == "default" and question[l.end():end].strip(" \t.,;()") for l, end in zip(labels, ends))
 
 def parse(text, full=False):
     errs, got, lines = [], {}, []
@@ -35,7 +40,7 @@ def parse(text, full=False):
         errs.append(f"bad STATUS: {got['STATUS']} (exactly one of WORKING, NEEDS_INPUT, DONE, BLOCKED, no other text)")
     if got.get("STATUS") == "NEEDS_INPUT" and got.get("QUESTION", "none").lower() == "none":
         errs.append("NEEDS_INPUT without a QUESTION")
-    elif got.get("STATUS") == "NEEDS_INPUT" and not DEFAULT.search(got["QUESTION"]):
+    elif got.get("STATUS") == "NEEDS_INPUT" and not has_default(got["QUESTION"]):
         errs.append("NEEDS_INPUT QUESTION without its default: end it with Default: <answer> (a choice: Options: A=<text>; B=<text>. Default: <key>)")
     return got, errs
 

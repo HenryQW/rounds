@@ -45,7 +45,7 @@ each lane has its own), and an interactive Claude Code session in a Herdr pane o
 A command that names a Bartender by <id> works from any folder: when this key (bouncer-data --repo) has no such record,
 it takes the record of that id in the same lane ($BOUNCER_LANE, none when unset) of any repo's key. An id is unique.
 Worktree: with the worktree_cmd and worktree_path options, `start` runs that command from the main checkout ({branch}:
---branch, else the ticket key of the title in lower case), and an assignment to a cleared Bartender makes the worktree
+--branch, else the branch line of bouncer-assign, else the ticket key of the title in lower case), and an assignment to a cleared Bartender makes the worktree
 of its new ticket the same way; else `git worktree add --detach` under the main checkout's .claude/worktrees/ at the
 fetched default branch of origin (with no origin remote: the main checkout's HEAD).
 Herdr ($BOUNCER_HERDR_BIN, default herdr) holds each session, and this script runs no Claude Code turn itself. A
@@ -109,9 +109,10 @@ def session_folder(key, sid):
     lane = os.environ.get("BOUNCER_LANE", "")
     if not re.fullmatch(r"[a-z0-9-]*", lane): die(f"bad lane: {lane} (lowercase letters, digits and - only)")
     data = subprocess.run([os.path.join(HERE, "bouncer-data")], capture_output=True, text=True).stdout.strip()
-    found = sorted(glob.glob(os.path.join(glob.escape(data), "*", *([lane] if lane else []), "sessions", sid + ".json")))
+    # scandir, not a glob: a repo folder can start with a dot (.dotfiles).
+    found = [p for e in sorted(os.scandir(data), key=lambda e: e.name) if e.is_dir()
+             for p in [os.path.join(e.path, *([lane] if lane else []), "sessions", sid + ".json")] if os.path.exists(p)]
     if found: return os.path.dirname(found[0])
-    if here: return here   # load says that it is not there
     die(f"no session {sid} in lane {lane or '(none)'} of any repo under {data}", 1)
 
 class Lock:
