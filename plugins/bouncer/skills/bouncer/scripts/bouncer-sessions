@@ -17,10 +17,11 @@ each lane has its own), and an interactive Claude Code session in a Herdr pane o
   start --title <title> [--model <id>] [--effort <level>] [--branch <branch>] < <brief>
   start --assigned [--title <title>] < <the output of bouncer-assign>
                              make the worktree, the record and the Herdr pane, start Claude Code in the pane, then give
-                             it the brief as its first prompt. --assigned takes the title, the model, the effort and the
-                             brief from bouncer-assign. Prints
+                             it the brief as its first prompt. --assigned takes the title, the model, the effort, the
+                             branch and the brief from bouncer-assign. Prints
                              `Started session "<title>" (session_id: cli_<8 hex>, worktree: <path>)`
-  send <id> < <message>      prompt the Bartender; while its turn runs, the message waits and is the next turn. When
+  send <id> <message>        (or the message on stdin: send <id> < <message>)
+                             prompt the Bartender; while its turn runs, the message waits and is the next turn. When
                              the session cannot take it then (Herdr refuses it, or the turn ended with no Stop hook:
                              Esc in the pane), it still waits and the Bouncer gets a BLOCKED note
   send <id> --assigned < <the output of bouncer-assign>   set the title, the model and the effort, then send the brief
@@ -41,6 +42,8 @@ each lane has its own), and an interactive Claude Code session in a Herdr pane o
                              the turn-end notes that the Bouncer did not get yet, in the app's note text, the last one
                              of each session. --json: {"count", "upto", "text"}. --take removes them (--upto: only the
                              notes up to that one). Exit 1 with nothing to print: no note waits
+A command that names a Bartender by <id> works from any folder: when this key (bouncer-data --repo) has no such record,
+it takes the record of that id in the same lane ($BOUNCER_LANE, none when unset) of any repo's key. An id is unique.
 Worktree: with the worktree_cmd and worktree_path options, `start` runs that command from the main checkout ({branch}:
 --branch, else the ticket key of the title in lower case), and an assignment to a cleared Bartender makes the worktree
 of its new ticket the same way; else `git worktree add --detach` under the main checkout's .claude/worktrees/ at the
@@ -90,10 +93,26 @@ def die(msg, code=2):
 def now():
     return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
 
-def key_dir(env=None):
+def key_dir(env=None, needed=True):
+    """This key's folder. Not needed: "" when there is none (a folder outside git)."""
     p = subprocess.run([os.path.join(HERE, "bouncer-data"), "--repo"], capture_output=True, text=True, env=env)
-    if p.returncode: die(p.stderr.strip() or "bouncer-data --repo failed", 2)
-    return p.stdout.strip()
+    if p.returncode and needed: die(p.stderr.strip() or "bouncer-data --repo failed", 2)
+    return "" if p.returncode else p.stdout.strip()
+
+def session_folder(key, sid):
+    """The sessions folder that holds the record of sid. The Bouncer can run a command from another folder (a module
+    worktree with a git repo of its own, a folder outside git): this key is then another one, or none. The record is
+    then in the same lane of another repo's key; the id is unique, so it finds the record."""
+    if not ID.fullmatch(sid or ""): die(f"bad session id: {sid!r} (cli_<8 hex>)")
+    here = os.path.join(key, "sessions") if key else ""
+    if here and os.path.exists(record_path(here, sid)): return here
+    lane = os.environ.get("BOUNCER_LANE", "")
+    if not re.fullmatch(r"[a-z0-9-]*", lane): die(f"bad lane: {lane} (lowercase letters, digits and - only)")
+    data = subprocess.run([os.path.join(HERE, "bouncer-data")], capture_output=True, text=True).stdout.strip()
+    found = sorted(glob.glob(os.path.join(glob.escape(data), "*", *([lane] if lane else []), "sessions", sid + ".json")))
+    if found: return os.path.dirname(found[0])
+    if here: return here   # load says that it is not there
+    die(f"no session {sid} in lane {lane or '(none)'} of any repo under {data}", 1)
 
 class Lock:
     """One writer at a time for a record, or for the notes."""
@@ -209,11 +228,11 @@ def make_worktree(main, sid, branch):
 def assigned(text):
     """The title, model, effort and brief of a bouncer-assign output."""
     head, sep, brief = text.partition("\nbrief:\n")
-    got = dict(re.findall(r"^(title|model|effort): (.*)$", head, re.M))
+    got = dict(re.findall(r"^(title|model|effort|branch): (.*)$", head, re.M))
     if not sep or not brief.strip() or not got.get("model") or not got.get("effort"): die("--assigned: stdin is not the output of bouncer-assign")
     none = re.fullmatch(r"none \((.*)\)", got.get("title", ""))
     return {"title": "" if none else got.get("title", "").strip(), "why": none.group(1) if none else "",
-            "model": got["model"].strip(), "effort": got["effort"].strip(), "brief": brief}
+            "model": got["model"].strip(), "effort": got["effort"].strip(), "branch": got.get("branch", "").strip(), "brief": brief}
 
 def blocked(rec, error):
     return "\n".join(["STATUS: BLOCKED", f"TICKET: {ticket_of(rec.get('title')) or 'none'}", "LINEAR: unchanged",
@@ -361,7 +380,7 @@ def delivery(folder, sid, turn):
     add_note(folder, rec, answer)
 
 def send(folder, sid, text, change=None):
-    if not text.strip(): die("send: the message is empty (give it on stdin)")
+    if not text.strip(): die("send: the message is empty (give it as an argument or on stdin)")
     with Lock(record_path(folder, sid) + ".lock"):
         rec = load(folder, sid)
         if rec.get("archived"): die(f"{sid} is archived", 1)
@@ -491,8 +510,10 @@ def main():
     if cmd == "runtime" and not a: print(runtime()); return
     if cmd == "_deliver" and len(a) == 3: delivery(*a); return
     if cmd == "_turn-end" and a in ([], ["--corrected"]): turn_end(bool(a)); return
-    key = key_dir()
-    folder = os.path.join(key, "sessions"); os.makedirs(folder, exist_ok=True)
+    by_id = cmd in ("get", "send", "clear", "stop", "archive", "title", "model", "effort", "last", "events", "open") and a[:1] != ["self"] and bool(a)
+    key = key_dir(needed=not by_id)
+    if by_id: folder = session_folder(key, a[0])
+    else: folder = os.path.join(key, "sessions"); os.makedirs(folder, exist_ok=True)
     stdin = lambda: "" if sys.stdin.isatty() else sys.stdin.read()
     if cmd == "notes": notes(key, a)
     elif cmd == "list" and all(x in ("--linked", "--all") for x in a):
@@ -550,13 +571,14 @@ def main():
             if waits: die(f"{a[0]} runs a turn: assign it after its note", 1)
             rec.update(model=got["model"], effort=got["effort"], title=got["title"] or rec.get("title"))
             # A cleared Bartender takes the worktree of its new ticket; one that kept its context stays where it is.
-            wt = None if rec.get("started") else option_worktree(rec["cwd"], ticket_of(rec["title"]).lower())
+            branch = got["branch"] or ticket_of(rec["title"]).lower()
+            wt = None if rec.get("started") else option_worktree(rec["cwd"], branch)
             if wt and wt != rec.get("worktree"):   # a session cannot change its folder: a new one starts there
                 close_pane(rec, live); rec["claudeSessionId"] = str(uuid.uuid4())
-            if wt: rec.update(worktree=wt, branch=ticket_of(rec["title"]).lower())
+            if wt: rec.update(worktree=wt, branch=branch)
             if rec.get("herdrAgent"): label(rec, live)
         print(send(folder, a[0], got["brief"], change) + (f"; title kept ({got['why']})" if got["why"] else ""))
-    elif cmd == "send" and len(a) == 1: print(send(folder, a[0], stdin()))
+    elif cmd == "send" and a: print(send(folder, a[0], " ".join(a[1:]) if a[1:] else stdin()))
     elif cmd == "title" and len(a) == 2 and a[0] == "self" and a[1].strip():
         write_json(os.path.join(key, "self.json"), {"sessionId": ME, "title": a[1].strip()})
     elif cmd in ("title", "model", "effort") and len(a) == 2 and a[1].strip():

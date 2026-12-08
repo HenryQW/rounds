@@ -4,12 +4,14 @@ One call for an assignment ("Reset and assign", and the `start` action): all tha
   title:  the session title (bouncer-title); "title: none (<error>)" when the status has no code
   model:  the full model id, and
   effort: the effort, for that type and mode (the "Decision table" rows of SKILL.md; the user's rules win)
+  branch: the {branch} of the worktree_cmd option: <TICKET> in lower case (bartender-branch); bouncer-sessions makes it
   brief:  on the lines after it, the Bartender brief (references/brief.md) with every part filled in: the load line of the
           bartender_skill option (every type), the decisions in force (bouncer-decisions list <repo> <TICKET>),
           the ticket record path, the real path of the skill folder, and the report shape of SKILL.md
 <mode>: Code, Spike or Mechanical. For a Skill Bartender, Mechanical means an edit and the others a design; for a
 Cleanup Bartender, Mechanical means a plain sweep and the others a sweep that needs judgment.
-<status>: the tracker's status name, as for bouncer-title. One argument a field: quote each one that has a space.
+<status>: the tracker's status name, as for bouncer-title; a Skill or Cleanup task with no tracker gives its phase
+(Design, Edit). One argument a field: quote each one that has a space.
 <TICKET> is also the name of the ticket record (a-z, A-Z, 0-9, _ . -; no leading .), as for bouncer-ledger.
 --drop: the Bartender could not be cleared; the brief starts with the line that drops the old ticket's context.
 In the Claude Code CLI (bouncer_config.runtime) the brief names the worktree that bouncer-sessions made, and tells the
@@ -94,4 +96,5 @@ for pattern, text in swaps:
 code, title, err = run("bouncer-title", "--type", kind, status, ticket, name)
 print(f"title: {title}" if code == 0 else f"title: none ({err})")
 print("model: %s\neffort: %s" % model(kind, mode))
+print(f"branch: {branch}")
 print("brief:\n" + (f"Drop the context of {drop}; it is closed.\n" if drop else "") + brief)
