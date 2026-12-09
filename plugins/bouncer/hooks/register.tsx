@@ -376,8 +376,8 @@ const draw = async ($: EngineInterface, e: any, next: any, inPane: boolean, reco
     const take = async () => { await writeOwner($, await $.session.id()); await refreshData($, records) }
     const row = (
       <Box flexDirection="row" alignItems="center" gap={2} flexWrap="wrap" width={width}>
-        <Text bold>Bouncer</Text>
-        <Text>{`another session is the Bouncer of ${ownKey}`}</Text>
+        <Text bold color="text">Bouncer</Text>
+        <Text color="text">{`another session is the Bouncer of ${ownKey}`}</Text>
         <Button key="takeover" plain onPress={take}>Take Over</Button>
       </Box>
     )
@@ -449,7 +449,7 @@ const draw = async ($: EngineInterface, e: any, next: any, inPane: boolean, reco
     if (!ran || ran.deny !== undefined || ran.isError === true) await ask(`${name}: open`)
   }
   const strip = bartenders.length === 0
-    ? <Text>no Bartenders yet</Text>
+    ? <Text color="text">no Bartenders yet</Text>
     : <Text key="dots">{dots(p.bartenders, p.reports, p.running).join(' ')}</Text>
   // Row 2 is the most useful fact: the next step of the ticket's open ledger item, else the last report's RESULT or
   // wait reason, else nothing (the dot already says whether a turn runs).
@@ -472,6 +472,8 @@ const draw = async ($: EngineInterface, e: any, next: any, inPane: boolean, reco
   const isTerminal = e.surface === 'terminal'
   // Linear's look off the terminal; the terminal keeps its own colours.
   const t = isTerminal ? undefined : LINEAR[p.dark ? 'dark' : 'light']
+  // In the terminal, theme keys: the terminal's default text colour can differ from the theme that paints the pane.
+  const { ink, muted, subtle } = t ?? { ink: 'text', muted: 'inactive', subtle: 'subtle' }
   // A quiet button: no fill, dim text that turns full strength under the pointer.
   const detailsButton = <Button key="details" plain dimColor label="Open Pane" onPress={openPane} />
   const { Link } = $.ui.resolve(e)
@@ -486,15 +488,15 @@ const draw = async ($: EngineInterface, e: any, next: any, inPane: boolean, reco
   )
   const dueRows = due.map(line => {
     const it = ledgerItem(line)
-    if (!it) return <Text key={`due:${line}`} wrap="truncate">{line}</Text>
+    if (!it) return <Text key={`due:${line}`} wrap="truncate" color="text">{line}</Text>
     const pr = /^https:\/\/github\.com\/\S+\/pull\/(\d+)$/.exec(it.key)
     const state = pr ? p.prs?.[it.key]?.state?.toLowerCase() : undefined
     const label = pr ? `#${pr[1]}${state && state !== 'open' ? ` ${state}` : ''}` : LINEAR_KEY.test(it.key) ? it.key : it.record
     const href = pr ? it.key : linear && LINEAR_KEY.test(label) ? `${linear}/issue/${label}` : undefined
     return (
       <Box key={`due:${line}`} flexDirection="row" alignItems="center" gap="sm">
-        <Box flexShrink={0}>{href ? link(href, label) : <Text color={t?.ink}>{label}</Text>}</Box>
-        <Box flexGrow={1} flexShrink={1} minWidth={0}><Text color={t?.muted} wrap="truncate-end">{it.next}</Text></Box>
+        <Box flexShrink={0}>{href ? link(href, label) : <Text color={ink}>{label}</Text>}</Box>
+        <Box flexGrow={1} flexShrink={1} minWidth={0}><Text color={muted} wrap="truncate-end">{it.next}</Text></Box>
         <Button key={`due:ask:${it.key}`} plain dimColor onPress={() => ask(`${it.record}: due ${it.kind}${it.key === it.record ? '' : ` ${it.key}`}: ${it.next}`)}>Ask Bouncer</Button>
       </Box>
     )
@@ -511,7 +513,7 @@ const draw = async ($: EngineInterface, e: any, next: any, inPane: boolean, reco
   // the Linear link. A group of idle Bartenders has no one session to open.
   const titleOf = (c: Column, go = false) => {
     const id = go && c.ids.length === 1 ? c.ids[0]! : undefined
-    const name = <Text weight="medium" color={t?.ink} wrap="truncate-end">{c.value}</Text>
+    const name = <Text weight="medium" color={ink} wrap="truncate-end">{c.value}</Text>
     const press = id ? () => open(id, c.ticket || c.value) : undefined
     return isLinked(c)
       ? <Box flexDirection="row">{press ? <Button key={`go:${id}`} plain onPress={press}>{`${c.dot} `}</Button> : <Text>{`${c.dot} `}</Text>}{link(`${linear}/issue/${c.ticket}`, c.ticket)}</Box>
@@ -528,7 +530,7 @@ const draw = async ($: EngineInterface, e: any, next: any, inPane: boolean, reco
     : undefined
   const chipOf = (c: Column) => (
     <Box key={`chip:${c.key}`} flexShrink={0} paddingX="xs" {...(t ? { backgroundColor: t.hairline } : {})}>
-      <Text size="footnote" color={t?.muted}>{c.label}</Text>
+      <Text size="footnote" color={muted}>{c.label}</Text>
     </Box>
   )
   const prOf = (c: Column) => {
@@ -552,8 +554,8 @@ const draw = async ($: EngineInterface, e: any, next: any, inPane: boolean, reco
       el: n > 0 && (
         <Box key={`pr:${c.key}`} flexDirection="row" flexShrink={0}>
           <Text color={glyphColor}>{`${glyph} `}</Text>
-          {href ? link(href, `#${n}`) : <Text color={t?.muted}>{`#${n}`}</Text>}
-          {others > 0 && <Text color={t?.muted}>{` +${others}`}</Text>}
+          {href ? link(href, `#${n}`) : <Text color={muted}>{`#${n}`}</Text>}
+          {others > 0 && <Text color={muted}>{` +${others}`}</Text>}
         </Box>
       ),
     }
@@ -604,7 +606,7 @@ const draw = async ($: EngineInterface, e: any, next: any, inPane: boolean, reco
               : {})}>
               {/* The dot and key (or name) open the Bartender's session; the Linear link is in the pane. */}
               <Box key={`title:${c.key}`} flexShrink={0}>{jumpOf(c) ?? titleOf(c)}</Box>
-              {c.label && <Box key={`chip:${c.key}`} flexShrink={0}><Text color={t?.muted}>{c.label}</Text></Box>}
+              {c.label && <Box key={`chip:${c.key}`} flexShrink={0}><Text color={muted}>{c.label}</Text></Box>}
               {withPr && prOf(c).el}
             </Box>
           ))}
@@ -626,7 +628,7 @@ const draw = async ($: EngineInterface, e: any, next: any, inPane: boolean, reco
   // A card in three rows, as a Rounds session row: the title (the dot and name open the session, the key is the Linear
   // link), the chip, the time and `⋯`; the open PRs; the next step or the last result. Width 0 and grow 1 give equal
   // cards (no flexBasis prop).
-  const section = (label: string) => <Box key={`section:${label}`}><Text size="footnote" weight="medium" color={t?.subtle} dimColor={!t}>{label}</Text></Box>
+  const section = (label: string) => <Box key={`section:${label}`}><Text size="footnote" weight="medium" color={subtle}>{label}</Text></Box>
   const frame = t
     ? { borderStyle: 'round' as const, borderColor: t.hairline, backgroundColor: t.surface, paddingX: 'md' as const, paddingY: 'md' as const }
     : { borderStyle: 'round' as const, paddingX: 1 as const }
@@ -642,18 +644,18 @@ const draw = async ($: EngineInterface, e: any, next: any, inPane: boolean, reco
         <Box flexDirection="row" alignItems="center" gap="sm">
           <Box key={`title:${c.key}`} flexGrow={1} flexShrink={1} minWidth={0}>
             {id
-              ? <Button key={`jump:${id}`} plain onPress={() => open(id, c.ticket || c.value)}>{`${c.dot} `}<Text weight="medium" color={t?.ink} wrap="wrap" maxLines={2}>{title}</Text></Button>
-              : <Box paddingLeft={isTerminal ? 0 : 'xs'}><Text weight="medium" color={t?.ink} wrap="truncate-end">{c.value}</Text></Box>}
+              ? <Button key={`jump:${id}`} plain onPress={() => open(id, c.ticket || c.value)}>{`${c.dot} `}<Text weight="medium" color={ink} wrap="wrap" maxLines={2}>{title}</Text></Button>
+              : <Box paddingLeft={isTerminal ? 0 : 'xs'}><Text weight="medium" color={ink} wrap="truncate-end">{c.value}</Text></Box>}
           </Box>
           <Button key={c.key} plain dimColor label="⋯" onPress={() => update($, pool, q => ({ ...q, menu: q.menu === c.key ? undefined : c.key }))} />
         </Box>
         {/* Row 2: the key (the Linear link), the status chip and the time since its last activity. Row 3: each PR with its base. */}
         {id && (
           <Box key={`meta:${c.key}`} flexDirection="row" alignItems="center" flexWrap="wrap" gap="sm" paddingLeft={isTerminal ? 0 : 'xs'}>
-            {c.ticket ? (isLinked(c) ? link(`${linear}/issue/${c.ticket}`, c.ticket) : <Text size="footnote" color={t?.muted}>{c.ticket}</Text>) : null}
+            {c.ticket ? (isLinked(c) ? link(`${linear}/issue/${c.ticket}`, c.ticket) : <Text size="footnote" color={muted}>{c.ticket}</Text>) : null}
             {c.label && chipOf(c)}
             <Box flexGrow={1} />
-            {time && <Text size="footnote" color={t?.subtle}>{time}</Text>}
+            {time && <Text size="footnote" color={subtle}>{time}</Text>}
           </Box>
         )}
         {prs.length > 0 && (
@@ -663,15 +665,15 @@ const draw = async ($: EngineInterface, e: any, next: any, inPane: boolean, reco
               return (
                 <Box key={`pr:${c.key}:${x.n}`} flexDirection="row" flexShrink={0}>
                   <Text color={color}>{`${glyph} `}</Text>
-                  {x.href ? link(x.href, `#${x.n}`) : <Text color={t?.muted}>{`#${x.n}`}</Text>}
+                  {x.href ? link(x.href, `#${x.n}`) : <Text color={muted}>{`#${x.n}`}</Text>}
                   {/* The base only while open: a merged PR's glyph says enough. */}
-                  {x.base && (!x.state || /^open$/i.test(x.state)) && <Text color={t?.muted}>{` → ${x.base}`}</Text>}
+                  {x.base && (!x.state || /^open$/i.test(x.state)) && <Text color={muted}>{` → ${x.base}`}</Text>}
                 </Box>
               )
             })}
           </Box>
         )}
-        {line && <Box key={`line:${c.key}`} paddingLeft={isTerminal ? 0 : 'xs'}><Text size="footnote" color={t?.muted} wrap="wrap" maxLines={2}>{line}</Text></Box>}
+        {line && <Box key={`line:${c.key}`} paddingLeft={isTerminal ? 0 : 'xs'}><Text size="footnote" color={muted} wrap="wrap" maxLines={2}>{line}</Text></Box>}
         {/* The menu is a row of its own under the next step: secondary buttons on one row; the card grows to fit.
             The terminal keeps plain ones. */}
         {p.menu === c.key && rowsOf(menuCells(c)).map((cells, r) => (
@@ -699,10 +701,10 @@ const draw = async ($: EngineInterface, e: any, next: any, inPane: boolean, reco
       <Box flexDirection="row" alignItems="center" gap={isTerminal ? 1 : 'sm'}>
         {/* Each card shows its own dot, so the pane header has no dot strip. */}
         {all.length === 0 && strip}
-        <Text bold weight="semibold" color={t?.ink}>Bouncer</Text>
-        <Text color={t?.muted}>{lane ? `${ownRepo} ${lane}` : ownRepo}</Text>
+        <Text bold weight="semibold" color={ink}>Bouncer</Text>
+        <Text color={muted}>{lane ? `${ownRepo} ${lane}` : ownRepo}</Text>
         <Box flexGrow={1} />
-        {p.queue > 0 && <Button key="queue" plain onPress={() => toggle('queueOpen')}><Text color={t?.muted}>{`Queue ${p.queue}`}</Text></Button>}
+        {p.queue > 0 && <Button key="queue" plain onPress={() => toggle('queueOpen')}><Text color={muted}>{`Queue ${p.queue}`}</Text></Button>}
       </Box>
       {/* Every undecided item, oldest first and numbered, with its options under it, so the user answers several in one
           reply (`1. yes`). A Bartender's opens its session; the Bouncer's own scrolls this transcript to the reply that
@@ -721,7 +723,7 @@ const draw = async ($: EngineInterface, e: any, next: any, inPane: boolean, reco
                   if (head?.ticket !== q.ticket || (kind === 'Pick' ? head.pick : head.default) !== text) return $.ui.toast(`${q.ticket}: the question changed; read it again`)
                   return ask(`Answer to ${q.ticket} (${kind} button): ${text}`, true)
                 }}>
-                  <Text color={t?.ink}>{`${kind}: ${text}`}</Text>
+                  <Text color={ink}>{`${kind}: ${text}`}</Text>
                 </Button>
               )
               const go = q.id === 'self'
@@ -735,13 +737,13 @@ const draw = async ($: EngineInterface, e: any, next: any, inPane: boolean, reco
                 <Box key={`undecided:${q.ticket}`} flexDirection="column">
                   <Box flexDirection="row" alignItems="center" gap="sm" {...(t ? { hover: { backgroundColor: t.hover } } : {})}>
                     <Box flexGrow={1} flexShrink={1} minWidth={0}>
-                      <Button key={`ask:${q.ticket}`} plain onPress={go}><Text wrap="wrap" color={t?.ink}>{`${q.n}. 🔴 ${q.ticket}: ${q.question}`}</Text></Button>
+                      <Button key={`ask:${q.ticket}`} plain onPress={go}><Text wrap="wrap" color={ink}>{`${q.n}. 🔴 ${q.ticket}: ${q.question}`}</Text></Button>
                     </Box>
-                    {q.at && now > 0 && <Text size="footnote" color={t?.subtle}>{ago(q.at, now)}</Text>}
+                    {q.at && now > 0 && <Text size="footnote" color={subtle}>{ago(q.at, now)}</Text>}
                   </Box>
                   {/* The head's Pick button shows its pick, so its line does not mark it again. */}
                   <Box key={`options:${q.ticket}`} paddingLeft={isTerminal ? 2 : 'md'}>
-                    <Text size="footnote" color={t?.muted} wrap="wrap">{optionsLine(i === 0 && q.pick !== undefined ? { options: q.options } : q)}</Text>
+                    <Text size="footnote" color={muted} wrap="wrap">{optionsLine(i === 0 && q.pick !== undefined ? { options: q.options } : q)}</Text>
                   </Box>
                   {i === 0 && (q.pick !== undefined || q.default !== undefined) && (
                     <Box key={`answers:${q.ticket}`} flexDirection="row" flexWrap="wrap" gap="sm">
@@ -759,9 +761,9 @@ const draw = async ($: EngineInterface, e: any, next: any, inPane: boolean, reco
         <Box backgroundColor="diffRemovedDimmed" paddingX={isTerminal ? 'xs' : 'md'} paddingY={isTerminal ? 0 : 'sm'} {...(t ? { borderStyle: 'round', borderColor: t.hairline } : {})}>
           {waits.b
             ? <Button key={`open:${waits.b.id}`} plain onPress={() => open(waits.b!.id, waits.name)}>
-                <Text wrap="truncate" color={t?.ink}>{`🔴 ${waits.name}: ${waits.question}`}</Text>
+                <Text wrap="truncate" color={ink}>{`🔴 ${waits.name}: ${waits.question}`}</Text>
               </Button>
-            : <Text wrap="truncate" color={t?.ink}>{`🔴 ${waits.name}: ${waits.question}`}</Text>}
+            : <Text wrap="truncate" color={ink}>{`🔴 ${waits.name}: ${waits.question}`}</Text>}
         </Box>
       )}
       {lines.length > 0 && (
@@ -770,7 +772,7 @@ const draw = async ($: EngineInterface, e: any, next: any, inPane: boolean, reco
             const ticket = line.split('|')[0]?.trim() ?? ''
             return (
               <Box flexDirection="row" alignItems="center" gap={1}>
-                <Box flexShrink={1} minWidth={0}><Text wrap="truncate" color={t?.ink}>{queueSummary(line)}</Text></Box>
+                <Box flexShrink={1} minWidth={0}><Text wrap="truncate" color={ink}>{queueSummary(line)}</Text></Box>
                 {i === 0 && <Button key="queue:pop" plain onPress={() => ask('queue: pop')}>Pop</Button>}
                 <Button key={`queue:remove:${ticket}`} plain onPress={() => ask(`queue: remove ${ticket}`)}>Remove</Button>
               </Box>
@@ -928,6 +930,6 @@ export const register: Register = (on, options) => {
   })
   on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e, next) => {
     const { Text } = $.ui.resolve(e)
-    return (await read($, pool)).isOn ? draw($, e, next, true, records, linear) : <Text>This session is not the Bouncer.</Text>
+    return (await read($, pool)).isOn ? draw($, e, next, true, records, linear) : <Text color="text">This session is not the Bouncer.</Text>
   })
 }
