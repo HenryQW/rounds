@@ -409,10 +409,12 @@ def send(folder, sid, text, change=None):
     said = "sent" if ready else f"queued: the session waits at a dialog of its start (the user answers it in its pane: `bouncer-sessions open {sid}`); the message goes when it is ready"
     return said + ("\n" + no_auto_mode(rec) if started and no_auto_mode(rec) else "")
 
-def turn_end(corrected):
+def turn_end(corrected, waiting=False):
     """The Stop or StopFailure event (stdin) of a Bartender's Claude session, from bouncer-report --stop. Once a turn:
     keep the final answer, add the note for the Bouncer, and give the session what waits when it is idle again.
-    corrected: bouncer-report asked for a correction at this Stop, so the turn goes on and its next Stop gives the note."""
+    corrected: bouncer-report asked for a correction at this Stop, so the turn goes on and its next Stop gives the note.
+    waiting: the turn only waits on its live background work, whose task notification starts the next turn: no note,
+    and the last answer stays the last report."""
     path = os.environ.get("BOUNCER_SESSION_FILE", "")
     folder, sid, event = os.path.dirname(path), os.path.basename(path)[:-len(".json")], json.load(sys.stdin)
     with Lock(record_path(folder, sid) + ".lock"):
@@ -422,18 +424,23 @@ def turn_end(corrected):
         if corrected:
             if rec.pop("noted", None): save(folder, rec)
             return
-        if event.get("hook_event_name") == "StopFailure":
+        if waiting:
+            rec.update(lastActivityAt=now(), started=True, isRunning=False); save(folder, rec)
+            answer = None
+        elif event.get("hook_event_name") == "StopFailure":
             answer = blocked(rec, f"{event.get('error') or 'error'}: {event.get('error_details') or event.get('last_assistant_message') or 'an API error ended the turn'}")
         else: answer = (event.get("last_assistant_message") or "").strip() or blocked(rec, "the turn ended with no answer")
-        mark = hashlib.sha256(f"{event.get('session_id')}\n{answer}".encode()).hexdigest()   # identity only
-        if not rec.get("isRunning") and rec.get("noted") == mark: return   # the same turn end again
-        # One note a turn. A Stop that follows a block (stop_hook_active) in a turn that has its note: a Stop hook of
-        # another plugin held the session at work after the note. Keep the later answer, and add no second note.
-        again = bool(event.get("stop_hook_active") and rec.get("noted") and not rec.get("isRunning"))
-        rec.update(lastAnswer=answer, lastActivityAt=now(), started=True, isRunning=False, noted=mark, permissionMode=event.get("permission_mode") or "")
-        save(folder, rec)
+        again = False
+        if answer is not None:
+            mark = hashlib.sha256(f"{event.get('session_id')}\n{answer}".encode()).hexdigest()   # identity only
+            if not rec.get("isRunning") and rec.get("noted") == mark: return   # the same turn end again
+            # One note a turn. A Stop that follows a block (stop_hook_active) in a turn that has its note: a Stop hook of
+            # another plugin held the session at work after the note. Keep the later answer, and add no second note.
+            again = bool(event.get("stop_hook_active") and rec.get("noted") and not rec.get("isRunning"))
+            rec.update(lastAnswer=answer, lastActivityAt=now(), started=True, isRunning=False, noted=mark, permissionMode=event.get("permission_mode") or "")
+            save(folder, rec)
     if again: return
-    add_note(folder, rec, answer)
+    if answer is not None: add_note(folder, rec, answer)
     if rec.get("herdrAgent") and (rec.get("inbox") or stale(rec)): deliver_later(folder, rec)
 
 def note_text(n):
@@ -510,7 +517,7 @@ def main():
     cmd, a = (a[0] if a else ""), a[1:]
     if cmd == "runtime" and not a: print(runtime()); return
     if cmd == "_deliver" and len(a) == 3: delivery(*a); return
-    if cmd == "_turn-end" and a in ([], ["--corrected"]): turn_end(bool(a)); return
+    if cmd == "_turn-end" and a in ([], ["--corrected"], ["--waiting"]): turn_end(a == ["--corrected"], a == ["--waiting"]); return
     by_id = cmd in ("get", "send", "clear", "stop", "archive", "title", "model", "effort", "last", "events", "open") and a[:1] != ["self"] and bool(a)
     key = key_dir(needed=not by_id)
     if by_id: folder = session_folder(key, a[0])

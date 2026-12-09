@@ -1,0 +1,38 @@
+#!/usr/bin/env python3
+"""wait-guard < <Claude PreToolUse event>
+The plugin's PreToolUse hook on Bash. In an assigned Bartender's main session (no agent_id; the same check as
+bouncer-report --stop), it refuses a foreground command that waits in a loop: a while, until or for loop with a sleep
+(or perl select, read -t, time.sleep), or a while or until loop on a tasks/<id>.output file. The harness wakes the
+session with a task notification when background work ends, so such a loop only holds a turn at a large context.
+It allows everything else: run_in_background, a single sleep, a single read of an output file, a one-call wait script.
+Output: the deny decision as JSON, or nothing. Exit 0 always; a check that fails allows the call."""
+import json, os, re, subprocess, sys
+
+SHELL_LOOP = re.compile(r"(?:^|[;&|(){}`'\"\s])(while|until|for)\s[^\n]{0,400}?;\s*do\b|(?:^|[;&|(){}`'\"\s])(while|until|for)\s[^\n;]*\n\s*do\b")
+PY_LOOP = re.compile(r"^[ \t]*(?:while|for)\b[^\n]*:[ \t]*$", re.M)
+SLEEP = re.compile(r"(?<![\w-])sleep(?![\w-])|\bselect\(\s*undef|\bread\s+-t\b")
+OUTPUT = re.compile(r"tasks/[^\s'\"]*\.output")
+REASON = ("Foreground wait loop refused: end the turn instead, and the task notification wakes you when the "
+          "background work ends. Or run this wait with run_in_background: true.")
+
+def refuse(command, background=False):
+    """True when a foreground Bash command waits in a loop."""
+    if background: return False
+    loop = next((m.group(1) or m.group(2) for m in (SHELL_LOOP.search(command),) if m), None)
+    if loop and (SLEEP.search(command) or (loop != "for" and OUTPUT.search(command))): return True
+    return bool(PY_LOOP.search(command) and re.search(r"\btime\.sleep\(", command))
+
+def assigned(event):
+    """True in the main session of an assigned Bartender."""
+    host = os.environ.get("CLAUDE_CODE_HOST_SESSION_ID", "")
+    if not host and os.environ.get("BOUNCER_BARTENDER") == "1": host = os.environ.get("BOUNCER_SESSION", "")
+    if event.get("agent_id") or not re.fullmatch(r"(?:local|cli)_[\w-]+", host): return False
+    script = os.path.join(os.path.dirname(os.path.realpath(__file__)), "bouncer-session")
+    return subprocess.run([script, "assigned", host, event.get("session_id") or ""], capture_output=True).returncode == 0
+
+if __name__ == "__main__":
+    try: event = json.load(sys.stdin)
+    except ValueError: sys.exit(0)
+    call = event.get("tool_input") or {}
+    if event.get("tool_name") == "Bash" and refuse(str(call.get("command") or ""), call.get("run_in_background") is True) and assigned(event):
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": REASON}}))

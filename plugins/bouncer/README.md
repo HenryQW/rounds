@@ -30,8 +30,9 @@ Limits of the CLI:
 - Do not run `/clear` or `/resume` in a Bartender's pane: its notes stop, because the plugin knows the session by its Claude session id. Ask the Bouncer to reset the Bartender.
 - A Bartender session loads the plugin as any session does, in its own worktree. Install the plugin at the user scope: a local or project install does not load there, so no note comes, and `bouncer-preflight` prints `fix plugin-scope` for it. With a plugin checkout (`--plugin-dir`, a local marketplace), `bouncer-sessions` starts each Bartender with `--plugin-dir` for that checkout.
 - A Stop hook of another plugin, or of your settings, that blocks a Bartender's stop is not supported. The Bouncer gets the note at the first stop, while that hook keeps the Bartender at work. The later stop of that turn adds no second note.
+- The `bouncer-watch` monitor also wakes the Bouncer, in the CLI and in the desktop app, when a check-back item comes due: a Bartender that waited 2 h on background work with no report, for example after a restart killed that work. It looks every 5 minutes.
 - The monitor starts when the `bouncer` skill starts, and never in a headless session. After you restart the Bouncer session, run `/bouncer:bouncer` again. Without the monitor, a note goes to the Bouncer when its next turn ends.
-- Nothing watches a PR for a Bartender: it watches its PR checks inside its turn.
+- Nothing watches a PR for a Bartender: it runs `gh pr checks --watch` in the background and ends its turn; the exit wakes it.
 - Rounds groups Bartenders under a Bouncer only for the Claude desktop app. It does not read the CLI records; a CLI Bartender is a Herdr agent to it.
 - The scripts and the plugin find the runtime themselves: the app's host session id or its entrypoint name means `desktop`, and any other Claude Code session means `cli`. `BOUNCER_RUNTIME=cli` or `BOUNCER_RUNTIME=desktop` overrides it.
 
@@ -45,6 +46,7 @@ Limits of the CLI:
 | `worktree_cmd` | blank | A command that makes a worktree, run from the main checkout, with `{branch}` for the branch, for example `make worktree-add BRANCH={branch}`. When set, each Bartender makes its worktree with it and makes one the same way for each Barback, in place of `bartender-branch` and Agent worktree isolation. Set `worktree_path` too. |
 | `worktree_path` | blank | The worktree that `worktree_cmd` makes, relative to the main checkout, with `{branch}`, for example `.worktrees/{branch}`. |
 | `ticket_effort` | `medium` | The effort of a Code or Spike Ticket Bartender. |
+| `brief_cmd` | blank | A shell command with `{ticket}` for the ticket key, for example `~/bin/ticket-brief {ticket}`. `bouncer-assign` runs it (20 seconds at most) and adds its output (at most 2,000 characters) to each Bartender brief under `Ticket context:`. A failure or a timeout: the brief goes without it, and `bouncer-assign` prints one warning line. |
 | `lanes` | blank | Which tickets each lane Bouncer takes, as `<lane>=<rule>` pairs with `;` between them, for example `oncall=triage tickets; bbk=Linear project Bug Be Killed`. The Bouncer judges each ticket against the rules. A ticket is in one lane only. |
 
 Set it with `/plugin configure bouncer@rounds`, then start a new session.
@@ -104,13 +106,14 @@ Each model call of the Bouncer reads its whole context again, so a call costs mo
 | Event | One call | It prints |
 |---|---|---|
 | Bouncer start, and after a clear | `bouncer-start` | The preflight checks, the decisions, the due and stale ledger items, the questions, the queue and the grants |
-| Before an assigned Bartender ends its turn | `bouncer-report --stop` | One correction request if the report has the wrong fields, ticket, status or length |
-| A Bartender's turn-end note | `bouncer-note` | The report (from the Bartender's last answer when the note's 400 characters lost it), the acceptance check, the grant, the record's drafts and open ledger items |
-| An assignment | `bouncer-assign` | The title, the model, the effort and the filled brief |
+| Before an assigned Bartender ends its turn | `bouncer-report --stop` | One correction request, with every error and its limit, if the report has the wrong fields, ticket, status or length (480 characters). A turn with no report, or `WORKING`, ends with none while the Bartender's background work runs (`bouncer-session live`): its task notification wakes the Bartender, and the Bouncer gets no note for it. Such a turn sets the check-back item `<TICKET>:waiting` (due 2 h later) in the ticket record, and the next report clears it |
+| A Bash call of an assigned Bartender | `wait-guard` (PreToolUse) | A refusal of a foreground wait loop (`while`, `until` or `for` with a sleep, or a loop on a `tasks/*.output` file): end the turn, or run the wait in the background |
+| A Bartender's turn-end note | `bouncer-note` | The report (from the Bartender's last answer when the note's 400 characters lost it), or `report: waiting` for a Bartender that waits on its background work, the acceptance check, the grant, the record's drafts and open ledger items |
+| An assignment | `bouncer-assign` | The title, the model, the effort and the filled brief, with the `brief_cmd` output |
 
 In the Claude Code CLI, one call also covers a route (`bouncer-sessions route`), a start (`bouncer-assign ... | bouncer-sessions start --assigned`) and a reset with its assignment (`bouncer-assign ... | bouncer-sessions send <id> --assigned`), so the Bouncer copies no brief and no session row.
 
-The plugin hook runs `bouncer-note` on a turn-end note and attaches the result to the prompt, so the Bouncer spends no call on it. In the same way it attaches the due ledger items when they change. It never asks the Bouncer to clear itself: auto-compaction handles the Bouncer's context size.
+The plugin hook runs `bouncer-note` on a turn-end note and attaches the result to the prompt, so the Bouncer spends no call on it. It drops a note whose every Bartender waits on its background work or sent an empty `BLOCKED` report: that note starts no Bouncer turn. In the same way it attaches the due ledger items when they change. It never asks the Bouncer to clear itself: auto-compaction handles the Bouncer's context size.
 
 ## Known limits
 

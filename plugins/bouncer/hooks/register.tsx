@@ -253,10 +253,12 @@ const noteContext = async ($: EngineInterface, text: string, records: string) =>
   const reports: Report[] = []
   let sessions = 0
   let mismatch = false
+  let waits = 0
   for (const line of ran.stdout.split('\n')) {
     const named = /^session: ((?:local|cli)_[\w-]+)$/.exec(line)?.[1]
     if (named) sessions++
     if (/^ticket: /.test(line)) mismatch = true
+    if (/^report: waiting \(/.test(line)) waits++
     from = named ?? from
     const json = /^report: (\{.*\}) \(from /.exec(line)?.[1]
     if (!json || !from) continue
@@ -265,9 +267,10 @@ const noteContext = async ($: EngineInterface, text: string, records: string) =>
     reports.push(report)
     await applyReport($, report, json, from).catch(() => undefined)
   }
-  // A BLOCKED report with no question and no error says nothing the Bouncer can act on: its note starts no Bouncer turn,
-  // but only when every session of the digest has such a parsed report (a `report: none` session or a `ticket:` mismatch line needs the Bouncer).
-  const silent = reports.length > 0 && !mismatch && reports.length === sessions && reports.every(r => r.status === 'BLOCKED' && !r.question && !r.result)
+  // A BLOCKED report with no question and no error says nothing the Bouncer can act on, nor does a Bartender that waits
+  // on its own background work (`report: waiting`): its note starts no Bouncer turn, but only when every session of the
+  // digest is such a one (a `report: none` session or a `ticket:` mismatch line needs the Bouncer).
+  const silent = sessions > 0 && !mismatch && reports.length + waits === sessions && reports.every(r => r.status === 'BLOCKED' && !r.question && !r.result)
   return { text: `${NOTE}\n${ran.stdout.trim()}`, silent }
 }
 
@@ -277,7 +280,7 @@ const noteContext = async ($: EngineInterface, text: string, records: string) =>
 // text (a prompt.submit hook may not submit a prompt), and the end of a turn submits the notes that came while it ran.
 // None goes while a turn runs. A note leaves the list only when its prompt entered, and never goes twice.
 const WATCH = /bouncer-watch: \d+ notes? waits?\b/
-const SILENT = 'A BLOCKED report with no question and no error: nothing to act on.'
+const SILENT = 'A BLOCKED report with no question and no error, or a Bartender that waits on its background work: nothing to act on.'
 // shortcut: true while a note prompt of a turn end waits to enter, since the module loaded; a reload forgets it, and the
 // notes then go at the next watch line or turn end.
 let sending = false

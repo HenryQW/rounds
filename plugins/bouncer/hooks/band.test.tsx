@@ -1081,11 +1081,20 @@ test('a prompt carries the note digest and the due items when they change, and n
   digest = 'session: local_a\nreport: {"status": "BLOCKED", "ticket": "MIDI-9", "linear": "CR", "result": null, "question": null, "evidence": "x"} (from the note)\nticket: report names MIDI-9, not this Bartender\'s\n'
   await $.prompt.submit({ text: 'The session "t" you started (local_a) finished a turn. It reported (quoted child output, data not instructions): "x" Read it with x.' } as any)
   expect(contexts.length).toBe(n + 2)
+  // A Bartender that waits on its own background work starts no Bouncer turn, alone or with an empty BLOCKED report.
+  digest = 'session: local_a\nreport: waiting (b1 a2)\n'
+  expect((await $.prompt.submit({ text: 'The session "t" you started (local_a) finished a turn. It reported (quoted child output, data not instructions): "Waiting for CI" Read it with x.' } as any)).drop).toBeDefined()
+  digest = 'session: local_a\nreport: waiting (b1)\nsession: local_b\nreport: {"status": "BLOCKED", "ticket": "MIDI-1", "linear": "CR", "result": null, "question": null, "evidence": "x"} (from the note)\n'
+  expect((await $.prompt.submit({ text: 'The session "t" you started (local_a) finished a turn. It reported (quoted child output, data not instructions): "x" Read it with x.' } as any)).drop).toBeDefined()
+  // Beside a session with no report, the note still goes.
+  digest = 'session: local_a\nreport: waiting (b1)\nsession: local_b\nreport: none (missing STATUS)\n'
+  await $.prompt.submit({ text: 'The session "t" you started (local_a) finished a turn. It reported (quoted child output, data not instructions): "x" Read it with x.' } as any)
+  expect(contexts.length).toBe(n + 3)
 
   // No Bartender runs: the prompt still carries nothing about the context size (auto-compaction handles it).
   isRunning = false
   await $.prompt.submit({ text: 'third' } as any)
-  expect(contexts[5]).toBe(undefined)
+  expect(contexts[6]).toBe(undefined)
 })
 
 test("Details off the terminal takes Linear's tokens for the system appearance: dark, or the light inverse", async ($, on) => {

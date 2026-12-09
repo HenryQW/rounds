@@ -8,7 +8,7 @@ The ledger keeps work that must be revisited in the ticket records, so it surviv
   |---|---|---|
   | `pr` | PR URL | Leave both empty: due when the PR merged or closed |
   | `held-message` | Ticket key | When to send it, and a command that exits 0 then. The draft text stays in the record |
-  | `follow-up` | Ticket key | What it waits on, and a check if one exists |
+  | `follow-up` | Ticket key | What it waits on, and a check if one exists. The Stop hook sets `<TICKET>:waiting` itself for a Bartender that waits on its background work (`bouncer-ledger set`, due 2 h later) and clears it at that Bartender's next report; do not add or close it yourself |
   | `verify` | Ticket key | What to verify where (for example staging), and a check if one exists |
 
   A check exits 0 when due and 1 when not.

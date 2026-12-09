@@ -1,6 +1,7 @@
 {
   "modules": ["./register.tsx"],
   "hooks": {
+    "PreToolUse": [{ "matcher": "Bash", "hooks": [{ "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/skills/bouncer/scripts/wait-guard\"" }] }],
     "Stop": [{ "hooks": [{ "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/skills/bouncer/scripts/bouncer-report\" --stop" }] }],
     "StopFailure": [{ "hooks": [{ "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/skills/bouncer/scripts/bouncer-report\" --stop" }] }]
   }

@@ -8,7 +8,9 @@ One call for an assignment ("Reset and assign", and the `start` action): all tha
   branch: the {branch} of the worktree_cmd option: <TICKET> in lower case (bartender-branch); bouncer-sessions makes it
   brief:  on the lines after it, the Bartender brief (references/brief.md) with every part filled in: the load line of the
           bartender_skill option (every type), the decisions in force (bouncer-decisions list <repo> <TICKET>),
-          the ticket record path, the real path of the skill folder, and the report shape of SKILL.md
+          the ticket record path, the real path of the skill folder, and the report shape of SKILL.md; with the
+          brief_cmd option set, its output for the ticket ({ticket}; at most 2,000 characters, 20 s) after the Goal line
+          under "Ticket context:". A failure or a timeout: no context, and one warning line on stderr.
 <mode>: Code, Spike or Mechanical. For a Skill Bartender, Mechanical means an edit and the others a design; for a
 Cleanup Bartender, Mechanical means a plain sweep and the others a sweep that needs judgment.
 <status>: the tracker's status name, as for bouncer-title; a Skill or Cleanup task with no tracker gives its phase
@@ -18,7 +20,7 @@ Cleanup Bartender, Mechanical means a plain sweep and the others a sweep that ne
 In the Claude Code CLI (bouncer_config.runtime) the brief names the worktree that bouncer-sessions made, and tells the
 Bartender to watch its PR inside the turn; pipe the whole output to `bouncer-sessions start --assigned` or `send <id> --assigned`.
 It writes nothing. Exit 2: bad usage, or worktree_cmd set without {branch} in it and in worktree_path. Exit 3: brief.md or SKILL.md lost a part that the script fills in."""
-import os, re, subprocess, sys
+import os, re, signal, subprocess, sys
 
 if getattr(sys.flags, "safe_path", False):
     sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
@@ -93,6 +95,25 @@ swaps = [   # (pattern, text): each pattern is in the template exactly as brief.
 for pattern, text in swaps:
     brief, n = re.subn(pattern, text if callable(text) else (lambda m, t=text: t), brief)
     if not n: die(f"references/brief.md has no part {pattern}", 3)
+
+def ticket_context():
+    """The brief_cmd option's output for the ticket, or "" with a warning on stderr."""
+    cmd = plugin_option("brief_cmd")
+    if not cmd: return ""
+    # Its own process group, so a timeout also stops what the shell started.
+    p = subprocess.Popen(cmd.replace("{ticket}", ticket), shell=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                         stdin=subprocess.DEVNULL, text=True, start_new_session=True)
+    seconds = float(os.environ.get("BOUNCER_BRIEF_TIMEOUT") or 20)   # a test sets less
+    try: out = p.communicate(timeout=seconds)[0].strip()
+    except subprocess.TimeoutExpired:
+        os.killpg(p.pid, signal.SIGKILL); p.communicate()
+        print(f"warning: brief_cmd timed out after {seconds:g} s; the brief has no ticket context", file=sys.stderr); return ""
+    if p.returncode or not out:
+        print(f"warning: brief_cmd exit {p.returncode}{' with no output' if not out else ''}; the brief has no ticket context", file=sys.stderr); return ""
+    return "Ticket context:\n" + out[:2000] + "\n"
+
+context = ticket_context()
+if context: brief = re.sub(r"^Goal: [^\n]*\n", lambda m: m.group(0) + context, brief, count=1, flags=re.M)
 
 code, title, err = run("bouncer-title", "--type", kind, status, ticket, name)
 print(f"title: {title}" if code == 0 else f"title: none ({err})")

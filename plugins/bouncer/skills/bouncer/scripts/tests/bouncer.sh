@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fixture test for bouncer-data, bouncer-title, bouncer-route, bouncer-queue, bouncer-questions, bouncer-grants, bouncer-decisions, bouncer-ledger, bouncer-report, bouncer-accept, bouncer-overlap, bouncer-preflight, bouncer-session, bouncer-note, bouncer-start, bouncer-assign, bouncer-sessions, bouncer-watch and bartender-branch. Boundary cases first. No network.
+# Fixture test for bouncer-data, bouncer-title, bouncer-route, bouncer-queue, bouncer-questions, bouncer-grants, bouncer-decisions, bouncer-ledger, bouncer-report, bouncer-accept, bouncer-overlap, bouncer-preflight, bouncer-session, bouncer-note, bouncer-start, bouncer-assign, bouncer-sessions, bouncer-watch, wait-guard and bartender-branch. tests/wait-guard-replay replays wait-guard on real transcripts. Boundary cases first. No network.
 # Run: bash scripts/tests/bouncer.sh (from the skill folder)
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -312,7 +312,9 @@ for r in $named; do grep -qF "| \`$r\` |" ../SKILL.md; ok "skill: $r has a route
 # SKILL.md: the Barback brief line that stops a double delivery of its result (each delivery starts a Bartender turn)
 grep -qF 'End your turn with the report as your final text. Never also send it' <<<"$sk"; ok "skill: Barback brief ends its turn with the report and never also sends it" $? 0
 grep -qF 'same agent id' <<<"$sk"; ok "skill: a second delivery of a Barback result gets no work" $? 0
-grep -qF 'End a turn only with DONE (finished), NEEDS_INPUT' <<<"$sk"; ok "skill: the Bartender brief ends a turn only on DONE, NEEDS_INPUT or BLOCKED" $? 0
+grep -qF 'End a turn with a report only for DONE (finished), NEEDS_INPUT' <<<"$sk"; ok "skill: the Bartender brief reports only DONE, NEEDS_INPUT or BLOCKED" $? 0
+grep -qF 'end the turn with no report: its task notification wakes you' <<<"$sk"; ok "skill: a Bartender ends the turn to wait on its background work" $? 0
+grep -qF 'If one reaches you, end the turn with no tool call and no text' <<<"$sk"; ok "skill: a waiting note is nothing to do for the Bouncer" $? 0
 grep -qF 'only for a turn cut short (a usage limit or an interrupt)' <<<"$sk"; ok "skill: WORKING only for a turn cut short" $? 0
 grep -qF 'This wins over the app'"'"'s line to tell the user the outcome' <<<"$sk"; ok "skill: a WORKING note or a partial result is a silent turn" $? 0
 grep -qF 'in the `DRAFTS` section of the ticket record, one `### <id>` heading each' <<<"$sk"; ok "skill: drafts go in the record's DRAFTS section" $? 0
@@ -334,8 +336,10 @@ EVIDENCE: https://github.com/o/r/pull/1'
 rep() { printf '%s' "$1" | ./bouncer-report; }
 rep "" >/dev/null; ok "report: empty exits 2" $? 2
 fill() { printf 'x%.0s' $(seq 1 $(( $1 - ${#R} ))); }   # pad RESULT so the report has $1 chars
-rep "${R/RESULT: /RESULT: $(fill 401)}" >/dev/null; ok "report: 401 chars exits 2" $? 2
-rep "${R/RESULT: /RESULT: $(fill 400)}" >/dev/null; ok "report: 400 chars passes" $? 0
+rep "${R/RESULT: /RESULT: $(fill 481)}" >/dev/null; ok "report: 481 chars exits 2" $? 2
+ok "report: the error names the size and the limit" "$(rep "${R/RESULT: /RESULT: $(fill 481)}" | jq -r '.error[0]')" "field lines 481 chars, limit 480"
+rep "${R/RESULT: /RESULT: $(fill 401)}" >/dev/null; ok "report: 401 chars passes" $? 0
+rep "${R/RESULT: /RESULT: $(fill 480)}" >/dev/null; ok "report: 480 chars passes" $? 0
 rep "${R/STATUS: DONE/STATUS: FINISHED}" >/dev/null; ok "report: bad STATUS exits 2" $? 2
 rep "${R/STATUS: DONE/STATUS: DONE (Task B)}" >/dev/null; ok "report: STATUS with a suffix exits 2" $? 2
 rep "${R/EVIDENCE: https:\/\/github.com\/o\/r\/pull\/1/}" >/dev/null; ok "report: missing EVIDENCE exits 2" $? 2
@@ -352,7 +356,7 @@ $R" >/dev/null; ok "report: leading prose passes" $? 0
 rep "$(fill 900)
 $R" >/dev/null; ok "report: long prose line passes" $? 0
 rep "Prose first.
-${R/RESULT: /RESULT: $(fill 401)}" >/dev/null; ok "report: field lines over 400 chars exit 2" $? 2
+${R/RESULT: /RESULT: $(fill 481)}" >/dev/null; ok "report: field lines over 480 chars exit 2" $? 2
 ok "report: last block wins" "$(rep "${R/ABC-1/ABC-0}
 then:
 ${R/STATUS: DONE/STATUS: WORKING}" | jq -c '[.status,.ticket]')" '["WORKING","ABC-1"]'
@@ -362,7 +366,7 @@ note() { printf 'The session "t" you started (%s) finished a turn (PR #1). It re
 ok "report: the app's note parses" "$(note local_a1 "$R" | ./bouncer-report | jq -c '[.status,.evidence]')" '["DONE","https://github.com/o/r/pull/1"]'
 ok "report: the app's cut note parses" "$(note local_a1 "${R/fixed the/fixed \"the\"}" " (first 400 of 2375 characters)" | ./bouncer-report | jq -c '[.status,.evidence]')" '["DONE","https://github.com/o/r/pull/1"]'
 ok "report: a field with the note's closing words" "$(note local_a1 "${R/fixed the/said \" Read it with care,}" | ./bouncer-report | jq -r .result)" 'said " Read it with care, reply button'
-printf '%s' "${R/RESULT: /RESULT: $(fill 401)}" | ./bouncer-report --full >/dev/null; ok "report: --full takes field lines over 400 chars" $? 0
+printf '%s' "${R/RESULT: /RESULT: $(fill 481)}" | ./bouncer-report --full >/dev/null; ok "report: --full takes field lines over 480 chars" $? 0
 
 # bartender-branch
 g="$tmp/g"; br() { (cd "$g" && "$OLDPWD/bartender-branch" "$@"); }
@@ -462,6 +466,13 @@ stop_result() {
         ses env CLAUDE_PLUGIN_ROOT="$PWD/../../.." CLAUDE_CODE_HOST_SESSION_ID=local_a1 bash -c "$stop_command") || { echo error; return; }
     if [ -z "$output" ]; then echo allow; else jq -er '.decision' <<< "$output"; fi
 }
+stop_reason() {
+    jq -n --arg sid "$1" --arg text "$2" '{hook_event_name: "Stop", session_id: $sid, stop_hook_active: false, last_assistant_message: $text}' |
+        ses env CLAUDE_PLUGIN_ROOT="$PWD/../../.." CLAUDE_CODE_HOST_SESSION_ID=local_a1 bash -c "$stop_command" | jq -r .reason
+}
+# Background work in a transcript: the tool result that starts a task, and the queue row of its task notification.
+bgstart() { jq -nc --arg t "$2" '{type: "user", message: {content: [{type: "tool_result", tool_use_id: "t", content: $t}]}}' >> "$1"; }
+bgend() { jq -nc --arg c "<task-notification> <task-id>$2</task-id> <status>completed</status> </task-notification>" '{type: "queue-operation", operation: "enqueue", content: $c}' >> "$1"; }
 ok "stop: a complete report can end the turn" "$(stop_result cli-a1 "$R")" allow
 ok "stop: invalid report requests one correction" "$(stop_result cli-a1 'Finished')" block
 ok "stop: an incorrect second answer cannot loop" "$(stop_result cli-a1 'Finished' '{"stop_hook_active":true}')" allow
@@ -473,8 +484,9 @@ ok "stop: the report must name the assigned ticket" "$(stop_result cli-a1 "${R/A
 ok "stop: a voluntary end cannot report WORKING" "$(stop_result cli-a1 "${R/STATUS: DONE/STATUS: WORKING}")" block
 ok "stop: NEEDS_INPUT requires a question" "$(stop_result cli-a1 "${R/STATUS: DONE/STATUS: NEEDS_INPUT}")" block
 ok "stop: a NEEDS_INPUT question with no default gets a correction" "$(stop_result cli-a1 "$(printf '%s' "$R" | sed 's/^STATUS: DONE/STATUS: NEEDS_INPUT/; s/^QUESTION: none/QUESTION: Reply on?/')")" block
-max_report="$R$(fill 400)"
-ok "stop: a 400 character report passes" "$(stop_result cli-a1 "$max_report")" allow
+ok "stop: a 401 to 480 character report passes" "$(stop_result cli-a1 "$R$(fill 401)") $(stop_result cli-a1 "$R$(fill 450)")" "allow allow"
+max_report="$R$(fill 480)"
+ok "stop: a 480 character report passes" "$(stop_result cli-a1 "$max_report")" allow
 ok "stop: an emoji crossing the quote limit needs a correction" "$(stop_result cli-a1 "${max_report%?}🍸")" block
 desk local_a1 "🍸 [Idle] r" '' cli-a1
 ok "stop: idle Bartenders skip the gate" "$(stop_result cli-a1 'Finished')" allow
@@ -483,6 +495,32 @@ ok "stop: the Bouncer skips the gate" "$(stop_result cli-a1 'Finished')" allow
 desk local_a1 '![Dev] 🔧 ABC-1 r' '' cli-a1
 ok "stop: legacy assigned titles still require a report" "$(stop_result cli-a1 'Finished')" block
 desk local_a1 '🍸 [ABC-1] [Dev] Fix the reply' 'Checked the build' cli-a1
+ok "stop: every error in one message, each size with its limit" "$(stop_reason cli-a1 "${R/ABC-1/ABC-2}$(fill 481)" | /usr/bin/grep -o '[0-9]) [^;.]*' | tr '\n' '|')" "1) field lines 481 chars, limit 480|2) whole answer 481 chars, limit 480|3) TICKET ABC-2, assigned ABC-1|"
+# Live background work: a turn with no report, or WORKING, only waits, as the task notification wakes the Bartender.
+tr1="$sc/projects/p/cli-a1.jsonl"; cp "$tr1" "$tmp/cli-a1.bak"
+bgstart "$tr1" "Command running in background with ID: bw1. Output is being written to: /t/tasks/bw1.output."
+ok "session: live names the background work that runs" "$(ses ./bouncer-session live local_a1)" bw1
+ok "stop: a turn with no report, or WORKING, passes while background work runs" "$(stop_result cli-a1 'Waiting for CI.') $(stop_result cli-a1 "${R/STATUS: DONE/STATUS: WORKING}")" "allow allow"
+ok "stop: a DONE report is still checked while background work runs" "$(stop_result cli-a1 "${R/ABC-1/ABC-2}")" block
+# A dropped waiting note: the check-back item wakes the Bouncer after 2 h if no task notification comes.
+cb="$tmp/sdata/tickets/ABC-1.md"
+ok "stop: waiting turns keep one check-back item, not due before 2 h" "$(ses ./bouncer-ledger list | /usr/bin/grep -c ' follow-up | ABC-1:waiting | trigger: no report by ') $(ses ./bouncer-ledger due --key '*:waiting' | wc -l | tr -d ' ') $(( $(sed -nE 's/.*-ge ([0-9]+) ].*/\1/p' "$cb") - $(date +%s) > 7100 ))" "1 0 1"
+perl -pi -e 's/-ge \d+ \]/-ge 1 ]/' "$cb"
+ok "ledger: the check-back item is due after the bound, and due --key picks it" "$(ses ./bouncer-ledger due --key '*:waiting' | /usr/bin/grep -c ' | ABC-1:waiting | ') $(ses ./bouncer-ledger due --key 'x*' | wc -l | tr -d ' ')" "1 0"
+ok "stop: a waiting turn after the bound sets the item again, not due" "$(stop_result cli-a1 'Waiting for CI.') $(ses ./bouncer-ledger list | /usr/bin/grep -c ':waiting') $(ses ./bouncer-ledger due --key '*:waiting' | wc -l | tr -d ' ')" "allow 1 0"
+ok "stop: the next report clears the check-back item" "$(stop_result cli-a1 "$R") $(ses ./bouncer-ledger list | /usr/bin/grep -c ':waiting') $(/usr/bin/grep -c '^- \[done\] follow-up | ABC-1:waiting' "$cb")" "allow 0 1"
+bgend "$tr1" bw1
+ses ./bouncer-session live local_a1 >/dev/null; ok "session: a task with its notification is not live" $? 1
+ok "stop: WORKING with no live background work gets a correction" "$(stop_result cli-a1 "${R/STATUS: DONE/STATUS: WORKING}") $(stop_result cli-a1 'Waiting for CI.')" "block block"
+ok "stop: the WORKING correction says that nothing wakes the Bartender" "$(stop_reason cli-a1 "${R/STATUS: DONE/STATUS: WORKING}" | /usr/bin/grep -c 'WORKING with no live background work: nothing wakes you')" 1
+# A task that ends at once writes its notification before its start; an agent that SendMessage resumed runs again; TaskStop ends a task.
+bgend "$tr1" bw2; bgstart "$tr1" "Monitor started (task bw2, expires in 1m)."
+bgstart "$tr1" "Async agent launched successfully. (internal)
+agentId: aw3 (internal ID)"; bgend "$tr1" aw3
+bgstart "$tr1" '{"success":true,"message":"Resuming agent aw3","resumedAgentId":"aw3"}'
+ok "session: counts starts and ends, so an early notification and a resumed agent count" "$(ses ./bouncer-session live local_a1)" aw3
+bgstart "$tr1" '{"message":"Successfully stopped task: aw3 (agent)"}'
+ses ./bouncer-session live local_a1 >/dev/null; ok "session: a task that TaskStop stopped is not live" $? 1
 
 # bouncer-note: one call for a turn-end note
 rm -f "$tmp/sdata/grants.md"; mkdir -p "$tmp/sdata/tickets"
@@ -517,6 +555,47 @@ ok "note: an unknown session says so" "$(note local_none "All good" | nt | sed -
 ok "note: WORKING gets no grant and no record" "$(note local_a1 "${R/STATUS: DONE/STATUS: WORKING}" | nt | /usr/bin/grep -c '^grant: \|^record: \|^accept: ')" 0
 ok "note: two sessions in one note" "$(printf '%s\n%s' "$(note local_a1 "$R")" "$(note local_a2 "${R/ABC-1/ABC-9}")" | nt | /usr/bin/grep -cE '^session: |^record: none')" 3
 ok "note: --session reads a session the note does not name" "$(: | nt --session local_a1 | sed -n 1,2p | sed 's/report: .*} /report /' | tr '\n' ';')" "session: local_a1;report (from the last answer);"
+bgstart "$tr1" "Command running in background with ID: bw4. Output is being written to: /t/tasks/bw4.output."
+ok "note: a turn that waits on live background work is a waiting report, with no grant or record" "$(note local_a1 "Waiting for CI" | nt | sed -n 2,3p | tr '\n' ';')" "report: waiting (bw4);questions: 0;"
+ok "note: WORKING with live background work is a waiting report" "$(note local_a1 "${R/STATUS: DONE/STATUS: WORKING}" | nt | sed -n 2p)" "report: waiting (bw4)"
+ok "note: a DONE report is read while background work runs" "$(note local_a1 "$R" | nt | sed -n 2p | sed 's/.*} //')" "(from the note)"
+mv "$tmp/cli-a1.bak" "$tr1"
+
+# wait-guard: the PreToolUse hook on Bash refuses a foreground wait loop in an assigned Bartender's main session
+guard_command=$(jq -er '.hooks.PreToolUse[0] | select(.matcher == "Bash") | .hooks[0].command' ../../../hooks/hooks.json)
+wg() { jq -n --arg cmd "$1" --argjson extra "${2:-null}" '{hook_event_name: "PreToolUse", session_id: "cli-a1", tool_name: "Bash", tool_input: {command: $cmd}} + $extra' |
+    ses env CLAUDE_PLUGIN_ROOT="$PWD/../../.." CLAUDE_CODE_HOST_SESSION_ID=local_a1 bash -c "$guard_command" | jq -r '.hookSpecificOutput.permissionDecision // empty'; }
+wgr() { local d; d=$(wg "$@"); echo "${d:-allow}"; }
+ok "guard: a sleep loop is refused" "$(wgr 'for i in $(seq 1 60); do gh run view 1 | grep -q completed && break; sleep 10; done')" deny
+ok "guard: an until loop on a task output file is refused" "$(wgr 'until grep -q exit /t/tasks/b1.output; do perl -e "select(undef,undef,undef,5)"; done')" deny
+ok "guard: a while loop with a sleep in a bash -c is refused" "$(wgr 'timeout 590 bash -c "while ! test -f x; do sleep 15; done"')" deny
+ok "guard: a Python poll loop is refused" "$(wgr 'python3 - <<EOF
+import time
+while True:
+    time.sleep(5)
+EOF')" deny
+ok "guard: the refusal names the fix" "$(jq -n '{hook_event_name: "PreToolUse", session_id: "cli-a1", tool_name: "Bash", tool_input: {command: "until false; do sleep 1; done"}}' | ses env CLAUDE_CODE_HOST_SESSION_ID=local_a1 ./wait-guard | jq -r .hookSpecificOutput.permissionDecisionReason)" "Foreground wait loop refused: end the turn instead, and the task notification wakes you when the background work ends. Or run this wait with run_in_background: true."
+ok "guard: the same loop in the background is allowed" "$(wgr 'until false; do sleep 1; done' '{"tool_input": {"command": "until false; do sleep 1; done", "run_in_background": true}}')" allow
+for c in "$HOME/.claude/skills/henry/scripts/until-true --every 60 --timeout 3600 -- gh pr view 1 -R o/r --json state" "gh pr checks 5 -R o/r --watch --fail-fast"; do
+    ok "guard: a one-call watcher is allowed in the foreground and the background: $(basename "${c%% *}")" "$(wgr "$c") $(wgr "$c" "$(jq -nc --arg c "$c" '{tool_input: {command: $c, run_in_background: true}}')")" "allow allow"
+done
+ok "guard: a single read of an output file is allowed" "$(wgr 'tail -5 /t/tasks/b1.output')" allow
+ok "guard: a single sleep is allowed" "$(wgr 'sleep 20; gh pr checks 1')" allow
+ok "guard: a loop with no sleep is allowed" "$(wgr 'for f in a.txt b.txt; do wc -l "$f"; done')" allow
+ok "guard: a for loop over output files with no sleep is allowed" "$(wgr 'for f in /t/tasks/*.output; do tail -1 "$f"; done')" allow
+ok "guard: a one-call wait script is allowed" "$(wgr 'ci-wait 18312')" allow
+ok "guard: a Python loop over a file with no sleep is allowed" "$(wgr 'python3 - <<EOF
+for l in open("/t/tasks/b1.output"):
+    print(l)
+EOF')" allow
+ok "guard: a word in a heredoc is no loop" "$(wgr 'cat > g.md <<EOF
+CI failed for a PR. what do you do first? no-sleep-read
+EOF')" allow
+ok "guard: a subagent may loop" "$(wgr 'until false; do sleep 1; done' '{"agent_id": "child"}')" allow
+desk local_a1 "🍸 [Idle] r" '' cli-a1
+ok "guard: an idle Bartender may loop" "$(wgr 'until false; do sleep 1; done')" allow
+desk local_a1 '🍸 [ABC-1] [Dev] Fix the reply' 'Checked the build' cli-a1
+ok "guard: another session that inherits the host id may loop" "$(jq -n '{session_id: "cli-a2", tool_name: "Bash", tool_input: {command: "until false; do sleep 1; done"}}' | ses env CLAUDE_CODE_HOST_SESSION_ID=local_a1 ./wait-guard | wc -c | tr -d ' ')" 0
 
 # bouncer-start: one call at Bouncer start and after a clear
 st() { (cd "$pf" && ses env -u BOUNCER_RECORDS -u BOUNCER_REPO CLAUDE_CONFIG_DIR="$tmp/pfcfg" BOUNCER_TODAY=2026-11-28 "$S/bouncer-start" "$@"); }
@@ -562,8 +641,19 @@ ok "assign: --drop, then the skill's load line" "$(printf '%s\n' "$A" | sed -n 6
 ok "assign: another repo has no decision" "$(printf '%s\n' "$A" | /usr/bin/grep -c '^Decisions in force: none\. Work or')" 1
 ok "assign: a Mechanical ticket" "$(asg ABC-1 pf Mechanical "In Progress" | sed -n 2,3p | tr '\n' ';')" "model: claude-sonnet-5-5;effort: medium;"
 ok "assign: a Skill design loads the skill too" "$(asg ABC-1 pf Code "In Progress" --type Skill | sed -n '1,3p;6p' | sed 's/ (Skill tool).*//' | tr '\n' ';')" "title: 🔧 [ABC-1] [Doing] Fix A | B view;model: claude-opus-5-5;effort: medium;Load the \`henry\` skill;"
+# brief_cmd: its output goes after the Goal line under one heading; a failure or a timeout leaves it out with one warning
+bcfg="$tmp/bcfg"; mkdir -p "$bcfg"
+bc() { jq -n --arg c "$1" '{pluginConfigs:{"bouncer@rounds":{options:{brief_cmd:$c}}}}' > "$bcfg/settings.json"
+    BOUNCER_DATA="$tmp/sdata" CLAUDE_CONFIG_DIR="$bcfg" BOUNCER_BRIEF_TIMEOUT=1 env -u BOUNCER_RECORDS -u BOUNCER_STATUS_CODES ./bouncer-assign ABC-1 pf Code "In Progress" t "Fix the slide" "done" 2>"$tmp/bc.err"; }
+ok "assign: brief_cmd output follows the Goal line under one heading" "$(bc "printf 'Status: Todo\nOwner: me {ticket}'" | sed -n '7,10p' | tr '\n' ';')" "Goal: Fix the slide. Done means: done.;Ticket context:;Status: Todo;Owner: me ABC-1;"
+ok "assign: brief_cmd output is cut to 2000 characters" "$(bc "python3 -c 'print(\"y\" * 3000)'" | awk '/^y+$/ {print length}')" 2000
+ok "assign: a failing brief_cmd leaves the context out, with one warning" "$(bc 'echo partial; exit 3' | /usr/bin/grep -c 'Ticket context\|partial') $(wc -l < "$tmp/bc.err" | tr -d ' ') $(cat "$tmp/bc.err")" "0 1 warning: brief_cmd exit 3; the brief has no ticket context"
+start=$SECONDS
+ok "assign: a brief_cmd that times out leaves the context out, with one warning" "$(bc 'echo early; sleep 5; echo late' | /usr/bin/grep -c 'Ticket context\|early\|late') $(cat "$tmp/bc.err")" "0 warning: brief_cmd timed out after 1 s; the brief has no ticket context"
+ok "assign: the timeout stops the command's children too" "$([ $((SECONDS - start)) -lt 4 ] && echo fast)" fast
+ok "assign: a blank brief_cmd adds nothing and warns nothing" "$(bc '' | /usr/bin/grep -c 'Ticket context') $(wc -c < "$tmp/bc.err" | tr -d ' ')" "0 0"
 ok "assign: a Cleanup sweep loads the skill too" "$(asg sweep pf Mechanical "In Progress" --type Cleanup | sed -n 6p | sed 's/ (Skill tool).*//')" "Load the \`henry\` skill"
-ok "assign: the turn-end note is the one report, no SendMessage copy" "$(asg ABC-1 pf Code "In Progress" | /usr/bin/grep -Fc 'send it no SendMessage with the report or any other message. End a turn only with DONE (finished), NEEDS_INPUT (a question only the user can answer) or BLOCKED (a real blocker: RESULT holds the exact error)')" 1
+ok "assign: the turn-end note is the one report, no SendMessage copy" "$(asg ABC-1 pf Code "In Progress" | /usr/bin/grep -Fc 'send it no SendMessage with the report or any other message. End a turn with a report only for DONE (finished), NEEDS_INPUT (a question only the user can answer) or BLOCKED (a real blocker: RESULT holds the exact error)')" 1
 ok "assign: a plain Cleanup sweep" "$(asg sweep pf Mechanical "In Progress" --type Cleanup | sed -n 2,3p | tr '\n' ';')" "model: claude-haiku-5-5;effort: low;"
 ok "assign: a Cleanup sweep that needs judgment" "$(asg sweep pf Code "In Progress" --type Cleanup | sed -n 2,3p | tr '\n' ';')" "model: claude-sonnet-5-5;effort: medium;"
 ok "assign: an unknown status gives no title, and the brief still prints" "$(asg ABC-1 pf Code Nope | sed -n '1p;5p' | tr '\n' ';')" "title: none (unknown status: Nope (add it to the status_codes plugin option));brief:;"
@@ -748,9 +838,15 @@ $R" '{"stop_hook_active":true}'
 ok "stop: the answer after the correction ends the turn, and a long answer is quoted to 400 characters" "$(ss notes | grep -c ' (first 400 of [0-9]* characters) Read it with ')" 1
 ok "note: a cut CLI note reads the last answer from the record" "$(ss notes --take | cse env PATH="$fb:$PATH" "$S/bouncer-note" | sed -n 2p | sed 's/.*} //')" "(from the last answer)"
 ok "session: last and title of a CLI Bartender come from its record" "$(cse "$S/bouncer-session" last "$id" | tail -1); $(cse "$S/bouncer-session" title "$id")" "EVIDENCE: https://github.com/o/r/pull/1; 🍸 [CS-1] [CR] Fix it"
+# A turn that only waits on its background work: no correction and no note, and the last answer stays the report.
+mkdir -p "$CLAUDE_CONFIG_DIR/projects/w"; bgstart "$CLAUDE_CONFIG_DIR/projects/w/$uuid.jsonl" "Command running in background with ID: bw9. Output is being written to: /t/tasks/bw9.output."
+ok "stop: a CLI Bartender that waits on its background work ends the turn with no note" "$(hook "$id" "$uuid" "Waiting for CI." | wc -c | tr -d ' ') $(ss notes >/dev/null; echo $?) $(ss last "$id" | tail -1) $(ss get "$id" | jq .isRunning)" "0 1 EVIDENCE: https://github.com/o/r/pull/1 false"
+ok "stop: a waiting CLI turn sets the check-back item" "$("$S/bouncer-ledger" list | /usr/bin/grep -c ' | CS-1:waiting | ')" 1
+rm "$CLAUDE_CONFIG_DIR/projects/w/$uuid.jsonl"
 # A Stop hook of another plugin blocks the stop after the Bartender's note (not supported): the later Stop of that turn adds no second note.
 printf 'go on' | ss send "$id" >/dev/null; hook "$id" "$uuid" "$A"; turn "$id" "${A/fixed the reply button/ran the tests too}" '{"stop_hook_active":true}'
 ok "stop: a later Stop of a turn that has its note adds no second note, and last prints the later answer" "$(wc -l < "$cs/data/web/notes.jsonl" | tr -d ' ') $(ss last "$id" | sed -n 4p)" "1 RESULT: ran the tests too"
+ok "stop: the next CLI report clears the check-back item" "$("$S/bouncer-ledger" list | /usr/bin/grep -c ':waiting')" 0
 ss notes --take >/dev/null; hd fake "$(bt "$id")" working >/dev/null   # the user typed in the pane: the record opened no turn
 ok "stop: a turn that the user typed in the pane gets its note after its one correction" "$(hook "$id" "$uuid" Finished | jq -r .decision) $(turn "$id" "${A/fixed the reply button/typed in the pane}" '{"stop_hook_active":true}'; ss notes --take | grep -c 'typed in the pane')" "block 1"
 was=$(pane "$id"); ss clear "$id"
@@ -902,6 +998,11 @@ ok "watch: the note after a take is one line" "$(told 3 | tail -1)" "bouncer-wat
 kill "$wpid" 2>/dev/null; wait "$wpid" 2>/dev/null
 (cd "$cs/web" && BOUNCER_RUNTIME=desktop BOUNCER_DATA="$cs/data" CLAUDE_PID=4242 BOUNCER_WATCH_SETTLE=0.2 exec "$S/bouncer-watch") > "$cs/watch.desk" 2>&1 & wpid=$!
 sleep 0.7; ok "watch: in the desktop app it prints nothing and stays" "$(wc -c < "$cs/watch.desk" | tr -d ' ') $(kill -0 "$wpid" 2>/dev/null && echo alive)" "0 alive"
+kill "$wpid" 2>/dev/null; wait "$wpid" 2>/dev/null
+cbr="$tmp/cbrec"; cbl() { BOUNCER_RECORDS="$cbr" ./bouncer-ledger "$@" >/dev/null; }
+cbl add X-1 follow-up X-1:waiting "no report by then" '[ "$(date +%s)" -ge 1 ]' ask; cbl add X-2 follow-up X-2:waiting "later" '[ "$(date +%s)" -ge 9999999999 ]' ask; cbl add X-3 follow-up X-3 "not a check-back" true ask
+(cd "$cs/web" && BOUNCER_RUNTIME=desktop BOUNCER_DATA="$cs/data" BOUNCER_RECORDS="$cbr" BOUNCER_CHECKBACK_EVERY=0.2 exec "$S/bouncer-watch") > "$cs/watch.cb" 2>&1 & wpid=$!
+sleep 1; ok "watch: a due check-back item wakes the Bouncer once, and only check-back items count" "$(sed 's/ | [0-9-]*$//' "$cs/watch.cb")" "bouncer-watch: check-back due: $cbr/X-1.md: - [open] follow-up | X-1:waiting | trigger: no report by then | check: [ \"\$(date +%s)\" -ge 1 ] | next: ask"
 kill "$wpid" 2>/dev/null; wait "$wpid" 2>/dev/null
 ok "monitors: each plugin monitor runs bouncer-watch when the bouncer skill starts" "$(jq -r '.[] | .when + " " + (.command | sub(".*/"; "") | rtrimstr("\""))' ../../../monitors/monitors.json | tr '\n' ';')" "on-skill-invoke:bouncer bouncer-watch;on-skill-invoke:bouncer:bouncer bouncer-watch;"
 
