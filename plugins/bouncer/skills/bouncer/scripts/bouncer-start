@@ -7,8 +7,10 @@ One call for Bouncer start and after each clear. Run it in the session folder.
   stale:     the records to refresh (bouncer-ledger stale, with the --turn values: one for each Bartender)
   questions, queue: the count and the head line; grants: every line
   records:   the folder of the ticket records
-In the Claude Code CLI (bouncer_config.runtime) two more parts print, and the stale check needs no --turn:
-  runtime:    "cli", first: read references/cli.md, which gives the command for each session tool
+In the Claude Code CLI and in Pi (bouncer_config.runtime) two more parts print, and the stale check needs no --turn:
+  runtime:    "cli" or "pi", first: read references/cli.md (and in Pi also references/pi.md), which give the command
+              for each session tool
+  options:    (Pi only) each plugin option that SKILL.md names as ${user_config.<name>} and that has a value
   bartenders: this key's Bartenders (bouncer-sessions list), "<id> | <title> | running or idle | <last activity>"; each
               one with a ticket gives the stale check its --turn value
 It also sets the Bouncer's own title there (bouncer-sessions title self, from bouncer-title --bouncer with the number of
@@ -34,8 +36,12 @@ if any(x != "--turn" for x in turns[0::2]) or len(turns) % 2 or not all(re.fullm
     print("usage: bouncer-start [--turn <record>=<ISO time>]...", file=sys.stderr); sys.exit(2)
 
 bartenders = None
-if runtime() == "cli":
+kind = runtime()
+if kind == "cli":
     print("runtime: cli (read references/cli.md now: it gives the command for each session tool)")
+elif kind == "pi":
+    print("runtime: pi (read references/cli.md and references/pi.md now: they give the command for each session tool)")
+if kind != "desktop":
     code, out, err = run("bouncer-sessions", "list")
     try: bartenders = json.loads(out) if code == 0 else [f"unknown ({err})"]
     except ValueError: bartenders = [f"unknown ({out})"]
@@ -66,4 +72,7 @@ if bartenders is not None:
     part("bartenders", [b if isinstance(b, str) else f"{b['sessionId']} | {b['title']} | {'running' if b['isRunning'] else 'idle'} | {b['lastActivityAt']}" for b in bartenders])
 part("grants", run("bouncer-grants", "list")[1].splitlines())
 part("records", [run("bouncer-ledger", "dir")[1]])
+if kind == "pi":   # Pi fills no ${user_config.*} in SKILL.md: the options that the Bouncer reads itself
+    from bouncer_config import plugin_option
+    part("options", [f"{n}={plugin_option(n)}" for n in ("bartender_skill", "ticket_effort", "lanes", "records_dir") if plugin_option(n)])
 sys.exit(1 if fixes else 0)

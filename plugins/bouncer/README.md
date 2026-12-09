@@ -1,6 +1,6 @@
 # Bouncer plugin
 
-Bouncer mode for the Code tab of the Claude desktop app and for the Claude Code CLI. You talk to one session, the Bouncer. It routes ticket work to a Bartender: a linked Code session in its own worktree (in the CLI, an interactive Claude Code session in a Herdr pane), one ticket at a time. A Bartender runs bounded parts of its ticket in Barbacks (Agent subagents with worktree isolation). Rounds shows each Bartender as a subagent of its Bouncer ([spec 2.1](../../docs/spec.md#21-desktop-session-files-read-only)). The names are in [GLOSSARY.md](../../GLOSSARY.md#bouncer-mode-roles).
+Bouncer mode for the Code tab of the Claude desktop app, for the Claude Code CLI and for Pi. You talk to one session, the Bouncer. It routes ticket work to a Bartender: a linked Code session in its own worktree (in the CLI, an interactive Claude Code session in a Herdr pane), one ticket at a time. A Bartender runs bounded parts of its ticket in Barbacks (Agent subagents with worktree isolation). Rounds shows each Bartender as a subagent of its Bouncer ([spec 2.1](../../docs/spec.md#21-desktop-session-files-read-only)). The names are in [GLOSSARY.md](../../GLOSSARY.md#bouncer-mode-roles).
 
 ## Install
 
@@ -35,6 +35,20 @@ Limits of the CLI:
 - Nothing watches a PR for a Bartender: it runs `gh pr checks --watch` in the background and ends its turn; the exit wakes it.
 - Rounds groups Bartenders under a Bouncer only for the Claude desktop app. It does not read the CLI records; a CLI Bartender is a Herdr agent to it.
 - The scripts and the plugin find the runtime themselves: the app's host session id or its entrypoint name means `desktop`, and any other Claude Code session means `cli`. `BOUNCER_RUNTIME=cli` or `BOUNCER_RUNTIME=desktop` overrides it.
+
+## Pi
+The same folder is also a [Pi](https://pi.dev) package (`package.json`): Pi loads the same `skills/bouncer` and the extension `pi/extension.ts`, which does what the hooks and the monitor do in Claude Code. The workflow and the session commands are those of the CLI; `references/pi.md` lists what differs. [runtime-contract.md](runtime-contract.md) names what each runtime gives, and `scripts/tests/conformance.sh` checks it in all three.
+
+1. Start Herdr. Start Pi with the package in the main checkout of the repo (`pi -e <this folder>`, or `pi install <this folder>`), then run `/skill:bouncer` with your request. `bouncer-start` prints `runtime: pi`.
+2. Each Bartender is a Pi session in a Herdr pane of its own (`herdr agent start --kind pi`), with the model of the decision table as Pi names it (`claude-opus-5-5` is `opus-5.5`) and the effort as its thinking level. `BOUNCER_BARTENDER_KIND=claude` in the Bouncer's environment starts Claude Code Bartenders instead.
+3. A Bartender's turn ends at Pi's `agent_before_settle` event: the extension gives `bouncer-report --stop` the Stop event of Claude Code, so a malformed report gets one correction and a turn end gives one note. The Bouncer's extension runs `bouncer-watch` and wakes the Bouncer once for each batch of notes, with the `bouncer-note` digest. No timer wakes the model.
+4. Options: Pi reads `~/.pi/agent/config/bouncer.json`, `{"options": {"<name>": "<value>"}}`, and not the options of Claude Code, which name the setup of your Claude Code sessions. `pi_models` maps a model id of the decision table to a Pi model (`claude-opus-5-5=haiku-5.5; ...`).
+
+Limits of Pi:
+- Pi has no auto mode. In a Bartender the extension refuses `git push` and each `gh` call that writes; in the Bouncer it runs such a command with no question only when a grant names the action and the command names the ticket (a word of it, or the head branch of the PR it names); else you confirm the exact command. The gate stops a mistake, not a hostile model: a script, an alias or `eval` can bypass it.
+- A Pi Bartender has no background task that wakes it, so it waits for a Barback or CI inside its turn (the brief says so).
+- An extension of yours that asks at start (a dialog) keeps the brief until you answer it in the pane, as a Claude Code dialog does.
+- There is no band and no pane: `bouncer-sessions list` and `bouncer-questions list` show the pool and the questions.
 
 ## Configure
 
@@ -136,7 +150,9 @@ The first four limits are for the Claude desktop app. The limits of the CLI are 
    bash plugins/bouncer/skills/bouncer/scripts/tests/bouncer.sh
    claude plugin test plugins/bouncer
    claude plugin validate plugins/bouncer
+   bash plugins/bouncer/skills/bouncer/scripts/tests/conformance.sh
    ```
+   `conformance.sh` checks the runtime contract in the desktop app, the CLI and Pi (it needs Node 23.6 or later), and `conformance-faults.sh` checks that a planted fault in each behaviour makes it fail (about 7 minutes).
    The evals in `evals/` run the Bouncer skill on a model, so they cost money and are not part of CI. Run them after a change to how the Bouncer answers questions:
    ```
    claude plugin eval plugins/bouncer --scaffold --allow-tools Bash --ablation none --model sonnet --no-publish

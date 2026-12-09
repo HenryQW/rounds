@@ -70,7 +70,7 @@ wt_cmd, wt_path = plugin_option("worktree_cmd"), plugin_option("worktree_path")
 if wt_cmd and not ("{branch}" in wt_cmd and "{branch}" in wt_path):
     die("the worktree_cmd and worktree_path options both need {branch} when worktree_cmd is set")
 branch = ticket.lower()   # the bartender-branch rule
-cli = runtime() == "cli"   # bouncer-sessions made the worktree, and no app monitor watches a PR
+cli = runtime() != "desktop"   # bouncer-sessions made the worktree, and no app monitor watches a PR
 def wt_line(keep):
     return lambda m: m.group(1).replace("<worktree command>", wt_cmd.replace("{branch}", branch)).replace(
         "<worktree path>", wt_path.replace("{branch}", branch)) + "\n" if wt_cmd and keep else ""
@@ -91,6 +91,7 @@ swaps = [   # (pattern, text): each pattern is in the template exactly as brief.
     (r"\[cli_worktree: ([^\n]*<worktree path>[^\n]*<worktree command>[^\n]*)\]\n", wt_line(cli)),
     (r"\[desktop_pr: ([^\n]*)\]\n", lambda m: "" if cli else m.group(1) + "\n"),
     (r"\[cli_pr: ([^\n]*)\]\n", lambda m: m.group(1) + "\n" if cli else ""),
+    (r"\[pi_wait: ([^\n]*)\]\n", lambda m: m.group(1) + "\n" if runtime() == "pi" else ""),
 ]
 for pattern, text in swaps:
     brief, n = re.subn(pattern, text if callable(text) else (lambda m, t=text: t), brief)
