@@ -13,6 +13,7 @@ and changes only to code, tests, docs or the build.
 
 ### Fixes
 
+- The Bouncer plugin (0.15.0): a Bartender that waits on its own background work ends its turn and wakes when the work ends, with no note to the Bouncer and no wait loop. A report can have 480 characters, and a report with errors gets all of them in one correction. The new `brief_cmd` option adds the output of your own command to each Bartender brief.
 - The Bouncer plugin (0.14.1) in the Claude Code CLI: after Herdr starts again, a Bartender no longer closes or renames another pane. A message that a Bartender cannot take, or Esc in its pane while a message waits, gives the Bouncer a `BLOCKED` note. A key, a token or custom headers no longer show in the arguments of `herdr`: set them in your shell profile. A model or effort change right after a message no longer drops that message. `bouncer-preflight` names a plugin install that is not at the user scope.
 - The Bouncer plugin (0.14.2): a Bartender no longer asks you in its own pane. Each question comes to the Bouncer with its options and its default, and the Bouncer asks you. A Skill or Cleanup Bartender with no tracker status starts with no title error. In the Claude Code CLI, `bouncer-sessions send` works from any folder and takes the message as an argument.
 

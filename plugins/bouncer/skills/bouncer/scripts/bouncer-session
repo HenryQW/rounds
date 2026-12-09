@@ -8,6 +8,9 @@ bouncer-session title <local session id>  print that session's title.
 bouncer-session assigned <local session id> <Claude Code session id>  print the ticket in the current Bartender title.
 bouncer-session quote <local session id>  print what the app quotes of that session's last turn in a turn-end note
     (at most 400 characters), so a caller can tell whether a note is about the last turn.
+bouncer-session live <local session id>  print the task ids of the session's live background work: a Bash call with
+    run_in_background, an Agent or a Monitor that started (or a SendMessage resumed) and has no <task-notification>
+    and no TaskStop yet. The harness wakes the session with that notification, so a turn that ends then only waits.
 Transcripts are <config>/projects/*/<session id>.jsonl (CLAUDE_CONFIG_DIR, else ~/.claude). The desktop app keeps
 each session's Claude Code id in claude-code-sessions/*/*/<local id>.json ($BOUNCER_DESKTOP_SESSIONS names that folder,
 else ~/Library/Application Support/Claude/claude-code-sessions).
@@ -33,6 +36,33 @@ def rows(session_id):
             except ValueError: continue   # the tail's first line may be cut
             if isinstance(row, dict) and row.get("type") == "assistant" and not row.get("isSidechain"): yield row
 
+# Only the harness writes these: a tool result's first words, and the queue row of a task notification.
+STARTED = re.compile(r'Command running in background with ID: (\w+)|Async agent launched successfully\.[^\n]*\nagentId: (\w+)'
+                     r'|Monitor started \(task (\w+)|\{"success":true,"message":"Resuming agent \w+","resumedAgentId":"(\w+)"')
+STOPPED = re.compile(r'\{"message":"Successfully stopped task: (\w+)')
+
+def live(session_id):
+    """The task ids that the main chain of a transcript started (or resumed) more times than they ended, oldest first.
+    The rows are counted, not ordered: a task that ends at once can write its notification before its start."""
+    runs, ends = {}, {}
+    for path in glob.glob(os.path.join(CONFIG, "projects", "*", session_id + ".jsonl")) if re.fullmatch(r"[\w-]+", session_id or "") else []:
+        with open(path, errors="replace") as f:
+            for line in f:
+                if "<task-id>" not in line and '"tool_result"' not in line: continue
+                try: row = json.loads(line)
+                except ValueError: continue
+                if row.get("type") == "queue-operation" and row.get("operation") == "enqueue":
+                    content = str(row.get("content") or "")   # the same notification enqueued again counts once
+                    for task in re.findall(r"<task-id>(\w+)</task-id>", content): ends.setdefault(task, set()).add(content)
+                if row.get("type") != "user" or row.get("isSidechain"): continue
+                for c in (row.get("message") or {}).get("content") or []:
+                    if not isinstance(c, dict) or c.get("type") != "tool_result": continue
+                    text = c.get("content")
+                    text = text if isinstance(text, str) else "".join(t.get("text", "") for t in text or [] if isinstance(t, dict))
+                    if m := STARTED.match(text): task = next(g for g in m.groups() if g); runs[task] = runs.get(task, 0) + 1
+                    elif m := STOPPED.match(text): ends.setdefault(m[1], set()).add(text)
+    return [task for task, n in runs.items() if n > len(ends.get(task, ()))]
+
 ASSIGNED = (r"!?[🍸🔧🧹] \[([^\]\s]+)\] \[[^\]]+\] .+", r"!?\[(?!Idle\])[^\]]+\] [🍸🔧🧹] (\S+) \S+")   # the second: titles before 0.10.5
 
 def cli(cmd, a):
@@ -47,13 +77,14 @@ def cli(cmd, a):
     if cmd == "assigned":
         match = next((m for m in (re.fullmatch(p, d.get("title") or "") for p in ASSIGNED) if m), None)
         value = match[1] if match and a[2] and d.get("claudeSessionId") == a[2] and not d.get("archived") else ""
+    elif cmd == "live": value = " ".join(live(d.get("claudeSessionId") or ""))
     else: value = {"last": answer, "title": (d.get("title") or "").strip(), "quote": re.sub(r"\s*\n\s*", " ⏎ ", answer)[:400]}[cmd]
     if not value: sys.exit(1)
     print(value); sys.exit(0)
 
 a = sys.argv[1:]
 cmd = a[0] if a else ""
-if (cmd in ("last", "title", "quote") and len(a) == 2) or (cmd == "assigned" and len(a) == 3):
+if (cmd in ("last", "title", "quote", "live") and len(a) == 2) or (cmd == "assigned" and len(a) == 3):
     if re.fullmatch(r"cli_[0-9a-f]{8}", a[1]): cli(cmd, a)
     if not re.fullmatch(r"local_[\w-]+", a[1]): die(f"usage: bouncer-session {cmd} <local session id>")
     for path in glob.glob(os.path.join(DESKTOP, "*", "*", a[1] + ".json")):
@@ -64,6 +95,10 @@ if (cmd in ("last", "title", "quote") and len(a) == 2) or (cmd == "assigned" and
             if not a[2] or d.get("cliSessionId") != a[2] or d.get("isArchived"): continue
             match = next((m for m in (re.fullmatch(p, d.get("title") or "") for p in ASSIGNED) if m), None)
             if match: print(match[1]); sys.exit(0)
+            continue
+        if cmd == "live":
+            tasks = live(d.get("cliSessionId") or "")
+            if tasks: print(" ".join(tasks)); sys.exit(0)
             continue
         if cmd != "last":
             value = d.get("title" if cmd == "title" else "lastTurnReport")
@@ -79,4 +114,4 @@ if (cmd in ("last", "title", "quote") and len(a) == 2) or (cmd == "assigned" and
                     print(text.strip()); sys.exit(0)
     sys.exit(1)
 else:
-    die("usage: bouncer-session last|title|quote <local session id> | assigned <local session id> <Claude Code session id>")
+    die("usage: bouncer-session last|title|quote|live <local session id> | assigned <local session id> <Claude Code session id>")

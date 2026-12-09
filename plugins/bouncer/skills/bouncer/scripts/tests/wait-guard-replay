@@ -1,0 +1,44 @@
+#!/usr/bin/env python3
+"""wait-guard-replay <sessions.tsv> [--show N]
+Replays wait-guard's decision over every Bash tool_use input of the main sessions in a sessions table (columns sid and
+role; the rows with role `bartender`; sid is a prefix of the Claude session id, found under $CLAUDE_CONFIG_DIR/projects).
+Prints the counts, then each refused command that the second check below does not call a wait loop (target: none),
+and up to N (default 0) allowed foreground commands with a sleep, for a look at what the guard lets through.
+Second check (a wait loop): a while or until loop, or a for loop over a counter (seq, {1..N}, ((...)), a list of
+numbers, range()), with a sleep after the loop head. It is a shape check only: read what it prints."""
+import glob, importlib.machinery, importlib.util, json, os, re, sys
+
+here = os.path.dirname(os.path.realpath(__file__))
+loader = importlib.machinery.SourceFileLoader("wait_guard", os.path.join(here, "..", "wait-guard"))
+guard = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader)); loader.exec_module(guard)
+
+def wait_loop(cmd):
+    for m in re.finditer(r"(?:^|[;&|(){}`'\"\s])(while|until|for)\s+([^\n]*?)(?:;|\n)\s*do\b", cmd):
+        if (m.group(1) != "for" or re.search(r"seq |\{\d+\.\.\d+\}|\(\(|in( \d+)+\s*$", m.group(2))) and guard.SLEEP.search(cmd[m.end():]): return True
+    return bool(re.search(r"^[ \t]*(?:while\b|for\b[^\n]*\brange\()[^\n]*:[ \t]*$", cmd, re.M) and "time.sleep(" in cmd)
+
+a = sys.argv[1:]
+if not a or not os.path.isfile(a[0]): sys.exit("usage: wait-guard-replay <sessions.tsv> [--show N]")
+show = int(a[a.index("--show") + 1]) if "--show" in a else 0
+config = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
+sids = [l.split("\t")[0] for l in open(a[0]) if l.split("\t")[1:2] == ["bartender"]]
+calls, seen, files = [], set(), 0
+for sid in sids:
+    for path in glob.glob(os.path.join(config, "projects", "*", sid + "*.jsonl")):
+        files += 1
+        for line in open(path, errors="replace"):
+            if '"Bash"' not in line: continue
+            row = json.loads(line)
+            if row.get("type") != "assistant" or row.get("isSidechain"): continue
+            for c in row["message"].get("content") or []:
+                if c.get("type") == "tool_use" and c.get("name") == "Bash" and c["id"] not in seen:
+                    seen.add(c["id"]); calls.append(c["input"])
+fg = [c for c in calls if c.get("run_in_background") is not True]
+refused = [c for c in calls if guard.refuse(str(c.get("command") or ""), c.get("run_in_background") is True)]
+other = [c for c in refused if not wait_loop(c["command"])]
+allowed = [c for c in fg if guard.SLEEP.search(c.get("command") or "") and c not in refused]
+print(f"sessions: {len(sids)} | transcripts: {files} | Bash calls: {len(calls)} | foreground: {len(fg)}")
+print(f"refused: {len(refused)} | wait loops by the second check: {len(refused) - len(other)} | other: {len(other)}")
+print(f"allowed foreground with a sleep: {len(allowed)}")
+for c in other: print("other: " + c["command"][:300].replace("\n", " ⏎ "))
+for c in allowed[:show]: print("allowed: " + c["command"][:200].replace("\n", " ⏎ "))

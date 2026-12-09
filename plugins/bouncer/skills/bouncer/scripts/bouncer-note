@@ -8,6 +8,8 @@ the note as that session's):
           characters of the turn, often not the report. When the quote has no whole report, the script reads that
           Bartender's last answer from disk (bouncer-session last), but only while the note is about the session's
           last turn (bouncer-session quote). "report: none (<why>)" when neither has one.
+          "report: waiting (<task ids>)" for no report or WORKING while the session has live background work
+          (bouncer-session live): its task notification wakes the Bartender, so the note needs nothing.
   ticket: only when the session's title names another ticket than the report, or none: the report is not that
           Bartender's to give, so the lines below are not read.
   accept: for DONE, the bouncer-accept lines ("pass", "gap: ...", "note: ...")
@@ -80,6 +82,9 @@ def record(ticket):
 for session, part in parts.items():
     print(f"session: {session}")
     r, source = report(session, part)
+    tasks = run("bouncer-session", "live", session)[1] if r is None or r["status"] == "WORKING" else ""
+    if tasks:
+        print(f"report: waiting ({tasks})"); continue
     if r is None:
         print(f"report: none ({source})"); continue
     print(f"report: {json.dumps(r, ensure_ascii=False)} (from {source})")
