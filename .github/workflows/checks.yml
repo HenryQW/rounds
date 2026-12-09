@@ -17,6 +17,11 @@ jobs:
         run: |
           scripts/check-architecture.sh
           sh scripts/tests/check-architecture.sh
+      - name: Check docs, source text and the commit gate
+        run: |
+          sh scripts/check-docs.sh
+          sh scripts/tests/check-docs.sh
+          sh scripts/tests/check-commits.sh
       - name: Test Rounds
         run: scripts/test.sh --no-parallel
       - name: Test Bouncer scripts

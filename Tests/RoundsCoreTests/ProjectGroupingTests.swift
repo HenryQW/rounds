@@ -31,6 +31,7 @@ private func row(_ id: String, _ group: StatusGroup, cwd: String, activity: Doub
     defer { try? FileManager.default.removeItem(at: temporary) }
     let home = FileManager.default.homeDirectoryForCurrentUser.path
     #expect(organizationProject(for: home) == projectRoot(for: home))
+    #expect(organizationProject(for: home + "/../" + (home as NSString).lastPathComponent + "/") == projectRoot(for: home))
     #expect(organizationProject(for: home + "/rounds-gone-\(UUID().uuidString)") == nil)
     #expect(organizationProject(for: temporary.path) == nil)
     #expect(organizationProject(for: "/tmp") == nil)
