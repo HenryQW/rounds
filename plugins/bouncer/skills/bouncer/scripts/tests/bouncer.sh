@@ -502,6 +502,13 @@ bgstart "$tr1" "Command running in background with ID: bw1. Output is being writ
 ok "session: live names the background work that runs" "$(ses ./bouncer-session live local_a1)" bw1
 ok "stop: a turn with no report, or WORKING, passes while background work runs" "$(stop_result cli-a1 'Waiting for CI.') $(stop_result cli-a1 "${R/STATUS: DONE/STATUS: WORKING}")" "allow allow"
 ok "stop: a DONE report is still checked while background work runs" "$(stop_result cli-a1 "${R/ABC-1/ABC-2}")" block
+# A dropped waiting note: the check-back item wakes the Bouncer after 2 h if no task notification comes.
+cb="$tmp/sdata/tickets/ABC-1.md"
+ok "stop: waiting turns keep one check-back item, not due before 2 h" "$(ses ./bouncer-ledger list | /usr/bin/grep -c ' follow-up | ABC-1:waiting | trigger: no report by ') $(ses ./bouncer-ledger due --key '*:waiting' | wc -l | tr -d ' ') $(( $(sed -nE 's/.*-ge ([0-9]+) ].*/\1/p' "$cb") - $(date +%s) > 7100 ))" "1 0 1"
+perl -pi -e 's/-ge \d+ \]/-ge 1 ]/' "$cb"
+ok "ledger: the check-back item is due after the bound, and due --key picks it" "$(ses ./bouncer-ledger due --key '*:waiting' | /usr/bin/grep -c ' | ABC-1:waiting | ') $(ses ./bouncer-ledger due --key 'x*' | wc -l | tr -d ' ')" "1 0"
+ok "stop: a waiting turn after the bound sets the item again, not due" "$(stop_result cli-a1 'Waiting for CI.') $(ses ./bouncer-ledger list | /usr/bin/grep -c ':waiting') $(ses ./bouncer-ledger due --key '*:waiting' | wc -l | tr -d ' ')" "allow 1 0"
+ok "stop: the next report clears the check-back item" "$(stop_result cli-a1 "$R") $(ses ./bouncer-ledger list | /usr/bin/grep -c ':waiting') $(/usr/bin/grep -c '^- \[done\] follow-up | ABC-1:waiting' "$cb")" "allow 0 1"
 bgend "$tr1" bw1
 ses ./bouncer-session live local_a1 >/dev/null; ok "session: a task with its notification is not live" $? 1
 ok "stop: WORKING with no live background work gets a correction" "$(stop_result cli-a1 "${R/STATUS: DONE/STATUS: WORKING}") $(stop_result cli-a1 'Waiting for CI.')" "block block"
@@ -569,6 +576,9 @@ while True:
 EOF')" deny
 ok "guard: the refusal names the fix" "$(jq -n '{hook_event_name: "PreToolUse", session_id: "cli-a1", tool_name: "Bash", tool_input: {command: "until false; do sleep 1; done"}}' | ses env CLAUDE_CODE_HOST_SESSION_ID=local_a1 ./wait-guard | jq -r .hookSpecificOutput.permissionDecisionReason)" "Foreground wait loop refused: end the turn instead, and the task notification wakes you when the background work ends. Or run this wait with run_in_background: true."
 ok "guard: the same loop in the background is allowed" "$(wgr 'until false; do sleep 1; done' '{"tool_input": {"command": "until false; do sleep 1; done", "run_in_background": true}}')" allow
+for c in "$HOME/.claude/skills/henry/scripts/until-true --every 60 --timeout 3600 -- gh pr view 1 -R o/r --json state" "gh pr checks 5 -R o/r --watch --fail-fast"; do
+    ok "guard: a one-call watcher is allowed in the foreground and the background: $(basename "${c%% *}")" "$(wgr "$c") $(wgr "$c" "$(jq -nc --arg c "$c" '{tool_input: {command: $c, run_in_background: true}}')")" "allow allow"
+done
 ok "guard: a single read of an output file is allowed" "$(wgr 'tail -5 /t/tasks/b1.output')" allow
 ok "guard: a single sleep is allowed" "$(wgr 'sleep 20; gh pr checks 1')" allow
 ok "guard: a loop with no sleep is allowed" "$(wgr 'for f in a.txt b.txt; do wc -l "$f"; done')" allow
@@ -831,10 +841,12 @@ ok "session: last and title of a CLI Bartender come from its record" "$(cse "$S/
 # A turn that only waits on its background work: no correction and no note, and the last answer stays the report.
 mkdir -p "$CLAUDE_CONFIG_DIR/projects/w"; bgstart "$CLAUDE_CONFIG_DIR/projects/w/$uuid.jsonl" "Command running in background with ID: bw9. Output is being written to: /t/tasks/bw9.output."
 ok "stop: a CLI Bartender that waits on its background work ends the turn with no note" "$(hook "$id" "$uuid" "Waiting for CI." | wc -c | tr -d ' ') $(ss notes >/dev/null; echo $?) $(ss last "$id" | tail -1) $(ss get "$id" | jq .isRunning)" "0 1 EVIDENCE: https://github.com/o/r/pull/1 false"
+ok "stop: a waiting CLI turn sets the check-back item" "$("$S/bouncer-ledger" list | /usr/bin/grep -c ' | CS-1:waiting | ')" 1
 rm "$CLAUDE_CONFIG_DIR/projects/w/$uuid.jsonl"
 # A Stop hook of another plugin blocks the stop after the Bartender's note (not supported): the later Stop of that turn adds no second note.
 printf 'go on' | ss send "$id" >/dev/null; hook "$id" "$uuid" "$A"; turn "$id" "${A/fixed the reply button/ran the tests too}" '{"stop_hook_active":true}'
 ok "stop: a later Stop of a turn that has its note adds no second note, and last prints the later answer" "$(wc -l < "$cs/data/web/notes.jsonl" | tr -d ' ') $(ss last "$id" | sed -n 4p)" "1 RESULT: ran the tests too"
+ok "stop: the next CLI report clears the check-back item" "$("$S/bouncer-ledger" list | /usr/bin/grep -c ':waiting')" 0
 ss notes --take >/dev/null; hd fake "$(bt "$id")" working >/dev/null   # the user typed in the pane: the record opened no turn
 ok "stop: a turn that the user typed in the pane gets its note after its one correction" "$(hook "$id" "$uuid" Finished | jq -r .decision) $(turn "$id" "${A/fixed the reply button/typed in the pane}" '{"stop_hook_active":true}'; ss notes --take | grep -c 'typed in the pane')" "block 1"
 was=$(pane "$id"); ss clear "$id"
@@ -986,6 +998,11 @@ ok "watch: the note after a take is one line" "$(told 3 | tail -1)" "bouncer-wat
 kill "$wpid" 2>/dev/null; wait "$wpid" 2>/dev/null
 (cd "$cs/web" && BOUNCER_RUNTIME=desktop BOUNCER_DATA="$cs/data" CLAUDE_PID=4242 BOUNCER_WATCH_SETTLE=0.2 exec "$S/bouncer-watch") > "$cs/watch.desk" 2>&1 & wpid=$!
 sleep 0.7; ok "watch: in the desktop app it prints nothing and stays" "$(wc -c < "$cs/watch.desk" | tr -d ' ') $(kill -0 "$wpid" 2>/dev/null && echo alive)" "0 alive"
+kill "$wpid" 2>/dev/null; wait "$wpid" 2>/dev/null
+cbr="$tmp/cbrec"; cbl() { BOUNCER_RECORDS="$cbr" ./bouncer-ledger "$@" >/dev/null; }
+cbl add X-1 follow-up X-1:waiting "no report by then" '[ "$(date +%s)" -ge 1 ]' ask; cbl add X-2 follow-up X-2:waiting "later" '[ "$(date +%s)" -ge 9999999999 ]' ask; cbl add X-3 follow-up X-3 "not a check-back" true ask
+(cd "$cs/web" && BOUNCER_RUNTIME=desktop BOUNCER_DATA="$cs/data" BOUNCER_RECORDS="$cbr" BOUNCER_CHECKBACK_EVERY=0.2 exec "$S/bouncer-watch") > "$cs/watch.cb" 2>&1 & wpid=$!
+sleep 1; ok "watch: a due check-back item wakes the Bouncer once, and only check-back items count" "$(sed 's/ | [0-9-]*$//' "$cs/watch.cb")" "bouncer-watch: check-back due: $cbr/X-1.md: - [open] follow-up | X-1:waiting | trigger: no report by then | check: [ \"\$(date +%s)\" -ge 1 ] | next: ask"
 kill "$wpid" 2>/dev/null; wait "$wpid" 2>/dev/null
 ok "monitors: each plugin monitor runs bouncer-watch when the bouncer skill starts" "$(jq -r '.[] | .when + " " + (.command | sub(".*/"; "") | rtrimstr("\""))' ../../../monitors/monitors.json | tr '\n' ';')" "on-skill-invoke:bouncer bouncer-watch;on-skill-invoke:bouncer:bouncer bouncer-watch;"
 

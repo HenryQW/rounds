@@ -10,8 +10,12 @@ The key dir: $BOUNCER_LANE when set (bouncer-data --repo). Else the key that thi
 file `bouncer` names this session ($CLAUDE_CODE_SESSION_ID). The plugin writes both when the session becomes the
 Bouncer, so the watch waits for them, and looks again when the session loses the key. One watch a key: a second one
 waits for the first to end. In the desktop app (bouncer_config.runtime) it prints nothing and waits: the app delivers
-the notes itself. $BOUNCER_WATCH_SETTLE: seconds to wait for more notes of the same batch (default 1)."""
-import fcntl, glob, json, os, select, signal, subprocess, sys, time
+the notes itself. $BOUNCER_WATCH_SETTLE: seconds to wait for more notes of the same batch (default 1).
+In both runtimes, while it is the Bouncer, it also prints one line for each check-back item that comes due:
+  bouncer-watch: check-back due: <record path>: <ledger line>
+A Bartender's turn that only waits on its background work sets that item (`<TICKET>:waiting`, bouncer-report), so a
+task that died with no notification still wakes the Bouncer. It looks every $BOUNCER_CHECKBACK_EVERY seconds (default 300)."""
+import fcntl, glob, json, os, select, signal, subprocess, sys, threading, time
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 if getattr(sys.flags, "safe_path", False):
@@ -19,6 +23,7 @@ if getattr(sys.flags, "safe_path", False):
 from bouncer_config import runtime
 
 SETTLE = float(os.environ.get("BOUNCER_WATCH_SETTLE") or 1)
+EVERY = float(os.environ.get("BOUNCER_CHECKBACK_EVERY") or 300)
 MARKS = (("bouncer.pid", os.environ.get("CLAUDE_PID", "")), ("bouncer", os.environ.get("CLAUDE_CODE_SESSION_ID", "")))
 
 def read(path):
@@ -32,6 +37,16 @@ def owned(repo):
     """The key dir (the repo's folder, or a lane's under it) that this session holds, or None."""
     lanes = sorted({os.path.dirname(p) for p in glob.glob(os.path.join(repo, "*", "bouncer*"))})
     return next((f for f in [repo, *lanes] if mine(f)), None)
+
+def checkbacks(bouncer):
+    """Print each check-back item that is due, once while it stays due, when bouncer() says this session is the Bouncer."""
+    told, ledger = set(), os.path.join(HERE, "bouncer-ledger")
+    while True:
+        if bouncer():
+            due = set(subprocess.run([ledger, "due", "--key", "*:waiting"], capture_output=True, text=True).stdout.splitlines())
+            for line in sorted(due - told): sys.stdout.write(f"bouncer-watch: check-back due: {line}\n")
+            sys.stdout.flush(); told = due
+        time.sleep(EVERY)
 
 def watch(key, lane_given):
     """Report the notes of one key until this session loses it (never, with a given lane)."""
@@ -56,16 +71,18 @@ def watch(key, lane_given):
                 try: sid = str(json.loads(l).get("sessionId"))
                 except (ValueError, AttributeError): continue
                 if sid not in ids: ids.append(sid)
-            print(f"bouncer-watch: {len(lines)} note{'' if len(lines) == 1 else 's'} wait{'s' if len(lines) == 1 else ''} ({' '.join(ids)})", flush=True)
+            # One write a line, so a check-back line of the other thread cannot split it.
+            sys.stdout.write(f"bouncer-watch: {len(lines)} note{'' if len(lines) == 1 else 's'} wait{'s' if len(lines) == 1 else ''} ({' '.join(ids)})\n"); sys.stdout.flush()
     finally:
         tail.terminate(); lock.close()
 
 if sys.argv[1:]: print(__doc__, file=sys.stderr); sys.exit(2)
 if runtime() != "cli":
-    while True: signal.pause()   # an exit would give the session a notification
+    checkbacks(lambda: True)   # never returns: an exit would give the session a notification
 lane = os.environ.get("BOUNCER_LANE", "")
 data = subprocess.run([os.path.join(HERE, "bouncer-data"), "--repo"], capture_output=True, text=True)
 if data.returncode: print(data.stderr.strip() or "bouncer-data --repo failed", file=sys.stderr); sys.exit(2)
+threading.Thread(target=checkbacks, args=(lambda: bool(lane) or bool(owned(data.stdout.strip())),), daemon=True).start()
 while True:
     key = data.stdout.strip() if lane else owned(data.stdout.strip())
     if key: watch(key, bool(lane))

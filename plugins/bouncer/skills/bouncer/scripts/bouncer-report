@@ -8,7 +8,9 @@ bouncer-note reads the rest of a cut report from the Bartender's last answer.
 --stop: read a Claude Stop event. Ask an assigned Bartender for one correction if its final answer breaks the shape,
     with every error, its limit and its size in one message. A turn with no STATUS, or with STATUS WORKING, passes while
     the session has live background work (bouncer-session live): its task notification wakes the Bartender. WORKING
-    with nothing live gets a correction, as nothing would wake the Bartender.
+    with nothing live gets a correction, as nothing would wake the Bartender. A turn that waits sets the ledger item
+    `<TICKET>:waiting` in the ticket record, due 2 h later (bouncer-watch then wakes the Bouncer); any other turn end
+    that passes clears it.
     In a Bartender of the Claude Code CLI (BOUNCER_SESSION names it) a turn that ends, or that an API error ends (a
     StopFailure event), then goes to `bouncer-sessions _turn-end`, which writes the note for the Bouncer, once a turn
     (--corrected with a correction: the turn goes on; --waiting for a turn that waits: no note). A Stop hook of another plugin that blocks the stop is not
@@ -18,7 +20,7 @@ A turn-end note of the Claude desktop app quotes the report inside a sentence, w
 (`...: "STATUS: DONE ⏎ TICKET: ... ⏎ EVIDENCE: ..." Read it with ...`); the script first puts that quote back on lines.
 Out: {"status", "ticket", "linear", "result", "question", "evidence"} ("none" becomes null). Exit 2: bad report,
 with {"error": [...]} so the Bouncer checks the evidence instead."""
-import json, os, re, subprocess, sys
+import json, os, re, subprocess, sys, time
 
 LIMIT = 480   # characters of the field lines; the 400 of the note's quote is not a limit: bouncer-note reads the rest
 KEYS = ["STATUS", "TICKET", "LINEAR", "RESULT", "QUESTION", "EVIDENCE"]
@@ -49,14 +51,29 @@ def parse(text, full=False):
         errs.append("NEEDS_INPUT QUESTION without its default: end it with Default: <answer> (a choice: Options: A=<text>; B=<text>. Default: <key>)")
     return got, errs
 
-def correction(host, event):
+HERE = os.path.dirname(os.path.realpath(__file__))
+# A waiting turn's check-back: a task that an app restart killed gives no notification, so its Bartender would wait for
+# ever. 2 h is longer than a CI run or a review round, so a live wait is rarely asked; it still finds a dead one the
+# same day. A long live wait (a 24 h watcher) costs one question to the Bartender every 2 h, which re-arms the item.
+CHECKBACK = 7200
+
+def checkback(ticket, waiting):
+    """Set the ledger item `<ticket>:waiting` (due CHECKBACK seconds from now) for a turn that only waits; clear it at
+    any other turn end. bouncer-watch wakes the Bouncer when it comes due."""
+    ledger = os.path.join(HERE, "bouncer-ledger")
+    if not waiting:
+        subprocess.run([ledger, "done", ticket, f"{ticket}:waiting"], capture_output=True)   # exit 1: no open item
+        return
+    due = int(time.time()) + CHECKBACK
+    subprocess.run([ledger, "set", ticket, "follow-up", f"{ticket}:waiting",
+                    f"no report by {time.strftime('%Y-%m-%d %H:%M', time.localtime(due))}: its background work may have died with no notification",
+                    f'[ "$(date +%s)" -ge {due} ]', "ask the Bartender for its state once; its next turn end settles this item"],
+                   capture_output=True)
+
+def correction(host, event, ticket):
     """(what an assigned Bartender must correct in its final answer before the turn ends, or None; True for a turn that
     only waits on its live background work)."""
-    script = os.path.join(os.path.dirname(os.path.realpath(__file__)), "bouncer-session")
-    assigned = subprocess.run([script, "assigned", host, event["session_id"]], capture_output=True, text=True)
-    if assigned.returncode == 1: return None, False  # Ordinary, idle, or no current desktop session.
-    assigned.check_returncode()
-    ticket = assigned.stdout.strip()
+    script = os.path.join(HERE, "bouncer-session")
     text = (event.get("last_assistant_message") or "").rstrip("\r\n")
     got, errs = parse(text)
     if got.get("STATUS", "WORKING") == "WORKING":
@@ -84,13 +101,19 @@ def check_stop():
     if cli: host = os.environ.get("BOUNCER_SESSION", "")
     kind = event.get("hook_event_name")
     if kind not in ("Stop", "StopFailure") or event.get("agent_id") or not re.fullmatch(r"(?:local|cli)_[\w-]+", host): return
-    reason, waiting = (None, False) if kind == "StopFailure" or event.get("stop_hook_active") else correction(host, event)
+    assigned = subprocess.run([os.path.join(HERE, "bouncer-session"), "assigned", host, event["session_id"]], capture_output=True, text=True)
+    ticket = assigned.stdout.strip() if assigned.returncode == 0 else ""   # exit 1: ordinary, idle, or no current desktop session
+    reason, waiting = None, False
+    if kind == "Stop" and not event.get("stop_hook_active"):
+        if assigned.returncode not in (0, 1): assigned.check_returncode()
+        if ticket: reason, waiting = correction(host, event, ticket)
     if reason: print(json.dumps({"decision": "block", "reason": reason}))
+    elif ticket: checkback(ticket, waiting)
     if cli:
         # The turn of a CLI Bartender ends here (a valid report, the answer after its one correction, or an API error):
         # bouncer-sessions keeps the answer, adds the note that wakes the Bouncer, and gives the session what waits.
         # With a correction the turn goes on, and bouncer-sessions marks that its note is still to come.
-        script = os.path.join(os.path.dirname(os.path.realpath(__file__)), "bouncer-sessions")
+        script = os.path.join(HERE, "bouncer-sessions")
         flag = ["--corrected"] if reason else ["--waiting"] if waiting else []
         subprocess.run([script, "_turn-end", *flag], input=json.dumps(event), text=True, stdout=subprocess.DEVNULL)
 
