@@ -94,9 +94,11 @@ for f in "$key/sessions/"*.json; do jq '.isRunning=false' "$f" > "$f.t" && mv "$
 ok M2 desktop "$(stop CLAUDE_CODE_HOST_SESSION_ID=local_d dsid "$BAD" | jq -r .decision) $(stop CLAUDE_CODE_HOST_SESSION_ID=local_d dsid "$BAD" true | wc -c | tr -d ' ')" "block 0"
 ok M2 cli "$(stop "$(bt "$cli_id")" "$csid" "$BAD" | jq -r .decision) $(stop "$(bt "$cli_id")" "$csid" "$BAD" true | wc -c | tr -d ' ')" "block 0"
 : > "$key/notes.jsonl"
-ok M2 pi "$(env $(bt "$pi_id") $DRV settle "$psid" "$BAD" "$BAD" "$BAD" | jq -r '.corrections | length')" 1
+ok M2 pi "$(env $(bt "$pi_id") $DRV settle "$psid" "$BAD" "$BAD" | jq -r '.corrections | length')" 1
 # M3 one note a turn: the turn end adds one line to notes.jsonl in cli and Pi; the desktop app writes its own note.
 ok M3 pi "$(notes)" 1
+# Esc during the correction run: the next turn's malformed report still gets its one correction.
+ok M2 pi "after an abort" "$(env $(bt "$pi_id") $DRV settle "$psid" "$BAD" ABORT "$BAD" | jq -r '.corrections | length')" 2
 : > "$key/notes.jsonl"; stop "$(bt "$cli_id")" "$csid" "$R" >/dev/null; stop "$(bt "$cli_id")" "$csid" "$R" >/dev/null
 ok M3 cli "$(notes)" 1
 # The desktop app writes its own note, one a turn, with the report in a quote: the digest reads one report from it.
@@ -113,9 +115,11 @@ ok M7 pi "$(env $(bt "$pi_id") $DRV tool "$psid" "$LOOP" | jq -r .blocked) $(env
 # Pi has no auto mode: the Bouncer runs an outward command only under the ticket's grant; else the user confirms it.
 "$S/bouncer-grants" add "T-1 | push, merge | yes, ship it" >/dev/null
 # A PR named by its number: its head branch (gh pr view) names the ticket.
-printf '#!/bin/sh\ncase "$3" in 7) echo t-1 ;; 8) echo t-10 ;; *) exit 1 ;; esac\n' > "$tmp/bin/gh"; chmod +x "$tmp/bin/gh"
+printf '#!/bin/sh\n[ "$4" = -R ] && [ "$5" = o/other ] && { echo t-10; exit; }\ncase "$3" in 7) echo t-1 ;; 8) echo t-10 ;; *) exit 1 ;; esac\n' > "$tmp/bin/gh"; chmod +x "$tmp/bin/gh"
 gate() { PATH="$tmp/bin:$PATH" PI_SESSION_ID=bouncer-1 $DRV gate "$1" | jq -r .blocked; }
-ok M7 pi "bouncer gate" "$(gate 'git push origin t-1') $(gate 'git push origin t-10') $(gate 'gh pr create --head t-1') $(gate 'gh pr view 3') $(gate 'gh pr merge 7 --squash') $(gate 'gh pr merge 8 --squash') $(gate 'gh pr comment 7 -b hi')" "false true true false false true true"
+ok M7 pi "bouncer gate" "$(gate 'git push origin t-1') $(gate 'git push origin t-10') $(gate 'gh pr create --head t-1') $(gate 'gh pr view 3') $(gate 'gh pr merge 7 --squash') $(gate 'gh pr merge 8 --squash') $(gate 'gh pr comment 7 -b hi') $(gate 'gh pr merge 7 --repo=o/other')" "false true true false false true true true"
+# One command that starts the Bouncer and runs an outward action: the gate still sees it.
+ok M7 pi "bouncer gate at start" "$(PATH="$tmp/bin:$PATH" PI_DRIVER_FRESH=1 PI_SESSION_ID=bouncer-1 $DRV gate "$S/bouncer-start && git push origin t-10" | jq -r .blocked)" true
 "$S/bouncer-grants" done T-1 >/dev/null; : > "$key/bouncer"
 
 # M6 identity: the session id of the runtime holds the key; another session is refused.
@@ -150,5 +154,9 @@ ok M4 pi "one wake with its digest, none for a note that needs nothing" "$(jq -c
 ok M4 pi "the question is its line" "$(cut -d'|' -f1,2 "$key/questions.md" | tr -d ' ')" "T-1|$cli_id"
 ok M4 pi "the CTA follows it" "$(jq -r .title "$key/sessions/$cli_id.json")" "!🍸 [T-1] [Dev] Fix it"
 ok M4 pi "the key is free after the session" "$(cat "$key/bouncer")" ""
+# A note message that Esc drops before its turn starts: the note stays in the list for the next delivery.
+: > "$key/notes.jsonl"
+out=$(PI_DRIVER_NO_START=1 PI_SESSION_ID=bouncer-1 $DRV bouncer 2 "add_note '$NEEDS'; sleep 1.5")
+ok M4 pi "a note whose turn never started stays" "$(notes) $(jq '.wakes | length' <<<"$out")" "1 1"
 [ -n "${KEEP:-}" ] && { echo "kept $tmp"; trap - EXIT; }
 exit $fail

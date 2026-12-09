@@ -30,8 +30,12 @@ M6 desktop	skills/bouncer/scripts/bouncer-preflight	    if owner and owner != me
 M7 desktop	skills/bouncer/scripts/wait-guard	    if background: return False	    return False
 M7 cli	skills/bouncer/scripts/wait-guard	    if background: return False	    return False
 M7 pi	pi/extension.ts	if (out?.permissionDecision === "deny")	if (out?.permissionDecision === "never")
-M7 pi bouncer gate	pi/extension.ts			if (!asks.length) return;		return;
+M7 pi bouncer gate	pi/extension.ts			if (asks.length && (!ctx.hasUI			if (false && (!ctx.hasUI
 M7 pi bouncer gate	pi/extension.ts			if (head.code === 0) branches[pr] = head.stdout.trim();			branches[pr] = "";
+M7 pi bouncer gate	pi/extension.ts				const head = await exec(["gh", "pr", "view", pr, ...(repo ? ["-R", repo] : []),				const head = await exec(["gh", "pr", "view", pr,
+M7 pi bouncer gate at start	pi/extension.ts		if (!bouncer && !starts) return;		if (!bouncer) { if (starts) await start(ctx.cwd, "", ctx.sessionManager.getSessionId()); return; }
+M4 pi a note whose turn never started stays	pi/extension.ts		b.sent = notes.upto;		await take(); b.sent = notes.upto;
+M2 pi after an abort	pi/extension.ts		pi.on("agent_settled", async () => { corrected = false; });		pi.on("agent_settled", async () => {});
 EOF
 )
 while IFS=$'\t' read -r check file text fault; do

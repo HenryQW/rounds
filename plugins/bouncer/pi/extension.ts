@@ -109,7 +109,7 @@ export function outwardActions(command: string): Outward[] {
 				const action = api ? "message" : words[group] === "pr" && verb === "create" ? "pr" : verb === "merge" ? "merge"
 					: verb === "comment" || verb === "review" ? "comment" : verb === "close" ? "close" : verb === "edit" ? "status" : "message";
 				const pr = words[group] === "pr" ? words.slice(group + 2).find(w => /^(\d+|https?:\/\/\S+\/pull\/\d+)$/.test(w)) : undefined;
-				const repo = words.find((w, i) => ghOptions.includes(words[i - 1] ?? ""));
+				const repo = words.map((w, i) => ghOptions.includes(words[i - 1] ?? "") ? w : /^(?:--repo=|-R)(.+)$/.exec(w)?.[1]).find(Boolean);
 				out.push({ action, text: `gh ${words[group]}${api ? "" : ` ${verb}`}`, words, ...(pr ? { pr } : {}), ...(repo ? { repo } : {}) });
 			}
 		}
@@ -123,6 +123,17 @@ export function bartenderRefusal(command: string): string | undefined {
 	if (!first) return undefined;
 	return first.action === "push" ? "Bartenders cannot run git push: the Bouncer pushes."
 		: `Bartenders cannot run ${first.text}: draft it in the ticket record; the Bouncer runs it.`;
+}
+
+/** True when a bash command runs bouncer-start: as its command word, or as the script of an interpreter. */
+export function startsBouncer(command: string): boolean {
+	for (const words of shellCommands(command)) {
+		const rest = words.filter(w => !/^[A-Za-z_]\w*=/.test(w));
+		const name = basename(rest[0] ?? "");
+		if (name === "bouncer-start") return true;
+		if (["python3", "python", "bash", "sh", "env", "exec", "command"].includes(name) && basename(rest.slice(1).find(w => !w.startsWith("-")) ?? "") === "bouncer-start") return true;
+	}
+	return false;
 }
 
 /** The outward actions of a Bouncer's bash command that no grant covers. A grant line (`<TICKET> | <actions> | <words>`)
@@ -225,10 +236,12 @@ export default function bouncerPi(pi: ExtensionAPI, exec: Run = run, watchWith: 
 			corrected = true;
 			return { entries: [...event.entries, { type: "custom_message", customType: "bouncer-report", content: reason, display: true }], continue: true };
 		});
+		// A turn that settles (also one that Esc aborts during its correction) ends the correction: the next turn gets its own.
+		pi.on("agent_settled", async () => { corrected = false; });
 		return;
 	}
 
-	type Bouncer = { id: string; cwd: string; lane: string; key: string; watch?: { kill(): void }; pending: boolean; due?: string; dueSent?: string; dueRead?: Promise<void> };
+	type Bouncer = { id: string; cwd: string; lane: string; key: string; watch?: { kill(): void }; pending: boolean; sent?: number; due?: string; dueSent?: string; dueRead?: Promise<void> };
 	let bouncer: Bouncer | undefined;
 	let idle = () => true;
 	const env = (b: Bouncer) => ({ ...process.env, PI_SESSION_ID: b.id, ...(b.lane ? { BOUNCER_LANE: b.lane } : {}) });
@@ -246,7 +259,7 @@ export default function bouncerPi(pi: ExtensionAPI, exec: Run = run, watchWith: 
 		// A login shell finds gh, which bouncer-accept runs, as the Claude Code hook does.
 		const digest = await exec(["/bin/bash", "-lc", 'exec "$0"', script("bouncer-note")], { stdin: notes.text, env: env(b), cwd: b.cwd });
 		const text = digest.code === 0 ? digest.stdout.trim() : "";
-		await exec([script("bouncer-sessions"), "notes", "--take", "--upto", String(notes.upto)], { env: env(b), cwd: b.cwd });
+		const take = () => exec([script("bouncer-sessions"), "notes", "--take", "--upto", String(notes.upto)], { env: env(b), cwd: b.cwd });
 		// As the Claude Code hook does: a NEEDS_INPUT question becomes its questions.md line, and the titles follow the report.
 		for (const { from, report } of digestReports(text)) {
 			const questions = read(join(b.key, "questions.md"));
@@ -254,8 +267,14 @@ export default function bouncerPi(pi: ExtensionAPI, exec: Run = run, watchWith: 
 				await exec([script("bouncer-questions"), "add", askLine(report.ticket, from, report.question)], { env: env(b), cwd: b.cwd });
 			await syncTitles(b, report);
 		}
-		if (text && silentDigest(text)) return;
-		pi.sendMessage({ customType: "bouncer-note", content: text ? `${notes.text}\n\n${NOTE}\n${text}` : notes.text, display: true },
+		if (text && silentDigest(text)) { await take(); return; }
+		// A turn started while the digest ran: the notes stay, and go when it settles.
+		if (!idle()) { b.pending = true; return; }
+		// The notes leave the list only when their turn starts (before_agent_start), as the Claude Code hook takes them
+		// only once the prompt entered: a message that Esc drops from the queue leaves them for the next delivery.
+		b.sent = notes.upto;
+		await (b.dueRead ?? Promise.resolve());
+		pi.sendMessage({ customType: "bouncer-note", content: text ? `${notes.text}\n\n${NOTE}\n${text}` : notes.text, display: true, details: { upto: notes.upto } },
 			{ triggerTurn: true, deliverAs: "followUp" });
 	};
 
@@ -304,43 +323,52 @@ export default function bouncerPi(pi: ExtensionAPI, exec: Run = run, watchWith: 
 	});
 	// Pi has no auto mode. The Bouncer runs an outward command (a push, a PR, a merge, a comment) with no question only
 	// under the ticket's grant, which holds the user's yes; else the user confirms the exact command. No interface: refused.
+	// The skill's first step is bouncer-start: from then on this session is the Bouncer of its key. One handler, so a
+	// command that runs bouncer-start and an outward command together passes the gate first.
 	pi.on("tool_call", async (event, ctx) => {
-		if (!bouncer || event.toolName !== "bash") return;
+		if (event.toolName !== "bash") return;
 		const command = String((event.input as { command?: unknown }).command ?? "");
+		const starts = !bouncer && startsBouncer(command);
+		if (!bouncer && !starts) return;
+		const cwd = bouncer?.cwd ?? ctx.cwd;
 		const actions = outwardActions(command);
-		if (!actions.length) return;
-		const grants = await exec([script("bouncer-grants"), "list"], { env: env(bouncer), cwd: bouncer.cwd });
-		// A PR named by its number or URL: its head branch names the ticket.
-		const branches: Record<string, string> = {};
-		for (const { pr, repo } of actions) if (pr) {
-			const head = await exec(["gh", "pr", "view", pr, ...(repo ? ["-R", repo] : []), "--json", "headRefName", "-q", ".headRefName"], { cwd: bouncer.cwd });
-			if (head.code === 0) branches[pr] = head.stdout.trim();
+		if (actions.length) {
+			const grants = await exec([script("bouncer-grants"), "list"], { env: bouncer ? env(bouncer) : process.env, cwd });
+			// A PR named by its number or URL: its head branch names the ticket; its repo is the one the command names.
+			const branches: Record<string, string> = {};
+			for (const { pr, repo } of actions) if (pr) {
+				const head = await exec(["gh", "pr", "view", pr, ...(repo ? ["-R", repo] : []), "--json", "headRefName", "-q", ".headRefName"], { cwd });
+				if (head.code === 0) branches[pr] = head.stdout.trim();
+			}
+			const asks = ungranted(command, grants.stdout, branches);
+			if (asks.length && (!ctx.hasUI || !(await ctx.ui.confirm("Bouncer: no grant covers " + asks.join(", "), command))))
+				return { block: true, reason: `No grant covers ${asks.join(", ")} and the user did not confirm: ${command}` };
 		}
-		const asks = ungranted(command, grants.stdout, branches);
-		if (!asks.length) return;
-		if (!ctx.hasUI || !(await ctx.ui.confirm("Bouncer: no grant covers " + asks.join(", "), command)))
-			return { block: true, reason: `No grant covers ${asks.join(", ")} and the user did not confirm: ${command}` };
-	});
-	// The skill's first step is bouncer-start: from then on this session is the Bouncer of its key.
-	pi.on("tool_call", async (event, ctx) => {
-		if (bouncer || event.toolName !== "bash") return;
-		const command = String((event.input as { command?: unknown }).command ?? "");
-		if (!/(^|[\s/])bouncer-start(\s|$)/m.test(command)) return;
-		await start(ctx.cwd, /\bBOUNCER_LANE=([a-z0-9-]+)/.exec(command)?.[1] ?? "", ctx.sessionManager.getSessionId());
+		if (starts) await start(ctx.cwd, /\bBOUNCER_LANE=([a-z0-9-]+)/.exec(command)?.[1] ?? "", ctx.sessionManager.getSessionId());
 	});
 	// A note that came while a turn ran goes when the session settles; due is read once a turn, never on a render.
-	pi.on("agent_settled", async () => {
+	pi.on("agent_settled", async event => {
 		const b = bouncer;
 		if (!b) return;
-		if (b.pending) await deliver();
+		// A note message that never started its turn (Esc cleared the queue): its notes are still in the list. They go at
+		// the next settle that Esc did not end, so a note does not start a turn just after the user stopped one.
+		if (b.sent !== undefined) { b.sent = undefined; b.pending = true; }
+		if (b.pending && !event.aborted) await deliver();
 		// Not awaited: a turn that settled handlers ask for starts only after they return, and a due check runs gh.
 		b.dueRead = exec(["/bin/bash", "-lc", 'exec "$0" due', script("bouncer-ledger")], { env: env(b), cwd: b.cwd }).then(due => {
 			if (due.code === 0) b.due = [due.stdout.trim(), ...due.stderr.split("\n").filter(l => l.startsWith("unsure"))].filter(Boolean).join("\n");
 		});
 	});
-	pi.on("before_agent_start", async () => {
+	pi.on("before_agent_start", async event => {
 		const b = bouncer;
-		if (!b || b.due === undefined || b.due === b.dueSent) return;
+		if (!b) return;
+		const upto = event.messageType === "custom" && event.message.customType === "bouncer-note" ? (event.message.details as { upto?: number } | undefined)?.upto : undefined;
+		if (upto !== undefined) {
+			await exec([script("bouncer-sessions"), "notes", "--take", "--upto", String(upto)], { env: env(b), cwd: b.cwd });
+			if (b.sent === upto) b.sent = undefined;
+		}
+		await (b.dueRead ?? Promise.resolve());
+		if (b.due === undefined || b.due === b.dueSent) return;
 		b.dueSent = b.due;
 		if (b.due) return { message: { customType: "bouncer-due", content: `${DUE}\n${b.due}`, display: false } };
 	});
