@@ -102,9 +102,13 @@ export function outwardActions(command: string): Outward[] {
 		}
 		if (name === "git" && words[skipOptions(words, index, gitOptions)] === "push") out.push({ action: "push", text: "git push", words });
 		if (name === "gh") {
-			const group = skipOptions(words, index, ghOptions);
+			// The first command group after gh, whatever options come before it: an unknown option cannot hide a write.
+			const found = words.findIndex((w, i) => i >= index && (w in GH_WRITES || w === "api"));
+			const group = found < 0 ? skipOptions(words, index, ghOptions) : found;
 			const verb = words[skipOptions(words, group + 1, ghOptions)] ?? "";
-			const api = words[group] === "api" && words.slice(group + 1).some(w => /^(-X|--method|-f|-F|--field|--raw-field|--input)(=|$)/.test(w) && !/^(-X|--method)=?GET$/i.test(w));
+			// gh api writes with a field, an input, or a method other than GET (-X POST, -XPOST, --method=POST).
+			const api = words[group] === "api" && words.slice(group + 1).some((w, i, rest) => /^(-f|-F|--field|--raw-field|--input)(=|$)/.test(w)
+				|| /^(-X|--method)$/.test(w) && !/^GET$/i.test(rest[i + 1] ?? "") || /^(-X|--method=)(?!GET$).+/i.test(w));
 			if (GH_WRITES[words[group] ?? ""]?.includes(verb) || api) {
 				const action = api ? "message" : words[group] === "pr" && verb === "create" ? "pr" : verb === "merge" ? "merge"
 					: verb === "comment" || verb === "review" ? "comment" : verb === "close" ? "close" : verb === "edit" ? "status" : "message";

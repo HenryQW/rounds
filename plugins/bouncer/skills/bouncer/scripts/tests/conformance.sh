@@ -111,7 +111,7 @@ LOOP='while true; do sleep 5; done'
 wg() { jq -nc --arg sid "$2" --arg c "$LOOP" '{hook_event_name: "PreToolUse", session_id: $sid, tool_name: "Bash", tool_input: {command: $c}}' | env $1 "$S/wait-guard" | jq -r '.hookSpecificOutput.permissionDecision // "allow"'; }
 ok M7 desktop "$(wg CLAUDE_CODE_HOST_SESSION_ID=local_d dsid)" deny
 ok M7 cli "$(wg "$(bt "$cli_id")" "$csid")" deny
-ok M7 pi "$(env $(bt "$pi_id") $DRV tool "$psid" "$LOOP" | jq -r .blocked) $(env $(bt "$pi_id") $DRV tool "$psid" 'git status' | jq -r .blocked) $(env $(bt "$pi_id") $DRV tool "$psid" 'git push origin t-1' | jq -r .blocked)" "true false true"
+ok M7 pi "$(env $(bt "$pi_id") $DRV tool "$psid" "$LOOP" | jq -r .blocked) $(env $(bt "$pi_id") $DRV tool "$psid" 'git status' | jq -r .blocked) $(env $(bt "$pi_id") $DRV tool "$psid" 'git push origin t-1' | jq -r .blocked) $(env $(bt "$pi_id") $DRV tool "$psid" 'gh --hostname github.com pr merge 1' | jq -r .blocked) $(env $(bt "$pi_id") $DRV tool "$psid" 'gh api repos/o/r -X GET' | jq -r .blocked)" "true false true true false"
 # Pi has no auto mode: the Bouncer runs an outward command only under the ticket's grant; else the user confirms it.
 "$S/bouncer-grants" add "T-1 | push, merge | yes, ship it" >/dev/null
 # A PR named by its number: its head branch (gh pr view) names the ticket.

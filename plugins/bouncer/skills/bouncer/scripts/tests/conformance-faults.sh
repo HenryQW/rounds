@@ -20,7 +20,8 @@ M3 pi	pi/extension.ts	"agent_before_settle", async (event, ctx) => {	"agent_befo
 M3 desktop	skills/bouncer/scripts/bouncer-note	HEADER = re.compile(r'^\s*The session "[^\n]*" you started \(((?:local|cli)_[\w-]+)\)	HEADER = re.compile(r'^\s*The session "[^\n]*" you started \(((?:cli)_[\w-]+)\)
 M4 desktop	skills/bouncer/scripts/bouncer-watch	if runtime() == "desktop":	if False:
 M4 cli	skills/bouncer/scripts/bouncer-watch	            if not set(lines) - told:	            if True:
-M4 pi	pi/extension.ts			if (text && silentDigest(text)) return;			return;
+M4 pi	pi/extension.ts		if (text && silentDigest(text)) { await take(); return; }		await take(); return;
+M7 pi	pi/extension.ts			const group = found < 0 ? skipOptions(words, index, ghOptions) : found;			const group = skipOptions(words, index, ghOptions);
 M5 pi	skills/bouncer/scripts/bouncer-sessions	        kind = os.environ.get("BOUNCER_BARTENDER_KIND") or ("pi" if runtime() == "pi" else "claude")	        kind = os.environ.get("BOUNCER_BARTENDER_KIND") or "claude"
 M5 cli	skills/bouncer/scripts/bouncer-sessions	            args += ["--permission-mode", "auto", "-n", title]	            args += ["-n", title]
 M5 desktop	skills/bouncer/SKILL.md	`clear_session`, `archive_session`	`archive_session`
