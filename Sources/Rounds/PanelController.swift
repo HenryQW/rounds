@@ -96,6 +96,8 @@ final class PanelController: NSObject, NSWindowDelegate {
         state.shown = true
         EdgeDrawer.shared.present(panel, on: screen, preview: preview)
         if !preview {
+            // A hover on a non-activating panel gives no focus, and the cooperative NSApp.activate() leaves the other
+            // app in front; only this forced form takes the keyboard.
             NSApp.activate(ignoringOtherApps: true)
             panel.makeKeyAndOrderFront(nil)
         }

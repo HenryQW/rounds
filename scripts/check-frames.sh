@@ -1,6 +1,6 @@
 #!/bin/sh
 # Opens one demo scene under scripts/watch-frames.sh and exits 1 if any resize flag shows: the session window's
-# regression check (.claude/skills/watching-window-frames). Run scripts/bundle.sh first.
+# regression check. Run scripts/bundle.sh first.
 # Usage: scripts/check-frames.sh [scene] (default window-turn: after 2 s sessions come into Your Turn and the banner goes).
 # It waits until the user is idle for 10 s, quits the installed app for the run (the same global shortcut) and opens it
 # again at the end. It sends no keys or pointer events.
