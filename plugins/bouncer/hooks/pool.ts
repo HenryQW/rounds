@@ -222,12 +222,15 @@ export const questionItem = (line: string) => {
 
 /** An undecided item's answers on one line: each option (yes and no when it has none), the pick marked; a pick that is
  *  no option follows as `pick: <a>`. */
-export const optionsLine = (q: { options?: string; pick?: string }) => {
+export const optionsLine = (q: { options?: string; pick?: string }) => optionsList(q).join(' · ')
+
+/** The answers of optionsLine, one an item: the terminal pane draws one a line. */
+export const optionsList = (q: { options?: string; pick?: string }) => {
   const opts = (q.options ?? 'yes; no').split(';').map(s => s.trim()).filter(Boolean)
   const pick = q.pick?.trim().toLowerCase()
   const isPick = (o: string) => pick !== undefined && [o.split('=')[0]!, o.slice(o.indexOf('=') + 1)].some(x => x.trim().toLowerCase() === pick)
   const marked = opts.map(o => isPick(o) ? `${o} (pick)` : o)
-  return [...marked, ...(q.pick !== undefined && !opts.some(isPick) ? [`pick: ${q.pick}`] : [])].join(' · ')
+  return [...marked, ...(q.pick !== undefined && !opts.some(isPick) ? [`pick: ${q.pick}`] : [])]
 }
 
 /**

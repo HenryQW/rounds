@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import { BOUNCER, EMPTY, ago, archived, askLine, columns, dots, ledgerItem, optionsLine, parseBartender, ledgerNext, openPrUrls, prInfo, ownPr, prMark, selfLane, selfTitle, prUrl, prUrls, ticketLedger, queueLines, queueSummary, questionItem, questionsBySession, ownRows, renamed, reportLine, sessionRows, synced } from './pool'
+import { BOUNCER, EMPTY, ago, archived, askLine, columns, dots, ledgerItem, optionsLine, optionsList, parseBartender, ledgerNext, openPrUrls, prInfo, ownPr, prMark, selfLane, selfTitle, prUrl, prUrls, ticketLedger, queueLines, queueSummary, questionItem, questionsBySession, ownRows, renamed, reportLine, sessionRows, synced } from './pool'
 import type { Column, Report } from './pool'
 
 const pool = atom({ plugin: 'bouncer', key: 'pool' } as const, EMPTY)
@@ -477,9 +477,13 @@ const draw = async ($: EngineInterface, e: any, next: any, inPane: boolean, reco
   // A quiet button: no fill, dim text that turns full strength under the pointer.
   const detailsButton = <Button key="details" plain dimColor label="Open Pane" onPress={openPane} />
   const { Link } = $.ui.resolve(e)
-  // Every link in the accent: a bare Link takes the surface's own colour, which drew grey in Details.
-  const link = (href: string, label: string) =>
-    t ? <Link href={href}><Text color={t.accent}>{label}</Text></Link> : <Link href={href} label={label} />
+  // Every link in the accent: a bare Link takes the surface's own colour, which drew grey in Details. A terminal with no
+  // hyperlinks draws a Link's whole URL after its label (three lines in a pane row), so the terminal draws a button that
+  // opens the URL; a count keys each one, as one URL can show twice.
+  let links = 0
+  const link = (href: string, label: string) => t
+    ? <Link href={href}><Text color={t.accent}>{label}</Text></Link>
+    : <Button key={`link:${links++}`} plain onPress={() => { void $.process.run(['/usr/bin/open', href]).catch(() => $.ui.toast(href)) }}><Text color="suggestion">{label}</Text></Button>
   // Only the ledger items due now (`bouncer-ledger due`), as what the user must do; open items that are not due are in
   // their card's row 2. In the band a count that opens the pane; there each row is the key as a link (the PR, else the
   // Linear issue), its next step and Ask Bouncer.
@@ -660,42 +664,79 @@ const draw = async ($: EngineInterface, e: any, next: any, inPane: boolean, reco
         )}
         {prs.length > 0 && (
           <Box key={`prs:${c.key}`} flexDirection="row" flexWrap="wrap" gap="md" paddingLeft={isTerminal ? 0 : 'xs'}>
-            {prs.map(x => {
-              const [glyph, color] = prMark(x.state)
-              return (
-                <Box key={`pr:${c.key}:${x.n}`} flexDirection="row" flexShrink={0}>
-                  <Text color={color}>{`${glyph} `}</Text>
-                  {x.href ? link(x.href, `#${x.n}`) : <Text color={muted}>{`#${x.n}`}</Text>}
-                  {/* The base only while open: a merged PR's glyph says enough. */}
-                  {x.base && (!x.state || /^open$/i.test(x.state)) && <Text color={muted}>{` → ${x.base}`}</Text>}
-                </Box>
-              )
-            })}
+            {prs.map(x => prEl(c, x))}
           </Box>
         )}
         {line && <Box key={`line:${c.key}`} paddingLeft={isTerminal ? 0 : 'xs'}><Text size="footnote" color={muted} wrap="wrap" maxLines={2}>{line}</Text></Box>}
-        {/* The menu is a row of its own under the next step: secondary buttons on one row; the card grows to fit.
-            The terminal keeps plain ones. */}
-        {p.menu === c.key && rowsOf(menuCells(c)).map((cells, r) => (
-          <Box key={`menu:${c.key}${r ? `:${r}` : ''}`} flexDirection="row" gap="sm" flexWrap="nowrap">
-            {/* A desktop Button keeps its label's width (no width prop), so each cell draws the button: equal (width 0, grow 1, as the cards),
-                a plain Button centred in it, in a Box that never shrinks, so the label never truncates. The keyed cell is the hover scope, so the
-                whole cell lights; only the label takes the click (a Box has no onPress, a Button holds only text). Stop and Reset ask first. */}
-            {cells.map(o => (
-              <Box key={`cell:${c.key}:${o.value}`} flexDirection="row" width={0} flexGrow={1} alignItems="center" justifyContent="center"
-                {...(t ? { backgroundColor: t.hairline, borderStyle: 'round', borderColor: o.red ? 'error' : t.hairline, paddingX: 0 as const, paddingY: 'xs' as const, hover: { backgroundColor: t.hover } } : {})}>
-                <Box flexShrink={0}>
-                  <Button key={`${c.key}:${o.value}`} plain onPress={o.press} {...(t ? { hover: { backgroundColor: t.hover } } : {})}>
-                    {o.red ? <Text color="error">{o.label}</Text> : o.label}
-                  </Button>
-                </Box>
-              </Box>
-            ))}
-          </Box>
-        ))}
+        {menuRows(c)}
       </Box>
     )
   }
+  // A PR of prsOf: its glyph in the state colour, the link and the base while open (a merged PR's glyph says enough).
+  const prEl = (c: Column, x: ReturnType<typeof prsOf>[number]) => {
+    const [glyph, color] = prMark(x.state)
+    return (
+      <Box key={`pr:${c.key}:${x.n}`} flexDirection="row" flexShrink={0}>
+        <Text color={color}>{`${glyph} `}</Text>
+        {x.href ? link(x.href, `#${x.n}`) : <Text color={muted}>{`#${x.n}`}</Text>}
+        {x.base && (!x.state || /^open$/i.test(x.state)) && <Text color={muted}>{` → ${x.base}`}</Text>}
+      </Box>
+    )
+  }
+  // The terminal lists one Bartender a row: two cards a row cut a title to about 18 columns in a pane beside the chat,
+  // and the shorter card of a row stood empty. Row 1: the dot and session title (they open the session), then the key,
+  // the chip, the time and `⋯`. Row 2: the open PRs and the next step, on one line.
+  const row = (c: Column) => {
+    const { time } = prOf(c)
+    const id = c.ids.length === 1 ? c.ids[0]! : undefined
+    const line = sub(c)
+    const prs = prsOf(c)
+    return (
+      <Box key={`col:${c.key}`} flexDirection="column">
+        <Box flexDirection="row" gap={1}>
+          <Box key={`title:${c.key}`} flexGrow={1} flexShrink={1} minWidth={0}>
+            {id
+              ? <Button key={`jump:${id}`} plain onPress={() => open(id, c.ticket || c.value)}>{`${c.dot} `}<Text color={ink} wrap="truncate-end">{sessionTitle(id)}</Text></Button>
+              : <Text color={ink} wrap="truncate-end">{c.value}</Text>}
+          </Box>
+          {id && (
+            <Box key={`meta:${c.key}`} flexDirection="row" flexShrink={0} gap={1}>
+              {c.ticket ? (isLinked(c) ? link(`${linear}/issue/${c.ticket}`, c.ticket) : <Text color={muted}>{c.ticket}</Text>) : null}
+              {c.label && chipOf(c)}
+              {time && <Text color={subtle}>{time}</Text>}
+            </Box>
+          )}
+          <Button key={c.key} plain dimColor label="⋯" onPress={() => update($, pool, q => ({ ...q, menu: q.menu === c.key ? undefined : c.key }))} />
+        </Box>
+        {(prs.length > 0 || line) && (
+          <Box key={`line:${c.key}`} flexDirection="row" gap={2} paddingLeft={3}>
+            {prs.map(x => prEl(c, x))}
+            {line && <Box flexShrink={1} minWidth={0}><Text color={muted} wrap="truncate-end">{line}</Text></Box>}
+          </Box>
+        )}
+        {menuRows(c)}
+      </Box>
+    )
+  }
+  // The menu is a row of its own under the next step: secondary buttons on one row; the card grows to fit.
+  // The terminal keeps plain ones.
+  const menuRows = (c: Column) => p.menu === c.key && rowsOf(menuCells(c)).map((cells, r) => (
+      <Box key={`menu:${c.key}${r ? `:${r}` : ''}`} flexDirection="row" gap="sm" flexWrap="nowrap">
+        {/* A desktop Button keeps its label's width (no width prop), so each cell draws the button: equal (width 0, grow 1, as the cards),
+            a plain Button centred in it, in a Box that never shrinks, so the label never truncates. The keyed cell is the hover scope, so the
+            whole cell lights; only the label takes the click (a Box has no onPress, a Button holds only text). Stop and Reset ask first. */}
+        {cells.map(o => (
+          <Box key={`cell:${c.key}:${o.value}`} flexDirection="row" width={0} flexGrow={1} alignItems="center" justifyContent="center"
+            {...(t ? { backgroundColor: t.hairline, borderStyle: 'round', borderColor: o.red ? 'error' : t.hairline, paddingX: 0 as const, paddingY: 'xs' as const, hover: { backgroundColor: t.hover } } : {})}>
+            <Box flexShrink={0}>
+              <Button key={`${c.key}:${o.value}`} plain onPress={o.press} {...(t ? { hover: { backgroundColor: t.hover } } : {})}>
+                {o.red ? <Text color="error">{o.label}</Text> : o.label}
+              </Button>
+            </Box>
+          </Box>
+        ))}
+      </Box>
+    ))
   return (
     <Box flexDirection="column" gap={isTerminal ? 1 : 'md'} paddingY={isTerminal ? 0 : 'xs'}>
       <Box flexDirection="row" alignItems="center" gap={isTerminal ? 1 : 'sm'}>
@@ -743,7 +784,7 @@ const draw = async ($: EngineInterface, e: any, next: any, inPane: boolean, reco
                   </Box>
                   {/* The head's Pick button shows its pick, so its line does not mark it again. */}
                   <Box key={`options:${q.ticket}`} paddingLeft={isTerminal ? 2 : 'md'}>
-                    <Text size="footnote" color={muted} wrap="wrap">{optionsLine(i === 0 && q.pick !== undefined ? { options: q.options } : q)}</Text>
+                    <Text size="footnote" color={muted} wrap="wrap">{(o => isTerminal ? optionsList(o).join('\n') : optionsLine(o))(i === 0 && q.pick !== undefined ? { options: q.options } : q)}</Text>
                   </Box>
                   {i === 0 && (q.pick !== undefined || q.default !== undefined) && (
                     <Box key={`answers:${q.ticket}`} flexDirection="row" flexWrap="wrap" gap="sm">
@@ -789,7 +830,7 @@ const draw = async ($: EngineInterface, e: any, next: any, inPane: boolean, reco
       {all.length > 0 && (
         <Box key="cards" flexDirection="column" gap={isTerminal ? 0 : 'sm'}>
           {section(`Bartenders ${all.length}`)}
-          {Array.from({ length: Math.ceil(all.length / 2) }, (_, r) => (
+          {isTerminal ? all.map(row) : Array.from({ length: Math.ceil(all.length / 2) }, (_, r) => (
             // Stretch: the cards of a row share one height, whatever rows each card shows.
             <Box key={`cards:${r}`} flexDirection="row" alignItems="stretch" gap={isTerminal ? 1 : 'md'}>
               {all.slice(r * 2, r * 2 + 2).map(card)}

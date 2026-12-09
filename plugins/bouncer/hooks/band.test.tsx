@@ -107,6 +107,32 @@ test('the band shows Bartenders, the question count and the queue', async ($, on
   }
 })
 
+test('on the terminal the pane lists one Bartender a row, a key is a button with no URL, and each option has its own line', { options: { linear_workspace_url: 'https://linear.app/acme/' } }, async ($, on) => {
+  on('tool.call', () => ({ result: {} }))
+  base(on)
+  on('process.hookEnv', () => ({ value: { CLAUDE_PLUGIN_DATA: '/data' } }))
+  on('fs.read', (_: unknown, e: { path?: string }) => {
+    if (e.path === '/data/rounds/questions.md') return { value: 'MIDI-1 | local_a | Which base? | Options: A=dev; B=staging\n' }
+    throw new Error('missing')
+  })
+  const runs: string[][] = []
+  on('process.run', (_: unknown, e: any) => { runs.push(e.argv); return { value: { exitCode: 1, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } } })
+  await title($, 'self', '!1 🚪 Bouncer')
+  await title($, 'local_a', '[Dev] 🍸 MIDI-1 aspire')
+  await title($, 'local_b', '[Dev] 🍸 MIDI-2 web')
+  await $.tool.call({ tool: 'Bash', command: 'scripts/bouncer-questions list' } as any)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' } as any)
+  // No row of two cards, and no Link: a terminal with no hyperlinks would draw its whole URL.
+  expect(await ui.find({ key: 'cards:0' })).toBe(undefined)
+  expect(await order(ui)).toBe('🔴 🟡')
+  expect(await ui.find({ type: 'Link' })).toBe(undefined)
+  const key = (await ui.findAll({ type: 'Button' })).find((b: any) => b.text === 'MIDI-1')
+  await ui.press({ key: key.key })
+  expect(runs).toContainEqual(['/usr/bin/open', 'https://linear.app/acme/issue/MIDI-1'])
+  expect((await ui.find({ key: 'options:MIDI-1' }))?.text).toBe('A=dev\nB=staging')
+  await ui.unmount()
+})
+
 test('the menu has only Status, Stop and Reset (the key is the Linear link), on one row under the next step', { options: { linear_workspace_url: 'https://linear.app/acme/' } }, async ($, on) => {
   engine(on)
   await title($, 'a', '[Dev] 🍸 MIDI-1 aspire')
