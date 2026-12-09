@@ -8,8 +8,8 @@ One call for Bouncer start and after each clear. Run it in the session folder.
   questions, queue: the count and the head line; grants: every line
   records:   the folder of the ticket records
 In the Claude Code CLI and in Pi (bouncer_config.runtime) two more parts print, and the stale check needs no --turn:
-  runtime:    "cli" or "pi", first: read references/cli.md (and in Pi also references/pi.md), which give the command
-              for each session tool
+  runtime:    "cli" or "pi", first: read references/cli.md, which gives the command for each session tool; in Pi the
+              text of references/cli.md and references/pi.md prints at the end, so the Bouncer reads neither again
   options:    (Pi only) each plugin option that SKILL.md names as ${user_config.<name>} and that has a value
   bartenders: this key's Bartenders (bouncer-sessions list), "<id> | <title> | running or idle | <last activity>"; each
               one with a ticket gives the stale check its --turn value
@@ -39,8 +39,8 @@ bartenders = None
 kind = runtime()
 if kind == "cli":
     print("runtime: cli (read references/cli.md now: it gives the command for each session tool)")
-elif kind == "pi":
-    print("runtime: pi (read references/cli.md and references/pi.md now: they give the command for each session tool)")
+elif kind == "pi":   # the two references follow at the end: one model call less than a read of each
+    print("runtime: pi (references/cli.md and references/pi.md follow at the end: they give the command for each session tool; do not read them again)")
 if kind != "desktop":
     code, out, err = run("bouncer-sessions", "list")
     try: bartenders = json.loads(out) if code == 0 else [f"unknown ({err})"]
@@ -75,4 +75,6 @@ part("records", [run("bouncer-ledger", "dir")[1]])
 if kind == "pi":   # Pi fills no ${user_config.*} in SKILL.md: the options that the Bouncer reads itself
     from bouncer_config import plugin_option
     part("options", [f"{n}={plugin_option(n)}" for n in ("bartender_skill", "ticket_effort", "lanes", "records_dir") if plugin_option(n)])
+    for name in ("cli.md", "pi.md"):
+        print(f"references/{name}:\n" + open(os.path.join(HERE, "..", "references", name)).read().strip())
 sys.exit(1 if fixes else 0)

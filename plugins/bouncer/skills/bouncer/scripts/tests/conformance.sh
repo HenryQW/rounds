@@ -82,7 +82,7 @@ loaded=$(grep -E '^\| `[a-z_]+` \| app tool, loaded at start' "$P/runtime-contra
 search=$(grep 'load every session tool with one `ToolSearch`' "$S/../SKILL.md")
 ok M5 desktop "tools loaded" "$(for t in $loaded; do grep -q "\`$t\`" <<<"$search" && echo "$t"; done | wc -l | tr -d ' ')" "$(echo "$loaded" | wc -l | tr -d ' ')"
 ok M5 cli "tools mapped" "$(for t in $tools; do grep -q "^|.*\`$t[\` ]" "$S/../references/cli.md" && echo "$t"; done | wc -l | tr -d ' ')" "$(echo "$tools" | wc -l | tr -d ' ')"
-ok M5 pi "reference read" "$(grep -c 'references/pi.md' "$S/../SKILL.md") $(test -f "$S/../references/pi.md" && echo yes)" "1 yes"
+ok M5 pi "references printed at start" "$(grep -c 'references/pi.md' "$S/../SKILL.md") $(in_rt pi bouncer-1 "$S/bouncer-start" 2>/dev/null | grep -c '^references/\(cli\|pi\)\.md:$')" "1 2"
 csid=$(jq -r .claudeSessionId "$key/sessions/$cli_id.json"); psid=$(jq -r .claudeSessionId "$key/sessions/$pi_id.json")
 jq -n --arg c dsid '{cliSessionId: $c, title: "🍸 [T-1] [Dev] Fix it"}' > "$tmp/desk/a/o/local_d.json"
 bt() { echo "BOUNCER_BARTENDER=1 BOUNCER_SESSION=$1 BOUNCER_SESSION_FILE=$key/sessions/$1.json"; }
