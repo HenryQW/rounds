@@ -1,0 +1,17 @@
+#!/usr/bin/env python3
+"""bouncer-lock <script> [<args>...]   run a script that writes the plugin's data while it holds <data>/.lock.
+Every Bouncer of every lane writes the same data folder (grants, decisions, the ticket keys' queues and questions), and
+each write reads a file, changes it and moves a new copy in place. Two writers at once lose one write, and two decision
+adds take the same D<n>. The scripts that write (bouncer-decisions, bouncer-grants, bouncer-queue, bouncer-questions) run
+themselves through this helper, so one runs at a time. The lock is held by the script's own process (it inherits the
+descriptor) and ends with it. BOUNCER_LOCKED=1 tells a script, and each script it calls, that the lock is held."""
+import fcntl, os, subprocess, sys
+
+if len(sys.argv) < 2: print(__doc__, file=sys.stderr); sys.exit(2)
+here = os.path.dirname(os.path.realpath(__file__))
+data = subprocess.run([os.path.join(here, "bouncer-data")], capture_output=True, text=True)
+if data.returncode: sys.stderr.write(data.stderr); sys.exit(data.returncode)
+fd = os.open(os.path.join(data.stdout.strip(), ".lock"), os.O_RDWR | os.O_CREAT, 0o600)
+fcntl.flock(fd, fcntl.LOCK_EX)
+os.set_inheritable(fd, True)
+os.execve(sys.argv[1], sys.argv[1:], {**os.environ, "BOUNCER_LOCKED": "1"})

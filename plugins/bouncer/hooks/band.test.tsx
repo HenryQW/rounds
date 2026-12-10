@@ -816,6 +816,32 @@ test('a skill call with no lane takes the lane back from the title, and a questi
   expect(titles.filter(t => t.startsWith('self='))).toEqual([])
 })
 
+// A reload can reset the pool, and the Bouncer's next call may be a Bartender rename, which turns the band on with no
+// lane and no skill call (seen 2026-12-07 in two lane Bouncers). The key must then come back from the session's own
+// title, the one the app keeps: the question goes to the lane's list, and no title loses its lane. The folder of the
+// session can also change; the repo of the title stays the key.
+test('a band that a Bartender rename turns on takes its lane and repo from the title', async ($, on) => {
+  const titles: string[] = []
+  const asks: Array<[string | undefined, string | undefined]> = []
+  on('tool.call', { tool: 'mcp__ccd_session_mgmt__get_session' }, () => ({ result: JSON.stringify({ sessionId: 'local_A', title: '!1 🚪 Bouncer rounds oncall' }) }))
+  on('tool.call', (_: unknown, e: any) => { if (String(e.tool).endsWith('set_session_title')) titles.push(`${e.session_id}=${e.title}`); return { result: {} } })
+  on('session.id', () => ({ value: 'me' }))
+  on('session.cwd', () => ({ value: '/w/Powerflow' }))
+  on('fs.write', () => ({ value: undefined }))
+  on('process.hookEnv', () => ({ value: { CLAUDE_PLUGIN_DATA: '/data', CLAUDE_PLUGIN_ROOT: '/plugin' } }))
+  on('fs.read', () => { throw new Error('missing') })
+  on('session.receive', (_: unknown, e: any) => ({ text: e.text }))
+  on('process.run', (_: unknown, e: any) => {
+    if (e.argv[0].endsWith('bouncer-questions')) asks.push([e.init?.env?.BOUNCER_REPO, e.init?.env?.BOUNCER_LANE])
+    const isReport = /STATUS: NEEDS_INPUT/.test(e.init?.stdin ?? '')
+    return { value: { exitCode: 0, stdout: isReport ? '{"status":"NEEDS_INPUT","ticket":"ON-1","linear":"Dev","question":"Page the owner?"}' : '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  await title($, 'local_a1', '🍸 [ON-1] [Dev] Triage')
+  await $.session.receive({ origin: { kind: 'task-notification' }, text: 'STATUS: NEEDS_INPUT\nTICKET: ON-1\nQUESTION: Page the owner?' } as any)
+  expect(asks).toEqual([['rounds', 'oncall']])
+  expect(titles.filter(t => t.startsWith('self=') && !t.endsWith(' rounds oncall'))).toEqual([])
+})
+
 test('a bad lane argument turns no band on and claims no key', async ($, on) => {
   const writes: string[] = []
   on('tool.call', () => ({ result: {} }))
@@ -1292,7 +1318,7 @@ test('a Bartender title parses in the new format and the old one; a sync keeps t
   expect(parseBartender('🔧 [band] [Dev] Band layout')).toMatchObject({ status: 'Dev', ticket: 'band', name: 'Band layout' })
   expect(parseBartender('![Dev] 🍸 MIDI-1 rounds')).toMatchObject({ cta: true, status: 'Dev', ticket: 'MIDI-1', repo: 'rounds' })
   expect(parseBartender('🍸 MIDI-1 rounds')).toBe(undefined)
-  const pool = { ...EMPTY, isOn: true, bartenders: { a: '🍸 [MIDI-1] [Dev] Fix it', b: '[Dev] 🍸 MIDI-2 rounds', c: '🧹 [Idle] rounds' } }
+  const pool = { ...EMPTY, isOn: true, lane: '', bartenders: { a: '🍸 [MIDI-1] [Dev] Fix it', b: '[Dev] 🍸 MIDI-2 rounds', c: '🧹 [Idle] rounds' } }
   const report = { status: 'DONE', ticket: 'MIDI-1', linear: 'QA', result: null, question: null }
   expect(synced(pool, 'MIDI-2 | b | Merge?\n', report)).toEqual([['a', '🍸 [MIDI-1] [QA] Fix it'], ['b', '![Dev] 🍸 MIDI-2 rounds'], ['self', '!1 🚪 Bouncer']])
 })

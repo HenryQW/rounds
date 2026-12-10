@@ -6,6 +6,7 @@
 # The queue is queue.md in this Bouncer's repo folder of the plugin's data (bouncer-data --repo); BOUNCER_REPO=<repo> picks another repo's.
 # Exit 2: bad usage or a line that is not 4 fields with a mode Code, Spike or Mechanical.
 set -euo pipefail
+[ -n "${BOUNCER_LOCKED:-}" ] || exec "$(dirname "$0")/bouncer-lock" "$0" "$@"   # one writer of the data at a time
 trim() { local s=$1; s=${s#"${s%%[![:space:]]*}"}; printf '%s' "${s%"${s##*[![:space:]]}"}"; }   # not xargs: it fails on quotes
 cmd=${1:-}
 [ -n "$cmd" ] || { echo "usage: bouncer-queue add|pop|remove|list [line|ticket]" >&2; exit 2; }

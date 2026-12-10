@@ -1,6 +1,6 @@
 {
   "name": "rounds-bouncer",
-  "version": "0.16.0",
+  "version": "0.16.1",
   "private": true,
   "type": "module",
   "description": "The bouncer plugin as a Pi package: the same skill and scripts, with pi/extension.ts for the Claude Code hooks and monitor.",

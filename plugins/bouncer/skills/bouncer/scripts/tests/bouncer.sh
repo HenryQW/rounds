@@ -269,6 +269,14 @@ BOUNCER_DECISIONS_CAP=300 ./bouncer-decisions add "web | release | Pin Node 24 |
 ok "decisions: an add over the cap writes nothing" "$(./bouncer-decisions history | wc -l | tr -d ' ') $(grep -c '^## D' "$tmp/q/decisions/release.md")" "6 3"
 ok "decisions: a supersede frees its old line from the cap" "$(BOUNCER_DECISIONS_CAP=300 ./bouncer-decisions add --supersedes D6 "web | release | Pin Node 24 | new CI image | default: new CI image")" D7
 
+# bouncer-lock: Bouncers of several lanes write the same data folder at once (12-04: two lanes took the same D19)
+(cd "$tmp" && mkdir -p lk && export BOUNCER_DATA="$tmp/lk" BOUNCER_REPO=r BOUNCER_LANE= S="$OLDPWD"
+  "$S/bouncer-decisions" add --about x "all | lk | seed | w | s" >/dev/null
+  for i in 1 2 3 4 5 6 7 8; do "$S/bouncer-questions" add "LK-$i | s | q $i?"; done
+  for i in 1 2 3 4 5 6 7 8; do "$S/bouncer-decisions" add "all | lk | parallel $i | w | s" >/dev/null & "$S/bouncer-questions" add "LK-$i | s | v2 $i?" & done; wait)
+ok "lock: parallel decision adds keep each line, each with its own D<n>" "$(grep -c '^D' "$tmp/lk/memory.md") $(cut -d' ' -f1 "$tmp/lk/memory.md" | sort -u | wc -l | tr -d ' ')" "9 9"
+ok "lock: parallel question replaces keep each line" "$(grep -c '| v2 ' "$tmp/lk/r/questions.md") $(grep -c . "$tmp/lk/r/questions.md")" "8 8"
+
 # bouncer-ledger (LEDGER sections in the records; a fake gh answers PR states)
 mkdir -p "$tmp/bin"; printf '#!/bin/sh\ncase "$3" in *merged*) echo MERGED;; *open*) echo OPEN;; *) exit 1;; esac\n' > "$tmp/bin/gh"; chmod +x "$tmp/bin/gh"
 export BOUNCER_TODAY=2026-11-26 BOUNCER_RECORDS="$tmp/rec"

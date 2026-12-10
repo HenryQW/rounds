@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import { BOUNCER, EMPTY, ago, archived, askLine, columns, dots, ledgerItem, optionsLine, optionsList, parseBartender, ledgerNext, openPrUrls, prInfo, ownPr, prMark, selfLane, selfTitle, prUrl, prUrls, ticketLedger, queueLines, queueSummary, questionItem, questionsBySession, ownRows, renamed, reportLine, sessionRows, synced } from './pool'
+import { BOUNCER, EMPTY, selfKey, ago, archived, askLine, columns, dots, ledgerItem, optionsLine, optionsList, parseBartender, ledgerNext, openPrUrls, prInfo, ownPr, prMark, selfLane, selfTitle, prUrl, prUrls, ticketLedger, queueLines, queueSummary, questionItem, questionsBySession, ownRows, renamed, reportLine, sessionRows, synced } from './pool'
 import type { Column, Report } from './pool'
 
 const pool = atom({ plugin: 'bouncer', key: 'pool' } as const, EMPTY)
@@ -21,7 +21,8 @@ const LINEAR_KEY = /^[A-Z][A-Z0-9]*-\d+$/
 // One Bouncer a key: its repo is the folder name of its folder (the main checkout), and its queue, questions and
 // owner file live in <data>/<repo>/ (bouncer-data --repo), or <data>/<repo>/<lane>/ for a lane Bouncer (key <repo>:<lane>).
 // Another repo's or another lane's Bouncer has its own.
-const repoOf = async ($: EngineInterface) => (await $.session.cwd()).split('/').pop() ?? ''
+// The key is the one this session claimed, kept in the pool and in its own title: the session's folder can change.
+const repoOf = async ($: EngineInterface) => (await read($, pool)).repo || ((await $.session.cwd()).split('/').pop() ?? '')
 const laneOf = async ($: EngineInterface) => (await read($, pool)).lane ?? ''
 const repoDir = async ($: EngineInterface, lane?: string) => {
   const data = (await $.process.hookEnv()).CLAUDE_PLUGIN_DATA
@@ -99,10 +100,20 @@ const setLane = async ($: EngineInterface, lane: string) => {
 }
 // After a restart the pool has no lane, and a skill call with no argument would take the no-lane key (its questions,
 // queue and title). The app keeps this session's title, `!<n> 🚪 Bouncer <repo> <lane>`: the lane comes back from it.
-const titleLane = async ($: EngineInterface) => {
-  if (await isCli($)) return selfLane((await sessionsRun($, ['get', 'self'])) ?? '')
+const selfRaw = async ($: EngineInterface) => {
+  if (await isCli($)) return (await sessionsRun($, ['get', 'self'])) ?? ''
   const ran = await $.tool.call({ tool: 'mcp__ccd_session_mgmt__get_session', session_id: 'self' } as any).catch(() => undefined)
-  return ran && ran.deny === undefined && ran.isError !== true ? selfLane(ran.text ?? JSON.stringify(ran.result ?? '')) : ''
+  return ran && ran.deny === undefined && ran.isError !== true ? ran.text ?? JSON.stringify(ran.result ?? '') : ''
+}
+const titleLane = async ($: EngineInterface) => selfLane(await selfRaw($))
+// A reload can reset the pool, and a Bartender rename then turns the band on (renamed) with no key: no lane, and the
+// session's folder as the repo. Every write would then go to the wrong key (seen 2026-12-07: a lane's question in the
+// no-lane list, then in a list of the folder that the session had moved to). Take the key back from the own title.
+const keepKey = async ($: EngineInterface) => {
+  const p = await read($, pool)
+  if (!p.isOn || p.lane !== undefined) return
+  const key = selfKey(selfTitle(await selfRaw($)))
+  if (key) await update($, pool, q => (q.lane === undefined ? { ...q, ...key } : q))
 }
 // The Bouncer's linked sessions: the Bartenders' current titles, whether each runs a turn, their folder, last activity and PR.
 // They also fill the pool after a reload, before the Bouncer renames anything.
@@ -187,6 +198,7 @@ const titled = async ($: EngineInterface, session_id: string, title: string) => 
   if (own) await setLane($, own[2] ?? '')
   const before = (await read($, pool)).waiting
   await update($, pool, p => renamed(p, session_id, title))
+  if (!own) await keepKey($)
   const after = (await read($, pool)).waiting
   if (after > before) await $.ui.notify(`${after} waiting on you`, { title: 'Bouncer' }).catch(() => undefined)
 }
@@ -861,7 +873,9 @@ export const register: Register = (on, options) => {
       if (arg && !/^[a-z0-9-]+$/.test(arg)) return ran
       if (arg) await setLane($, arg)
       else if (!await laneOf($)) await setLane($, await titleLane($))
-      await update($, pool, p => ({ ...p, isOn: true }))
+      // The session claims its key here: its folder, the repo's main checkout, is the repo from now on.
+      const repo = (await $.session.cwd()).split('/').pop() ?? ''
+      await update($, pool, p => ({ ...p, isOn: true, repo: p.repo || repo }))
       await refreshData($, records)
       await refreshDue($, records).catch(() => undefined)
     } else if (tool.endsWith('__set_session_title')) {
@@ -872,7 +886,7 @@ export const register: Register = (on, options) => {
       const { title, initiation } = e as { title?: unknown; initiation?: unknown }
       // The result reads `Started session "<title>" (session_id: local_..., name: ...)`.
       const id = /session_id: (local_[\w-]+)/.exec(ran.text ?? JSON.stringify(ran.result ?? ''))?.[1]
-      if (id && initiation !== 'offer' && typeof title === 'string') await update($, pool, p => renamed(p, id, title))
+      if (id && initiation !== 'offer' && typeof title === 'string') { await update($, pool, p => renamed(p, id, title)); await keepKey($) }
     } else if (tool.endsWith('__archive_session')) {
       await update($, pool, p => archived(p, String((e as { session_id?: unknown }).session_id)))
     } else if (tool === 'Bash') {
