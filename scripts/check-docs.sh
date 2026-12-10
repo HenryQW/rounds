@@ -10,7 +10,8 @@ set -eu
 fail=0
 say() { printf '%s\n' "$*" >&2; fail=1; }
 
-dashes=$(git grep -n -I -F -e '—' -e '–' -- . ':!website/pnpm-lock.yaml' ':!website/package-lock.json' || true)
+em=$(printf '\342\200\224') en=$(printf '\342\200\223')  # as octal bytes, so this file passes its own check
+dashes=$(git grep -n -I -F -e "$em" -e "$en" -- . ':!website/pnpm-lock.yaml' ':!website/package-lock.json' || true)
 [ -z "$dashes" ] || say "Em or en dash (use a comma, brackets or a full stop):
 $dashes"
 

@@ -19,7 +19,7 @@ expect_fail() { # <file> <content>: the gate must refuse it, then the fixture go
     if "$check" >/dev/null 2>&1; then echo "check-docs accepted: $2" >&2; exit 1; fi
     mv "$1.keep" "$1"; git add -A
 }
-expect_fail docs/spec.md 'Tiles – one per state'
+expect_fail docs/spec.md "Tiles $(printf '\342\200\223') one per state"
 expect_fail AGENTS.md 'See [gone](docs/gone.md).'
 expect_fail AGENTS.md 'Run `scripts/gone.sh`.'
 expect_fail docs/architecture.md '`Gone` owns the data.'
