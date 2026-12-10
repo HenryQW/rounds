@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# bartender-worktree <main checkout> <TICKET>   the worktree of a Bartender whose work is in another repo than its
+# Bouncer's (bouncer-assign --in): <main checkout>/.claude/worktrees/<ticket in lower case>, on a new branch of that name
+# from the fetched default branch of origin (with no origin: the main checkout's HEAD). Prints the worktree. A second run
+# prints the same worktree and changes nothing. The worktree_cmd option is the Bouncer's repo's command, so it is not used.
+# Exit 1: not the main checkout of a git repo, the fetch failed, or the branch exists in another worktree. Exit 2: bad usage.
+set -euo pipefail
+main=${1:-}; t=${2:-}
+[ -n "$main" ] && [ -n "$t" ] && [ $# -eq 2 ] || { echo "usage: bartender-worktree <main checkout> <TICKET>" >&2; exit 2; }
+[[ $t =~ ^[A-Za-z0-9_.-]+$ && $t != .* ]] || { echo "bad ticket: $t" >&2; exit 2; }
+main=$(cd "$main" 2>/dev/null && pwd -P) || { echo "no folder $1" >&2; exit 1; }
+common=$(git -C "$main" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || { echo "$main is not a git checkout" >&2; exit 1; }
+[ "$(cd "$(dirname "$common")" && pwd -P)" = "$main" ] && [ "$(git -C "$main" rev-parse --show-toplevel)" = "$main" ] \
+  || { echo "$main is not the main checkout of its repo" >&2; exit 1; }
+b=$(printf '%s' "$t" | tr '[:upper:]' '[:lower:]'); wt="$main/.claude/worktrees/$b"
+if [ -d "$wt" ]; then
+  [ "$(git -C "$wt" branch --show-current 2>/dev/null)" = "$b" ] || { echo "$wt exists and is not on branch $b" >&2; exit 1; }
+  echo "$wt"; exit 0
+fi
+base=HEAD
+if git -C "$main" remote get-url origin >/dev/null 2>&1; then
+  git -C "$main" symbolic-ref -q refs/remotes/origin/HEAD >/dev/null || git -C "$main" remote set-head origin --auto >/dev/null 2>&1 || true
+  ref=$(git -C "$main" symbolic-ref --short -q refs/remotes/origin/HEAD) || { echo "the default branch of origin is not known" >&2; exit 1; }
+  git -C "$main" fetch -q origin "${ref#origin/}" || { echo "git fetch origin ${ref#origin/} failed" >&2; exit 1; }
+  base=$ref
+fi
+git -C "$main" worktree add -q -b "$b" "$wt" "$base" >&2 || { echo "git worktree add failed for $b" >&2; exit 1; }
+echo "$wt"

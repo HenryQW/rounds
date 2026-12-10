@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fixture test for bouncer-data, bouncer-title, bouncer-route, bouncer-queue, bouncer-questions, bouncer-grants, bouncer-decisions, bouncer-ledger, bouncer-report, bouncer-accept, bouncer-overlap, bouncer-preflight, bouncer-session, bouncer-note, bouncer-start, bouncer-assign, bouncer-sessions, bouncer-watch, wait-guard and bartender-branch. tests/wait-guard-replay replays wait-guard on real transcripts. Boundary cases first. No network.
+# Fixture test for bouncer-data, bouncer-title, bouncer-route, bouncer-queue, bouncer-questions, bouncer-grants, bouncer-decisions, bouncer-ledger, bouncer-report, bouncer-accept, bouncer-overlap, bouncer-preflight, bouncer-session, bouncer-note, bouncer-start, bouncer-assign, bouncer-sessions, bouncer-watch, bouncer-lock, wait-guard, bartender-branch and bartender-worktree. tests/wait-guard-replay replays wait-guard on real transcripts. Boundary cases first. No network.
 # Run: bash scripts/tests/bouncer.sh (from the skill folder)
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -955,7 +955,16 @@ out=$(cse "$S/bouncer-assign" --type Skill skill-a web Spike Design "Fix the bri
 ok "sessions: a Skill task with no tracker starts from bouncer-assign alone, in the worktree of its branch" "$out" "Started session \"🔧 [skill-a] [Design] Fix the brief\" (session_id: $ida, worktree: $web/.worktrees/skill-a)"
 out=$(cas CS-15 "Own title" | ss start --assigned --title "Plain title"); idt=$(sid "$out")
 ok "sessions: start --assigned with a title of its own takes the branch from bouncer-assign" "$(ss get "$idt" | jq -r '.cwd+" "+.branch')" "$web/.worktrees/cs-15 me/cs-15"
-for x in "$ida" "$idt"; do ss stop "$x"; ss archive "$x"; done
+# Skill work in another repo (bouncer-assign --in): the worktree is one of that repo, not one that worktree_cmd makes
+git init -q -b main "$cs/tools"; gc "$cs/tools" one; tools=$(cd "$cs/tools" && pwd -P)
+out=$(cse "$S/bouncer-assign" --type Skill --in "$cs/tools" tool-a web Mechanical Edit "Tools fix" "g" "d" | ss start --assigned); idx=$(sid "$out")
+ok "sessions: an assignment in another repo starts the session in a worktree of that repo, on the task's branch" "$out $(git -C "$tools/.claude/worktrees/tool-a" branch --show-current) $(grep '"tab", "create"\|"workspace", "create"' "$cs/log" | tail -1 | jq -r '.argv | .[index("--cwd") + 1]')" "Started session \"🔧 [tool-a] [Edit] Tools fix\" (session_id: $idx, worktree: $tools/.claude/worktrees/tool-a) tool-a $tools/.claude/worktrees/tool-a"
+brief=$(jq -rs '[.[] | select(.argv[1] == "prompt")] | last | .argv[3]' "$cs/log")
+ok "assign: a brief in another repo names that repo, its worktree script for the Bartender and its Barbacks, and no worktree of the Bouncer's repo" "$(/usr/bin/grep -c "Repo: tools\.\|scripts/bartender-worktree $tools tool-a" <<<"$brief") $(/usr/bin/grep -c 'worktree_cmd\|\.worktrees/\|bartender-branch' <<<"$brief")" "3 0"
+ok "assign: a ticket of another repo belongs to that repo's Bouncer" "$(cse "$S/bouncer-assign" --in "$cs/tools" T-9 web Code Todo "x" "g" "d" 2>&1 >/dev/null | tr -d '\n'; echo " $?")" "--in is for Skill or Cleanup work: a ticket of another repo belongs to that repo's Bouncer 2"
+ok "worktree: a second run prints the same worktree and makes no other" "$("$S/bartender-worktree" "$cs/tools" TOOL-A) $(git -C "$tools" worktree list | wc -l | tr -d ' ')" "$tools/.claude/worktrees/tool-a 2"
+"$S/bartender-worktree" "$tools/.claude/worktrees/tool-a" T-2 >/dev/null 2>&1; ok "worktree: a worktree is not a main checkout, exit 1" $? 1
+for x in "$ida" "$idt" "$idx"; do ss stop "$x"; ss archive "$x"; done
 jq -n '{pluginConfigs:{"bouncer@rounds":{options:{worktree_cmd:"false {branch}",worktree_path:".worktrees/{branch}"}}}}' > "$cs/cfg/settings.json"
 printf b | ss start --title "🍸 [CS-13] [Dev] Fails" >/dev/null 2>&1; ok "sessions: a worktree_cmd that fails exits 1 and makes no Bartender" "$? $(ss list | jq length)" "1 1"
 echo '{}' > "$cs/cfg/settings.json"; turn "$id9" "${R/ABC-1/CS-11}"; ss notes --take >/dev/null
