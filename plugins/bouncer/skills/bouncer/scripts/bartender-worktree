@@ -15,7 +15,8 @@ common=$(git -C "$main" rev-parse --path-format=absolute --git-common-dir 2>/dev
 b=$(printf '%s' "$t" | tr '[:upper:]' '[:lower:]'); wt="$main/.claude/worktrees/$b"
 if [ -d "$wt" ]; then
   top=$(git -C "$wt" rev-parse --show-toplevel 2>/dev/null) && [ "$(cd "$top" && pwd -P)" = "$(cd "$wt" && pwd -P)" ] \
-    && [ "$(git -C "$wt" branch --show-current)" = "$b" ] || { echo "$wt exists and is not a worktree on branch $b" >&2; exit 1; }
+    && [ "$(git -C "$wt" rev-parse --path-format=absolute --git-common-dir)" = "$common" ] \
+    && [ "$(git -C "$wt" branch --show-current)" = "$b" ] || { echo "$wt exists and is not a worktree of $main on branch $b" >&2; exit 1; }
   echo "$wt"; exit 0
 fi
 base=HEAD

@@ -969,6 +969,7 @@ ok "assign: a ticket of another repo belongs to that repo's Bouncer" "$(cse "$S/
 ok "worktree: a second run prints the same worktree and makes no other" "$("$S/bartender-worktree" "$cs/tools" TOOL-A) $(git -C "$tools" worktree list | wc -l | tr -d ' ')" "$tools/.claude/worktrees/tool-a 2"
 "$S/bartender-worktree" "$tools/.claude/worktrees/tool-a" T-2 >/dev/null 2>&1; ok "worktree: a worktree is not a main checkout, exit 1" $? 1
 mkdir -p "$tools/.claude/worktrees/main"; "$S/bartender-worktree" "$tools" MAIN >/dev/null 2>&1; ok "worktree: a folder that is no worktree is not reused, though the main checkout is on its branch, exit 1" $? 1
+git init -q -b plain "$tools/.claude/worktrees/plain"; "$S/bartender-worktree" "$tools" plain >/dev/null 2>&1; ok "worktree: a checkout of another repo on the branch is not reused, exit 1" $? 1
 git init -q -b main "$cs/my tools"; gc "$cs/my tools" one; spaced=$(cd "$cs/my tools" && pwd -P)
 ok "assign: a repo folder with a space works, and the brief quotes it" "$(cse "$S/bouncer-assign" --type Skill --in "$cs/my tools" tool-b web Mechanical Edit "T" "g" "d" | /usr/bin/grep -c -e "^in: $spaced\$" -e "bartender-worktree '$spaced' tool-b")" 3
 for x in "$ida" "$idt" "$idx"; do ss stop "$x"; ss archive "$x"; done

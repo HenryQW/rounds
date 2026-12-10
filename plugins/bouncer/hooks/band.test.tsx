@@ -842,6 +842,27 @@ test('a band that a Bartender rename turns on takes its lane and repo from the t
   expect(titles.filter(t => t.startsWith('self=') && !t.endsWith(' rounds oncall'))).toEqual([])
 })
 
+// A skill call with no lane after a reset, when the title lookup fails: the lane stays unknown, so no sync writes a
+// Bouncer title without the lane, and no owner file is claimed.
+test('a skill call with no lane and a failed title lookup sets no key', async ($, on) => {
+  const titles: string[] = []
+  const writes: string[] = []
+  on('tool.call', { tool: 'mcp__ccd_session_mgmt__get_session' }, () => ({ deny: 'unavailable' }))
+  on('tool.call', (_: unknown, e: any) => { if (String(e.tool).endsWith('set_session_title')) titles.push(`${e.session_id}=${e.title}`); return { result: {} } })
+  on('session.id', () => ({ value: 'me' }))
+  on('session.cwd', () => ({ value: '/w/rounds' }))
+  on('fs.write', (_: unknown, e: any) => { writes.push(e.path); return { value: undefined } })
+  on('process.hookEnv', () => ({ value: { CLAUDE_PLUGIN_DATA: '/data' } }))
+  on('fs.read', (_: unknown, e: { path?: string }) => {
+    if (e.path === '/data/rounds/questions.md') return { value: 'R-1 | local_r | A question?\n' }
+    throw new Error('missing')
+  })
+  await $.tool.call({ tool: 'Skill', skill: 'bouncer:bouncer' } as any)
+  await $.tool.call({ tool: 'Bash', command: 'scripts/bouncer-questions list' } as any)
+  expect(writes.filter(w => w.endsWith('/bouncer'))).toEqual([])
+  expect(titles.filter(t => t.startsWith('self='))).toEqual([])
+})
+
 // When the title gives no key (the app's lookup fails, or the CLI's `get self` answers with the record of another
 // session that holds the folder's key), the hook writes nothing: no question line, no owner file, no Bouncer title.
 for (const [name, cli] of [['the title lookup fails', false], ["the CLI's get self names another session", true]] as const) {

@@ -87,7 +87,7 @@ def wt_line(keep):
     return lambda m: m.group(1).replace("<worktree command>", wt_cmd.replace("{branch}", branch)).replace(
         "<worktree path>", wt_path.replace("{branch}", branch)) + "\n" if wt_cmd and keep else ""
 barback = (f'the Agent tool with no isolation, in a worktree of `{into}` that you make first with '
-           f'`{os.path.join(HERE, "bartender-worktree")} {shlex.quote(into)} {ticket}-<part>` and name in its brief as the only path it may change'
+           f'`{shlex.quote(os.path.join(HERE, "bartender-worktree"))} {shlex.quote(into)} {ticket}-<part>` and name in its brief as the only path it may change'
            if into else
            f'the Agent tool with no isolation, in a worktree that you make first the same way (`{wt_cmd}` with '
            f'`{{branch}}` = `{branch}-<part>`, which makes `{wt_path}`) and name in its brief as the only path it may change'

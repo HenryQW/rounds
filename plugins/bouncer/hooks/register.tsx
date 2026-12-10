@@ -85,7 +85,7 @@ const writeOwner = async ($: EngineInterface, id: string, lane?: string) => {
   const pid = (await $.process.hookEnv()).CLAUDE_PID
   if (pid && await isCli($)) await $.fs.write(`${dir}/bouncer.pid`, id ? pid : '').catch(() => undefined)
 }
-const isOtherBouncer = async ($: EngineInterface) => {
+const isOtherBouncer = async ($: EngineInterface): Promise<boolean> => {
   const me = await $.session.id()
   const owner = (await dataFile($, 'bouncer')).trim()
   // An unknown key (a reset pool whose title gave none) claims nothing: it could be another key's folder.
@@ -101,12 +101,18 @@ const setLane = async ($: EngineInterface, lane: string) => {
 }
 // After a restart the pool has no lane, and a skill call with no argument would take the no-lane key (its questions,
 // queue and title). The app keeps this session's title, `!<n> 🚪 Bouncer <repo> <lane>`: the lane comes back from it.
+// This session's own record (its title); undefined when the lookup failed, which says nothing about the key.
 const selfRaw = async ($: EngineInterface) => {
-  if (await isCli($)) return (await sessionsRun($, ['get', 'self'])) ?? ''
+  if (await isCli($)) return sessionsRun($, ['get', 'self'])
   const ran = await $.tool.call({ tool: 'mcp__ccd_session_mgmt__get_session', session_id: 'self' } as any).catch(() => undefined)
-  return ran && ran.deny === undefined && ran.isError !== true ? ran.text ?? JSON.stringify(ran.result ?? '') : ''
+  return ran && ran.deny === undefined && ran.isError !== true ? ran.text ?? JSON.stringify(ran.result ?? '') : undefined
 }
-const titleLane = async ($: EngineInterface) => selfLane(await selfRaw($))
+// The lane of the own title: '' for a title that is no lane Bouncer's (a new session, a no-lane Bouncer); undefined when
+// the lookup failed, so a failed lookup never sets the no-lane key.
+const titleLane = async ($: EngineInterface) => {
+  const raw = await selfRaw($)
+  return raw === undefined ? undefined : selfLane(raw)
+}
 // A reload can reset the pool, and a Bartender rename then turns the band on (renamed) with no key: no lane, and the
 // session's folder as the repo. Every write would then go to the wrong key (seen 2026-12-07: a lane's question in the
 // no-lane list, then in a list of the folder that the session had moved to). Take the key back from the own title.
@@ -114,6 +120,7 @@ const keepKey = async ($: EngineInterface) => {
   const p = await read($, pool)
   if (!p.isOn || p.lane !== undefined) return
   const raw = await selfRaw($)
+  if (raw === undefined) return
   // The CLI's `get self` falls back to the record of the key it is run in, which another session can hold.
   if (await isCli($)) {
     let owner: unknown
@@ -394,7 +401,11 @@ const draw = async ($: EngineInterface, e: any, next: any, inPane: boolean, reco
   const ownRepo = await repoOf($)
   const ownKey = lane ? `${ownRepo}:${lane}` : ownRepo
   if (p.isOther) {
-    const take = async () => { await writeOwner($, await $.session.id()); await refreshData($, records) }
+    const take = async () => {
+      // With no known key the owner file of this folder's no-lane key could be another Bouncer's: claim nothing.
+      if ((await read($, pool)).lane === undefined) return $.ui.toast('Run the bouncer skill again first: this session does not know its key')
+      await writeOwner($, await $.session.id()); await refreshData($, records)
+    }
     const row = (
       <Box flexDirection="row" alignItems="center" gap={2} flexWrap="wrap" width={width}>
         <Text bold color="text">Bouncer</Text>
@@ -881,7 +892,7 @@ export const register: Register = (on, options) => {
       const arg = String((e as { args?: unknown }).args ?? '').trim()
       if (arg && !/^[a-z0-9-]+$/.test(arg)) return ran
       if (arg) await setLane($, arg)
-      else if (!await laneOf($)) await setLane($, await titleLane($))
+      else if (!await laneOf($)) { const lane = await titleLane($); if (lane !== undefined) await setLane($, lane) }
       // The session claims its key here: its folder, the repo's main checkout, is the repo from now on.
       const repo = (await $.session.cwd()).split('/').pop() ?? ''
       await update($, pool, p => ({ ...p, isOn: true, repo: p.repo || repo }))
