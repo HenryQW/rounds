@@ -103,7 +103,13 @@ const setLane = async ($: EngineInterface, lane: string) => {
 // queue and title). The app keeps this session's title, `!<n> 🚪 Bouncer <repo> <lane>`: the lane comes back from it.
 // This session's own record (its title); undefined when the lookup failed, which says nothing about the key.
 const selfRaw = async ($: EngineInterface) => {
-  if (await isCli($)) return sessionsRun($, ['get', 'self'])
+  if (await isCli($)) {
+    // `get self` falls back to the record of the key it is run in, which another session can hold: only this one's counts.
+    const raw = await sessionsRun($, ['get', 'self'])
+    let owner: unknown
+    try { owner = (JSON.parse(raw ?? '') as { sessionId?: unknown }).sessionId } catch { return undefined }
+    return owner === await $.session.id() ? raw : undefined
+  }
   const ran = await $.tool.call({ tool: 'mcp__ccd_session_mgmt__get_session', session_id: 'self' } as any).catch(() => undefined)
   return ran && ran.deny === undefined && ran.isError !== true ? ran.text ?? JSON.stringify(ran.result ?? '') : undefined
 }
@@ -121,12 +127,6 @@ const keepKey = async ($: EngineInterface) => {
   if (!p.isOn || p.lane !== undefined) return
   const raw = await selfRaw($)
   if (raw === undefined) return
-  // The CLI's `get self` falls back to the record of the key it is run in, which another session can hold.
-  if (await isCli($)) {
-    let owner: unknown
-    try { owner = (JSON.parse(raw) as { sessionId?: unknown }).sessionId } catch { return }
-    if (owner !== await $.session.id()) return
-  }
   const key = selfKey(selfTitle(raw))
   if (key) await update($, pool, q => (q.lane === undefined ? { ...q, ...key } : q))
 }
