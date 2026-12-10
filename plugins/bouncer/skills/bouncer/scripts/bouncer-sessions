@@ -37,7 +37,7 @@ each lane has its own), and an interactive Claude Code session in a Herdr pane o
   last <id>                  the final answer of the last turn
   events <id>                the path of the transcript (final acceptance only)
   open <id>                  show the Bartender's pane in Herdr. With no live session it prints the command that opens
-                             the Bartender in a terminal: cd <worktree> && claude --resume <uuid>
+                             the Bartender in a terminal: cd <worktree> && claude --resume <uuid> (Pi: pi --session-id <uuid>)
   notes [--json] [--take [--upto <seq>]]
                              the turn-end notes that the Bouncer did not get yet, in the app's note text, the last one
                              of each session. --json: {"count", "upto", "text"}. --take removes them (--upto: only the
@@ -69,17 +69,21 @@ reports, and gives the session what waits when Herdr says it is idle again. A tu
 StopFailure hook) gives a BLOCKED report with the exact error. A Stop hook of another plugin that blocks the stop is not
 supported: the note goes at the first Stop, while that hook keeps the session at work, and a later Stop of the same
 turn changes only the answer that `last` prints.
+Pi: in a Pi Bouncer ($BOUNCER_BARTENDER_KIND overrides: claude or pi) a Bartender is a Pi session, started with
+`herdr agent start <name> --kind pi --pane <pane> -- --session-id <uuid> --model <Pi model> --thinking <effort> -n <title>
+-e <plugin>` (the model: pi_model). The plugin's Pi extension (pi/extension.ts) checks its report and ends its turn as
+the Stop hook does, with the same `bouncer-report --stop`.
 Exit 1: not found, refused in this state, or Herdr refused it (the reason is on stderr). Exit 2: bad usage."""
 import datetime, fcntl, glob, hashlib, json, os, re, shlex, subprocess, sys, time, uuid
 
 HERE = os.path.dirname(os.path.realpath(__file__))
 if getattr(sys.flags, "safe_path", False):
     sys.path.insert(0, HERE)
-from bouncer_config import plugin_option, runtime
+from bouncer_config import plugin_option, runtime, session_id
 
 HERDR = os.environ.get("BOUNCER_HERDR_BIN") or "herdr"
 PLUGIN = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
-ME = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+ME = session_id()
 ID = re.compile(r"cli_[0-9a-f]{8}")
 QUOTE = 400   # the app's note quotes this many characters of a turn; the digest reads the rest from the record
 STARTED_WITH = ("model", "effort")   # what a session takes only at its start: a change starts it again
@@ -136,6 +140,11 @@ def write_json(path, value):
 def save(folder, rec): write_json(record_path(folder, rec["id"]), rec)
 
 def transcripts(rec):
+    """(the folder of the transcripts, the transcript files of the record's session). A Pi session file is
+    <Pi agent folder>/sessions/<folder slug>/<time>_<id>.jsonl."""
+    if rec.get("kind") == "pi":
+        config = os.path.join(os.environ.get("PI_CODING_AGENT_DIR") or os.path.expanduser("~/.pi/agent"), "sessions")
+        return config, glob.glob(os.path.join(config, "*", f"*_{rec['claudeSessionId']}.jsonl"))
     config = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude")
     return config, glob.glob(os.path.join(config, "projects", "*", rec["claudeSessionId"] + ".jsonl"))
 
@@ -146,7 +155,8 @@ class HerdrError(Exception):
 def herdr(*args):
     """One Herdr call: its result. HerdrError: the error code that Herdr gave, `failed` with no code."""
     # The Bouncer's own Claude Code session marks must not reach its Bartender's pane.
-    env = {k: v for k, v in os.environ.items() if k not in ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID")}
+    env = {k: v for k, v in os.environ.items() if k not in ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_SESSION_ID",
+                                                           "PI_SESSION_ID", "PI_SESSION_FILE", "BOUNCER_RUNTIME")}
     try: p = subprocess.run([HERDR, *args], capture_output=True, text=True, env=env)
     except OSError as e: raise HerdrError("failed", f"{HERDR}: {e}")
     try: out = json.loads(p.stdout if p.returncode == 0 else p.stderr)
@@ -245,11 +255,25 @@ def cli_model(model):
     m = re.fullmatch(r"claude-(opus|sonnet|haiku)-[\w.-]+", model)
     return m.group(1) if m and os.environ.get(f"ANTHROPIC_DEFAULT_{m.group(1).upper()}_MODEL") else model
 
+def kind_of(rec):
+    """The agent that runs the Bartender: claude (Claude Code) or pi. A record from before 0.16 is claude."""
+    return rec.get("kind") or "claude"
+
+def pi_model(model):
+    """The Pi model for a model id of the decision table: the pi_models map of the Pi options (<id>=<Pi model> pairs, ;
+    between them) when it names the id, else claude-<family>-<major>-<minor> as <family>-<major>.<minor>, which Pi's
+    model search finds (opus-5.5), else the id as it is."""
+    pairs = dict(p.split("=", 1) for p in (x.strip() for x in plugin_option("pi_models").split(";")) if "=" in p)
+    if model in pairs: return pairs[model].strip()
+    m = re.fullmatch(r"claude-([a-z]+)-(\d+)-(\d+)", model)
+    return f"{m[1]}-{m[2]}.{m[3]}" if m else model
+
 def no_auto_mode(rec):
     """A line for the Bouncer when Claude Code gives the record's model no auto mode, else "". Claude Code 2.1.337 checks
     the model id at each start (`o.includes("haiku")&&o!=="claude-haiku-5-5"`): a Haiku model other than
     claude-haiku-5-5 starts in the default mode, which asks before each action. A family alias is the id that the
     user's ANTHROPIC_DEFAULT_<FAMILY>_MODEL names."""
+    if kind_of(rec) == "pi": return ""   # Pi has no auto mode: it runs each tool call, and the plugin's Pi extension gates them
     sent = cli_model(rec.get("model") or "")
     real = os.environ.get(f"ANTHROPIC_DEFAULT_{sent.upper()}_MODEL", "") if sent in ("opus", "sonnet", "haiku") else sent
     if "haiku" not in real.lower() or real == "claude-haiku-5-5": return ""
@@ -290,6 +314,8 @@ def start_agent(folder, rec, live):
     if kept: print(f"bouncer-sessions: not passed to the Bartender's pane: {', '.join(kept)} (an argument of herdr shows in `ps`). Set {'it' if len(kept) == 1 else 'them'} in your shell profile, so that a new pane has {'it' if len(kept) == 1 else 'them'}.", file=sys.stderr)
     env = {"BOUNCER_BARTENDER": "1", "BOUNCER_SESSION": rec["id"], "BOUNCER_SESSION_FILE": record_path(folder, rec["id"]),
            **{k: v for k, v in mine.items() if not SECRET.search(k)}}
+    if kind_of(rec) == "pi":   # Pi gives a hook no plugin data folder: the Bartender's scripts take the Bouncer's
+        env.update(BOUNCER_RUNTIME="pi", BOUNCER_DATA=subprocess.run([os.path.join(HERE, "bouncer-data")], capture_output=True, text=True).stdout.strip())
     where = ["--cwd", rec["worktree"], "--no-focus", *(x for k, v in env.items() for x in ("--env", f"{k}={v}"))]
     workspace = next((w.get("workspace_id") for w in herdr("workspace", "list").get("workspaces") or [] if isinstance(w, dict) and w.get("label") == repo), None)
     made = herdr("tab", "create", "--workspace", workspace, *where) if workspace else herdr("workspace", "create", "--label", repo, *where)
@@ -299,13 +325,19 @@ def start_agent(folder, rec, live):
     rec.update(herdrAgent=name, herdrPane=pane, herdrTab=tab, applied={k: rec.get(k) or "" for k in STARTED_WITH})
     label(rec, None, made=True)
     try:
-        args = ["--resume" if rec.get("started") or transcripts(rec)[1] else "--session-id", rec["claudeSessionId"]]
-        for flag in ("model", "effort"):
-            if rec.get(flag): args += [f"--{flag}", cli_model(rec[flag]) if flag == "model" else rec[flag]]
-        args += ["--permission-mode", "auto", "-n", title]
-        # An installed plugin loads in every session. A checkout does not, and the turn end is the plugin's Stop hook.
-        if not re.search(r"/plugins/cache/[^/]+/[^/]+/[^/]+$", PLUGIN): args += ["--plugin-dir", PLUGIN]
-        herdr("agent", "start", name, "--kind", "claude", "--pane", pane, "--", *args)
+        if kind_of(rec) == "pi":
+            # Pi opens the session with this id when it has one, else makes it; -e loads this plugin's Pi package
+            # (its skill and its extension, which ends the turn): the extension loads once when Pi has it installed too.
+            args = ["--session-id", rec["claudeSessionId"], *(["--model", pi_model(rec["model"])] if rec.get("model") else []),
+                    *(["--thinking", rec["effort"]] if rec.get("effort") else []), "-n", title, "-e", PLUGIN]
+        else:
+            args = ["--resume" if rec.get("started") or transcripts(rec)[1] else "--session-id", rec["claudeSessionId"]]
+            for flag in ("model", "effort"):
+                if rec.get(flag): args += [f"--{flag}", cli_model(rec[flag]) if flag == "model" else rec[flag]]
+            args += ["--permission-mode", "auto", "-n", title]
+            # An installed plugin loads in every session. A checkout does not, and the turn end is the plugin's Stop hook.
+            if not re.search(r"/plugins/cache/[^/]+/[^/]+/[^/]+$", PLUGIN): args += ["--plugin-dir", PLUGIN]
+        herdr("agent", "start", name, "--kind", kind_of(rec), "--pane", pane, "--", *args)
     except HerdrError as e:
         if e.code == "agent_not_ready": return False
         close_pane(rec, None, made=True); raise
@@ -558,7 +590,10 @@ def main():
         title, main, sid = o["title"].strip(), main_checkout(), "cli_" + uuid.uuid4().hex[:8]
         agents(needed=True)   # before the worktree: with no Herdr, nothing is made
         worktree, branch = make_worktree(main, sid, o.get("branch") or ticket_of(title).lower())
-        rec = {"id": sid, "claudeSessionId": str(uuid.uuid4()), "started": False, "title": title, "model": o.get("model") or "",
+        # The Bartender runs in the Bouncer's own agent (Claude Code, or Pi in Pi), unless $BOUNCER_BARTENDER_KIND names one.
+        kind = os.environ.get("BOUNCER_BARTENDER_KIND") or ("pi" if runtime() == "pi" else "claude")
+        if kind not in ("claude", "pi"): die(f"bad BOUNCER_BARTENDER_KIND: {kind} (claude or pi)")
+        rec = {"id": sid, "kind": kind, "claudeSessionId": str(uuid.uuid4()), "started": False, "title": title, "model": o.get("model") or "",
                "effort": o.get("effort") or "", "cwd": main, "worktree": worktree, "branch": branch, "startedBy": ME, "createdAt": now(),
                "lastActivityAt": now(), "isRunning": False, "archived": False, "inbox": [brief]}
         with Lock(record_path(folder, sid) + ".lock"):
@@ -623,12 +658,14 @@ def main():
     elif cmd == "events" and len(a) == 1:
         rec = load(folder, a[0])
         config, paths = transcripts(rec)
-        if not paths: die(f"no transcript of {a[0]} ({rec['claudeSessionId']}) under {config}/projects", 1)
+        if not paths: die(f"no transcript of {a[0]} ({rec['claudeSessionId']}) under {config}", 1)
         print(paths[0])
     elif cmd == "open" and len(a) == 1:
         rec = load(folder, a[0])
         try: herdr("agent", "focus", agent_name(rec)); print(f"Shown in Herdr: {agent_name(rec)}")
-        except HerdrError: print(f"cd {shlex.quote(rec['worktree'])} && claude --resume {rec['claudeSessionId']}")   # no live session
+        except HerdrError:   # no live session
+            again = f"pi --session-id {rec['claudeSessionId']} -e {shlex.quote(PLUGIN)}" if kind_of(rec) == "pi" else f"claude --resume {rec['claudeSessionId']}"
+            print(f"cd {shlex.quote(rec['worktree'])} && {again}")
     else: die(__doc__.split("\nWorktree:")[0], 2)
 
 main()

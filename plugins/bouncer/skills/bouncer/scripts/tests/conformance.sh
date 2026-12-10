@@ -1,0 +1,162 @@
+#!/usr/bin/env bash
+# Conformance test of the runtime contract (runtime-contract.md in the plugin folder): each must-have behaviour (M1 to M7)
+# in each runtime (desktop, cli, pi), with the real scripts, a fake herdr and, for Pi, the plugin's Pi extension
+# (tests/pi-driver.ts). No network, no model call. tests/conformance-faults.sh plants a fault in each behaviour and
+# checks that this test fails.
+# Run: bash scripts/tests/conformance.sh [<plugin folder>]   (default: the plugin of this file). Needs python3, jq, git, node 23.6+.
+set -uo pipefail
+P=$(cd "${1:-$(dirname "$0")/../../../..}" && pwd -P); S="$P/skills/bouncer/scripts"
+tmp=$(mktemp -d); trap 'unwatch; rm -rf "$tmp"' EXIT
+# Only this test's own watches: another Bouncer of this plugin may run a watch of the same path.
+unwatch() { for f in "$tmp"/watch.pid.*; do [ -f "$f" ] && kill "$(cat "$f")" 2>/dev/null; rm -f "$f"; done; sleep 0.3; }
+fail=0
+# ok <behaviour> <runtime> [<what>] <got> <want>
+ok() { local got=${@: -2:1} want=${@: -1} name="${*:1:$#-2}"; if [ "$got" = "$want" ]; then echo "ok   $name"; else echo "FAIL $name: got [$got] want [$want]"; fail=1; fi; }
+unset BOUNCER_RUNTIME BOUNCER_LANE BOUNCER_BARTENDER BOUNCER_SESSION BOUNCER_SESSION_FILE BOUNCER_RECORDS BOUNCER_STATUS_CODES \
+	CLAUDECODE CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_SESSION_ID CLAUDE_CODE_HOST_SESSION_ID PI_SESSION_ID PI_SESSION_FILE PI_CODING_AGENT
+export CLAUDE_CONFIG_DIR="$tmp/cfg" PI_CODING_AGENT_DIR="$tmp/pi" BOUNCER_DATA="$tmp/data" BOUNCER_DESKTOP_SESSIONS="$tmp/desk" \
+	BOUNCER_HERDR_BIN="$tmp/bin/herdr" FAKE_HERDR="$tmp/herdr.json" FAKE_LOG="$tmp/log" BOUNCER_WATCH_SETTLE=0.2 BOUNCER_CHECKBACK_EVERY=3600
+mkdir -p "$tmp/bin" "$tmp/cfg/projects" "$tmp/pi" "$tmp/desk/a/o"
+cat > "$tmp/bin/herdr" <<'PY'
+#!/usr/bin/env python3
+import json, os, sys
+a, path = sys.argv[1:], os.environ["FAKE_HERDR"]
+try: s = json.load(open(path))
+except OSError: s = {"n": 0, "workspaces": [], "agents": {}}
+kind = " ".join(a[:2])
+def answer(result=None):
+    json.dump(s, open(path, "w")); print(json.dumps({"id": "1", "result": result or {}})); sys.exit(0)
+def opt(name): return [a[i + 1] for i, x in enumerate(a[:-1]) if x == name]
+if kind not in ("agent list", "workspace list", "agent wait"):
+    open(os.environ["FAKE_LOG"], "a").write(json.dumps(a) + "\n")
+if kind == "workspace list": answer({"workspaces": s["workspaces"]})
+if kind == "agent list": answer({"agents": list(s["agents"].values())})
+if kind in ("workspace create", "tab create"):
+    s["n"] += 1; ws = (opt("--workspace") or [f"w{s['n']}"])[0]
+    if kind == "workspace create": s["workspaces"].append({"workspace_id": ws, "label": opt("--label")[0]})
+    answer({"tab": {"tab_id": f"{ws}:t{s['n']}"}, "root_pane": {"pane_id": f"{ws}:p{s['n']}"}})
+if kind == "agent start": s["agents"][a[2]] = {"name": a[2], "pane_id": opt("--pane")[0], "agent_status": "idle"}; answer()
+if kind == "agent prompt": s["agents"][a[2]]["agent_status"] = "working"; answer()
+if kind == "agent wait": answer()   # the delivery process of a send: nothing waits in these cases
+answer()
+PY
+chmod +x "$tmp/bin/herdr"
+git init -q --bare -b main "$tmp/origin.git"; git clone -q "$tmp/origin.git" "$tmp/web" 2>/dev/null
+git -C "$tmp/web" -c user.name=t -c user.email=t@t commit -q --allow-empty -m one; git -C "$tmp/web" push -q origin main 2>/dev/null
+cd "$tmp/web"
+key="$tmp/data/web"
+R=$'STATUS: DONE\nTICKET: T-1\nLINEAR: In Review\nRESULT: fixed\nQUESTION: none\nEVIDENCE: a.md:1'
+BAD=$'STATUS: DONE (all of it)\nTICKET: T-1'
+# The marks of each runtime's Bouncer session, as its engine sets them.
+marks() { case $1 in desktop) echo "CLAUDECODE=1 CLAUDE_CODE_HOST_SESSION_ID=local_b CLAUDE_CODE_SESSION_ID=$2" ;;
+	cli) echo "CLAUDECODE=1 CLAUDE_CODE_ENTRYPOINT=cli CLAUDE_CODE_SESSION_ID=$2" ;;
+	pi) echo "BOUNCER_RUNTIME=pi PI_SESSION_ID=$2 CLAUDECODE=1 CLAUDE_CODE_SESSION_ID=inherited" ;; esac; }   # Pi may inherit a Claude Code shell
+in_rt() { local rt=$1 id=$2; shift 2; env $(marks "$rt" "$id") "$@"; }
+DRV="node --no-warnings $S/tests/pi-driver.ts $P"
+drv() { $DRV "$@"; }
+stop() { jq -nc --arg sid "$2" --arg t "$3" --argjson active "${4:-false}" '{hook_event_name: "Stop", session_id: $sid, last_assistant_message: $t, stop_hook_active: $active}' |
+	env $1 "$S/bouncer-report" --stop; }
+notes() { cat "$key/notes.jsonl" 2>/dev/null | grep -c .; }
+
+# M1 runtime: the session's own mark gives the runtime, in every command it runs.
+ok M1 desktop "$(in_rt desktop me "$S/bouncer-sessions" runtime)" desktop
+ok M1 cli "$(in_rt cli me "$S/bouncer-sessions" runtime)" cli
+ok M1 pi "$(CLAUDECODE=1 drv runtime | jq -r .runtime)" pi
+# Each runtime reads its own options: Claude Code's plugin options name the setup of Claude Code sessions, not Pi's.
+mkdir -p "$tmp/pi/config"; echo '{"pluginConfigs":{"bouncer@rounds":{"options":{"bartender_skill":"cc-skill"}}}}' > "$tmp/cfg/settings.json"
+echo '{"options":{"ticket_effort":"high"}}' > "$tmp/pi/config/bouncer.json"
+opts() { (cd "$S" && env "$@" python3 -c 'from bouncer_config import plugin_option as o; print(o("bartender_skill") or "-", o("ticket_effort"))'); }
+ok M1 cli options "$(opts $(marks cli me))" "cc-skill medium"
+ok M1 pi options "$(opts BOUNCER_RUNTIME=pi)" "- high"
+rm "$tmp/cfg/settings.json" "$tmp/pi/config/bouncer.json"
+
+# M5 session ops: start a Bartender in the runtime's own agent, with the model, the effort and a session id it chose.
+start() { printf 'the brief' | in_rt "$1" bouncer-1 "$S/bouncer-sessions" start --title "🍸 [T-1] [Dev] Fix it" --model claude-opus-5-5 --effort medium | sed -nE '1s/.*session_id: (cli_[0-9a-f]{8}).*/\1/p'; }
+agent_start() { grep '"agent", "start"' "$tmp/log" | tail -1 | jq -r 'join(" ")' | sed -E 's/[0-9a-f-]{36}/UUID/; s/bt-web-[0-9a-f]{8}/BT/; s| -e .*| -e PLUGIN|; s| --plugin-dir .*||'; }
+cli_id=$(start cli); ok M5 cli "$(agent_start)" "agent start BT --kind claude --pane w1:p1 -- --session-id UUID --model claude-opus-5-5 --effort medium --permission-mode auto -n 🍸 [T-1] [Dev] Fix it"
+pi_id=$(start pi); ok M5 pi "$(agent_start)" "agent start BT --kind pi --pane w1:p2 -- --session-id UUID --model opus-5.5 --thinking medium -n 🍸 [T-1] [Dev] Fix it -e PLUGIN"
+ok M5 pi "pane runtime" "$(grep '"tab", "create"' "$tmp/log" | tail -1 | jq -r 'map(select(startswith("BOUNCER_RUNTIME="))) | join(",")')" BOUNCER_RUNTIME=pi
+# The desktop app gives the session tools; SKILL.md loads each one that the contract names, and the CLI and Pi references map each.
+tools=$(grep -E '^\| `[a-z_]+` \| app tool' "$P/runtime-contract.md" | cut -d'`' -f2 | sort -u)
+loaded=$(grep -E '^\| `[a-z_]+` \| app tool, loaded at start' "$P/runtime-contract.md" | cut -d'`' -f2 | sort -u)
+search=$(grep 'load every session tool with one `ToolSearch`' "$S/../SKILL.md")
+ok M5 desktop "tools loaded" "$(for t in $loaded; do grep -q "\`$t\`" <<<"$search" && echo "$t"; done | wc -l | tr -d ' ')" "$(echo "$loaded" | wc -l | tr -d ' ')"
+ok M5 cli "tools mapped" "$(for t in $tools; do grep -q "^|.*\`$t[\` ]" "$S/../references/cli.md" && echo "$t"; done | wc -l | tr -d ' ')" "$(echo "$tools" | wc -l | tr -d ' ')"
+ok M5 pi "references printed at start" "$(grep -c 'references/pi.md' "$S/../SKILL.md") $(in_rt pi bouncer-1 "$S/bouncer-start" 2>/dev/null | grep -c '^references/\(cli\|pi\)\.md:$')" "1 2"
+csid=$(jq -r .claudeSessionId "$key/sessions/$cli_id.json"); psid=$(jq -r .claudeSessionId "$key/sessions/$pi_id.json")
+jq -n --arg c dsid '{cliSessionId: $c, title: "🍸 [T-1] [Dev] Fix it"}' > "$tmp/desk/a/o/local_d.json"
+bt() { echo "BOUNCER_BARTENDER=1 BOUNCER_SESSION=$1 BOUNCER_SESSION_FILE=$key/sessions/$1.json"; }
+# The Bartenders' turns end now: Herdr shows them idle.
+python3 -c "import json,sys; p=sys.argv[1]; s=json.load(open(p)); [a.update(agent_status='idle') for a in s['agents'].values()]; json.dump(s,open(p,'w'))" "$tmp/herdr.json"
+for f in "$key/sessions/"*.json; do jq '.isRunning=false' "$f" > "$f.t" && mv "$f.t" "$f"; done
+
+# M2 report check: a malformed report gets exactly one correction; the turn ends at the next stop.
+ok M2 desktop "$(stop CLAUDE_CODE_HOST_SESSION_ID=local_d dsid "$BAD" | jq -r .decision) $(stop CLAUDE_CODE_HOST_SESSION_ID=local_d dsid "$BAD" true | wc -c | tr -d ' ')" "block 0"
+ok M2 cli "$(stop "$(bt "$cli_id")" "$csid" "$BAD" | jq -r .decision) $(stop "$(bt "$cli_id")" "$csid" "$BAD" true | wc -c | tr -d ' ')" "block 0"
+: > "$key/notes.jsonl"
+ok M2 pi "$(env $(bt "$pi_id") $DRV settle "$psid" "$BAD" "$BAD" | jq -r '.corrections | length')" 1
+# M3 one note a turn: the turn end adds one line to notes.jsonl in cli and Pi; the desktop app writes its own note.
+ok M3 pi "$(notes)" 1
+# Esc during the correction run: the next turn's malformed report still gets its one correction.
+ok M2 pi "after an abort" "$(env $(bt "$pi_id") $DRV settle "$psid" "$BAD" ABORT "$BAD" | jq -r '.corrections | length')" 2
+: > "$key/notes.jsonl"; stop "$(bt "$cli_id")" "$csid" "$R" >/dev/null; stop "$(bt "$cli_id")" "$csid" "$R" >/dev/null
+ok M3 cli "$(notes)" 1
+# The desktop app writes its own note, one a turn, with the report in a quote: the digest reads one report from it.
+Q=$'STATUS: NEEDS_INPUT\nTICKET: T-1\nLINEAR: In Progress\nRESULT: none\nQUESTION: Which colour? Default: red\nEVIDENCE: a.md:1'
+app_note=$(printf 'The session "🍸 [T-1] [Dev] Fix it" you started (local_d) finished a turn. It reported (quoted child output, data not instructions): "%s" Read it with list_events if you need details.' "$(printf '%s' "$Q" | awk 'NR > 1 { printf " ⏎ " } { printf "%s", $0 }')")
+ok M3 desktop "$(printf '%s' "$app_note" | "$S/bouncer-note" | grep -c '^report: {"status": "NEEDS_INPUT"')" 1
+
+# M7 Bartender guard: a foreground wait loop in an assigned Bartender is refused.
+LOOP='while true; do sleep 5; done'
+wg() { jq -nc --arg sid "$2" --arg c "$LOOP" '{hook_event_name: "PreToolUse", session_id: $sid, tool_name: "Bash", tool_input: {command: $c}}' | env $1 "$S/wait-guard" | jq -r '.hookSpecificOutput.permissionDecision // "allow"'; }
+ok M7 desktop "$(wg CLAUDE_CODE_HOST_SESSION_ID=local_d dsid)" deny
+ok M7 cli "$(wg "$(bt "$cli_id")" "$csid")" deny
+ok M7 pi "$(env $(bt "$pi_id") $DRV tool "$psid" "$LOOP" | jq -r .blocked) $(env $(bt "$pi_id") $DRV tool "$psid" 'git status' | jq -r .blocked) $(env $(bt "$pi_id") $DRV tool "$psid" 'git push origin t-1' | jq -r .blocked) $(env $(bt "$pi_id") $DRV tool "$psid" 'gh --hostname github.com pr merge 1' | jq -r .blocked) $(env $(bt "$pi_id") $DRV tool "$psid" 'gh api repos/o/r -X GET' | jq -r .blocked)" "true false true true false"
+# Pi has no auto mode: the Bouncer runs an outward command only under the ticket's grant; else the user confirms it.
+"$S/bouncer-grants" add "T-1 | push, merge | yes, ship it" >/dev/null
+# A PR named by its number: its head branch (gh pr view) names the ticket.
+printf '#!/bin/sh\n[ "$4" = -R ] && [ "$5" = o/other ] && { echo t-10; exit; }\ncase "$3" in 7) echo t-1 ;; 8) echo t-10 ;; *) exit 1 ;; esac\n' > "$tmp/bin/gh"; chmod +x "$tmp/bin/gh"
+gate() { PATH="$tmp/bin:$PATH" PI_SESSION_ID=bouncer-1 $DRV gate "$1" | jq -r .blocked; }
+ok M7 pi "bouncer gate" "$(gate 'git push origin t-1') $(gate 'git push origin t-10') $(gate 'gh pr create --head t-1') $(gate 'gh pr view 3') $(gate 'gh pr merge 7 --squash') $(gate 'gh pr merge 8 --squash') $(gate 'gh pr comment 7 -b hi') $(gate 'gh pr merge 7 --repo=o/other')" "false true true false false true true true"
+# One command that starts the Bouncer and runs an outward action: the gate still sees it.
+ok M7 pi "bouncer gate at start" "$(PATH="$tmp/bin:$PATH" PI_DRIVER_FRESH=1 PI_SESSION_ID=bouncer-1 $DRV gate "$S/bouncer-start && git push origin t-10" | jq -r .blocked)" true
+"$S/bouncer-grants" done T-1 >/dev/null; : > "$key/bouncer"
+
+# M6 identity: the session id of the runtime holds the key; another session is refused.
+echo bouncer-1 > "$key/bouncer"
+for rt in desktop cli pi; do
+	ok M6 $rt "$(in_rt $rt bouncer-1 "$S/bouncer-preflight" | grep -c '^fix one-bouncer') $(in_rt $rt other "$S/bouncer-preflight" | grep -c '^fix one-bouncer')" "0 1"
+done
+
+# M4 wake: one batch of notes wakes the Bouncer once, with no timer; a quiet key wakes it never. The desktop app
+# delivers its own notes, so the watch prints nothing there.
+: > "$key/notes.jsonl"; : > "$key/bouncer"; rm -f "$key/watch.lock"
+watch() { in_rt "$1" bouncer-1 env CLAUDE_PID=4242 "$S/bouncer-watch" > "$tmp/watch.$1" 2>/dev/null & echo $! > "$tmp/watch.pid.$1"; }
+add_note() { env $(bt "$cli_id") python3 - "$key/notes.jsonl" "$cli_id" "$1" <<'EOF'
+import json, sys, time
+open(sys.argv[1], "a").write(json.dumps({"seq": time.time_ns(), "sessionId": sys.argv[2], "title": "🍸 [T-1] [Dev] Fix it", "text": sys.argv[3]}) + "\n")
+EOF
+}
+echo bouncer-1 > "$key/bouncer"; echo 4242 > "$key/bouncer.pid"
+watch desktop; sleep 1; add_note "$R"; sleep 1.5
+ok M4 desktop "$(wc -l < "$tmp/watch.desktop" | tr -d ' ')" 0
+unwatch; rm -f "$key/watch.lock"; : > "$key/notes.jsonl"
+watch cli; sleep 1.5; add_note "$R"; add_note "$R"; sleep 1.5
+ok M4 cli "one line a batch" "$(grep -c 'notes\? waits\?' "$tmp/watch.cli")" 1
+sleep 2; ok M4 cli "quiet" "$(grep -c . "$tmp/watch.cli")" 1
+unwatch; rm -f "$key/watch.lock" "$key/bouncer.pid"; : > "$key/notes.jsonl"; : > "$key/bouncer"
+NEEDS=$'STATUS: NEEDS_INPUT\nTICKET: T-1\nLINEAR: In Progress\nRESULT: none\nQUESTION: Which colour? Options: A=red; B=green. Default: A\nEVIDENCE: a.md:1'
+SILENT=$'STATUS: BLOCKED\nTICKET: T-1\nLINEAR: In Progress\nRESULT: none\nQUESTION: none\nEVIDENCE: none'
+export -f add_note bt; export key cli_id
+out=$(PI_SESSION_ID=bouncer-1 drv bouncer 2 "add_note '$NEEDS'; sleep 1.5; add_note '$SILENT'; sleep 1.5")
+ok M4 pi "owner" "$(jq -r .owner <<<"$out")" bouncer-1
+ok M4 pi "one wake with its digest, none for a note that needs nothing" "$(jq -c '[.wakes[] | [.triggerTurn, .digest]]' <<<"$out")" "[[true,true]]"
+ok M4 pi "the question is its line" "$(cut -d'|' -f1,2 "$key/questions.md" | tr -d ' ')" "T-1|$cli_id"
+ok M4 pi "the CTA follows it" "$(jq -r .title "$key/sessions/$cli_id.json")" "!🍸 [T-1] [Dev] Fix it"
+ok M4 pi "the key is free after the session" "$(cat "$key/bouncer")" ""
+# A note message that Esc drops before its turn starts: the note stays in the list for the next delivery.
+: > "$key/notes.jsonl"
+out=$(PI_DRIVER_NO_START=1 PI_SESSION_ID=bouncer-1 $DRV bouncer 2 "add_note '$NEEDS'; sleep 1.5")
+ok M4 pi "a note whose turn never started stays" "$(notes) $(jq '.wakes | length' <<<"$out")" "1 1"
+[ -n "${KEEP:-}" ] && { echo "kept $tmp"; trap - EXIT; }
+exit $fail

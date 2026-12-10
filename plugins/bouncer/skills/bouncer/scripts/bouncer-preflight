@@ -5,13 +5,13 @@ Prints "ok <check>" or "fix <check>: <what to do>" for each check:
   hook-paths     each hook command in the user, project and local settings that names a script path points at a file
   plugin-version this plugin copy is the newest version in the plugin cache (skipped for a --plugin-dir checkout)
   clear-allowed  mcp__ccd_session_mgmt__clear_session is in a permissions.allow list
-  one-bouncer    printed only as a fix: another session ($CLAUDE_CODE_SESSION_ID differs) holds this Bouncer's key, <repo> or
+  one-bouncer    printed only as a fix: another session (bouncer_config.session_id differs) holds this Bouncer's key, <repo> or
                  <repo>:<lane> with $BOUNCER_LANE (the owner file `bouncer` in bouncer-data --repo), or the lane is bad
-In the Claude Code CLI (bouncer_config.runtime) the first line is "runtime: cli", clear-allowed is skipped (no app tool
-clears a session there), and these checks run:
+In the Claude Code CLI and in Pi (bouncer_config.runtime) the first line is "runtime: cli" or "runtime: pi",
+clear-allowed is skipped (no app tool clears a session there), and these checks run:
   herdr          Herdr, which holds each Bartender's Claude Code session in a pane ($BOUNCER_HERDR_BIN, else herdr), is
                  on the PATH and its server answers
-  plugin-scope   printed only as a fix: this plugin copy is a cached install that the user settings do not enable
+  plugin-scope   (cli only) printed only as a fix: this plugin copy is a cached install that the user settings do not enable
                  (a local or project install). A Bartender starts in its own worktree, where only a plugin of the user
                  scope loads, and the turn-end note is the plugin's Stop hook
 Exit 0 when all pass, 1 when any needs a fix."""
@@ -19,8 +19,8 @@ import json, os, re, shlex, shutil, subprocess, sys
 
 if getattr(sys.flags, "safe_path", False):
     sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
-try: from bouncer_config import runtime
-except ImportError: runtime = lambda: "desktop"   # a copy without its sibling scripts
+try: from bouncer_config import runtime, session_id
+except ImportError: runtime, session_id = lambda: "desktop", lambda: os.environ.get("CLAUDE_CODE_SESSION_ID", "")   # a copy without its sibling scripts
 
 cwd = os.getcwd()
 home = os.path.expanduser("~")
@@ -28,8 +28,9 @@ config = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(home, ".claude")
 settings = [os.path.join(config, "settings.json"), os.path.join(cwd, ".claude/settings.json"),
             os.path.join(cwd, ".claude/settings.local.json")]
 fixes = []
-cli = runtime() == "cli"
-if cli: print("runtime: cli")
+kind = runtime()
+cli = kind != "desktop"
+if cli: print(f"runtime: {kind}")
 
 def report(name, fix=None):
     if fix: fixes.append(name); print(f"fix {name}: {fix}")
@@ -81,7 +82,7 @@ if data.returncode == 0:
     folder = data.stdout.strip()
     try: owner = open(os.path.join(folder, "bouncer")).read().strip()
     except OSError: owner = ""
-    me = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+    me = session_id()
     name = f"{os.path.basename(os.path.dirname(folder))}:{lane}" if lane else os.path.basename(folder)
     if owner and owner != me:
         report("one-bouncer", f"session {owner} is the Bouncer of {name}; use that session, or press Take Over in this band if it is gone")
@@ -96,7 +97,7 @@ if cli:
         report("herdr", p.returncode and f"Herdr does not answer ({' '.join((p.stderr or p.stdout).split())[:200] or p.returncode}), so no Bartender can start; start herdr")
     # A checkout goes to each Bartender as --plugin-dir (bouncer-sessions). A cached install loads there only from the user scope.
     plugin = m and f"{m['name']}@{m['market']}"
-    if m and (load(settings[0]).get("enabledPlugins") or {}).get(plugin) is not True:
+    if kind == "cli" and m and (load(settings[0]).get("enabledPlugins") or {}).get(plugin) is not True:
         report("plugin-scope", f"{plugin} is not enabled in {settings[0]} (the user scope), so a Bartender, which starts in its own worktree, "
                                f"does not load the plugin and no turn-end note comes; the user installs it there: claude plugin install {plugin} --scope user")
 else:

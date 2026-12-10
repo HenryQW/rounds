@@ -46,6 +46,7 @@ Read a file in `references/` (next to this file) only when its trigger applies, 
 | `references/permissions.md` | You set a Bartender's model or permission mode, or a permission prompt or refusal comes |
 | `references/band.md` | The user asks about the band or the pane, or you change what they show |
 | `references/cli.md` | `bouncer-start` prints `runtime: cli` (a Claude Code CLI session: no `mcp__ccd_` tool exists there, so skip the `ToolSearch`). It gives the command for each session tool |
+| `references/pi.md` | `bouncer-start` prints `runtime: pi` (a Pi session) and then the text of `references/cli.md` and of this file: read neither again. It gives what differs in Pi |
 
 ## Hard rules
 - **Ledger checks (each turn).** The plugin attaches the due items to your prompt when they change, as context that starts with `Bouncer ledger due`; run `bouncer-ledger due` yourself only when the user asks what is due. Each item has its record path: read that one record, never all of them. Act on each due item through the "Decision table" (a held message still needs the user's yes to send), and `bouncer-ledger done <record> <key>` when it is settled. An `unsure` line: check it by hand.
