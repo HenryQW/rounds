@@ -243,6 +243,14 @@ def other_worktree(main, branch):
     if p.returncode: die(f"bartender-worktree {main}: {p.stderr.strip()}", 1)
     return p.stdout.strip()
 
+def home_worktree(rec, branch):
+    """For a cleared Bartender with no worktree_cmd option: None when its worktree is one of its Bouncer's repo (it keeps
+    it), else a worktree of that repo again, after an assignment in another repo (bouncer-assign --in)."""
+    common = git(rec.get("worktree") or rec["cwd"], "rev-parse", "--path-format=absolute", "--git-common-dir")
+    if common.returncode == 0 and os.path.realpath(os.path.dirname(common.stdout.strip())) == os.path.realpath(rec["cwd"]): return None
+    own = os.path.join(rec["cwd"], ".claude", "worktrees", rec["id"])
+    return own if os.path.isdir(own) else make_worktree(rec["cwd"], rec["id"], branch)[0]
+
 def assigned(text):
     """The title, model, effort and brief of a bouncer-assign output."""
     head, sep, brief = text.partition("\nbrief:\n")
@@ -624,7 +632,7 @@ def main():
             rec.update(model=got["model"], effort=got["effort"], title=got["title"] or rec.get("title"))
             # A cleared Bartender takes the worktree of its new ticket; one that kept its context stays where it is.
             branch = got["branch"] or ticket_of(rec["title"]).lower()
-            wt = None if rec.get("started") else other_worktree(got["in"], branch) if got["in"] else option_worktree(rec["cwd"], branch)
+            wt = None if rec.get("started") else other_worktree(got["in"], branch) if got["in"] else option_worktree(rec["cwd"], branch) or home_worktree(rec, branch)
             if wt and wt != rec.get("worktree"):   # a session cannot change its folder: a new one starts there
                 close_pane(rec, live); rec["claudeSessionId"] = str(uuid.uuid4())
             if wt: rec.update(worktree=wt, branch=branch)

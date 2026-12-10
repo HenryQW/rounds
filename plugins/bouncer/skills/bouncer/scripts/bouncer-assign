@@ -24,7 +24,7 @@ belongs to that repo's Bouncer: exit 2.
 In the Claude Code CLI (bouncer_config.runtime) the brief names the worktree that bouncer-sessions made, and tells the
 Bartender to watch its PR inside the turn; pipe the whole output to `bouncer-sessions start --assigned` or `send <id> --assigned`.
 It writes nothing. Exit 2: bad usage, or worktree_cmd set without {branch} in it and in worktree_path. Exit 3: brief.md or SKILL.md lost a part that the script fills in."""
-import os, re, signal, subprocess, sys
+import os, re, shlex, signal, subprocess, sys
 
 if getattr(sys.flags, "safe_path", False):
     sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
@@ -62,7 +62,7 @@ if not re.fullmatch(r"[\w.-]+", ticket) or ticket.startswith("."): die(f"bad tic
 if into:
     if kind == "Ticket": die("--in is for Skill or Cleanup work: a ticket of another repo belongs to that repo's Bouncer")
     top = subprocess.run(["git", "-C", into, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"], capture_output=True, text=True)
-    paths = top.stdout.split()
+    paths = top.stdout.splitlines()
     if top.returncode or len(paths) != 2 or os.path.realpath(paths[0]) != os.path.realpath(into) or os.path.dirname(paths[1]) != paths[0]:
         die(f"--in {into}: not the main checkout of a git repo")
     into, repo = paths[0], os.path.basename(paths[0])
@@ -87,7 +87,7 @@ def wt_line(keep):
     return lambda m: m.group(1).replace("<worktree command>", wt_cmd.replace("{branch}", branch)).replace(
         "<worktree path>", wt_path.replace("{branch}", branch)) + "\n" if wt_cmd and keep else ""
 barback = (f'the Agent tool with no isolation, in a worktree of `{into}` that you make first with '
-           f'`{os.path.join(HERE, "bartender-worktree")} {into} {ticket}-<part>` and name in its brief as the only path it may change'
+           f'`{os.path.join(HERE, "bartender-worktree")} {shlex.quote(into)} {ticket}-<part>` and name in its brief as the only path it may change'
            if into else
            f'the Agent tool with no isolation, in a worktree that you make first the same way (`{wt_cmd}` with '
            f'`{{branch}}` = `{branch}-<part>`, which makes `{wt_path}`) and name in its brief as the only path it may change'
@@ -104,7 +104,7 @@ swaps = [   # (pattern, text): each pattern is in the template exactly as brief.
     (r"\[branch: ([^\n]*)\]\n", lambda m: "" if wt_cmd or into else m.group(1) + "\n"),
     (r"\[worktree_cmd: ([^\n]*<worktree command>[^\n]*<worktree path>[^\n]*)\]\n", wt_line(not cli and not into)),
     (r"\[cli_worktree: ([^\n]*<worktree path>[^\n]*<worktree command>[^\n]*)\]\n", wt_line(cli and not into)),
-    (r"\[in: ([^\n]*)\]\n", lambda m: m.group(1).replace("<in path>", into) + "\n" if into else ""),
+    (r"\[in: ([^\n]*)\]\n", lambda m: m.group(1).replace("bartender-worktree <in path>", "bartender-worktree " + shlex.quote(into)).replace("<in path>", into) + "\n" if into else ""),
     (r"\[desktop_pr: ([^\n]*)\]\n", lambda m: "" if cli else m.group(1) + "\n"),
     (r"\[cli_pr: ([^\n]*)\]\n", lambda m: m.group(1) + "\n" if cli else ""),
     (r"\[pi_wait: ([^\n]*)\]\n", lambda m: m.group(1) + "\n" if runtime() == "pi" else ""),

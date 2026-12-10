@@ -88,14 +88,15 @@ const writeOwner = async ($: EngineInterface, id: string, lane?: string) => {
 const isOtherBouncer = async ($: EngineInterface) => {
   const me = await $.session.id()
   const owner = (await dataFile($, 'bouncer')).trim()
-  if (!owner) await writeOwner($, me)
+  // An unknown key (a reset pool whose title gave none) claims nothing: it could be another key's folder.
+  if (!owner && (await read($, pool)).lane !== undefined) await writeOwner($, me)
   return owner !== '' && owner !== me
 }
 // A new lane moves this Bouncer to another key: free the old key when this session holds it.
 const setLane = async ($: EngineInterface, lane: string) => {
-  const old = await laneOf($)
+  const old = (await read($, pool)).lane   // undefined: no key yet, so none to free
   if (old === lane) return
-  if ((await dataFile($, 'bouncer')).trim() === await $.session.id()) await writeOwner($, '', old)
+  if (old !== undefined && (await dataFile($, 'bouncer')).trim() === await $.session.id()) await writeOwner($, '', old)
   await update($, pool, p => ({ ...p, lane }))
 }
 // After a restart the pool has no lane, and a skill call with no argument would take the no-lane key (its questions,
@@ -112,7 +113,14 @@ const titleLane = async ($: EngineInterface) => selfLane(await selfRaw($))
 const keepKey = async ($: EngineInterface) => {
   const p = await read($, pool)
   if (!p.isOn || p.lane !== undefined) return
-  const key = selfKey(selfTitle(await selfRaw($)))
+  const raw = await selfRaw($)
+  // The CLI's `get self` falls back to the record of the key it is run in, which another session can hold.
+  if (await isCli($)) {
+    let owner: unknown
+    try { owner = (JSON.parse(raw) as { sessionId?: unknown }).sessionId } catch { return }
+    if (owner !== await $.session.id()) return
+  }
+  const key = selfKey(selfTitle(raw))
   if (key) await update($, pool, q => (q.lane === undefined ? { ...q, ...key } : q))
 }
 // The Bouncer's linked sessions: the Bartenders' current titles, whether each runs a turn, their folder, last activity and PR.
@@ -221,7 +229,8 @@ const applyReport = async ($: EngineInterface, report: Report, text: string, fro
 // DONE or WORKING note removes nothing; the Bouncer runs done when the user answered, or when it settles the question itself.
 const autoAsk = async ($: EngineInterface, ticket: string, id: string, question: string) => {
   const env = await $.process.hookEnv()
-  if (!env.CLAUDE_PLUGIN_ROOT) return
+  // With no known key the line would go to another key's list: the Bouncer adds it itself ("NEEDS_INPUT", step 1).
+  if (!env.CLAUDE_PLUGIN_ROOT || (await read($, pool)).lane === undefined) return
   const line = askLine(ticket, id, question)
   const old = queueLines(await dataFile($, 'questions.md')).find(l => questionItem(l).ticket === ticket)?.replace(/ \| at: \S+\s*$/, '')
   // The same line again (a held turn-end note repeats the report the Bartender sent): written, or answered since.
