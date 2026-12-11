@@ -8,11 +8,15 @@ let package = Package(
     targets: [
         .target(name: "RoundsCore"),
         .executableTarget(name: "rounds-hook", dependencies: ["RoundsCore"]),
+        // Auto Git (docs/auto-git): its models and rules, then its menu and window. Rounds shows them when the user turns Auto Git on.
+        .target(name: "AutoGitCore"),
+        .target(name: "AutoGit", dependencies: ["AutoGitCore"]),
         .executableTarget(
-            name: "Rounds", dependencies: ["RoundsCore", .product(name: "Sparkle", package: "Sparkle")],
+            name: "Rounds", dependencies: ["RoundsCore", "AutoGit", .product(name: "Sparkle", package: "Sparkle")],
             // scripts/bundle.sh puts Sparkle.framework in Contents/Frameworks.
             linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]),
         .testTarget(name: "RoundsCoreTests", dependencies: ["RoundsCore"], resources: [.copy("Fixtures")]),
         .testTarget(name: "RoundsAppTests", dependencies: ["Rounds", "RoundsCore"]),
+        .testTarget(name: "AutoGitCoreTests", dependencies: ["AutoGitCore"]),
     ]
 )

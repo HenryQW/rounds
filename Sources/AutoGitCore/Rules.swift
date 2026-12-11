@@ -1,0 +1,199 @@
+import Foundation
+
+public enum CI {
+    /// Why CI is not green, or nil when it is: the same words for the approve and merge functions (MRG-3). GitHub's
+    /// rollup SUCCESS counts SKIPPED and NEUTRAL checks as green (checked against each check on live PRs, 2026-12-07).
+    /// No checks is green only when `allowWithoutChecks` is on.
+    public static func block(rollup: String?, allowWithoutChecks: Bool) -> MergeBlock? {
+        switch CIState(rollup: rollup) {
+        case .passing: nil
+        case .none: allowWithoutChecks ? nil : .noChecks
+        case .pending: .ciRunning
+        case .failing: .ciFailing
+        }
+    }
+}
+
+/// CI state of a PR for display.
+public enum CIState: String, Sendable {
+    case passing, failing, pending, none
+
+    public init(rollup: String?) {
+        switch rollup {
+        case nil: self = .none
+        case "SUCCESS": self = .passing
+        case "PENDING", "EXPECTED": self = .pending
+        default: self = .failing
+        }
+    }
+}
+
+/// A teammate's PR that the approve function looks at.
+public struct ApproveCandidate: Equatable, Sendable {
+    /// The GraphQL node id, for the files query; empty in tests and demo data.
+    public let id: String
+    public let number: Int
+    public let url: URL
+    public let repo: String
+    public let author: String
+    public let isDraft: Bool
+    public let base: String
+    /// The head commit that the rules check and that the approval names; empty in tests and demo data.
+    public let headOid: String
+    /// GitHub's check rollup state; nil when the head commit has no checks.
+    public let rollupState: String?
+    public let title: String
+    /// Empty unless the search asked for bodies, which it does only with skip keywords.
+    public let body: String
+    public let updatedAt: Date?
+    /// The changed file paths (first 100) and their count; nil until the files query ran (only with Skip paths).
+    public var files: [String]?
+    public var changedFiles: Int?
+
+    public init(id: String = "", number: Int, url: URL, repo: String, author: String, isDraft: Bool, base: String,
+                headOid: String = "", rollupState: String?, title: String = "", body: String = "", updatedAt: Date? = nil,
+                files: [String]? = nil, changedFiles: Int? = nil) {
+        self.id = id
+        self.files = files
+        self.changedFiles = changedFiles
+        self.number = number
+        self.url = url
+        self.repo = repo
+        self.author = author
+        self.isDraft = isDraft
+        self.base = base
+        self.headOid = headOid
+        self.rollupState = rollupState
+        self.title = title
+        self.body = body
+        self.updatedAt = updatedAt
+    }
+}
+
+public enum ApproveRules {
+    /// nil to approve, or the reason to skip.
+    public static func decide(_ pr: ApproveCandidate, settings s: ApproveSettings) -> String? {
+        if s.skipDrafts && pr.isDraft { return "draft" }
+        if s.excludeBases.contains(pr.base) { return "base \(pr.base) excluded" }
+        // Any case, anywhere in the text: "wip" also finds "[WIP]".
+        if let k = s.skipKeywords.first(where: { pr.title.localizedCaseInsensitiveContains($0) }) { return "title has \"\(k)\"" }
+        if let k = s.skipKeywords.first(where: { pr.body.localizedCaseInsensitiveContains($0) }) { return "body has \"\(k)\"" }
+        if s.requireCIGreen, let block = CI.block(rollup: pr.rollupState, allowWithoutChecks: s.approveWithoutChecks) { return block.text }
+        return pathBlock(pr, patterns: s.skipPaths)
+    }
+
+    /// The Skip paths check, last because it needs the files query (D40). A pattern that starts with `!` takes files
+    /// out, as in `.gitignore` (`!**/*.Tests/**`). It fails closed: with patterns set, a PR whose files are not known,
+    /// or not all listed, is not approved.
+    public static func pathBlock(_ pr: ApproveCandidate, patterns: [String]) -> String? {
+        guard !patterns.isEmpty else { return nil }
+        guard let files = pr.files, let count = pr.changedFiles else { return "changed files not known" }
+        let skip = patterns.filter { !$0.hasPrefix("!") }.map(PathGlob.init)
+        let except = patterns.filter { $0.hasPrefix("!") }.map { PathGlob(String($0.dropFirst())) }
+        if let hit = files.first(where: { f in skip.contains { $0.matches(f) } && !except.contains { $0.matches(f) } }) {
+            return "changes \(hit)"
+        }
+        if count > files.count { return "more than \(files.count) changed files" }
+        return nil
+    }
+}
+
+/// Why one of the user's own PRs is not merged.
+public enum MergeBlock: Equatable, Sendable {
+    case draft
+    case base(String)
+    case ciFailing
+    case ciRunning
+    case noChecks
+    case notApproved(String?)
+    case mergeState(String)
+    case unresolvedThreads(Int)
+    case missingLabel(String)
+    case unknownMethod(String)
+
+    /// Several reasons as one text for the log and the record (`ActionInfo.reason`); `Chip.reasons` splits it again.
+    public static func joined(_ blocks: [MergeBlock]) -> String {
+        blocks.map(\.text).joined(separator: Chip.separator)
+    }
+
+    /// The reason in the log, the record and the rows of My PRs, Dry Run and Activity.
+    public var text: String {
+        switch self {
+        case .draft: "draft"
+        // The setting is Auto Merge > Base branches; "merge bases" read as a git term (D38).
+        case .base(let b): "no auto-merge into \(b)"
+        case .ciFailing: "CI failing"
+        case .ciRunning: "CI running"
+        case .noChecks: "no checks"
+        case .notApproved(let d): d == "CHANGES_REQUESTED" ? "changes requested" : "needs approval"
+        case .mergeState(let s):
+            ["BEHIND": "behind base", "DIRTY": "merge conflicts", "BLOCKED": "blocked by branch protection",
+             "UNSTABLE": "a check is not green", "UNKNOWN": "merge state not known yet"][s] ?? "merge state \(s)"
+        case .unresolvedThreads(let n): "\(n) unresolved review thread\(n == 1 ? "" : "s")"
+        case .missingLabel(let l): "label \(l) missing"
+        case .unknownMethod(let m): "unknown merge method \(m)"
+        }
+    }
+}
+
+public enum MergeRules {
+    /// Every condition that blocks a merge; empty when the PR can merge. A draft is only `[.draft]`. Else the one the
+    /// user must act on first comes first (MRG-3): a failure, then the user's move, then work in progress, then
+    /// waiting on others (the colours of LST-4); with the same colour, this order: base in the merge bases; CI green;
+    /// review decision APPROVED; merge state CLEAN; no unresolved review thread; the required label, when one is set;
+    /// a known merge method. The order changes only the reasons, never whether the PR merges.
+    public static func blocks(_ pr: PullRequest, settings s: MergeSettings) -> [MergeBlock] {
+        if pr.isDraft { return [.draft] }
+        var all: [MergeBlock] = []
+        if !s.bases.contains(pr.base) { all.append(.base(pr.base)) }
+        if let block = CI.block(rollup: pr.rollupState, allowWithoutChecks: s.allowWithoutChecks) { all.append(block) }
+        if pr.reviewDecision != "APPROVED" { all.append(.notApproved(pr.reviewDecision)) }
+        if pr.mergeStateStatus != "CLEAN" { all.append(.mergeState(pr.mergeStateStatus)) }
+        if pr.unresolvedThreads > 0 { all.append(.unresolvedThreads(pr.unresolvedThreads)) }
+        if !s.requireLabel.isEmpty && !pr.labels.contains(s.requireLabel) { all.append(.missingLabel(s.requireLabel)) }
+        if methodFlag(pr, settings: s) == nil { all.append(.unknownMethod(method(pr, settings: s))) }
+        // GitHub's BLOCKED and UNSTABLE sum up the review and check rules; next to another reason they say it twice.
+        if all.count > 1 { all.removeAll { [.mergeState("BLOCKED"), .mergeState("UNSTABLE")].contains($0) } }
+        // Sorted by rank, with the list order kept within a rank.
+        return all.enumerated().sorted { (urgency($0.element), $0.offset) < (urgency($1.element), $1.offset) }.map(\.element)
+    }
+
+    /// Lower acts first: failed, the user's move, running, then everything else.
+    static func urgency(_ b: MergeBlock) -> Int {
+        switch RowMark.Tone(reason: b.text) {
+        case .failed: 0
+        case .needsUser: 1
+        case .running: 2
+        default: 3
+        }
+    }
+
+    /// The per-repo setting, else the repo's default merge method for the user.
+    static func method(_ pr: PullRequest, settings s: MergeSettings) -> String {
+        (s.method[pr.repo] ?? pr.defaultMergeMethod).uppercased()
+    }
+
+    /// "squash", "a merge commit" or "rebase", for a confirmation.
+    public static func methodName(_ pr: PullRequest, settings s: MergeSettings) -> String {
+        ["MERGE": "a merge commit", "SQUASH": "squash", "REBASE": "rebase"][method(pr, settings: s)] ?? method(pr, settings: s).lowercased()
+    }
+
+    /// The `gh pr merge` flag for the PR's method.
+    public static func methodFlag(_ pr: PullRequest, settings s: MergeSettings) -> String? {
+        ["MERGE": "--merge", "SQUASH": "--squash", "REBASE": "--rebase"][method(pr, settings: s)]
+    }
+
+    /// The `gh` arguments that merge the PR. `--match-head-commit` stops a merge of commits pushed after the check.
+    /// Never `--admin`.
+    public static func ghArguments(_ pr: PullRequest, settings s: MergeSettings) -> [String]? {
+        guard let flag = methodFlag(pr, settings: s) else { return nil }
+        return ["pr", "merge", String(pr.number), "-R", pr.repo, flag, "--match-head-commit", pr.headOid]
+            + (s.deleteBranch ? ["--delete-branch"] : [])
+    }
+
+    /// The `gh` arguments that merge the base into a PR that is behind it (PRS-7): a merge commit, the gh default.
+    /// Never `--rebase`, which rewrites the user's branch.
+    public static func updateBranchArguments(_ pr: PullRequest) -> [String] {
+        ["pr", "update-branch", String(pr.number), "-R", pr.repo]
+    }
+}

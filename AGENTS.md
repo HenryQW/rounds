@@ -7,11 +7,13 @@ Rounds: a native macOS 27 background app that shows the live state of AI coding 
 | Behaviour (data sources, classification, UI); change it in the same commit as the code | `docs/spec.md` |
 | Product words and the standard states | `GLOSSARY.md` |
 | Owner of each module and rule | `docs/architecture.md` |
+| Auto Git (approves and merges PRs; a part of Rounds, off by default) | `docs/auto-git/requirements.md`, with its decisions, design and glossary beside it |
 
 ## Build and test
 
 - `scripts/test.sh` runs the tests. `scripts/check-docs.sh` and `scripts/check-commits.sh <range>` run the text and commit checks that CI runs.
 - `scripts/bundle.sh --install` builds and installs `Rounds.app`; relaunch with `pkill -x Rounds; open /Applications/Rounds.app`.
+- `bash scripts/check-style.sh` checks the Auto Git views (`Sources/AutoGit`) against `docs/auto-git/design.md`.
 - Linker "search path ... not found" warnings are harmless.
 
 ## Judgment rules
@@ -28,4 +30,5 @@ Rounds: a native macOS 27 background app that shows the live state of AI coding 
 - Screenshots: the window only (`screencapture -x -o -l <window id>`), never the full screen; delete them after review.
 - Never send keys or move the pointer while the user is active (`HIDIdleTime`).
 - The global shortcut may be empty on purpose (a stored `null`); restore it after a temporary change.
+- Auto Git: never click Start or Run Now, and never start a live pass. A live pass approves and merges real PRs; only the user starts it. Check with Dry Run, `Rounds --auto-git-dry-run` or a demo scene.
 - Never touch `~/.claude/settings.json` or `~/.codex/` except through the app's Settings install.

@@ -40,6 +40,7 @@ export default defineConfig({
       "/agents",
       "/tickets",
       "/notifications",
+      "/auto-git",
       "/install",
       "/keys",
       "/build",

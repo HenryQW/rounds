@@ -1,3 +1,4 @@
+import AutoGit
 import RoundsCore
 import Observation
 import ServiceManagement
@@ -84,6 +85,8 @@ struct SettingsView: View {
     @Bindable private var drawer = DrawerSettings.shared
     @Bindable private var updater = Updater.shared
     @Bindable private var push = PushStore.shared
+    /// Auto Git, a part of Rounds that is off until the user turns it on (spec 8).
+    @AppStorage(AutoGitFeature.enabledKey) private var autoGit = false
 
     /// Settings pages in a sidebar (spec 5.4).
     var body: some View {
@@ -132,7 +135,8 @@ struct SettingsView: View {
             DispatchQueue.main.async { state.window?.center() }
         }
         .onDisappear {
-            NSApp.setActivationPolicy(.accessory)
+            // The Auto Git window, while open, keeps Rounds a regular app.
+            if !AutoGitFeature.windowIsOpen { NSApp.setActivationPolicy(.accessory) }
             state.recorder.stop()
             state.isOpen = false
             // A key typed but not saved does not stay in memory.
@@ -291,6 +295,13 @@ struct SettingsView: View {
             .help("Works in any app. With no shortcut, open the window from the pill.")
         } footer: {
             footer(state.error ?? state.recorder.message)
+        }
+        Section {
+            // Demo mode reads and saves no setting.
+            Toggle(isOn: Binding(get: { !Demo.isOn && autoGit }, set: { if !Demo.isOn { autoGit = $0 } })) {
+                described("Auto Git", "Show a menu bar item that approves and merges GitHub PRs on a timer.")
+            }
+            .help("Nothing runs until you click Start in the Auto Git menu. Its settings are in the Auto Git window.")
         }
         Section {
             Toggle(isOn: $updater.automaticChecks) {

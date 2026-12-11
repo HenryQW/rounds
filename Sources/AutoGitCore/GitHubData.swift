@@ -1,0 +1,324 @@
+import Foundation
+
+/// One of the user's own open PRs.
+public struct PullRequest: Identifiable, Equatable, Sendable {
+    public var id: URL { url }
+    public var repo: String
+    public var number: Int
+    public var title: String
+    public var url: URL
+    public var base: String
+    public var isDraft: Bool
+    public var updatedAt: Date
+    /// APPROVED, CHANGES_REQUESTED, REVIEW_REQUIRED, or nil when the repo needs no review.
+    public var reviewDecision: String?
+    /// Distinct reviewers whose latest review is an approval.
+    public var approvals: Int
+    /// GitHub's check rollup state; nil when the head commit has no checks.
+    public var rollupState: String?
+    public var linearKeys: [String]
+    public var headOid: String
+    /// CLEAN when every branch protection rule holds, the branch is not behind, and there is no conflict.
+    public var mergeStateStatus: String
+    public var unresolvedThreads: Int
+    public var labels: [String]
+    /// MERGE, SQUASH or REBASE: the repo's default merge method for the user.
+    public var defaultMergeMethod: String
+
+    public var ci: CIState { CIState(rollup: rollupState) }
+
+    public init(repo: String, number: Int, title: String, url: URL, base: String, isDraft: Bool, updatedAt: Date,
+                reviewDecision: String?, approvals: Int, rollupState: String?, linearKeys: [String], headOid: String,
+                mergeStateStatus: String, unresolvedThreads: Int, labels: [String], defaultMergeMethod: String) {
+        self.repo = repo
+        self.number = number
+        self.title = title
+        self.url = url
+        self.base = base
+        self.isDraft = isDraft
+        self.updatedAt = updatedAt
+        self.reviewDecision = reviewDecision
+        self.approvals = approvals
+        self.rollupState = rollupState
+        self.linearKeys = linearKeys
+        self.headOid = headOid
+        self.mergeStateStatus = mergeStateStatus
+        self.unresolvedThreads = unresolvedThreads
+        self.labels = labels
+        self.defaultMergeMethod = defaultMergeMethod
+    }
+}
+
+/// A PR body, cached between fetches (D19).
+public struct PRBody: Equatable, Sendable {
+    /// GitHub's `lastEditedAt`; nil when the PR was never edited.
+    public let edited: Date?
+    public let text: String
+
+    public init(edited: Date?, text: String) {
+        self.edited = edited
+        self.text = text
+    }
+}
+
+/// One GraphQL call that feeds My PRs, the merge function and, when asked, the approve function.
+public enum GitHubData {
+    /// PR bodies by PR node id.
+    public typealias Bodies = [String: PRBody]
+
+    /// The search for teammates' PRs: open, not archived, in the owners' orgs, by any of the authors, and not yet
+    /// reviewed by the user, so GitHub does not send the PRs that the user already approved (most of them, D45).
+    public static func approveSearch(_ s: ApproveSettings) -> String {
+        (["is:pr", "is:open", "archived:false", "-reviewed-by:@me"] + s.owners.map { "org:\($0)" } + s.authors.map { "author:\($0)" })
+            .joined(separator: " ")
+    }
+
+    /// `gh api graphql -f query=<this> [-f q=<approveSearch>]`. `states: OPEN` leaves out closed and merged PRs.
+    /// `viewer.pullRequests` answers in about 1.2 s, the search API in about 2 s (measured 2026-12-07), so My PRs
+    /// asks without the approve search. Bodies are most of the bytes, so they come only `withBodies` (D19), and the
+    /// search's only `approveBodies`, for skip keywords (D39).
+    /// shortcut: first 100 PRs of each list; page through if a list grows past that.
+    public static func query(withApprove: Bool, withBodies: Bool, approveBodies: Bool = false) -> String {
+        let approve = withApprove ? """
+          search(query: $q, type: ISSUE, first: 100) {
+            nodes { ... on PullRequest {
+              id number title\(approveBodies ? " body" : "") url isDraft baseRefName headRefOid updatedAt author { login }
+              repository { nameWithOwner }
+              latestReviews(first: 100) { nodes { author { login } state } }
+              commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+            } }
+          }
+        """ : ""
+        return """
+        query\(withApprove ? "($q: String!)" : "") {
+          viewer {
+            login avatarUrl
+            pullRequests(states: OPEN, first: 100, orderBy: {field: UPDATED_AT, direction: DESC}) {
+              nodes {
+                id lastEditedAt\(withBodies ? " body" : "")
+                number title url isDraft baseRefName headRefName headRefOid updatedAt reviewDecision mergeStateStatus
+                repository { nameWithOwner isArchived viewerDefaultMergeMethod }
+                labels(first: 20) { nodes { name } }
+                reviewThreads(first: 100) { totalCount nodes { isResolved } }
+                latestReviews(first: 100) { nodes { state author { login } } }
+                commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+              }
+            }
+          }
+        \(approve)
+        }
+        """
+    }
+
+    /// `gh api graphql -f query=<this> -f ids[]=<id> ...`: the bodies of the PRs in `Snapshot.missingBodies`.
+    public static let bodyQuery = "query($ids: [ID!]!) { nodes(ids: $ids) { ... on PullRequest { id lastEditedAt body } } }"
+
+    /// `gh api graphql -f query=<this> -f ids[]=<id> ...`: the changed files of the approve candidates that pass every
+    /// other rule, only with Skip paths (D40). 100 PRs a call at most. The head commit shows whether the files are of
+    /// the commit that the search checked.
+    public static let filesQuery = """
+        query($ids: [ID!]!) { nodes(ids: $ids) { ... on PullRequest {
+          id headRefOid changedFiles files(first: 100) { nodes { path } } } } }
+        """
+
+    /// The changed files of one PR: the listed paths, the count, and the head commit that they are of.
+    public typealias Files = (paths: [String], count: Int, head: String)
+
+    /// Parses the reply to `filesQuery`, by node id.
+    public static func parseFiles(_ json: Data) throws -> [String: Files] {
+        let d: Response.Nodes<Response.Files?> = try payload(json)
+        return Dictionary(d.nodes.compactMap { $0.map { ($0.id, ($0.files.nodes.map(\.path), $0.changedFiles, $0.headRefOid)) } },
+                          uniquingKeysWith: { $1 })
+    }
+
+    public struct Snapshot: Equatable, Sendable {
+        public let user: GitHubUser
+        public let prs: [PullRequest]
+        public var approveCandidates: [ApproveCandidate]
+        /// The bodies of the listed PRs, the cache for the next fetch.
+        public let bodies: Bodies
+        /// Node ids of the listed PRs with no body; their Linear keys come from the title and branch only.
+        public let missingBodies: [String]
+
+        public init(user: GitHubUser, prs: [PullRequest], approveCandidates: [ApproveCandidate], bodies: Bodies = [:],
+                    missingBodies: [String] = []) {
+            self.user = user
+            self.prs = prs
+            self.approveCandidates = approveCandidates
+            self.bodies = bodies
+            self.missingBodies = missingBodies
+        }
+
+        /// Adds the changed files of the approve candidates. Files of another head commit (a push after the search) are
+        /// left out, so Skip paths fails closed on that PR (GH-6).
+        public mutating func addFiles(_ files: [String: Files]) {
+            for i in approveCandidates.indices {
+                guard let hit = files[approveCandidates[i].id], hit.head == approveCandidates[i].headOid else { continue }
+                approveCandidates[i].files = hit.paths
+                approveCandidates[i].changedFiles = hit.count
+            }
+        }
+    }
+
+    public struct QueryError: LocalizedError {
+        public let errorDescription: String?
+    }
+
+    struct Reply<D: Decodable>: Decodable {
+        struct GraphQLError: Decodable { let message: String }
+        let data: D?
+        let errors: [GraphQLError]?
+    }
+
+    enum Response {
+        struct Nodes<T: Decodable>: Decodable { let nodes: [T] }
+        struct Login: Decodable { let login: String }
+        struct Review: Decodable {
+            let state: String
+            let author: Login?
+        }
+        struct Label: Decodable { let name: String }
+        struct Thread: Decodable { let isResolved: Bool }
+        /// The first 100 review threads and the count of them all.
+        struct Threads: Decodable {
+            let totalCount: Int?
+            let nodes: [Thread]
+            /// A thread past the first 100 is not read, so it counts as unresolved: auto merge waits for it (MRG-1).
+            var unresolved: Int { nodes.filter { !$0.isResolved }.count + max(0, (totalCount ?? 0) - nodes.count) }
+        }
+        struct Repo: Decodable {
+            let nameWithOwner: String
+            let isArchived: Bool?
+            let viewerDefaultMergeMethod: String?
+        }
+        struct RollupState: Decodable { let state: String }
+        struct Commit: Decodable {
+            struct Inner: Decodable { let statusCheckRollup: RollupState? }
+            let commit: Inner
+        }
+        struct Mine: Decodable {
+            let id: String
+            let lastEditedAt: Date?
+            let number: Int
+            let title: String
+            let url: URL
+            let isDraft: Bool
+            let baseRefName: String
+            let headRefName: String
+            let headRefOid: String
+            let body: String?
+            let updatedAt: Date
+            let reviewDecision: String?
+            let mergeStateStatus: String
+            let repository: Repo
+            let labels: Nodes<Label>
+            let reviewThreads: Threads
+            let latestReviews: Nodes<Review>
+            let commits: Nodes<Commit>
+        }
+        /// A search hit; empty for a hit that is not a PR, so every field is optional.
+        struct Theirs: Decodable {
+            let id: String?
+            let number: Int?
+            let title: String?
+            let body: String?
+            let updatedAt: Date?
+            let url: URL?
+            let isDraft: Bool?
+            let baseRefName: String?
+            let headRefOid: String?
+            let author: Login?
+            let repository: Repo?
+            let latestReviews: Nodes<Review>?
+            let commits: Nodes<Commit>?
+        }
+        struct Viewer: Decodable {
+            let login: String
+            let avatarUrl: URL?
+            let pullRequests: Nodes<Mine>
+        }
+        struct DataField: Decodable {
+            let viewer: Viewer
+            let search: Nodes<Theirs>?
+        }
+        struct Path: Decodable { let path: String }
+        struct Files: Decodable {
+            let id: String
+            let headRefOid: String
+            let changedFiles: Int
+            let files: Nodes<Path>
+        }
+        struct Body: Decodable {
+            let id: String
+            let lastEditedAt: Date?
+            let body: String
+        }
+    }
+
+    /// The `data` of a GraphQL reply. GraphQL errors throw.
+    static func payload<D: Decodable>(_ json: Data) throws -> D {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let r = try decoder.decode(Reply<D>.self, from: json)
+        if let errors = r.errors, !errors.isEmpty {
+            throw QueryError(errorDescription: errors.map(\.message).joined(separator: "\n"))
+        }
+        guard let data = r.data else { throw QueryError(errorDescription: "GitHub returned no data.") }
+        return data
+    }
+
+    /// Parses the reply to `bodyQuery`. A PR that no longer exists comes back as null and is left out.
+    public static func parseBodies(_ json: Data) throws -> Bodies {
+        let d: Response.Nodes<Response.Body?> = try payload(json)
+        return Dictionary(d.nodes.compactMap { $0.map { ($0.id, PRBody(edited: $0.lastEditedAt, text: $0.body)) } },
+                          uniquingKeysWith: { $1 })
+    }
+
+    /// Parses the response. My PRs: repos that are not archived, newest update first. A PR's body is the one in the
+    /// response, else the one in `bodies` when the PR was not edited since, else missing.
+    public static func parse(_ json: Data, teamKeys: [String] = [], bodies: Bodies = [:]) throws -> Snapshot {
+        let data: Response.DataField = try payload(json)
+        let v = data.viewer
+        var known: Bodies = [:], missing: [String] = []
+        let prs = v.pullRequests.nodes.filter { $0.repository.isArchived != true }.map { n in
+            let approvers = Set(n.latestReviews.nodes.filter { $0.state == "APPROVED" }.compactMap { $0.author?.login.lowercased() })
+            let body = n.body.map { PRBody(edited: n.lastEditedAt, text: $0) }
+                ?? bodies[n.id].flatMap { $0.edited == n.lastEditedAt ? $0 : nil }
+            if let body { known[n.id] = body } else { missing.append(n.id) }
+            return PullRequest(repo: n.repository.nameWithOwner, number: n.number, title: n.title, url: n.url,
+                               base: n.baseRefName, isDraft: n.isDraft, updatedAt: n.updatedAt,
+                               reviewDecision: n.reviewDecision, approvals: approvers.count,
+                               rollupState: n.commits.nodes.last?.commit.statusCheckRollup?.state,
+                               linearKeys: LinearKeys.extract(title: n.title, branch: n.headRefName, body: body?.text ?? "",
+                                                              teamKeys: teamKeys),
+                               headOid: n.headRefOid, mergeStateStatus: n.mergeStateStatus,
+                               unresolvedThreads: n.reviewThreads.unresolved,
+                               labels: n.labels.nodes.map(\.name),
+                               defaultMergeMethod: n.repository.viewerDefaultMergeMethod ?? "MERGE")
+        }
+        .sorted { $0.updatedAt > $1.updatedAt }
+        let candidates = (data.search?.nodes ?? []).compactMap { n -> ApproveCandidate? in
+            guard let number = n.number, let url = n.url, let author = n.author?.login, let repo = n.repository,
+                  let isDraft = n.isDraft, let base = n.baseRefName, let head = n.headRefOid else { return nil }
+            // GitHub's search index can be minutes behind a new review; the reviews in the reply are not. The user's
+            // approval needs no second one, and the user's change request must not get an approval (GH-5).
+            let decided = (n.latestReviews?.nodes ?? []).contains {
+                ["APPROVED", "CHANGES_REQUESTED"].contains($0.state) && $0.author?.login.caseInsensitiveCompare(v.login) == .orderedSame
+            }
+            if decided { return nil }
+            return ApproveCandidate(
+                id: n.id ?? "", number: number, url: url, repo: repo.nameWithOwner, author: author, isDraft: isDraft, base: base,
+                headOid: head,
+                rollupState: n.commits?.nodes.last?.commit.statusCheckRollup?.state,
+                title: n.title ?? "", body: n.body ?? "", updatedAt: n.updatedAt)
+        }
+        return Snapshot(user: GitHubUser(login: v.login, avatarURL: v.avatarUrl), prs: prs, approveCandidates: candidates,
+                        bodies: known, missingBodies: missing)
+    }
+
+    /// For the menu, for example "5 open, 1 failing".
+    public static func countsText(_ prs: [PullRequest]) -> String {
+        let failing = prs.filter { $0.ci == .failing }.count
+        return "\(prs.count) open" + (failing > 0 ? ", \(failing) failing" : "")
+    }
+}

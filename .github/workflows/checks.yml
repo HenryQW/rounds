@@ -22,6 +22,8 @@ jobs:
           sh scripts/check-docs.sh
           sh scripts/tests/check-docs.sh
           sh scripts/tests/check-commits.sh
+          bash scripts/tests/check-style.sh
+          bash scripts/check-style.sh
       - name: Test Rounds
         run: scripts/test.sh --no-parallel
       - name: Test Bouncer scripts
