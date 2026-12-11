@@ -228,12 +228,12 @@ final class AppModel {
             log(started, "error \(text)")
             return text
         }
-        // The user can turn Auto Git off during the fetch or between two actions: no write to GitHub after that.
+        // The user can turn Auto Git off during the fetch: the pass stops here. `GitHub.write` refuses each later write.
         guard AutoGitFeature.isEnabled else { return AutoGitFeature.turnedOff }
         // Each action goes to the record as soon as it is done, so a crash or quit mid-pass loses none. A failed record
         // write (alerted) stops the pass.
         return await Pass.perform(Pass.plan(snap, config: config), reviewBody: config.approve.reviewBody,
-                                  write: { AutoGitFeature.isEnabled ? await GitHub.write(gh, $0) : AutoGitFeature.turnedOff }) { action, err in
+                                  write: { await GitHub.write(gh, $0) }) { action, err in
             let r = action.record(passID: passID, error: err, at: Date(), dryRun: false)
             change.done.add(action, error: err)
             // Skips stay in the record only: they were most of the log's lines (JOB-6).

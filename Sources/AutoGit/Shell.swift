@@ -221,6 +221,8 @@ enum GitHub {
     /// Runs one write (`gh pr review`, `gh pr merge`, `gh run rerun` or `gh pr update-branch`). Returns the error text, or nil.
     static func write(_ gh: String, _ args: [String]) async -> String? {
         if Demo.isOn { return "Demo mode writes nothing to GitHub." }
+        // Every write to GitHub comes here. The user can turn Auto Git off while a pass or a row action runs (GEN-2).
+        guard AutoGitFeature.isEnabled else { return AutoGitFeature.turnedOff }
         do {
             let r = try await Shell.run(gh, args, env: environment)
             return r.status == 0 ? nil : "status \(r.status): \(String(r.message.prefix(300)))"
