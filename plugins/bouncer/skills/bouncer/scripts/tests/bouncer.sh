@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fixture test for bouncer-data, bouncer-title, bouncer-route, bouncer-queue, bouncer-questions, bouncer-grants, bouncer-decisions, bouncer-ledger, bouncer-report, bouncer-accept, bouncer-overlap, bouncer-preflight, bouncer-session, bouncer-note, bouncer-start, bouncer-assign, bouncer-sessions, bouncer-watch, wait-guard and bartender-branch. tests/wait-guard-replay replays wait-guard on real transcripts. Boundary cases first. No network.
+# Fixture test for bouncer-data, bouncer-title, bouncer-route, bouncer-queue, bouncer-questions, bouncer-grants, bouncer-decisions, bouncer-ledger, bouncer-report, bouncer-accept, bouncer-overlap, bouncer-preflight, bouncer-session, bouncer-note, bouncer-start, bouncer-assign, bouncer-sessions, bouncer-watch, bouncer-lock, wait-guard, bartender-branch and bartender-worktree. tests/wait-guard-replay replays wait-guard on real transcripts. Boundary cases first. No network.
 # Run: bash scripts/tests/bouncer.sh (from the skill folder)
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -268,6 +268,18 @@ ok "decisions: ids count superseded lines" "$(./bouncer-decisions add "web | rel
 BOUNCER_DECISIONS_CAP=300 ./bouncer-decisions add "web | release | Pin Node 24 | new CI image | default: new CI image" 2>/dev/null; ok "decisions: an add over the cap exits 3" $? 3
 ok "decisions: an add over the cap writes nothing" "$(./bouncer-decisions history | wc -l | tr -d ' ') $(grep -c '^## D' "$tmp/q/decisions/release.md")" "6 3"
 ok "decisions: a supersede frees its old line from the cap" "$(BOUNCER_DECISIONS_CAP=300 ./bouncer-decisions add --supersedes D6 "web | release | Pin Node 24 | new CI image | default: new CI image")" D7
+
+# bouncer-lock: Bouncers of several lanes write the same data folder at once (12-04: two lanes took the same D19)
+(cd "$tmp" && mkdir -p lk && export BOUNCER_DATA="$tmp/lk" BOUNCER_REPO=r BOUNCER_LANE= S="$OLDPWD"
+  "$S/bouncer-decisions" add --about x "all | lk | seed | w | s" >/dev/null
+  for i in 1 2 3 4 5 6 7 8; do "$S/bouncer-questions" add "LK-$i | s | q $i?"; done
+  for i in 1 2 3 4 5 6 7 8; do "$S/bouncer-decisions" add "all | lk | parallel $i | w | s" >/dev/null & "$S/bouncer-questions" add "LK-$i | s | v2 $i?" & done; wait)
+ok "lock: parallel decision adds keep each line, each with its own D<n>" "$(grep -c '^D' "$tmp/lk/memory.md") $(cut -d' ' -f1 "$tmp/lk/memory.md" | sort -u | wc -l | tr -d ' ')" "9 9"
+ok "lock: parallel question replaces keep each line" "$(grep -c '| v2 ' "$tmp/lk/r/questions.md") $(grep -c . "$tmp/lk/r/questions.md")" "8 8"
+(cd "$tmp" && export BOUNCER_DATA="$tmp/lk" BOUNCER_REPO=r BOUNCER_LANE= S="$OLDPWD"
+  { sleep 3; echo "1. yes"; } | "$S/bouncer-questions" parse >/dev/null & sleep 0.5
+  t0=$(date +%s); "$S/bouncer-questions" add "LK-9 | s | q?"; echo $(( $(date +%s) - t0 )) > "$tmp/lk/took"; wait)
+ok "lock: a parse that waits for its reply holds no lock" "$(cat "$tmp/lk/took")" 0
 
 # bouncer-ledger (LEDGER sections in the records; a fake gh answers PR states)
 mkdir -p "$tmp/bin"; printf '#!/bin/sh\ncase "$3" in *merged*) echo MERGED;; *open*) echo OPEN;; *) exit 1;; esac\n' > "$tmp/bin/gh"; chmod +x "$tmp/bin/gh"
@@ -947,10 +959,28 @@ out=$(cse "$S/bouncer-assign" --type Skill skill-a web Spike Design "Fix the bri
 ok "sessions: a Skill task with no tracker starts from bouncer-assign alone, in the worktree of its branch" "$out" "Started session \"🔧 [skill-a] [Design] Fix the brief\" (session_id: $ida, worktree: $web/.worktrees/skill-a)"
 out=$(cas CS-15 "Own title" | ss start --assigned --title "Plain title"); idt=$(sid "$out")
 ok "sessions: start --assigned with a title of its own takes the branch from bouncer-assign" "$(ss get "$idt" | jq -r '.cwd+" "+.branch')" "$web/.worktrees/cs-15 me/cs-15"
-for x in "$ida" "$idt"; do ss stop "$x"; ss archive "$x"; done
+# Skill work in another repo (bouncer-assign --in): the worktree is one of that repo, not one that worktree_cmd makes
+git init -q -b main "$cs/tools"; gc "$cs/tools" one; tools=$(cd "$cs/tools" && pwd -P)
+out=$(cse "$S/bouncer-assign" --type Skill --in "$cs/tools" tool-a web Mechanical Edit "Tools fix" "g" "d" | ss start --assigned); idx=$(sid "$out")
+ok "sessions: an assignment in another repo starts the session in a worktree of that repo, on the task's branch" "$out $(git -C "$tools/.claude/worktrees/tool-a" branch --show-current) $(grep '"tab", "create"\|"workspace", "create"' "$cs/log" | tail -1 | jq -r '.argv | .[index("--cwd") + 1]')" "Started session \"🔧 [tool-a] [Edit] Tools fix\" (session_id: $idx, worktree: $tools/.claude/worktrees/tool-a) tool-a $tools/.claude/worktrees/tool-a"
+brief=$(jq -rs '[.[] | select(.argv[1] == "prompt")] | last | .argv[3]' "$cs/log")
+ok "assign: a brief in another repo names that repo, its worktree script for the Bartender and its Barbacks, and no worktree of the Bouncer's repo" "$(/usr/bin/grep -c "Repo: tools\.\|scripts/bartender-worktree $tools tool-a" <<<"$brief") $(/usr/bin/grep -c 'worktree_cmd\|\.worktrees/\|bartender-branch' <<<"$brief")" "3 0"
+ok "assign: a ticket of another repo belongs to that repo's Bouncer" "$(cse "$S/bouncer-assign" --in "$cs/tools" T-9 web Code Todo "x" "g" "d" 2>&1 >/dev/null | tr -d '\n'; echo " $?")" "--in is for Skill or Cleanup work: a ticket of another repo belongs to that repo's Bouncer 2"
+ok "worktree: a second run prints the same worktree and makes no other" "$("$S/bartender-worktree" "$cs/tools" TOOL-A) $(git -C "$tools" worktree list | wc -l | tr -d ' ')" "$tools/.claude/worktrees/tool-a 2"
+"$S/bartender-worktree" "$tools/.claude/worktrees/tool-a" T-2 >/dev/null 2>&1; ok "worktree: a worktree is not a main checkout, exit 1" $? 1
+mkdir -p "$tools/.claude/worktrees/main"; "$S/bartender-worktree" "$tools" MAIN >/dev/null 2>&1; ok "worktree: a folder that is no worktree is not reused, though the main checkout is on its branch, exit 1" $? 1
+git init -q -b plain "$tools/.claude/worktrees/plain"; "$S/bartender-worktree" "$tools" plain >/dev/null 2>&1; ok "worktree: a checkout of another repo on the branch is not reused, exit 1" $? 1
+git init -q -b main "$cs/my tools"; gc "$cs/my tools" one; spaced=$(cd "$cs/my tools" && pwd -P)
+ok "assign: a repo folder with a space works, and the brief quotes it" "$(cse "$S/bouncer-assign" --type Skill --in "$cs/my tools" tool-b web Mechanical Edit "T" "g" "d" | /usr/bin/grep -c -e "^in: $spaced\$" -e "bartender-worktree '$spaced' tool-b")" 3
+for x in "$ida" "$idt" "$idx"; do ss stop "$x"; ss archive "$x"; done
 jq -n '{pluginConfigs:{"bouncer@rounds":{options:{worktree_cmd:"false {branch}",worktree_path:".worktrees/{branch}"}}}}' > "$cs/cfg/settings.json"
 printf b | ss start --title "🍸 [CS-13] [Dev] Fails" >/dev/null 2>&1; ok "sessions: a worktree_cmd that fails exits 1 and makes no Bartender" "$? $(ss list | jq length)" "1 1"
 echo '{}' > "$cs/cfg/settings.json"; turn "$id9" "${R/ABC-1/CS-11}"; ss notes --take >/dev/null
+# A cleared Bartender that worked in another repo takes a worktree of its own repo again for local work (no worktree_cmd)
+out=$(cse "$S/bouncer-assign" --type Skill --in "$cs/tools" tool-c web Mechanical Edit "Tools again" "g" "d" | ss start --assigned); idc=$(sid "$out")
+turn "$idc" "${R/ABC-1/tool-c}"; ss clear "$idc"; cas CS-16 "Home again" | ss send "$idc" --assigned >/dev/null
+ok "sessions: a cleared Bartender of another repo's work starts its next local work in a worktree of its own repo" "$(ss get "$idc" | jq -r .cwd)" "$web/.claude/worktrees/$idc"
+turn "$idc" "${R/ABC-1/CS-16}"; ss stop "$idc"; ss archive "$idc"; ss notes --take >/dev/null
 # A command that names a Bartender works from any folder: a module repo of its own (another key), or a folder outside git.
 git init -q "$cs/module"; far() { local d=$1; shift; cse env -C "$d" "$S/bouncer-sessions" "$@"; }
 ok "sessions: send takes the message as an argument, from a module repo of its own" "$(far "$cs/module" send "$id9" "by arg" 2>&1) $(calls)" "sent agent prompt $(bt "$id9") by arg;"

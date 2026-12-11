@@ -8,6 +8,7 @@
 # The list is grants.md in the plugin's data folder (bouncer-data). Only the Bouncer writes it, so a Bartender cannot widen its own grant.
 # Exit 2: bad usage, an unknown action, an invalid line, or more than one saved grant on lookup.
 set -euo pipefail
+case ${1:-} in add|done) [ -n "${BOUNCER_LOCKED:-}" ] || exec "$(dirname "$0")/bouncer-lock" "$0" "$@" ;; esac   # one writer of the data at a time
 trim() { local s=$1; s=${s#"${s%%[![:space:]]*}"}; printf '%s' "${s%"${s##*[![:space:]]}"}"; }
 usage() { echo "usage: bouncer-grants add|has|get|done|list [line|ticket [action]]" >&2; exit 2; }
 known=" push pr merge comment status link close message "

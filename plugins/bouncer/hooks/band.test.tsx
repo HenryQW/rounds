@@ -816,6 +816,87 @@ test('a skill call with no lane takes the lane back from the title, and a questi
   expect(titles.filter(t => t.startsWith('self='))).toEqual([])
 })
 
+// A reload can reset the pool, and the Bouncer's next call may be a Bartender rename, which turns the band on with no
+// lane and no skill call (seen 2026-12-07 in two lane Bouncers). The key must then come back from the session's own
+// title, the one the app keeps: the question goes to the lane's list, and no title loses its lane. The folder of the
+// session can also change; the repo of the title stays the key.
+test('a band that a Bartender rename turns on takes its lane and repo from the title', async ($, on) => {
+  const titles: string[] = []
+  const asks: Array<[string | undefined, string | undefined]> = []
+  on('tool.call', { tool: 'mcp__ccd_session_mgmt__get_session' }, () => ({ result: JSON.stringify({ sessionId: 'local_A', title: '!1 🚪 Bouncer rounds oncall' }) }))
+  on('tool.call', (_: unknown, e: any) => { if (String(e.tool).endsWith('set_session_title')) titles.push(`${e.session_id}=${e.title}`); return { result: {} } })
+  on('session.id', () => ({ value: 'me' }))
+  on('session.cwd', () => ({ value: '/w/Powerflow' }))
+  on('fs.write', () => ({ value: undefined }))
+  on('process.hookEnv', () => ({ value: { CLAUDE_PLUGIN_DATA: '/data', CLAUDE_PLUGIN_ROOT: '/plugin' } }))
+  on('fs.read', () => { throw new Error('missing') })
+  on('session.receive', (_: unknown, e: any) => ({ text: e.text }))
+  on('process.run', (_: unknown, e: any) => {
+    if (e.argv[0].endsWith('bouncer-questions')) asks.push([e.init?.env?.BOUNCER_REPO, e.init?.env?.BOUNCER_LANE])
+    const isReport = /STATUS: NEEDS_INPUT/.test(e.init?.stdin ?? '')
+    return { value: { exitCode: 0, stdout: isReport ? '{"status":"NEEDS_INPUT","ticket":"ON-1","linear":"Dev","question":"Page the owner?"}' : '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  await title($, 'local_a1', '🍸 [ON-1] [Dev] Triage')
+  await $.session.receive({ origin: { kind: 'task-notification' }, text: 'STATUS: NEEDS_INPUT\nTICKET: ON-1\nQUESTION: Page the owner?' } as any)
+  expect(asks).toEqual([['rounds', 'oncall']])
+  expect(titles.filter(t => t.startsWith('self=') && !t.endsWith(' rounds oncall'))).toEqual([])
+})
+
+// A skill call with no lane after a reset, when the title lookup fails: the lane stays unknown, so no sync writes a
+// Bouncer title without the lane, and no owner file is claimed.
+test('a skill call with no lane and a failed title lookup sets no key', async ($, on) => {
+  const titles: string[] = []
+  const writes: string[] = []
+  on('tool.call', { tool: 'mcp__ccd_session_mgmt__get_session' }, () => ({ deny: 'unavailable' }))
+  on('tool.call', (_: unknown, e: any) => { if (String(e.tool).endsWith('set_session_title')) titles.push(`${e.session_id}=${e.title}`); return { result: {} } })
+  on('session.id', () => ({ value: 'me' }))
+  on('session.cwd', () => ({ value: '/w/rounds' }))
+  on('fs.write', (_: unknown, e: any) => { writes.push(e.path); return { value: undefined } })
+  on('process.hookEnv', () => ({ value: { CLAUDE_PLUGIN_DATA: '/data' } }))
+  on('fs.read', (_: unknown, e: { path?: string }) => {
+    if (e.path === '/data/rounds/questions.md') return { value: 'R-1 | local_r | A question?\n' }
+    throw new Error('missing')
+  })
+  await $.tool.call({ tool: 'Skill', skill: 'bouncer:bouncer' } as any)
+  await $.tool.call({ tool: 'Bash', command: 'scripts/bouncer-questions list' } as any)
+  expect(writes.filter(w => w.endsWith('/bouncer'))).toEqual([])
+  expect(titles.filter(t => t.startsWith('self='))).toEqual([])
+})
+
+// When the title gives no key (the app's lookup fails, or the CLI's `get self` answers with the record of another
+// session that holds the folder's key), the hook writes nothing: no question line, no owner file, no Bouncer title.
+for (const [name, cli] of [['the title lookup fails', false], ["the CLI's get self names another session", true]] as const) {
+  test(`with no key from the title the hook writes no question, no owner file and no title: ${name}`, async ($, on) => {
+    const titles: string[] = []
+    const runs: string[] = []
+    const writes: string[] = []
+    on('env.get', (_: unknown, e: { name: string }) => ({ value: cli && e.name === 'CLAUDE_CODE_ENTRYPOINT' ? 'cli' : undefined }))
+    on('tool.call', { tool: 'mcp__ccd_session_mgmt__get_session' }, () => ({ deny: 'unavailable' }))
+    on('tool.call', (_: unknown, e: any) => { if (String(e.tool).endsWith('set_session_title')) titles.push(`${e.session_id}=${e.title}`); return { result: {} } })
+    on('session.id', () => ({ value: 'me' }))
+    on('session.cwd', () => ({ value: '/w/rounds' }))
+    on('fs.write', (_: unknown, e: any) => { writes.push(e.path); return { value: undefined } })
+    on('process.hookEnv', () => ({ value: { CLAUDE_PLUGIN_DATA: '/data', CLAUDE_PLUGIN_ROOT: '/plugin' } }))
+    on('fs.read', (_: unknown, e: { path?: string }) => {
+      if (e.path === '/data/rounds/questions.md') return { value: 'R-1 | local_r | Not this lane?\n' }
+      throw new Error('missing')
+    })
+    on('session.receive', (_: unknown, e: any) => ({ text: e.text }))
+    on('process.run', (_: unknown, e: any) => {
+      runs.push(`${e.argv[0].split('/').pop()} ${e.argv.slice(1).join(' ')}`)
+      const other = e.argv.slice(1).join(' ') === 'get self' ? JSON.stringify({ sessionId: 'other', title: '🚪 Bouncer rounds' }) : ''
+      const isReport = /STATUS: NEEDS_INPUT/.test(e.init?.stdin ?? '')
+      return { value: { exitCode: 0, stdout: isReport ? '{"status":"NEEDS_INPUT","ticket":"ON-1","linear":"Dev","question":"Page the owner?"}' : other || '[]', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+    })
+    await title($, 'local_a1', '🍸 [ON-1] [Dev] Triage')
+    await $.session.receive({ origin: { kind: 'task-notification' }, text: 'STATUS: NEEDS_INPUT\nTICKET: ON-1\nQUESTION: Page the owner?' } as any)
+    await $.tool.call({ tool: 'Bash', command: 'scripts/bouncer-questions list' } as any)
+    expect(runs.filter(r => r.startsWith('bouncer-questions add'))).toEqual([])
+    expect(writes.filter(w => w.endsWith('/bouncer'))).toEqual([])
+    expect(titles.filter(t => t.startsWith('self='))).toEqual([])
+  })
+}
+
 test('a bad lane argument turns no band on and claims no key', async ($, on) => {
   const writes: string[] = []
   on('tool.call', () => ({ result: {} }))
@@ -1292,7 +1373,7 @@ test('a Bartender title parses in the new format and the old one; a sync keeps t
   expect(parseBartender('🔧 [band] [Dev] Band layout')).toMatchObject({ status: 'Dev', ticket: 'band', name: 'Band layout' })
   expect(parseBartender('![Dev] 🍸 MIDI-1 rounds')).toMatchObject({ cta: true, status: 'Dev', ticket: 'MIDI-1', repo: 'rounds' })
   expect(parseBartender('🍸 MIDI-1 rounds')).toBe(undefined)
-  const pool = { ...EMPTY, isOn: true, bartenders: { a: '🍸 [MIDI-1] [Dev] Fix it', b: '[Dev] 🍸 MIDI-2 rounds', c: '🧹 [Idle] rounds' } }
+  const pool = { ...EMPTY, isOn: true, lane: '', bartenders: { a: '🍸 [MIDI-1] [Dev] Fix it', b: '[Dev] 🍸 MIDI-2 rounds', c: '🧹 [Idle] rounds' } }
   const report = { status: 'DONE', ticket: 'MIDI-1', linear: 'QA', result: null, question: null }
   expect(synced(pool, 'MIDI-2 | b | Merge?\n', report)).toEqual([['a', '🍸 [MIDI-1] [QA] Fix it'], ['b', '![Dev] 🍸 MIDI-2 rounds'], ['self', '!1 🚪 Bouncer']])
 })

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""bouncer-assign [--type Ticket|Skill|Cleanup] [--drop <old ticket>] <TICKET> <repo> <mode> <status> <ticket title> <goal> <done means>
+"""bouncer-assign [--type Ticket|Skill|Cleanup] [--drop <old ticket>] [--in <main checkout>] <TICKET> <repo> <mode> <status> <ticket title> <goal> <done means>
 One call for an assignment ("Reset and assign", and the `start` action): all that the Bouncer sets on the Bartender.
   title:  the session title (bouncer-title); "title: none (<error>)" when a Ticket status has no code
           (a Skill or Cleanup status with no code is its own code)
@@ -17,10 +17,14 @@ Cleanup Bartender, Mechanical means a plain sweep and the others a sweep that ne
 (Design, Edit). One argument a field: quote each one that has a space.
 <TICKET> is also the name of the ticket record (a-z, A-Z, 0-9, _ . -; no leading .), as for bouncer-ledger.
 --drop: the Bartender could not be cleared; the brief starts with the line that drops the old ticket's context.
+--in: Skill or Cleanup work in another repo (a plugin, a skills repo): the main checkout of that repo. <repo> is then
+its folder name, the brief tells the Bartender to work in its own worktree of it (bartender-worktree), and an
+`in: <path>` line before the brief tells bouncer-sessions to start the session there. A Ticket of another repo
+belongs to that repo's Bouncer: exit 2.
 In the Claude Code CLI (bouncer_config.runtime) the brief names the worktree that bouncer-sessions made, and tells the
 Bartender to watch its PR inside the turn; pipe the whole output to `bouncer-sessions start --assigned` or `send <id> --assigned`.
 It writes nothing. Exit 2: bad usage, or worktree_cmd set without {branch} in it and in worktree_path. Exit 3: brief.md or SKILL.md lost a part that the script fills in."""
-import os, re, signal, subprocess, sys
+import os, re, shlex, signal, subprocess, sys
 
 if getattr(sys.flags, "safe_path", False):
     sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
@@ -43,17 +47,25 @@ def model(kind, mode):
     if kind == "Skill": return (SONNET, "medium") if mode == "Mechanical" else (OPUS, "medium")
     return (HAIKU, "low") if mode == "Mechanical" else (SONNET, "medium")
 
-USAGE = "usage: bouncer-assign [--type Ticket|Skill|Cleanup] [--drop <old ticket>] <TICKET> <repo> <mode> <status> <ticket title> <goal> <done means>"
-a, kind, drop = sys.argv[1:], "Ticket", ""
-while len(a) > 2 and a[0] in ("--type", "--drop"):
+USAGE = "usage: bouncer-assign [--type Ticket|Skill|Cleanup] [--drop <old ticket>] [--in <main checkout>] <TICKET> <repo> <mode> <status> <ticket title> <goal> <done means>"
+a, kind, drop, into = sys.argv[1:], "Ticket", "", ""
+while len(a) > 2 and a[0] in ("--type", "--drop", "--in"):
     if a[0] == "--type": kind = a[1]
-    else: drop = a[1].strip()
+    elif a[0] == "--drop": drop = a[1].strip()
+    else: into = a[1].strip()
     a = a[2:]
 fields = [f.strip() for f in a]
 if len(fields) != 7 or not all(fields) or kind not in ("Ticket", "Skill", "Cleanup"): die(USAGE)
 ticket, repo, mode, status, name, goal, done = fields
 if mode not in MODES: die(f"bad mode: {mode} ({', '.join(MODES)})")
 if not re.fullmatch(r"[\w.-]+", ticket) or ticket.startswith("."): die(f"bad ticket: {ticket!r} (a-z, A-Z, 0-9, _ . -; no leading .)")
+if into:
+    if kind == "Ticket": die("--in is for Skill or Cleanup work: a ticket of another repo belongs to that repo's Bouncer")
+    top = subprocess.run(["git", "-C", into, "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-common-dir"], capture_output=True, text=True)
+    paths = top.stdout.splitlines()
+    if top.returncode or len(paths) != 2 or os.path.realpath(paths[0]) != os.path.realpath(into) or os.path.dirname(paths[1]) != paths[0]:
+        die(f"--in {into}: not the main checkout of a git repo")
+    into, repo = paths[0], os.path.basename(paths[0])
 
 def fenced(path, after=""):
     """The first fenced block of a file, after a heading if one is given."""
@@ -74,7 +86,10 @@ cli = runtime() != "desktop"   # bouncer-sessions made the worktree, and no app 
 def wt_line(keep):
     return lambda m: m.group(1).replace("<worktree command>", wt_cmd.replace("{branch}", branch)).replace(
         "<worktree path>", wt_path.replace("{branch}", branch)) + "\n" if wt_cmd and keep else ""
-barback = (f'the Agent tool with no isolation, in a worktree that you make first the same way (`{wt_cmd}` with '
+barback = (f'the Agent tool with no isolation, in a worktree of `{into}` that you make first with '
+           f'`{shlex.quote(os.path.join(HERE, "bartender-worktree"))} {shlex.quote(into)} {ticket}-<part>` and name in its brief as the only path it may change'
+           if into else
+           f'the Agent tool with no isolation, in a worktree that you make first the same way (`{wt_cmd}` with '
            f'`{{branch}}` = `{branch}-<part>`, which makes `{wt_path}`) and name in its brief as the only path it may change'
            if wt_cmd else 'the Agent tool with isolation "worktree"')
 swaps = [   # (pattern, text): each pattern is in the template exactly as brief.md has it
@@ -86,9 +101,10 @@ swaps = [   # (pattern, text): each pattern is in the template exactly as brief.
     (r"<one line>", goal.rstrip(".")), (r"<acceptance criteria>", done.rstrip(".")),
     (r"<TICKET>", ticket), (r"<mode>", mode), (r"<repo>", repo), (r"\$\{CLAUDE_SKILL_DIR\}", SKILL),
     # last: the [branch: ...] line holds the only ${CLAUDE_SKILL_DIR}
-    (r"\[branch: ([^\n]*)\]\n", lambda m: "" if wt_cmd else m.group(1) + "\n"),
-    (r"\[worktree_cmd: ([^\n]*<worktree command>[^\n]*<worktree path>[^\n]*)\]\n", wt_line(not cli)),
-    (r"\[cli_worktree: ([^\n]*<worktree path>[^\n]*<worktree command>[^\n]*)\]\n", wt_line(cli)),
+    (r"\[branch: ([^\n]*)\]\n", lambda m: "" if wt_cmd or into else m.group(1) + "\n"),
+    (r"\[worktree_cmd: ([^\n]*<worktree command>[^\n]*<worktree path>[^\n]*)\]\n", wt_line(not cli and not into)),
+    (r"\[cli_worktree: ([^\n]*<worktree path>[^\n]*<worktree command>[^\n]*)\]\n", wt_line(cli and not into)),
+    (r"\[in: ([^\n]*)\]\n", lambda m: m.group(1).replace("bartender-worktree <in path>", "bartender-worktree " + shlex.quote(into)).replace("<in path>", into) + "\n" if into else ""),
     (r"\[desktop_pr: ([^\n]*)\]\n", lambda m: "" if cli else m.group(1) + "\n"),
     (r"\[cli_pr: ([^\n]*)\]\n", lambda m: m.group(1) + "\n" if cli else ""),
     (r"\[pi_wait: ([^\n]*)\]\n", lambda m: m.group(1) + "\n" if runtime() == "pi" else ""),
@@ -120,4 +136,5 @@ code, title, err = run("bouncer-title", "--type", kind, status, ticket, name)
 print(f"title: {title}" if code == 0 else f"title: none ({err})")
 print("model: %s\neffort: %s" % model(kind, mode))
 print(f"branch: {branch}")
+if into: print(f"in: {into}")
 print("brief:\n" + (f"Drop the context of {drop}; it is closed.\n" if drop else "") + brief)

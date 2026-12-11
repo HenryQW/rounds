@@ -33,7 +33,7 @@ const titleOf = (b: Bartender, status: string, cta: boolean) => b.isOld
 /** The pool after the Bouncer renamed a session; unchanged for any other title. */
 export const renamed = (pool: Pool, sessionId: string, title: string): Pool => {
   const own = BOUNCER.exec(title)
-  if (sessionId === 'self' && own) return { ...pool, isOn: true, waiting: Number(own[1] ?? 0), lane: own[2] ?? '' }
+  if (sessionId === 'self' && own) return { ...pool, isOn: true, waiting: Number(own[1] ?? 0), lane: own[2] ?? '', ...selfKey(title) }
   const b = parseBartender(title)
   if (!b) return pool
   // A last report belongs to the old task: drop it when the session goes idle or takes another ticket.
@@ -286,6 +286,13 @@ export const questionsBySession = (text: string): Record<string, string> => {
 /** A Bartender's report fields that the band uses (bouncer-report's JSON). */
 export type Report = { status: string; ticket: string; linear: string | null; result?: string | null; question?: string | null }
 
+/** The key of a Bouncer title: its repo and its lane ('' for none). Undefined for a title that is no Bouncer's, or one
+ *  from before 0.10.4, which names no repo. */
+export const selfKey = (title: string): { repo: string; lane: string } | undefined => {
+  const m = /^(?:!\d+ )?🚪 Bouncer (\S+)(?: ([a-z0-9-]+))?$/.exec(title)
+  return m ? { repo: m[1]!, lane: m[2] ?? '' } : undefined
+}
+
 export const bouncerTitle = (n: number, repo: string, lane = '') => `${n ? `!${n} ` : ''}🚪 Bouncer${repo ? ` ${repo}${lane ? ` ${lane}` : ''}` : ''}`
 
 // The status_codes option default in .claude-plugin/plugin.json; keep the two the same.
@@ -320,6 +327,7 @@ export const synced = (pool: Pool, questionsText: string, report?: Report, repo 
     if (next !== title) out.push([id, next])
   }
   const n = queueLines(questionsText).length
-  if (n !== pool.waiting) out.push(['self', bouncerTitle(n, repo, pool.lane)])
+  // With no known lane (a reset pool that a Bartender title turned on) a new title would drop the lane: keep the old one.
+  if (n !== pool.waiting && pool.lane !== undefined) out.push(['self', bouncerTitle(n, repo, pool.lane)])
   return out
 }

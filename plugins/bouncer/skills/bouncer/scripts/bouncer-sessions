@@ -18,7 +18,8 @@ each lane has its own), and an interactive Claude Code session in a Herdr pane o
   start --assigned [--title <title>] < <the output of bouncer-assign>
                              make the worktree, the record and the Herdr pane, start Claude Code in the pane, then give
                              it the brief as its first prompt. --assigned takes the title, the model, the effort, the
-                             branch and the brief from bouncer-assign. Prints
+                             branch and the brief from bouncer-assign; with its `in:` line (bouncer-assign --in, work
+                             in another repo) the worktree is one of that repo (bartender-worktree), where the session starts. Prints
                              `Started session "<title>" (session_id: cli_<8 hex>, worktree: <path>)`
   send <id> <message>        (or the message on stdin: send <id> < <message>)
                              prompt the Bartender; while its turn runs, the message waits and is the next turn. When
@@ -236,14 +237,29 @@ def make_worktree(main, sid, branch):
     if p.returncode: die(f"git worktree add failed: {p.stderr.strip()}", 1)
     return wt, ""
 
+def other_worktree(main, branch):
+    """The worktree of a Bartender whose work is in another repo (bouncer-assign --in): bartender-worktree makes it."""
+    p = subprocess.run([os.path.join(HERE, "bartender-worktree"), main, branch], capture_output=True, text=True)
+    if p.returncode: die(f"bartender-worktree {main}: {p.stderr.strip()}", 1)
+    return p.stdout.strip()
+
+def home_worktree(rec, branch):
+    """For a cleared Bartender with no worktree_cmd option: None when its worktree is one of its Bouncer's repo (it keeps
+    it), else a worktree of that repo again, after an assignment in another repo (bouncer-assign --in)."""
+    common = git(rec.get("worktree") or rec["cwd"], "rev-parse", "--path-format=absolute", "--git-common-dir")
+    if common.returncode == 0 and os.path.realpath(os.path.dirname(common.stdout.strip())) == os.path.realpath(rec["cwd"]): return None
+    own = os.path.join(rec["cwd"], ".claude", "worktrees", rec["id"])
+    return own if os.path.isdir(own) else make_worktree(rec["cwd"], rec["id"], branch)[0]
+
 def assigned(text):
     """The title, model, effort and brief of a bouncer-assign output."""
     head, sep, brief = text.partition("\nbrief:\n")
-    got = dict(re.findall(r"^(title|model|effort|branch): (.*)$", head, re.M))
+    got = dict(re.findall(r"^(title|model|effort|branch|in): (.*)$", head, re.M))
     if not sep or not brief.strip() or not got.get("model") or not got.get("effort"): die("--assigned: stdin is not the output of bouncer-assign")
     none = re.fullmatch(r"none \((.*)\)", got.get("title", ""))
     return {"title": "" if none else got.get("title", "").strip(), "why": none.group(1) if none else "",
-            "model": got["model"].strip(), "effort": got["effort"].strip(), "branch": got.get("branch", "").strip(), "brief": brief}
+            "model": got["model"].strip(), "effort": got["effort"].strip(), "branch": got.get("branch", "").strip(),
+            "in": got.get("in", "").strip(), "brief": brief}
 
 def blocked(rec, error):
     return "\n".join(["STATUS: BLOCKED", f"TICKET: {ticket_of(rec.get('title')) or 'none'}", "LINEAR: unchanged",
@@ -589,7 +605,8 @@ def main():
         if not brief.strip(): die("start: the brief is empty (give it on stdin)")
         title, main, sid = o["title"].strip(), main_checkout(), "cli_" + uuid.uuid4().hex[:8]
         agents(needed=True)   # before the worktree: with no Herdr, nothing is made
-        worktree, branch = make_worktree(main, sid, o.get("branch") or ticket_of(title).lower())
+        branch = o.get("branch") or ticket_of(title).lower()
+        worktree, branch = (other_worktree(o["in"], branch), branch) if o.get("in") else make_worktree(main, sid, branch)
         # The Bartender runs in the Bouncer's own agent (Claude Code, or Pi in Pi), unless $BOUNCER_BARTENDER_KIND names one.
         kind = os.environ.get("BOUNCER_BARTENDER_KIND") or ("pi" if runtime() == "pi" else "claude")
         if kind not in ("claude", "pi"): die(f"bad BOUNCER_BARTENDER_KIND: {kind} (claude or pi)")
@@ -615,7 +632,7 @@ def main():
             rec.update(model=got["model"], effort=got["effort"], title=got["title"] or rec.get("title"))
             # A cleared Bartender takes the worktree of its new ticket; one that kept its context stays where it is.
             branch = got["branch"] or ticket_of(rec["title"]).lower()
-            wt = None if rec.get("started") else option_worktree(rec["cwd"], branch)
+            wt = None if rec.get("started") else other_worktree(got["in"], branch) if got["in"] else option_worktree(rec["cwd"], branch) or home_worktree(rec, branch)
             if wt and wt != rec.get("worktree"):   # a session cannot change its folder: a new one starts there
                 close_pane(rec, live); rec["claudeSessionId"] = str(uuid.uuid4())
             if wt: rec.update(worktree=wt, branch=branch)

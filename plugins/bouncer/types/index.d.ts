@@ -5,6 +5,8 @@ export type Pool = {
   bartenders: Record<string, string>
   /** The lane of a lane Bouncer (`🚪 Bouncer <repo> <lane>`, or the `bouncer` skill argument); '' or absent: no lane. */
   lane?: string
+  /** The repo of this Bouncer's key, from its claim or its own title; absent: the session's folder name. */
+  repo?: string
   /** Questions that wait on the user: the n of the Bouncer's own `!<n> 🚪 Bouncer` title. */
   waiting: number
   /** Lines in `queue.md` in the plugin's data folder. */
