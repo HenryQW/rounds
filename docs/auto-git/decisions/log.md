@@ -1,0 +1,387 @@
+# Decision log
+
+Append only. One entry per decision: `D<n>`, date, the question, the options, the choice, and the evidence.
+
+## D1: Command Line Tools only
+
+- Question: build with Xcode or with SwiftPM on Command Line Tools?
+- Choice: SwiftPM and `make` on Command Line Tools (ADR 0001).
+
+## D2: One GraphQL call for My PRs
+
+- Question: `gh search prs` plus one `gh pr view` per PR, or one `gh api graphql` search?
+- Choice: one GraphQL search query (`MyPullRequests.query`), probed read-only on 2026-12-07. Limit: first 100 PRs and 100 checks per PR.
+
+## D3: Refresh My PRs always, not only while the window is open
+
+- Question: the menu shows a PR count, so the data must exist without the window.
+- Choice: one app-wide refresh every 5 minutes, plus one when the window opens and on Refresh.
+
+## D4: No demo mode
+
+- Question: the template asks for `--demo` before UI checks.
+- Choice: skipped. The app reads real data only, and a check never needs Start. Add it when screenshots must not show real data.
+
+## D5: Ad hoc signing
+
+- Choice: `make app` signs ad hoc. The app needs no macOS permission, so a new signature at each build loses nothing.
+
+## D6: Linear keys from PR text, not from the Linear API
+
+- Question: ask Linear for issues linked to each PR, or read keys from the PR's own text?
+- Choice: read the title, head branch and body (one GraphQL query, no Linear token). Config keys `linear_workspace` (default empty: no keys show until the user sets it) and `linear_team_keys`; the script ignores both.
+
+## D7: Rename to Auto Git
+
+- Choice (user): Auto Git, `com.henryqw.auto-git`, executable `AutoGit`. Approve is one function of it; merge is the second.
+
+## D8: Passes run in the app, not in launchd and Python
+
+- Question: keep the launchd job and the Python script, or run the passes in the app?
+- Choice: in the app, in Swift, with `gh` through `Process` and one GraphQL query. Start with launchd failed when the plist moved during a rename; one process and one rule set (the Python rules ported with their tests) remove that class of failure. Cost: passes run only while the app is open, so Settings has Open at login.
+
+## D9: My PRs speed
+
+- Measured 2026-12-07: before, each refresh ran `gh auth status`, `gh api user` and the search API (about 2 s, spinner until done). Now one `viewer.pullRequests` query with the account in it; `gh auth status` only after a failure; the last list shows at once from memory or the cache file. The query takes about 1.6 to 2 s; `mergeStateStatus` costs about 0.5 s of it.
+
+## D10: Record each action at once, in SQLite and the log
+
+- Problem (2026-12-07): a pass approved 17 PRs and then hung in `Process.waitUntilExit` after `gh` exited. The pass wrote the log only at its end, so nothing recorded the approvals.
+- Choice: `Shell.run` waits on `terminationHandler`, not `waitUntilExit`. Each action goes to a SQLite table (system `SQLite3`, WAL, no package) and the text log as soon as it finishes. The menu summary still reads the log (lines keep the pass stamp). Dry runs add rows with `dry_run` 1, so a check can see them.
+
+## D11: The menu summary reads SQLite
+
+- Question: keep the "Last pass" menu line on the text log, or read the SQLite record (D10)?
+- Choice: SQLite. The summary counts the rows of the latest live pass (`dry_run` 0, greatest `pass_started`), so dry runs and backfilled rows of older passes do not change it. The text log stays for people to read (Open Log), and the app no longer parses it.
+
+## D12: Data store v2
+
+- Question: how to store the data that later features need (pass history, PR states and changes) without a new file each time?
+- Choice: one SQLite file with versioned migrations (ADR 0002). Tables `passes`, `actions`, `pull_requests`, `pr_events`; kind-specific data in a JSON `data` column. It replaces the `my-prs.json` cache and the `lastPass` default. Schema and slices: `docs/plans/data-store.md`.
+
+## D13: Follow the macos-app skill and Rounds
+
+- Henry (2026-12-08): use the macos-app skill, and follow `~/Git/HenryQW/Rounds` for updates and general design.
+- Choice: updates use Sparkle with Stable and Beta channels, a signed DMG and a Homebrew cask in `HenryQW/homebrew-tap` (skill `shipping.md`, `channels.md`). The design follows the Rounds language (`DESIGN.md` there): native parts, hairlines over fills, colour only for state, Settings with a sidebar. The data store follows `history-storage.md` (D12).
+
+## D14: Data store v2 choices
+
+- Question: what the plan (D12) did not settle, found while building it.
+- Choice:
+  - `pull_requests.ci` keeps GitHub's rollup state (NULL: no checks), so `openPRs` rebuilds each PR exactly. The `old` and `new` text of a PR event is the column value as text (`is_draft` 0 or 1).
+  - A pass that cannot begin in the record does not run; the alert names the cause. A config error ends its pass with the error, so the next try waits one interval (before, it came back at each 30 s tick).
+  - Start and Run Now both write trigger `run_now`.
+  - `actions.data` stays NULL until a reader needs it.
+  - The models share one connection (`SharedStore`). Its alerts wait for the run loop, because `NSApp` is nil while the app starts.
+  - The record holds no GitHub login, so the menu shows "GitHub: checking" until the first fetch after launch (about 2 s).
+
+## D15: One window with a sidebar, Rounds colour roles
+
+- Question (2026-12-08): which window model (mockups A, B, C in `.context/mockups`), and which colour model: DESIGN.md P4 (yellow warning, red error) or the Rounds roles that D13 adopts?
+- Choice: A (Henry picked it). One "Auto Git" window with a sidebar: My PRs, Dry Run, Activity, then the Settings pages, as the macos-app rule for workspace apps says. One list view (`PRListView`, `PRRow`) serves every list. Activity reads the record and replaces Open Log. The app shows a Dock icon while the window is open, as Rounds does. Colours follow Rounds; DESIGN.md P4 changes. Rejected: B (three toolbars to keep the same, a window for each feature), C (custom panel, weak keyboard and VoiceOver path). Plan: `docs/plans/ui-window.md`.
+
+## D16: Window slice 1 choices
+
+- Question (2026-12-08): what the plan for D15 (`docs/plans/ui-window.md`, slice 1) did not settle, found while building it.
+- Choice:
+  - No `Settings` scene. Settings… in the app menu (`CommandGroup(replacing: .appSettings)`, Command-comma) opens the Auto Git window on All Settings. A scene kept only to forward to the window would open a window first.
+  - The sidebar names the one Settings page "All Settings" until slice 2 splits it.
+  - The shared list is a `ScrollView` of rows, as in Rounds, not a `List`: a `List` row has no grey hover fill (AGENTS.md) and its own insets, so the Rounds edges (16, 40, 60 pt) do not hold. The keyboard path is explicit: `focusable`, `onKeyPress` for the arrow keys and Return, `onCopyCommand` for Command-C.
+  - Command-F is a key equivalent in the window that focuses the search field (`searchFocused`, macOS 15 and later).
+  - The sidebar keeps the system sidebar toggle. Without it the Settings page has no toolbar item, the title bar shrinks, and the sidebar moves up 24 pt when the page changes (DESIGN.md P6).
+  - `actions.data` holds `{title, author, reason}` (`ActionInfo`) for approve, merge and skip rows (D14 kept it NULL until a reader needed it; Activity is that reader). The author is left out on the user's own PRs; the reason is only on skips. The approve search asks for `title` and `updatedAt` too.
+  - `MergeBlock.text` is plain words ("needs approval", "behind base"), the same in the log, the record and the rows; the separate short chip text is gone.
+  - The log line parser (`LogLine`) is gone: Dry Run no longer shows log lines, and nothing else read them. The pass counts keep their own kind (`PassSummary.Kind`).
+  - Demo mode now exists (it replaces D4): screenshots must not show real data. Its record is a new file in the temp folder, made at each launch through the app's own store and pass code; `GitHub.fetch` and `GitHub.write` return placeholder data or a refusal, so no `gh` runs.
+
+## D17: Window slice 2 choices
+
+- Question (2026-12-08): what the plan for D15 (`docs/plans/ui-window.md`, slice 2) did not settle, found while building it.
+- Choice:
+  - The toolbar of every Settings page keeps the title "Settings" and the path of `config.json`; the page header names the page. The toolbar keeps the same items on every page (D16), and `toolbar(removing: .title)` needs macOS 15.
+  - One save bar for all four pages: Save writes every unsaved change, whatever page it is on, so the bar shows on each Settings page while any change is not saved. It says "Changes are not saved." and no count: a count needs a field-by-field diff that nothing else uses.
+  - A list setting (authors, owners, branches, team keys) shows its name and explanation as the first row of its group, above the list, in place of a section header and footer.
+  - Pass every is a number field with a stepper, as in Rounds: 1 min steps to 1440 are slow with arrows only. The value stays in 1 to 1440.
+  - The demo scenes of the Settings pages are `general`, `auto-approve`, `auto-merge` and `linear`; `settings` is gone. A scene opens General through Settings… and then selects its page in the sidebar.
+
+## D18: Open PR count in the menu bar
+
+- Question (2026-12-08): what shows next to the menu bar icon when the user asks to see the open PRs there (mockups A, B, C in `.context/mockups/menubar.html`)?
+- Choice: A (Henry picked it). The open PR count only, for example "5": the shortest label, one fact, the same number as the My PRs badge. A switch on the General page, off by default. It is a display preference, so it lives in user defaults and applies at once, as Open at login does, not in `config.json`. Rejected: B (open count and a failing count with a cross; the item changes width when CI fails), C ("2/5", ready of open; a fraction needs a second read).
+
+## D19: Fewer and smaller gh calls
+
+- Question (2026-12-08): how to cut the number and the size of the `gh` calls with no change to what the user sees? Measured on live data: a pass fetch is 79,235 B of JSON, and 45,109 B of it is the check list (`statusCheckRollup.contexts`) of 34 teammate PRs. A refresh is 19,068 B, and PR bodies are 14,492 B of it (83 % of the gzip bytes).
+- Choice:
+  - Teammates' PRs ask only the check rollup state. SUCCESS gave the same answer as the old check-by-check rule on all 34 live candidates. The `Check` type and its rule are gone.
+  - Own PRs always ask `id` and `lastEditedAt`. `PRsModel` keeps the bodies of the open PRs by PR id. A fetch with a cache asks no bodies; a PR that is new or edited since (other `lastEditedAt`) gets its body in one more call (`nodes(ids:)`). A fetch with no cache (launch, Dry Run, `AutoGit --dry-run`) asks the bodies in its one call. A failed body call fails the fetch (GEN-3).
+  - One timer: each 30 s tick runs a pass when it is due, then refreshes when the last fetch (a pass or a refresh) is 5 minutes old. So a pass replaces a refresh, and the wake path refreshes stale data too. Opening My PRs refreshes when the data is more than 1 minute old or the last fetch failed; a saved setting skips the wait, because it changes the sections and the Linear keys. Refresh and Command-R always fetch.
+  - A merge no longer starts a refresh: the merged PR leaves My PRs at once, and the next fetch confirms it.
+  - Rejected: filter the search with `-reviewed-by:@me` (it would hide PRs with a dismissed approval or a comment-only review from the user); drop the body as a key source (breaks PRS-4); a cache shared by every caller (hidden state; Dry Run and the CLI stay stateless).
+
+## D20: Activity and shared list glitch fixes
+
+- Question (2026-12-08): Henry asked to find and fix glitches in the UI, mainly Activity, and allowed items to move. Found with demo screenshots (`--demo-open`, `--demo-select`, `--demo-search`, `--demo-size`, new for this check because the terminal has no Accessibility permission).
+- Choice:
+  - The Live and Dry Runs picker moves from the top of the content to the toolbar: in the content it had no bar, and scrolled rows showed through it. In the toolbar it is the page's one control, as Refresh is on My PRs (LST-1).
+  - A section header that does not fit one line puts its note under its title; before, both were cut ("Sch…", "7 ski…").
+  - While a search runs, the fold line does not show: search opens every fold, so the line did nothing and its count ("7 skipped") was not the count of the matches.
+  - Every row mark fits a 12 pt box: the Skipped symbol was wider and pushed into the title.
+  - A Dry Runs header shows only its time: every pass in that scope is a dry run.
+  - Kept: at the 600 pt minimum width the toolbar folds the search field into a button, as on My PRs; that is the system toolbar.
+
+## D21: Rerun Failed Jobs, and marks at their own size
+
+- Question (2026-12-08): Henry asked for a row menu item on My PRs that reruns all failed jobs of a failed PR, and to fix the open points of D20.
+- Choice:
+  - Rerun Failed Jobs is in the row menu of a PR with failing CI only. It lists the runs of the head commit (`gh run list --commit`) and reruns each failed, timed-out or cancelled one with `gh run rerun --failed`: the same as GitHub's "Re-run failed jobs" button, one call per run. Then My PRs refreshes after 5 s, the time GitHub needs to start the jobs, so the mark shows them running. A failed check from another CI service cannot be rerun with `gh`; the alert says so.
+  - Rejected: rerun whole runs (passing jobs would run again); a toolbar button for all failing PRs (one PR at a time keeps the effect clear; Henry asked for the row menu).
+  - Row marks keep their caption size; only a symbol wider than 12 pt shrinks to fit (D20 made every mark 12 pt, which made the checkmarks heavier).
+  - The search field that folds into a button at the 600 pt minimum width stays: it folds on Dry Run too, with only one toolbar button, so it is the system toolbar's width rule, not a control that takes its room.
+
+## D22: Merged page
+
+- Question (2026-12-08): how does the app show how many PRs the user merged, per repo (mockups A, B, C in `.context/mockups/merged.html`)?
+- Choice: A (Henry picked it). A sidebar page "Merged" after Activity (Command-4): the numbers, merged per week and merged per repo, all bars in the accent colour (DESIGN.md P4). A click on a repo filters the numbers and the week chart; Return or a double-click opens the repo's merged PRs on GitHub.
+  - Source: GitHub search (`is:pr is:merged author:@me`), not the record's merge rows: it also counts merges done by hand or before Auto Git. The merges stay in the record (schema version 3, MGD-2), so a fetch asks only the spans that the record lacks, and opening the page fetches at most once an hour (D19 spirit). Search lists at most 1000 hits, and the user merges about 2000 PRs a year, so a bigger window is asked in halves.
+  - The selected repo is the repo filter: the arrow keys move it, Escape clears it, Return opens it. The selected row has a semibold name and the only accent bar, as in the mockup, not the accent row fill of the lists.
+  - The numbers and the bars count only merges inside the range (the last N days); the first week bar can be a part of a week.
+  - Rejected: B (week bars stacked by repo with five series colours that carry no state, against P4); C (a Merged section in My PRs: no week chart, and open and merged PRs share one list and one count).
+
+## D23: Fewer clicks on the lists
+
+- Question (2026-12-08): how to make the list pages take fewer clicks and say more clearly what blocks a PR? Henry picked items 1 to 5 of a proposal. 50 of his last 63 live passes were skip-only, so Activity was mostly folded sections with no news.
+- Choice:
+  - Activity: two or more finished passes in a row that only skipped share one folded section, "<first> to <last>", "N passes, nothing to do", with one row a pass. A pass with no action at all counts as skip-only (its row says "Nothing to do"). A single such pass keeps its own section, and a running pass never joins a group. The oldest pass of the group names the section, so a new pass keeps the user's fold. In the Dry Runs scope a row has no trigger, as its header has none (D20). The grouping is a pure function in `PRList` with tests.
+  - My PRs: Rerun Failed Jobs (PRS-6) and the new Update Branch (PRS-7) are also icon buttons at the end of the row's text while the pointer is on the row or the row is selected. `RowCommand` has an optional symbol and an optional shortcut; Rerun Failed Jobs has Command-Shift-R on the selected row, as a hidden key-equivalent button (as Command-F is) and in the row menu. The text gives the buttons room, in place of an overlay with a background over the title, so the time keeps its column and no custom fill hides text.
+  - Update Branch runs `gh pr update-branch` with the gh default, a merge commit. Rejected: `--rebase` (it rewrites the user's branch and needs a force-push of any local copy).
+  - CI reasons: `MergeBlock.ciNotGreen` splits into `ciFailing` ("CI failing"), `ciRunning` ("CI running") and `noChecks` ("no checks"), by the rollup state. The approve function's skip reason and the Dry Run approve rows use the same words. "CI not green yet" said neither what to do nor whether to wait. Old records keep their old text.
+  - Dry Run: the note of a function that is off ("Auto approve is off") is a link that opens that Settings page. `PRSection.noteTarget` is a plain page id ("auto-approve"), so `AutoGitCore` has no UI types; the page maps it to its sidebar page. The link sits beside the fold button, not in it (no button in a button), and keeps the D20 layout.
+
+## D24: Settings save at once
+
+- Question (2026-12-08): how to make the Settings pages clearer and use fewer clicks? Henry picked items 7 to 9.
+- Choice:
+  - Dim the settings that have no effect (7). While "Approve teammates' PRs" or "Merge my PRs" is off, the other rows of its page show secondary labels and grey switches, and the switch's explanation says "Off: the settings below have no effect.". Team keys dim while Workspace is empty. The rows stay editable, so the user can prepare the rules before turning the function on.
+  - Lists hug their entries (8): one row for each entry, from 1 to 6 rows, then the list scrolls. The fixed 96 pt box is gone.
+  - Save each change at once, with Undo (9). The Save and Revert bar, Command-S and the quit alert are gone. A text field saves on Return or focus loss, so a half-typed value is never saved; a value that is not valid stays in its field with a line that names the problem. Undo and Redo use the window's undo manager, and each step writes `config.json`. Quit saves a valid value that is still in a field, because Quit does not end the editing of the field.
+  - The interval field no longer moves a value into 1 to 1440: a value out of the range is an error, as for the other fields.
+  - The add and remove errors of a list use the same secondary line as the text fields, not red.
+  - Rejected: disable the rows that have no effect (blocks preparing the rules); keep Save (one more click for each edit).
+
+## D25: Merge and Close from My PRs
+
+- Question (2026-12-08): Henry asked for a quick button on My PRs to merge or close a PR. Which rows, which guard, and where does it go in the record?
+- Choice:
+  - Inline buttons and row menu items, as Rerun and Update Branch (D23). Merge shows only when GitHub would merge now (not a draft, merge state CLEAN); the Auto Merge bases and label are rules for the automatic merge, not for a merge the user asks for. Close shows on every row.
+  - Both ask first: a merge reaches other people and cannot be undone, and Close sits next to Merge, so a slip is likely. The alert names the PR, the base and the method, and its button names the action (DESIGN Voice).
+  - Merge uses the same arguments as Auto Merge (`--match-head-commit`, the method, `--delete-branch` setting, never `--admin`). Close keeps the branch, so the PR can open again.
+  - Each runs as its own pass with trigger `manual`, so every GitHub write of the app is in the record, the log and Activity. A manual pass is left out of the scheduler's last pass and the menu summary, so it does not delay the next pass. The record gets a new action kind `close` and schema version 4 with no table change, so an older build stops at the version check (JOB-7) and does not fail on the new rows.
+  - Settings Undo (D24) clears when the Settings page closes, and a save reads config.json first: a change made on disk since the last load or save stays, the new value goes on top of it, and Undo clears, so an old snapshot never writes over the file.
+  - The range picker of Merged uses Stocks labels (1M, 3M, 1Y), so it fits at the minimum width, and the minimum window is 28 pt taller (one sidebar row), so the sidebar does not scroll (WIN-1).
+
+## D26: Colour by who acts
+
+- Question (2026-12-08): where can the app use more colour (mockups A, B, C in `.context/mockups/colour.html`)? Henry picked A and asked that each colour improve something: "do not add colour for the sake of adding colours".
+- Choice: A, with cuts. Each colour names who acts next (DESIGN.md P4).
+  - Reason chips (LST-4): the reason tells the user if they must act (orange), wait for GitHub (blue), fix a failure (red), or do nothing (grey). One pure function maps the reason text to its tone, because Activity reads reasons from the record as text. "Needs approval" is grey, not orange as in the mockup: others must review, so the user waits. A grey chip has no fill, so a normal wait stays quiet.
+  - Count chips in Activity headers (ACT-1): an error (red) and a merge (purple) stand out in a long list of skip-only passes. The grouped skip-only section keeps its plain note: it has nothing to tell.
+  - The approval mark (LST-2) is green only when the review decision is APPROVED, so "2 approvals" that do not count yet look different from approvals that do.
+  - Settings (SET-4, SET-5): a value that is not saved is a failure, so its line is red (D24 kept it grey); a protected merge base is a risk that needs the user, so its warning is orange.
+  - Small coloured text uses the role colour 40 % toward black in the light appearance and 20 % toward white in the dark one, from the system colour of the appearance, so Increase Contrast still works. Measured on the chip fill: at least 4.9:1 in light and 5.0:1 in dark (WCAG AA for small text is 4.5:1); plain system green and orange on white are only 2.2:1.
+  - Kept out, because they tell the user nothing: sidebar icon tints, section header icons and count colours, row or header washes and other surfaces, the menu bar menu, and the Merged page (it already uses the accent).
+  - Rejected: B (a colour for each repo: the colour names no role) and C (coloured surfaces: colour on rows and headers, not on states).
+
+## D27: Row buttons in fixed slots
+
+- Question (2026-12-08): Henry saw the inline buttons of two rows at different places on hover. Why, and what keeps them still?
+- Cause: the buttons sat at the end of the row's text, which ends where that row's time and marks column starts, and that column is as wide as the row's own Linear keys; and each row showed only its own buttons, so the same button moved with the others.
+- Choice: each page command has one slot on every row, in a fixed order, and a command that does not apply leaves its slot empty; every row's time and marks column takes the width of the widest one (measured with a preference key), so the slots line up (DESIGN P6: controls do not jump). Rejected: buttons over the time and marks column (they would hide the clickable Linear keys).
+  - Also (same day): `ViewThatFits` measures a row by its ideal width, which is the whole title, so a long title took the narrow layout in a wide window and its buttons left their slots. The wide layout now has an ideal width of its 300 pt minimum, so the narrow layout shows only when the row is narrow (LST-2). Demo mode has one long title to show this case.
+  - Also (same day): the text gave the buttons room with trailing padding, so a hovered or selected row cut its title and subtitle shorter. The text now keeps its width and fades out under the buttons, from the first button that shows. Rejected: room kept on every row (every title would be shorter all the time).
+
+## D28: UI audit fixes
+
+- Question (2026-12-08): Henry asked for a check of every view for UI bugs. Three reviewers read 25 demo screenshots (every page, light and dark, 880 and 600 pt, selection, hover, search, folds open); the main session checked each finding on screen.
+- Choice (fixed):
+  - Secondary text in a selected row was pale blue on the accent. It is white at 85 % (LST-2).
+  - The text settings (Pass every, Review body, Required label, Workspace) had no field box, so "None" read as a saved value. They are bordered fields, 160 pt wide, in `LabeledContent` as Pass every was; a plain `TextField` label in the grouped form took a narrow column and wrapped even at 880 pt (SET-4).
+  - "min" no longer touches the stepper.
+  - Demo: the waiting PRs have the merge state GitHub reports for them (BLOCKED), so Merge does not show where it cannot happen; `--demo-open` also opens sections that start folded (Skipped).
+- Not changed: the counts in a pass header stay the pass's counts during a search (they describe the pass, not the matches); the first week bar of Merged can hold part of a week (noted, no rule broken); the gap between the Merged range picker and Refresh differs between captures (cause not found).
+
+## D29: The reason that needs action first
+
+- Question (2026-12-08): Henry saw a PR with merge conflicts show "Needs approval". Which reason shows when several block a merge?
+- Cause: the merge rule returned the first condition in a fixed list, and the review decision came before the merge state.
+- Choice: the rule collects every condition that holds and shows the one the user must act on first, by its LST-4 tone: red (CI failing, merge conflicts), then orange (behind base, changes requested, threads, label), then blue (CI running), then grey (needs approval, base not in merge bases). Within a tone the MRG-1 list order stays. A draft is always "draft". Only the reason changes; a PR merges only when no condition holds, as before. On live data it changed three PRs from "needs approval" or the base note to "merge conflicts".
+
+## D30: Every reason on a row
+
+- Question (2026-12-08): Henry asked to see several reasons on a row (mockups A, B, C in `.context/mockups/reasons.html`).
+- Choice: A (Henry picked it). Every blocking condition is a chip after the subtitle, the one to act on first first (D29), grey ones as quiet text; chips that do not fit fold into "+N" with a tooltip. Dry Run and Activity merge skips show the same chips: the skip stores its reasons as one text joined with "; " in `actions.data`, so the record needs no new column, and a row from before has one reason. GitHub's BLOCKED and UNSTABLE merge states sum up the review and check rules, so they show only alone (AGENTS.md: say each fact once). Approve skips keep one reason: their rules stop at the first. Rejected: B (first reason and a count; a second problem needs a hover), C (a fixed strip of four check marks; new symbols, and green on most rows says nothing, D26).
+
+## D31: Open PRs in the menu
+
+- Question (2026-12-08): Henry asked for an option to show the open PRs in the menu bar menu (mockups A, B, C in `.context/mockups/menu-prs.html`).
+- Choice: A (Henry picked it). A General switch, off by default, puts the open PRs in the menu by section (Ready to merge, Waiting; no drafts), at most 8, then "Open My PRs" or "Show All N in My PRs". Each item uses native menu parts, checked with `--demo-menu` screenshots: the CI mark in its state colour (a non-template image with a hierarchical colour, so the cross of "CI failing" shows), the repo and number as the item's second line (a second `Text` in the button label), and the first reason as the menu badge. The badge is grey: a menu badge has no tone, and the mark already carries the colour. Titles are cut at 50 characters, because a menu does not cut text and would grow to the longest title. Rejected: B (a submenu; each PR needs a hover), C (only the PRs that need the user; a PR you look for may be missing).
+
+## D32: Sections by who acts, the needs-you dot, part weeks
+
+- Question (2026-12-08): Henry asked for the next UI round (mockups in `.context/mockups/next.html`). Items 2, 3 and 7: how My PRs shows who acts, what the menu bar count says, and how Merged shows a week that is not full.
+- Choice: 2A, 3C and 7A (Henry picked them).
+  - 2A: My PRs has the sections Needs you, Ready to merge, Waiting on others and Drafts (PRS-1). A waiting PR goes by its first reason (MRG-3, D29): red or orange is Needs you, blue or grey is Waiting on others. The menu (MNU-3) uses the same order. The top of the list is what the user does next.
+  - 3C: the menu bar keeps the open count (MNU-2), and the icon gets a small orange dot while Needs you has PRs. Orange names the user's move (D26), so this is the one colour in the menu bar. A status item draws a template image in one colour, so the icon with the dot is a non-template image. The dot shows only with the count setting on, so the menu bar does not change for a user who keeps it off.
+  - 7A: the first and the current week of Merged, when the range covers fewer than 7 of their days, are the accent at 40 %, with "Part week, N of 7 days" in the tooltip and VoiceOver (MGD-1). D28 noted the short first week; a short bar no longer reads as a slow week. `--demo-merged-repo <n>` sets the repo filter, so a screenshot can check it (WIN-4).
+- Rejected: 2B (Ready to merge first; ready PRs often need no action when Auto Merge is on), 2C (one Waiting section sorted by tone; the split does not show), 3A (the count of PRs that need the user, in orange; the open count goes), 3B (two counts, "2 · 6"; it needs a second read), 7B (drop the part week at the start; the range then shows up to 6 days fewer than its name).
+
+## D33: Notifications and row progress
+
+- Question (2026-12-08): Henry asked how Auto Git tells the user about PR changes, and how a row action shows that it runs (mockups 1 and 6 in `.context/mockups/next.html`).
+- Choice: 1B and 6A (Henry picked them). One summary notice for each fetch or pass ("2 PRs changed: 1 CI failing, 1 merged"), and a blue progress chip on the row while its `gh` call runs ("Merging…"). Run Now from the menu ends with the same notice, so it needs no new alert (NTF-1, NTF-2).
+  - The rule is one pure function in AutoGitCore (`Notice.summary`), with tests. A pass skips the notice of its own fetch and posts one notice for the fetch and its actions.
+  - A merge counts as a changed PR when the fetch also found a change; else the title is "Pass done", as mockup 6A shows. Approvals by the pass and a new APPROVED review decision on the user's PR share one "approved" count: both say that a PR is approved.
+  - A click opens My PRs through the View menu item, the path that the demo scenes use, because a notification has no SwiftUI `openWindow`.
+  - A busy row has no commands, so a second click cannot start the same action again.
+- Rejected: 1A (one notice for each event: noise in a busy pass), 1C (a switch for each of six events: six more settings rows), 6B (a status line in the toolbar subtitle: seen only while the window is open), 6C (an animated menu bar icon: says little).
+
+## D34: PR details in place
+
+- Question (2026-12-08): how does a My PRs row show which checks fail, who reviews, and the open threads (mockups 4A, 4B, 4C in `.context/mockups/next.html`)?
+- Choice: 4A (Henry picked it). Space or Show Details opens the selected row in place: a panel below the row inside the list, so the window does not resize and it works at 600 pt (PRS-9). It shows each failed or running check (a click opens its page) and the count of passed ones, each reviewer and their state, the unresolved threads and the Linear keys. Rejected: 4B (a 200 pt pane on the right; at 600 pt the titles get short), 4C (a popover; it hides the rows under it and closes on the next click).
+- Data: one `gh api graphql` call for that PR only, when its row opens. The pass and the refresh do not ask the check list, because D19 measured it as most of the bytes; the user opens few rows, so a small call for each opened PR costs less. The app keeps the details by PR URL and head commit, and opening again fetches again after 60 s, the same age at which opening My PRs refreshes (PRS-3). A requested reviewer replaces their earlier review, because GitHub asks them again.
+
+## D35: Review fixes for D32 to D34
+
+- Question (2026-12-08): an independent review (Fable 5.2) of the three parallel slices found one P1 and five P2 bugs; the main session checked each in the code.
+- Choice (fixed, with tests where the core holds the rule):
+  - A PR in conflict read UNKNOWN after each push to its base and DIRTY again on the next fetch, so each push posted "merge conflicts" again. Notices compare with the last merge state that is not UNKNOWN (`Notice.steady`, `Notice.known`).
+  - The notice click handler was set only when a notice was posted, so a click on a notice from an earlier run did nothing. It is set at launch.
+  - A pass that fails with the same error as the pass before (offline after a wake) posts no notice again.
+  - The details query asks `totalCount`; more than 100 checks shows "N more on GitHub". Check URLs decode as text, so an empty URL is no link and not a parse error.
+  - The details fetch runs in a task that the model owns and keeps its result only while the entry still waits for that head commit, so a closed row or a new commit cannot leave a spinner or a false gh error.
+
+## D36: The signing identity lives in 1Password
+
+- Question (2026-12-08): Henry ran `make cert` and asked to save the identity in 1Password and reuse it.
+- Choice: `Scripts/make-cert.sh` imports the identity from the 1Password item "Auto Git code signing certificate" (a `p12` file and a `p12 password` field, as Rounds keeps its certificate) when the item exists, so each Mac and each new keychain signs as the same app and keeps its macOS permissions. With no item, it makes a new identity and saves it before the import; it refuses a local identity that 1Password does not hold. The account and vault come from `~/.config/app-signing.env`, so the public repo names neither. The password reaches `op` on stdin, never as an argument.
+- The identity from the first `make cert` is replaced, not exported: `security export` exports every identity of the login keychain (five here), one prompt each, and nothing is signed with it yet. `--replace` deletes it, with its trust setting.
+- Known gap, as before: `security import -P` takes the p12 password as an argument for the moment of the import.
+
+## D37: Sparkle updates and releases, as in Rounds
+
+- Question (2026-12-08): Henry asked for Sparkle in Auto Git, as Rounds has it.
+- Choice: the `macos-app` release template, as Rounds uses it. Sparkle 2.10.1 (the Rounds version), the Stable and Beta feeds on GitHub releases, `release.yml` on a `v` tag (DMG, signed appcast, cask `auto-git` in the Homebrew tap), `beta.yml` on each push to `main`, the weekly tap token check and the commit subject check. The Updates settings and Check for Updates… copy Rounds, so no mockups.
+- Auto Git keeps its Makefile in place of the template's `bundle.sh`: `make app` puts Sparkle.framework in the bundle, writes the version from `VERSION` (or `APP_VERSION` and `APP_SHORT_VERSION` from `beta.yml`) and signs with `--deep`. The workflows run `make app`, and their output goes to `.build/`.
+- The hardened runtime is off: its library validation stops an app with no Team ID from loading Sparkle.framework. The app has no entitlements that need it.
+- The Sparkle key lives in 1Password ("Auto Git Sparkle EdDSA key", its password field; the scripts read the field by its ID `password`, because op does not keep the label of a field with the password purpose), as the signing identity does (D36). `Scripts/release-secrets.sh`, which the user runs, makes or reads the key, writes `SUPublicEDKey`, and sets the three CI secrets from 1Password on stdin; the agent never holds them.
+- Known gap, as in Rounds: Sparkle's gentle reminders are not set up for a menu bar app, so a scheduled check shows Sparkle's window at once.
+- Left out: a website and the one-line install script (Rounds has them); the download is the GitHub release.
+
+## D38: "no auto-merge into X" in place of "base X not in merge bases"
+
+- Question (2026-12-09): Henry found "base main not in merge bases" too long and not clear.
+- Choice: "no auto-merge into main". It says what Auto Git does not do and names the branch; the fix is the Auto Merge setting Base branches. "Merge bases" read as the git term (the common ancestor of two commits). Older rows in the record keep the old text, which stays grey like any other text (LST-4).
+
+## D39: Skip keywords for auto approve
+
+- Question (2026-12-09): Henry asked to skip the approval of a PR whose title or body has a keyword.
+- Choice: one list in Auto Approve, as Excluded base branches is. A match is a substring in any case: a team writes "WIP", "[wip]" or "Do not approve" in many forms, and a word-boundary or regex match would need more explanation than it saves. The reason names the keyword and where it was found, so Dry Run shows why.
+- Data: the approve search asks for `body` only when the list has a keyword. Bodies are most of the bytes (D19), so an empty list costs nothing. The body is not cached across passes as My PRs bodies are: teammates' PRs change often and a pass reads them every interval.
+- Rejected: a label to skip (the user asked for text in the title or body; Auto Merge already has a required label), a regex field (hard to explain in one settings line).
+
+## D40: Skip paths for auto approve
+
+- Question (2026-12-09): Henry listed changes that a person must review: database schemas, environment config and pipelines, hand edits to a generated gateway config, breaking message and API contracts, and bulk data operations. How does Auto Git keep away from them?
+- Options: 1 skip by changed file path (picked), 2 patterns in the diff text (a diff per PR, brittle, many false hits), 3 skip by a label that a labeler workflow in each repo sets (changes in shared repos).
+- Choice: a glob list, as `.gitignore` reads, with `!` exceptions. On the user's teammates' 300 PRs merged since 2026-09-01, a draft list skipped 27 PRs, each one in a risky area. Without exceptions it also skipped PRs that changed only tests, so `!` exceptions exist.
+- A path does not tell a renamed field from a new one; any change in a contract folder goes to the user, which is the safe side.
+- Data: `files(first: 100)` and `changedFiles` in one `nodes(ids:)` call, only for candidates that pass every other rule, so a pass with no such PR makes no call. Fails closed: more files than listed, or no answer for a PR, is a skip.
+- Matching is in any case: repos spell folders in different cases, and a false skip costs one manual review, while a missed match costs a risky approval.
+
+## D41: The row mark shows the PR status
+
+- Question (2026-12-09): in the menu, "Merge conflicts" was a grey badge beside a green CI dot, so a PR that needs the user read as fine. Mockups in `.context/mockups/status-colour.html`.
+- Choice: A (Henry picked it). The mark of an open PR takes the tone and a shape of its first reason (PRS-2), in the menu and in My PRs, so the two agree. A ready PR and a draft keep the CI mark. The badge and the chips do not change.
+- Why not the reason text in colour (B): macOS draws menu badges with no colour, and a coloured text run in a SwiftUI menu was not proven; a coloured non-template image is what the menu already draws. B would also show two colours on one row (a green CI dot, a red reason).
+- CI stays visible: a failing or running CI is a reason chip.
+
+## D42: A shorter menu with one status item
+
+- Question (2026-12-09): Henry found the menu bar menu long and its colour weak (17 rows, three grey status lines). Mockups in `.context/mockups/menu-tidy.html`.
+- Choice: A (Henry picked it). The account row and the two status lines become one two-line status item with a dot in the state colour; a click opens Activity, so the Activity item goes. Check for Updates… leaves the menu (the sidebar and the app menu have it). "Open My PRs" becomes "Open Auto Git", which opens the last page. 11 rows with one PR.
+- The account shows in the window toolbar; a gh problem replaces the state line in red, so the menu still says when passes cannot run.
+- Rejected: B (also drop Dry Run; it is a quick check worth one row), C (same items, only tidier; it keeps the length that Henry asked to cut).
+
+## D43: The app icon
+
+- Question (2026-12-09): Henry asked for an icon; the app had none (a blank grid in the Dock, the sidebar head and Finder). Mockups in `.context/mockups/icons.html`.
+- Choice: A (Henry picked it). A purple tile, the colour of "merged" in the app, with a white merge graph whose merged node is a green check: approve and merge in one mark. The tile shape, the grid and the renderer are the release template's, as Rounds uses them, and the colour keeps it apart from Rounds' blue in the Dock.
+- Rejected: B (the green seal of the menu bar; says "approved" more than "merge"), C (the Rounds blue with a loop; the two apps would look alike).
+- Known gap: an `.icns`, not a layered Icon Composer icon, so the dark, clear and tinted appearances are the system's own treatment of a flat icon.
+
+## D44: UI audit of every page
+
+- Question (2026-12-09): Henry asked for a check of the app window by window. A script captured every page and state (light, dark, the minimum size, a tall window, details, hover, search) with no focus change; two auditors and the main session read the 47 screenshots against DESIGN.md and the requirements, and the main session checked each finding in its screenshot.
+- Choice (fixed, each with a before and an after screenshot):
+  - The sidebar scrolled at the minimum window size since Check for Updates joined its foot (D37). The minimum height is 456 pt under the toolbar (WIN-1).
+  - Two Updates explanations wrapped at the first window size (SET-4). They are shorter (UPD-1).
+  - A selected row kept the accent fill in a window that is not active, beside the grey selection of the sidebar. It now has the system's grey selection there (LST-3). `--demo-active-rows` shows the active look in a demo window, which never takes focus.
+  - On the accent fill, the approvals and the Linear keys were the secondary colour (pale blue) and "+N" was grey on grey. Both are white, as LST-2 and LST-4 say.
+  - The fold chevron of a pass header sat between the two lines when the counts moved under the title. It stays on the title line.
+  - The Merged range picker moved 12 pt toward Refresh between the first layout and the layout after a window resize (D28 noted it with no cause). The cause was `.fixedSize()` on the toolbar picker; without it the two layouts are the same pixel for pixel.
+  - The reviewer line "changes requested" in the details drew a pencil, a thin slash at that size. It uses the mark of the row (PRS-2).
+  - A review of these fixes (Opus 5.5) found that the grey selection of a window that is not active looked like the hover fill, which DESIGN.md P4 forbids. A row there has no hover fill.
+- Not changed: a text field that drops under its label at the minimum width (the form adapts; SET-4 covers the first size only); the search field width that differs between pages (the system toolbar sizes it).
+- Design changes that the audit proposes wait for Henry's pick (mockups in `.context/mockups/audit.html`).
+
+## D45: Skips by function, no approved PRs, audit polish
+
+- Question (2026-12-09): the design choices of the audit (D44; mockups in `.context/mockups/audit.html`).
+- Choice (Henry picked): 1A, list editors as they are, and all of 3a to 3f. The grey selection with no hover fill in a window that is not active (D44) stays.
+- 1A: Dry Run has the sections Not approved and Not merged in place of Skipped, and an Activity pass has a fold line for each (DRY-1, ACT-1). Rejected 1B (a leading "Approve ·" or "Merge ·" in each subtitle: longer subtitles, chips fold sooner at 600 pt).
+- The Activity fold line: with both kinds, "2 not approved" and "5 not merged"; with one kind, the label alone, because the header chip "N skipped" already has the count (3c, say each fact once).
+- Henry: a PR that he already approved must not show, and must not be fetched. On his data 25 of 29 open teammate PRs were such PRs. The approve search has `-reviewed-by:@me` (29 results became 4), and the parser drops an approved PR that the search index still returns, so a second approval cannot happen (GH-5). The rule "already approved" and the `me` argument of `ApproveRules.decide` are gone.
+  - Cost: GitHub's search has no "approved by" filter, only "reviewed by". A teammate's PR with a comment or a change request of Henry, or with an approval that a new push dismissed, is no longer approved by Auto Git; Henry approves it by hand. An approval over his own change request was not wanted in any case.
+  - Rows of older passes keep the text "Already approved", now grey; skips leave the record after 30 days.
+- 3a to 3f: the Update channel picker is as wide as its labels; Rerun Failed Jobs has two arrows, so it does not look like Refresh; a part week is 60 % of the accent in the dark appearance; the Merged name column fits the longest name; the count of a section is the secondary colour (Henry's pick; the audit recommended the tertiary one).
+
+## D46: The house style names and a style check
+
+- Question (2026-12-09): Henry asked to apply the style page of the `macos-app` skill (`design.md`: what a Mac app takes from Linear's design system) to Auto Git.
+- Choice: `Sources/AutoGit/Style.swift` has the scales and the looks (`Space`, `Radius`, `Fill`, `lifted()`, `hoverFill`, `sectionLabel()`, `Color.readable`), and the views use these names in place of literal numbers. `make test` runs `Scripts/check-style.sh`, which refuses a shadow, a custom font or colour, a heavy weight, tracking and a corner radius that is not 4, 6, 8 or 12. `DESIGN.md` has the rules (Surfaces; Type, symbols and numbers).
+- The look does not change, with one exception: the title of a Settings page loses its tracking of -0.4, because the system font tracks each size itself.
+- Waived, each with `// style-ok:` on its line: the two colours of the author link (a system link colour fails 4.5:1 on a selected row), the radius of 2 on the 10 pt bar of the Merged chart (4 makes it a pill), and the tracked section label.
+- Left out: `StatusChip` of the starter, because `ChipView` also draws a chip on a selected row. Gaps that are not on the spacing scale (2, 3, 5, 6 and 10 pt in about 25 lines) stay: the check does not read spacing, and a change of row and chip sizes needs mockups and Henry's pick. New code uses `Space`.
+
+## D47: A shot list, and one command for the installed app
+
+- Question (2026-12-10): which repeated steps of the UI work become scripts. In the sessions of D19 to D46 an agent ran the capture commands more than 100 times with a harness that only `.context/` had, and typed the install, relaunch and check steps 32 times.
+- Choice: `Scripts/shots.txt` is the list of the 51 demo windows (each page in light, dark, minimum and tall, and each state). The scripts that take them and compare two builds pixel by pixel are in the `macos-app` skill (`ui-checks.md`), because every app of Henry uses them; this repo has only the list.
+- `make install-verify` installs, opens the new build in place of the running one, and prints one line. It fails when the signer is not `Auto Git Self-Signed` or `schedulerOn` is not 1.
+- Check: the compare of the build before D46 with the build after it gave the same result as the old harness: 35 shots with 0 changed pixels, and the title box of the 16 Settings shots.
+- Rejected: the scripts in this repo (a second copy for each app), and a compare in `make test` (it needs a screen that is not locked).
+
+## D48: Fixes of the whole-repo audit
+
+- Question (2026-12-11): an audit of the whole repo found 11 problems; Henry asked to fix all of them.
+- A missing `config.json` reads as the defaults, and the first save makes it (SET-2). Before, a new install could not save a setting and each pass failed.
+- A `gh` call stops after 120 s (JOB-2). Before, one call that a stalled network held kept `passRunning` on, and no later pass ran until the app quit. A write that stops can still have reached GitHub; the next fetch shows the real state.
+- A scheduled pass shows no alert for a config that cannot be read, and a failing log alerts once until a write works (GEN-3). The notice and the red menu dot show a pass error without taking the focus.
+- Skips leave the log file (JOB-6): after 4 days they were 14,798 of 14,864 lines, about 150 MB a year with no rotation. The record keeps them for 30 days. Rejected: log rotation (more code for lines that nobody reads).
+- An approval names the commit that the rules checked, through the REST reviews call with `commit_id` (GH-6), because `gh pr review` cannot name one. The files query returns its head commit, and files of a newer commit fail closed. Limit: a repo that does not dismiss stale approvals still counts the approval after a new push; that is a branch protection setting of the repo, not of Auto Git.
+- The loop of a live pass is `Pass.perform` in `AutoGitCore`, with a test that no approval runs after a failed record.
+
+## D49: Auto Git is a part of Rounds
+
+- Question (2026-12-11): Auto Git and Rounds had 9 release scripts with the same names and different text, and Auto Git took its design and update rules from Rounds. How do the two stay in one state?
+- Options: A, two repositories with one shared release kit. B, one repository and one Swift package with two apps and one release. C, one app: Auto Git is a part of Rounds.
+- Choice: C (Henry picked it: both serve the same purpose, the best use of the user's attention). `Sources/AutoGitCore` and `Sources/AutoGit` are targets of the Rounds package. `Rounds` calls only `AutoGitFeature` and `AutoGitScenes`.
+- Off by default: Rounds has users who do not want an app that approves and merges pull requests. The Rounds General setting "Auto Git" turns it on. While it is off, Auto Git makes no model and runs no `gh`.
+- Gone, because Rounds owns them: the updater and its settings (UPD-1), Open at login (JOB-5), the app icon (GEN-4), the release scripts and workflows, the signing identity, the cask and `make`. The menu's last item is Quit Rounds. Command-comma opens Rounds Settings (WIN-3).
+- Changed: the minimum macOS is 27.0 (GEN-1). `AutoGit --dry-run` is `Rounds --auto-git-dry-run`. User defaults are in the Rounds domain: Start, the two menu switches and Notify about changes start from their defaults one time. `config.json` and the record keep their paths.
+- Kept: the menu bar item and the Auto Git window look and work as before. `scripts/check-style.sh` checks `Sources/AutoGit`; `scripts/auto-git-shots.txt` is the shot list of D47.
+- Not brought: `check-private`. The Rounds repository already has text that it refuses, so it cannot be a gate there.
+- Source: `HenryQW/auto-git` at `e8fad84` (D48 is its last decision there). Its history stays in that repository.
+- Check: one build; 408 tests pass (308 and 7 of Rounds, 93 of Auto Git). In demo mode the Auto Git window opens from the Rounds binary on the scenes that were tried (my-prs, dry-run, activity, merged, general, auto-merge, linear) and takes `--demo-size`; a Rounds scene opens no Auto Git window. Not checked: the menu bar item on a screen, and a live pass.
+- Review: a pass that was in its fetch could write to GitHub after the user turned Auto Git off. The pass, each write, the notice and the dry run from the terminal now read the setting first (GEN-2).

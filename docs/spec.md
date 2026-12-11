@@ -322,7 +322,7 @@ One Swift package supports Xcode and the Command Line Tools. `RoundsCore` owns t
 
 ### 5.1 No menu bar
 
-There is no menu bar item (removed on 2026-10-27): the edge pill (5.7) does its job, showing the needs-input count and growing to get attention, and the session window shows more than the old menu popover did. Settings opens from the window's gear button, ⌘, and the pill's right-click menu, which also has Check for Updates… and Quit.
+Rounds has no menu bar item of its own (removed on 2026-10-27; the one item is Auto Git's, while Auto Git is on, section 8): the edge pill (5.7) does its job, showing the needs-input count and growing to get attention, and the session window shows more than the old menu popover did. Settings opens from the window's gear button, ⌘, and the pill's right-click menu, which also has Check for Updates… and Quit.
 
 ### 5.2 Panel
 
@@ -447,3 +447,14 @@ The docs site explains the motivation, the mechanism and the words (Why Rounds, 
 - `--demo`: fixed placeholder sessions in place of Claude, Codex and herdr, and every agent is on. They show each state (Needs input with a Permission detail, Failed, Working, Background with task lines, Ready (one of them seen), Finished, Stopped, Offline), a starred row, a parent with a direct and an isolated child, one PR and two PRs, and rows from Claude, Codex and pi. Demo mode reads no session, hook or settings file, and reads and writes no setting: `appDefaults` is a store that keeps nothing, and window frames are not saved.
 - `--demo-scene <name>` opens one window after launch, with no key or pointer events: `window`, `window-quiet` (opens on Last Call with no session in Your Turn: the Another round? banner), `window-children` (parents unfolded), `window-turn` (the same, then after 2 s two sessions need the user), `window-slide` (the same, 0.1 s into the opening slide), `pill-ready` (only results wait: the green pill), `pill-failed` (a failure waits: the red pill), `settings` (the Settings window, through the app menu's Settings… item); `pill-running`, `pill-attention` (a session needs input, none failed) and `pill-failed` show only the pill. `--demo-appearance light|dark` sets the appearance.
 - `scripts/screenshots.sh` (after `scripts/bundle.sh`) waits until the user is idle for 20 s, quits the installed app (the same global shortcut), runs the `window` scene in light, captures only its window (`screencapture -x -o -l`) to `website/public/screenshots/window-light.png`, and opens the installed app again.
+
+## 8. Auto Git
+
+Auto Git approves teammates' pull requests and merges the user's own on a timer, with the `gh` CLI, and lists the user's open pull requests. It is a part of Rounds since 2026-12-11 and is off by default.
+
+- Requirements, decisions, design and words: [`docs/auto-git/requirements.md`](auto-git/requirements.md) and the files beside it. That file owns Auto Git's behaviour; this section owns only the join.
+- Code: `AutoGitCore` (models, rules and the record; no UI imports) and `AutoGit` (the menu bar item and the Auto Git window). `Rounds` calls `AutoGitFeature` (`runCommandLine`, `start`, `willTerminate`) and shows `AutoGitScenes`.
+- The General setting "Auto Git" (user default `autoGitEnabled`, off by default) shows the menu bar item. While it is off, Auto Git makes no model, runs no `gh` and runs no pass. No pass runs before the user clicks Start in the Auto Git menu.
+- Rounds owns the bundle, the version, updates (5.8), Open at login and Quit. Command-comma opens Rounds Settings; the Auto Git settings are pages of the Auto Git window.
+- Auto Git calls `gh` with the user's own login for the repositories in its settings. It does not use the organization rules (2.7.1).
+- `Rounds --auto-git-dry-run` prints one pass with no writes and exits. `--demo --demo-scene <my-prs|dry-run|activity|merged|general|auto-approve|auto-merge|linear>` opens that Auto Git page with fixed data.

@@ -1,0 +1,99 @@
+import Foundation
+
+/// One pass of both functions over a snapshot: what to approve, what to merge, and what to skip and why.
+public enum Pass {
+    public enum Action: Equatable, Sendable {
+        case approve(ApproveCandidate)
+        case merge(PullRequest, arguments: [String])
+        /// Only from My PRs (PRS-8); a pass never plans it.
+        case close(PullRequest)
+        /// `who`: the author of a teammate's PR, or "merge" for the user's own PR.
+        case skip(url: URL, who: String, reason: String, title: String)
+
+        /// The log line without the stamp. `done` is false for a dry run.
+        public func line(done: Bool) -> String {
+            switch self {
+            case .approve(let pr): "\(done ? "approved" : "would approve") \(pr.url) (\(pr.author))"
+            case .merge(let pr, _): "\(done ? "merged" : "would merge") \(pr.url) (merge)"
+            case .close(let pr): "closed \(pr.url) (close)"
+            case .skip(let url, let who, let reason, _): "skip \(url) (\(who)): \(reason)"
+            }
+        }
+
+        /// The `gh` arguments of an action that writes to GitHub; nil for a skip.
+        public func arguments(reviewBody: String) -> [String]? {
+            switch self {
+            case .approve(let pr): Pass.approveArguments(pr, body: reviewBody)
+            case .merge(_, let args): args
+            case .close(let pr): Pass.closeArguments(pr)
+            case .skip: nil
+            }
+        }
+    }
+
+    /// Runs the actions of a live pass in order: the GitHub write of each one that writes, then `record` with the
+    /// write's error. A record that fails stops the pass, so no approve or merge runs without its record. Returns the
+    /// error that stopped the pass, or nil.
+    public static func perform(_ plan: [Action], reviewBody: String, write: ([String]) async -> String?,
+                               record: (Action, String?) async -> Bool,
+                               isolation: isolated (any Actor)? = #isolation) async -> String? {
+        for action in plan {
+            var error: String?
+            if let args = action.arguments(reviewBody: reviewBody) { error = await write(args) }
+            guard await record(action, error) else { return "cannot write the record" }
+        }
+        return nil
+    }
+
+    /// The approve function runs when it is on and has authors (an empty author list would search every PR).
+    public static func approveRuns(_ s: ApproveSettings, includeOff: Bool) -> Bool {
+        (s.enabled || includeOff) && !s.authors.isEmpty
+    }
+
+    /// `includeOff` plans a function that is off too, for a dry run that shows what it would do.
+    public static func plan(_ snap: GitHubData.Snapshot, config c: ConfigFields, includeOff: Bool = false) -> [Action] {
+        var out: [Action] = []
+        if approveRuns(c.approve, includeOff: includeOff) {
+            for pr in snap.approveCandidates {
+                if let why = ApproveRules.decide(pr, settings: c.approve) {
+                    out.append(.skip(url: pr.url, who: pr.author, reason: why, title: pr.title))
+                } else {
+                    out.append(.approve(pr))
+                }
+            }
+        }
+        if c.merge.enabled || includeOff {
+            for pr in snap.prs {
+                let blocks = MergeRules.blocks(pr, settings: c.merge)
+                if !blocks.isEmpty {
+                    out.append(.skip(url: pr.url, who: "merge", reason: MergeBlock.joined(blocks), title: pr.title))
+                } else if let args = MergeRules.ghArguments(pr, settings: c.merge) {
+                    out.append(.merge(pr, arguments: args))
+                }
+            }
+        }
+        return out
+    }
+
+    /// The `gh` arguments that close one of the user's PRs. The branch stays, so the PR can open again.
+    public static func closeArguments(_ pr: PullRequest) -> [String] {
+        ["pr", "close", String(pr.number), "-R", pr.repo]
+    }
+
+    /// The `gh` arguments that approve a PR at the head commit that the rules checked, so a commit pushed after the
+    /// check does not get the approval (GH-6). `gh pr review` cannot name a commit; the REST call can.
+    public static func approveArguments(_ pr: ApproveCandidate, body: String) -> [String] {
+        ["api", "--method", "POST", "repos/\(pr.repo)/pulls/\(pr.number)/reviews", "-f", "event=APPROVE", "-f", "commit_id=\(pr.headOid)"]
+            + (body.isEmpty ? [] : ["-f", "body=\(body)"])
+    }
+
+    /// When the next pass is due. Nil `last` means now.
+    public static func nextDue(last: Date?, intervalMinutes: Int) -> Date {
+        last.map { $0.addingTimeInterval(TimeInterval(intervalMinutes * 60)) } ?? .distantPast
+    }
+
+    /// The ISO UTC stamp at the start of each log line; one stamp for all lines of a pass.
+    public static func stamp(_ date: Date) -> String {
+        date.formatted(Date.ISO8601FormatStyle())
+    }
+}
