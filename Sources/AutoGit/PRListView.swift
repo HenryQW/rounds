@@ -1,6 +1,7 @@
 import AppKit
 import AutoGitCore
 import Observation
+import RoundsUI
 import SwiftUI
 
 /// The state of one list page: search, selection, folds and hover. The window keeps it while the page is closed.

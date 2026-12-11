@@ -1,6 +1,7 @@
 import AppKit
 import Observation
 import AutoGitCore
+import RoundsUI
 import SwiftUI
 
 /// A setting that the user types. It saves when the user presses Return or the field loses focus, not on each key.
@@ -178,6 +179,35 @@ final class ListEditorModel {
     var error: String?
 }
 
+/// One Auto Git page of Rounds Settings (D50). While Auto Git is off, it is the switch alone, and no model is made.
+public struct AutoGitSettings: View {
+    private let page: AutoGitSettingsPage
+    @AppStorage(AutoGitFeature.enabledKey) private var stored = false
+
+    public init(page: AutoGitSettingsPage) { self.page = page }
+
+    public var body: some View {
+        if Demo.isOn ? Demo.showsAutoGit : stored {
+            SettingsView(model: AutoGitModel.shared.settings, page: page)
+        } else {
+            SettingsPageForm(AutoGitSettingsPage.autoGit.title, AutoGitSettingsPage.autoGit.summary) { EnableSection() }
+        }
+    }
+}
+
+/// The switch that turns Auto Git on (GEN-2). Demo mode reads and saves no setting.
+struct EnableSection: View {
+    @AppStorage(AutoGitFeature.enabledKey) private var stored = false
+
+    var body: some View {
+        Section {
+            Toggle(isOn: Binding(get: { Demo.isOn ? Demo.showsAutoGit : stored }, set: { if !Demo.isOn { stored = $0 } })) {
+                described("Auto Git", "Shows a menu bar item. Nothing runs until you click Start in its menu.")
+            }
+        }
+    }
+}
+
 struct SettingsView: View {
     /// Names every base branch, so the note never claims a branch that is not in the list.
     static func mergeBasesNote(_ bases: [String]) -> String {
@@ -187,30 +217,33 @@ struct SettingsView: View {
     }
 
     @Bindable var model: SettingsModel
-    /// One of `Page.settings`.
-    let page: Page
+    let page: AutoGitSettingsPage
     @Environment(\.undoManager) private var undoManager
     /// The text field that has focus; when it loses focus, its draft saves.
     @FocusState private var focus: TextSetting?
 
-    init(model: SettingsModel, page: Page) {
+    init(model: SettingsModel, page: AutoGitSettingsPage) {
         _model = Bindable(model)
         self.page = page
     }
 
-    /// One Settings page of the Auto Git window (D15). Each change saves at once (SET-5).
+    /// One Auto Git page of Rounds Settings (D50). Each change saves at once (SET-5).
     var body: some View {
         VStack(spacing: 0) {
             if let error = model.loadError {
-                ContentUnavailableView("Cannot Read Settings", systemImage: "exclamationmark.triangle", description: Text(error))
-                    .frame(maxHeight: .infinity)
+                // The switch stays: a file that cannot be read must not keep the user from turning Auto Git off.
+                SettingsPageForm(page.title, page.summary) {
+                    if page == .autoGit { EnableSection() }
+                    Section {
+                        Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
+                    } header: {
+                        Text("Cannot Read Settings")
+                    }
+                }
             } else {
                 form.id(page)
             }
         }
-        .navigationTitle("Settings")
-        // The file that each change writes. Demo mode writes no file, so it shows no path (WIN-4).
-        .navigationSubtitle(Demo.isOn ? "" : "~/.config/auto-git/config.json")
         .onAppear {
             model.undoManager = undoManager
             model.load()
@@ -224,37 +257,15 @@ struct SettingsView: View {
     }
 
     private var form: some View {
-        Form {
-            // The page title and one line on what the page is for, as the page header (Rounds).
-            Section {} header: {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(page.title).font(.system(size: 20, weight: .semibold)).foregroundStyle(.primary)
-                    Text(summary).font(.callout).foregroundStyle(.secondary)
-                }
-            }
+        SettingsPageForm(page.title, page.summary) {
             switch page {
-            case .general: general
+            case .autoGit:
+                EnableSection()
+                general
+                linear
             case .autoApprove: approve
             case .autoMerge: merge
-            case .linear: linear
-            case .myPRs, .dryRun, .activity, .merged: EmptyView()
             }
-        }
-        .formStyle(.grouped)
-        // Rows and the page title start at 40 pt, as the list sections do: 10 pt more than the grouped box's own 20 pt
-        // margin, then its 10 pt inset.
-        .contentMargins(.horizontal, 10, for: .scrollContent)
-        // Labels and values are not text to copy; a grouped Form makes LabeledContent values selectable.
-        .textSelection(.disabled)
-    }
-
-    private var summary: String {
-        switch page {
-        case .general: "How often a pass runs, and how Auto Git starts."
-        case .autoApprove: "Approves your teammates' PRs that pass the rules."
-        case .autoMerge: "Merges your own PRs when every condition holds."
-        case .linear: "Links the Linear keys in My PRs to their issues."
-        case .myPRs, .dryRun, .activity, .merged: ""
         }
     }
 
@@ -300,6 +311,9 @@ struct SettingsView: View {
             Toggle(isOn: $model.notify) {
                 described("Notify about changes", "One notice when a PR or a pass changes.")
             }
+        } footer: {
+            // The file that each change writes. Demo mode writes no file, so it shows no path (WIN-4).
+            if !Demo.isOn { Text("The rules of Auto Git are saved in ~/.config/auto-git/config.json.") }
         }
     }
 
@@ -393,6 +407,8 @@ struct SettingsView: View {
                 described("Workspace", "Keys open linear.app/<name>. Empty: off.")
             }
             fieldError(.workspace)
+        } header: {
+            Text("Linear keys in My PRs")
         }
         ListEditor(title: "Team keys", help: "Only keys of these teams link. Empty: all teams.",
                    placeholder: "Team key", items: model.fields.linearTeamKeys, model: model.teams,
@@ -509,14 +525,4 @@ extension View {
         foregroundStyle(on ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
             .tint(on ? Color.secondary : nil)
     }
-}
-
-/// A setting's name and, under it in the secondary colour, what it does. In the label column (`column`), one maximum
-/// width on every row keeps the labels one column and the controls another.
-@MainActor func described(_ title: String, _ explanation: String, column: Bool = true) -> some View {
-    VStack(alignment: .leading, spacing: 2) {
-        Text(title)
-        Text(explanation).font(.callout).foregroundStyle(.secondary)
-    }
-    .frame(maxWidth: column ? 240 : .infinity, alignment: .leading)
 }

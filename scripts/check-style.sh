@@ -3,14 +3,16 @@
 # a weight other than regular, medium and semibold, a colour that is not a system colour, tracking, and a corner
 # radius that is not in `Radius` (4, 6, 8, 12). It reads Swift files only and changes nothing.
 # A line that must break a rule says why: `// style-ok: <reason>`.
-# Usage: bash scripts/check-style.sh [dir]   (default: Sources/AutoGit). Exit 0: clean. Exit 1: each match as path:line.
+# Usage: bash scripts/check-style.sh [dir ...]   (default: Sources/AutoGit and Sources/RoundsUI, the looks that both
+# parts share). Exit 0: clean. Exit 1: each match as path:line.
 set -u
-dir=${1:-Sources/AutoGit}
-[ -d "$dir" ] || { echo "check-style: no folder $dir" >&2; exit 2; }
+[ $# -gt 0 ] || set -- Sources/AutoGit Sources/RoundsUI
+dirs=("$@")
+for dir in "${dirs[@]}"; do [ -d "$dir" ] || { echo "check-style: no folder $dir" >&2; exit 2; }; done
 found=0
 rule() { # rule <message> <pattern> [pattern of a match that is allowed]
     local hits
-    hits=$(grep -rnE --include='*.swift' -- "$2" "$dir" | grep -v 'style-ok:' || true)
+    hits=$(grep -rnE --include='*.swift' -- "$2" "${dirs[@]}" | grep -v 'style-ok:' || true)
     [ -n "${3:-}" ] && hits=$(printf '%s\n' "$hits" | grep -vE -- "$3" || true)
     [ -z "$hits" ] && return
     found=1
@@ -22,6 +24,6 @@ rule "weights: regular, medium, semibold" '(weight: *|\.fontWeight\(|\.weight\()
 rule "system colours only" '(NS)?Color\((srgbRed|calibratedRed|deviceRed|red|hue|white|calibratedWhite|hex):|#colorLiteral|Color\.black\b'
 rule "no tracking: the system font tracks each size; a section label uses sectionLabel()" '\.(tracking|kerning)\('
 rule "corner radius 4, 6, 8 or 12: use Radius" 'cornerRadius: *[0-9]' 'cornerRadius: *(4|6|8|12)([^0-9.]|$)'
-[ "$found" = 0 ] && { echo "check-style: clean ($dir)"; exit 0; }
+[ "$found" = 0 ] && { echo "check-style: clean (${dirs[*]})"; exit 0; }
 echo "check-style: fix the lines above, or add '// style-ok: <reason>' to a line that must stay." >&2
 exit 1

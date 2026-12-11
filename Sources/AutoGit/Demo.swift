@@ -4,8 +4,8 @@ import AutoGitCore
 /// Demo mode, for screenshots and UI checks with no user and no real data. `--demo` shows fixed placeholder data (owner
 /// acme; alice is the user, bob and carol are teammates), runs no `gh`, writes nothing to GitHub, and reads or saves no
 /// real data or settings: the record is a new placeholder file in the temp folder, and config.json is not read.
-/// `--demo-scene <my-prs|dry-run|activity|merged|general|auto-approve|auto-merge|linear>` opens the Auto Git window on that page
-/// after launch; it stays open.
+/// `--demo-scene <my-prs|dry-run|activity|merged>` opens the Auto Git window on that page after launch; it stays open.
+/// The settings pages are scenes of Rounds Settings: `settings-auto-git`, `settings-auto-approve`, `settings-auto-merge`.
 /// `--demo-key` lets the demo window take focus, so a check sees the active window's look (the toolbar and title draw
 /// differently while it is key). It takes the focus from the user's app: use it only while the user is idle.
 /// `--demo-active-rows` draws a selected row as in an active window, with no focus change.
@@ -18,8 +18,12 @@ enum Demo {
     static let user = GitHubUser(login: "alice", avatarURL: nil)
 
     private static var scene: String? { argument("--demo-scene") }
-    /// Rounds has its own demo scenes. Auto Git shows in a demo only for one of its pages, or for its menu.
-    static var showsAutoGit: Bool { isOn && (scene.flatMap(Page.init(rawValue:)) != nil || CommandLine.arguments.contains("--demo-menu")) }
+    /// Rounds has its own demo scenes. Auto Git shows in a demo only for one of its pages (a list page, or a page of
+    /// Rounds Settings: `settings-auto-git`, `settings-auto-approve`, `settings-auto-merge`), or for its menu.
+    static var showsAutoGit: Bool {
+        let settings = scene.map { $0.hasPrefix("settings-") && AutoGitSettingsPage(rawValue: String($0.dropFirst("settings-".count))) != nil }
+        return isOn && (scene.flatMap(Page.init(rawValue:)) != nil || settings == true || CommandLine.arguments.contains("--demo-menu"))
+    }
 
     private static func argument(_ name: String) -> String? {
         let args = CommandLine.arguments
@@ -140,9 +144,8 @@ enum Demo {
         try s.saveMerged(prs, covering: DateInterval(start: now.addingTimeInterval(-400 * 86_400), end: now), at: now)
     }
 
-    /// After launch: opens the scene's page through the same menu command as the user (the View menu; the sidebar then
-    /// selects a Settings page).
-    @MainActor static func start(_ model: AppModel) {
+    /// After launch: opens the scene's page through the same menu command as the user (the View menu).
+    @MainActor static func start(_ model: AutoGitModel) {
         guard isOn else { return }
         switch argument("--demo-appearance") {
         case "light": NSApp.appearance = NSAppearance(named: .aqua)
@@ -162,8 +165,7 @@ enum Demo {
         if page == .dryRun { model.dryRun.run() }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
             MainActor.assumeIsolated {
-                // Command-comma opens Rounds Settings, so a Settings page opens through My PRs.
-                guard let key = (page.isSetting ? Page.myPRs : page).key,
+                guard let key = page.key,
                       let (menu, index) = menuItem(String(key.character), in: NSApp.mainMenu) else {
                     showAlert("Demo Scene Not Opened", "No menu item opens \(scene).")
                     return
@@ -182,7 +184,7 @@ enum Demo {
     /// `--demo-hover <n>` (the nth visible row), `--demo-search <text>`, `--demo-size <width>x<height>` (the window; else 880 x 560),
     /// `--demo-details` (the selected row opens, PRS-9).
     /// `--demo-merged-repo <n>` (Merged: the nth repo row, from 0, is the filter).
-    @MainActor private static func listState(_ page: Page, _ model: AppModel) {
+    @MainActor private static func listState(_ page: Page, _ model: AutoGitModel) {
         if argument("--demo-scope") == "dry-runs" { model.activity.scope = .dryRuns }
         if page == .merged, let n = argument("--demo-merged-repo").flatMap(Int.init) {
             let repos = model.merged.stats.repos

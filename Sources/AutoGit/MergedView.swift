@@ -2,6 +2,7 @@ import AppKit
 import AutoGitCore
 import Charts
 import Observation
+import RoundsUI
 import SwiftUI
 
 /// Merged: how many PRs the user merged, per week and per repo (MGD-1). The merges come from GitHub search and stay in

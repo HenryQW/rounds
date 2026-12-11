@@ -1,5 +1,6 @@
 import AppKit
 import RoundsCore
+import RoundsUI
 import SwiftUI
 
 /// One look per standard state (GLOSSARY.md): filled for states that want the user (orange, red, green), a ring once
@@ -289,7 +290,7 @@ struct PanelView: View {
             .lineLimit(1)
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
-            .background(Color.primary.opacity(state.hoveredControl == hoverId ? 0.08 : 0), in: .rect(cornerRadius: 6))
+            .hoverFill(state.hoveredControl == hoverId)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)

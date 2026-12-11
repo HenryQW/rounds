@@ -9,7 +9,7 @@ enum CLI {
         guard CommandLine.arguments.contains("--auto-git-dry-run") else { return }
         // Off means that no `gh` runs, from the terminal too.
         guard AutoGitFeature.isEnabled else {
-            print("error Auto Git is off. Turn it on in Rounds Settings, on the General page.")
+            print("error Auto Git is off. Turn it on in Rounds Settings, on the Auto Git page.")
             exit(1)
         }
         let done = DispatchSemaphore(value: 0)

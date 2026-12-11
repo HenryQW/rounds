@@ -10,8 +10,8 @@ Auto Git is off by default. While it is off, it runs nothing.
 ## Turn it on
 
 1. Install the [GitHub CLI](https://cli.github.com) and sign in with `gh auth login`.
-2. In Rounds Settings, on the General page, turn on Auto Git. A seal icon comes into the menu bar.
-3. Click the icon, then Settings…. Set the rules on the Auto Approve and Auto Merge pages. Each function has its own switch.
+2. In Rounds Settings, on the Auto Git page, turn on Auto Git. A seal icon comes into the menu bar, and the pages Auto Approve and Auto Merge come into Settings.
+3. Set the rules on the Auto Approve and Auto Merge pages. Each function has its own switch.
 4. Click Dry Run in the menu. The Dry Run page shows what a pass would do, and writes nothing to GitHub.
 5. Click Start. A pass runs at once, and then each time the interval ends (10 minutes at first).
 

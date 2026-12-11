@@ -39,7 +39,7 @@ enum Notifier {
         }
     }
 
-    /// A click on a notice opens My PRs through the View menu item, which calls `AppModel.show` as the user's click does.
+    /// A click on a notice opens My PRs through the View menu item, which calls `AutoGitModel.show` as the user's click does.
     static func openMyPRs() {
         guard let key = Page.myPRs.key, let (menu, index) = Demo.menuItem(String(key.character), in: NSApp.mainMenu) else { return }
         menu.performActionForItem(at: index)

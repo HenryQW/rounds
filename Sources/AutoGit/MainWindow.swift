@@ -1,20 +1,15 @@
 import AppKit
 import AutoGitCore
 import Observation
+import RoundsUI
 import SwiftUI
 
 /// A page of the Auto Git window's sidebar. The raw value is the `--demo-scene` name.
 enum Page: String, CaseIterable, Identifiable {
+    /// In sidebar order; the View menu opens them with Command-1 to Command-4.
     case myPRs = "my-prs", dryRun = "dry-run", activity, merged
-    case general, autoApprove = "auto-approve", autoMerge = "auto-merge", linear
 
     var id: Self { self }
-    /// The list pages, in sidebar order; the View menu opens them with Command-1 to Command-4.
-    static let lists: [Page] = [.myPRs, .dryRun, .activity, .merged]
-    /// The Settings pages, in sidebar order; Settings… (Command-comma) opens General.
-    static let settings: [Page] = [.general, .autoApprove, .autoMerge, .linear]
-
-    var isSetting: Bool { Self.settings.contains(self) }
 
     var title: String {
         switch self {
@@ -22,10 +17,6 @@ enum Page: String, CaseIterable, Identifiable {
         case .dryRun: "Dry Run"
         case .activity: "Activity"
         case .merged: "Merged"
-        case .general: "General"
-        case .autoApprove: "Auto Approve"
-        case .autoMerge: "Auto Merge"
-        case .linear: "Linear"
         }
     }
 
@@ -35,22 +26,16 @@ enum Page: String, CaseIterable, Identifiable {
         case .dryRun: "eye"
         case .activity: "clock"
         case .merged: "chart.bar"
-        case .general: "gearshape"
-        case .autoApprove: "checkmark.circle"
-        case .autoMerge: "arrow.triangle.merge"
-        case .linear: "ticket"
         }
     }
 
-    /// The Command key that opens the page; nil for the Settings pages that only the sidebar opens.
+    /// The Command key that opens the page.
     var key: KeyEquivalent? {
         switch self {
         case .myPRs: "1"
         case .dryRun: "2"
         case .activity: "3"
         case .merged: "4"
-        case .general: ","
-        case .autoApprove, .autoMerge, .linear: nil
         }
     }
 }
@@ -69,40 +54,36 @@ final class WindowModel {
     let activity = PRListState()
 }
 
-/// One window with a sidebar (D15): the list pages, then Settings. A Dock icon and Command-Tab while it is open.
+/// One window with a sidebar (D15): the list pages, and at its foot the way to the Auto Git pages of Rounds Settings
+/// (D50). A Dock icon and Command-Tab while it is open.
 struct MainView: View {
-    @Bindable var model: AppModel
+    @Bindable var model: AutoGitModel
     @Bindable var window: WindowModel
+    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         NavigationSplitView {
             List(selection: $window.page) {
                 Section("Pull requests") {
-                    ForEach(Page.lists) { page in
+                    ForEach(Page.allCases) { page in
                         Label(page.title, systemImage: page.symbol)
                             .badge(page == .myPRs ? model.prs.prs.count : 0)
                             .tag(page)
                     }
                 }
-                Section("Settings") {
-                    ForEach(Page.settings) { page in
-                        Label(page.title, systemImage: page.symbol).tag(page)
-                    }
-                }
             }
             .safeAreaInset(edge: .top, spacing: 8) { header }
-            .safeAreaInset(edge: .bottom) { VStack(spacing: 0) { reportBug; Signature() } }
+            .safeAreaInset(edge: .bottom) { settingsButton.padding(.bottom, 8) }
             .navigationSplitViewColumnWidth(230)
         } detail: {
             let page = window.page ?? .myPRs
             Group {
             switch page {
             case .myPRs: MyPRsPage(model: model.prs, list: window.myPRs) { await model.manual($0) }
-            case .dryRun: DryRunPage(model: model.dryRun, list: window.dryRun) { if let page = Page(rawValue: $0) { window.page = page } }
+            // The note of a function that is off links to its page of Rounds Settings.
+            case .dryRun: DryRunPage(model: model.dryRun, list: window.dryRun) { if let page = AutoGitSettingsPage(rawValue: $0) { showSettings(page) } }
             case .activity: ActivityPage(model: model.activity, list: window.activity)
             case .merged: MergedPage(model: model.merged)
-            // One branch for every Settings page, so a change of page keeps the view and its save bar.
-            case .general, .autoApprove, .autoMerge, .linear: SettingsView(model: model.settings, page: page)
             }
             }
             .noToolbarBackground()
@@ -110,14 +91,7 @@ struct MainView: View {
         // Tall enough for the sidebar's head, every page and its foot, with no scrolling.
         .frame(minWidth: 600, minHeight: 456)
         .onAppear {
-            // A regular app while the window is open: a Dock icon, Command-Tab and the app menus (as Rounds Settings does).
-            AutoGitFeature.windowIsOpen = true
-            NSApp.setActivationPolicy(.regular)
             if !Demo.isOn || Demo.takesFocus { NSApp.activate(ignoringOtherApps: true) }
-        }
-        .onDisappear {
-            AutoGitFeature.windowIsOpen = false
-            if !AutoGitFeature.hostWindowIsOpen() { NSApp.setActivationPolicy(.accessory) }
         }
     }
 
@@ -138,11 +112,14 @@ struct MainView: View {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
     }
 
-    /// Opens a new GitHub issue with the versions filled in.
-    private var reportBug: some View {
-        footButton("Report a Bug", "ladybug", id: "bug", help: "Open a new GitHub issue with the versions filled in") {
-            NSWorkspace.shared.open(Self.bugReportURL)
-        }
+    /// The Auto Git settings are pages of Rounds Settings: one Settings window for the whole app (D50).
+    private var settingsButton: some View {
+        footButton("Settings…", "gearshape", id: "settings", help: "Open the Auto Git pages of Rounds Settings") { showSettings(.autoGit) }
+    }
+
+    private func showSettings(_ page: AutoGitSettingsPage) {
+        AutoGitFeature.selectSettingsPage(page)
+        openSettings()
     }
 
     private func footButton(_ title: String, _ symbol: String, id: String, help: String,
@@ -164,47 +141,6 @@ struct MainView: View {
         .padding(.horizontal, 8)
     }
 
-    /// A new issue in the Rounds repository, with the Rounds and macOS versions in the body.
-    private static var bugReportURL: URL {
-        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown"
-        let body = """
-            **Versions**
-            - Rounds \(version) (\(build)), Auto Git
-            - macOS \(ProcessInfo.processInfo.operatingSystemVersionString)
-
-            **What happened**
-
-
-            **Steps to reproduce**
-
-            """
-        var components = URLComponents(string: "https://github.com/HenryQW/rounds/issues/new")!
-        components.queryItems = [URLQueryItem(name: "labels", value: "bug"), URLQueryItem(name: "body", value: body)]
-        return components.url!
-    }
-}
-
-/// The author's picture and line at the foot of the sidebar, in every HenryQW app; "Henry" is a link to henry.wang in the
-/// site's cobalt (Evidence Blue in dark mode).
-struct Signature: View {
-    /// henry.wang's Decisive Cobalt, oklch(0.488 0.217 264.4); in dark mode its Evidence Blue, oklch(0.77 0.116 264.4).
-    private static let cobalt = NSColor(name: nil) { appearance in
-        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-            ? NSColor(srgbRed: 0x8F / 255, green: 0xB3 / 255, blue: 1, alpha: 1) // style-ok: the author link colour
-            : NSColor(srgbRed: 0x1D / 255, green: 0x4E / 255, blue: 0xD8 / 255, alpha: 1) // style-ok: the author link colour
-    }
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Bundle.main.image(forResource: "henry").map { Image(nsImage: $0).resizable().frame(width: 24, height: 24).clipShape(.circle) }
-            Text("Made with [Henry](https://henry.wang) by AI 🤖.").font(.caption).lineLimit(1).fixedSize()
-                .tint(Color(nsColor: Self.cobalt))
-            Spacer(minLength: 0)
-        }
-        .padding(8)
-        .overlay(RoundedRectangle(cornerRadius: Radius.box).strokeBorder(.separator, lineWidth: 0.5))
-        .padding(8)
-    }
 }
 
 private extension View {

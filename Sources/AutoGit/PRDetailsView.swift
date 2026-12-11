@@ -1,5 +1,6 @@
 import AppKit
 import AutoGitCore
+import RoundsUI
 import SwiftUI
 
 /// The details of an open My PRs row (PRS-9, D34), below the row: a label column in the secondary colour, then the
