@@ -222,14 +222,16 @@ public enum Validation {
         return list + [s]
     }
 
-    /// Skip paths are trimmed, with no leading `/` (GitHub's paths start at the repo root), after an optional `!`.
-    /// They match in any case.
+    /// Skip paths are trimmed, after an optional `!`. A leading `/` stays only where it changes the match: on a name
+    /// with no other `/`, which without it matches in any folder (`PathGlob`). They match in any case.
     public static func add(path input: String, to list: [String]) throws -> [String] {
         var s = input.trimmingCharacters(in: .whitespacesAndNewlines)
         let not = s.hasPrefix("!")
         if not { s = s.dropFirst().trimmingCharacters(in: .whitespaces) }
+        let rooted = s.hasPrefix("/")
         while s.hasPrefix("/") { s.removeFirst() }
         guard !s.isEmpty else { throw ConfigError.empty }
+        if rooted && !s.contains("/") { s = "/" + s }
         if not { s = "!" + s }
         guard !list.contains(where: { $0.caseInsensitiveCompare(s) == .orderedSame }) else { throw ConfigError.duplicate(s) }
         return list + [s]

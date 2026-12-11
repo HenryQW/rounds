@@ -174,6 +174,9 @@ func mergeablePR() -> PullRequest {
     // As in .gitignore: a trailing / is the folder, a leading / or ./ is the root.
     #expect(PathGlob("db/Migrations/").matches("db/migrations/001.cs") && PathGlob("/db/**").matches("db/x.cs"))
     #expect(PathGlob(" ./db/** ").matches("db/x.cs") && PathGlob("Migrations/").matches("Migrations/a/b.cs"))
+    // A leading / keeps a bare name in the root; without it the name matches in any folder.
+    #expect(PathGlob("/schema.sql").matches("schema.sql") && !PathGlob("/schema.sql").matches("db/schema.sql"))
+    #expect(PathGlob("./schema.sql").matches("schema.sql") && !PathGlob("./schema.sql").matches("db/schema.sql"))
     // Regex characters in a name are plain text.
     #expect(PathGlob("api(v2).json").matches("api(v2).json") && !PathGlob("api(v2).json").matches("apiv2.json"))
 }
@@ -191,6 +194,13 @@ func mergeablePR() -> PullRequest {
     #expect(ApproveRules.decide(pr, settings: s) == nil)
     pr.changedFiles = 150
     #expect(ApproveRules.decide(pr, settings: s) == "more than 1 changed files")
+    // An exception for a file in the root does not let the same name in a folder through.
+    s.skipPaths = ["*.sql", "!/schema.sql"]
+    pr.files = ["db/schema.sql"]
+    pr.changedFiles = 1
+    #expect(ApproveRules.decide(pr, settings: s) == "changes db/schema.sql")
+    pr.files = ["schema.sql"]
+    #expect(ApproveRules.decide(pr, settings: s) == nil)
     // An exception takes test files out; a real migration in the same PR still skips it.
     s.skipPaths = ["**/Migrations/**", "!**/*.Tests/**"]
     pr.files = ["App.Tests/Migrations/MigrationTests.cs"]

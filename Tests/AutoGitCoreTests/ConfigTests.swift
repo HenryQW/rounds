@@ -113,6 +113,7 @@ private func tempFile(_ text: String) throws -> URL {
     #expect(throws: ConfigError.empty) { try Validation.add(keyword: " ", to: []) }
     #expect(try Validation.add(path: " /**/Migrations/** ", to: []) == ["**/Migrations/**"])
     #expect(try Validation.add(path: "! /**/*.Tests/**", to: []) == ["!**/*.Tests/**"])
+    #expect(try Validation.add(path: "!/schema.sql", to: []) == ["!/schema.sql"])
     #expect(throws: ConfigError.empty) { try Validation.add(path: "!", to: []) }
     #expect(throws: ConfigError.duplicate("*.SQL")) { try Validation.add(path: "*.SQL", to: ["*.sql"]) }
 }

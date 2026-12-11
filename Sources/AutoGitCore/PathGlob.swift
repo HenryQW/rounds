@@ -4,7 +4,8 @@ import Foundation
 /// - `*` is any text in one folder or file name, `?` is one character;
 /// - `**/` is any number of folders, none included, and a trailing `/**` is everything in a folder;
 /// - a pattern with no `/` matches a file name in any folder, so `*.sql` finds `db/up/001.sql`;
-/// - a trailing `/` is the whole folder, and a leading `/` or `./` is the repo root, as in `.gitignore`.
+/// - a trailing `/` is the whole folder, and a leading `/` or `./` is the repo root, as in `.gitignore`: `/schema.sql`
+///   matches only the file in the root.
 public struct PathGlob: Sendable {
     public let pattern: String
     private let regex: NSRegularExpression
@@ -13,9 +14,10 @@ public struct PathGlob: Sendable {
         self.pattern = pattern
         // Here, not only in Settings: config.json can hold a pattern that Settings never cleaned.
         var p = pattern.trimmingCharacters(in: .whitespaces)
+        let rooted = p.hasPrefix("./") || p.hasPrefix("/")
         while p.hasPrefix("./") || p.hasPrefix("/") { p.removeFirst(p.hasPrefix("./") ? 2 : 1) }
         if p.hasSuffix("/") { p += "**" }
-        let full = p.contains("/") ? p : "**/" + p
+        let full = rooted || p.contains("/") ? p : "**/" + p
         var out = "^"
         var i = full.startIndex
         while i < full.endIndex {
