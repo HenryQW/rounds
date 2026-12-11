@@ -84,6 +84,9 @@ private func response(_ prs: [String], search: [String]? = nil) -> Data {
     let approved = theirs.replacingOccurrences(of: #""state": "COMMENTED""#, with: #""state": "APPROVED""#)
     let other = theirs.replacingOccurrences(of: #""login": "me"}, "state": "COMMENTED""#, with: #""login": "bob"}, "state": "APPROVED""#)
     #expect(try GitHubData.parse(response([], search: [approved])).approveCandidates.isEmpty)
+    // The user's change request must not get an approval when the search index still returns the PR.
+    let rejected = theirs.replacingOccurrences(of: #""state": "COMMENTED""#, with: #""state": "CHANGES_REQUESTED""#)
+    #expect(try GitHubData.parse(response([], search: [rejected])).approveCandidates.isEmpty)
     #expect(try GitHubData.parse(response([], search: [other])).approveCandidates.count == 1)
 }
 

@@ -300,11 +300,12 @@ public enum GitHubData {
         let candidates = (data.search?.nodes ?? []).compactMap { n -> ApproveCandidate? in
             guard let number = n.number, let url = n.url, let author = n.author?.login, let repo = n.repository,
                   let isDraft = n.isDraft, let base = n.baseRefName, let head = n.headRefOid else { return nil }
-            // GitHub's search index can be minutes behind a new approval; the reviews in the reply are not.
-            let approved = (n.latestReviews?.nodes ?? []).contains {
-                $0.state == "APPROVED" && $0.author?.login.caseInsensitiveCompare(v.login) == .orderedSame
+            // GitHub's search index can be minutes behind a new review; the reviews in the reply are not. The user's
+            // approval needs no second one, and the user's change request must not get an approval (GH-5).
+            let decided = (n.latestReviews?.nodes ?? []).contains {
+                ["APPROVED", "CHANGES_REQUESTED"].contains($0.state) && $0.author?.login.caseInsensitiveCompare(v.login) == .orderedSame
             }
-            if approved { return nil }
+            if decided { return nil }
             return ApproveCandidate(
                 id: n.id ?? "", number: number, url: url, repo: repo.nameWithOwner, author: author, isDraft: isDraft, base: base,
                 headOid: head,
