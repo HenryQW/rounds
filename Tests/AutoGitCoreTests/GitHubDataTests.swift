@@ -4,16 +4,17 @@ import Testing
 
 /// `body` nil leaves the field out, as a query without bodies does.
 private func mine(_ n: Int, updated: String, archived: Bool = false, reviews: String = "[]", rollup: String? = "SUCCESS",
-                  threads: String = "[]", edited: String? = nil, body: String? = nil) -> String {
+                  threads: String = "[]", threadCount: Int? = nil, edited: String? = nil, body: String? = nil) -> String {
     let r = rollup.map { #"{"state": "\#($0)"}"# } ?? "null"
     let e = edited.map { #""\#($0)""# } ?? "null"
     let b = body.map { #""body": "\#($0)", "# } ?? ""
+    let c = threadCount.map { #""totalCount": \#($0), "# } ?? ""
     return """
     {"id": "PR_\(n)", "lastEditedAt": \(e), \(b)"number": \(n), "title": "PR \(n)", "url": "https://github.com/o/r/pull/\(n)",
      "isDraft": false, "baseRefName": "dev", "headRefName": "henry/abc-\(n)-fix", "headRefOid": "sha\(n)",
      "updatedAt": "\(updated)", "reviewDecision": "APPROVED", "mergeStateStatus": "CLEAN",
      "repository": {"nameWithOwner": "o/r", "isArchived": \(archived), "viewerDefaultMergeMethod": "SQUASH"},
-     "labels": {"nodes": [{"name": "automerge"}]}, "reviewThreads": {"nodes": \(threads)},
+     "labels": {"nodes": [{"name": "automerge"}]}, "reviewThreads": {\(c)"nodes": \(threads)},
      "latestReviews": {"nodes": \(reviews)}, "commits": {"nodes": [{"commit": {"statusCheckRollup": \(r)}}]}}
     """
 }
@@ -41,6 +42,16 @@ private func response(_ prs: [String], search: [String]? = nil) -> Data {
     #expect(pr.labels == ["automerge"] && pr.defaultMergeMethod == "SQUASH" && pr.ci == .passing)
     #expect(pr.linearKeys == ["ABC-1"])
     #expect(snap.approveCandidates.isEmpty)
+}
+
+@Test func threadsThatWereNotReadCountAsUnresolved() throws {
+    // GitHub returns the first 100 threads; here 2 of 5, both resolved. The 3 that were not read block auto merge.
+    let snap = try GitHubData.parse(response([mine(1, updated: "2026-12-07T10:00:00Z",
+                                                    threads: #"[{"isResolved": true}, {"isResolved": true}]"#, threadCount: 5)]))
+    let pr = try #require(snap.prs.first)
+    #expect(pr.unresolvedThreads == 3)
+    #expect(MergeRules.blocks(pr, settings: MergeSettings()).contains(.unresolvedThreads(3)))
+    #expect(GitHubData.query(withApprove: false, withBodies: false).contains("reviewThreads(first: 100) { totalCount"))
 }
 
 @Test func archivedReposDropAndNewestFirst() throws {

@@ -99,7 +99,7 @@ public enum GitHubData {
                 number title url isDraft baseRefName headRefName headRefOid updatedAt reviewDecision mergeStateStatus
                 repository { nameWithOwner isArchived viewerDefaultMergeMethod }
                 labels(first: 20) { nodes { name } }
-                reviewThreads(first: 100) { nodes { isResolved } }
+                reviewThreads(first: 100) { totalCount nodes { isResolved } }
                 latestReviews(first: 100) { nodes { state author { login } } }
                 commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
               }
@@ -179,6 +179,13 @@ public enum GitHubData {
         }
         struct Label: Decodable { let name: String }
         struct Thread: Decodable { let isResolved: Bool }
+        /// The first 100 review threads and the count of them all.
+        struct Threads: Decodable {
+            let totalCount: Int?
+            let nodes: [Thread]
+            /// A thread past the first 100 is not read, so it counts as unresolved: auto merge waits for it (MRG-1).
+            var unresolved: Int { nodes.filter { !$0.isResolved }.count + max(0, (totalCount ?? 0) - nodes.count) }
+        }
         struct Repo: Decodable {
             let nameWithOwner: String
             let isArchived: Bool?
@@ -205,7 +212,7 @@ public enum GitHubData {
             let mergeStateStatus: String
             let repository: Repo
             let labels: Nodes<Label>
-            let reviewThreads: Nodes<Thread>
+            let reviewThreads: Threads
             let latestReviews: Nodes<Review>
             let commits: Nodes<Commit>
         }
@@ -285,7 +292,7 @@ public enum GitHubData {
                                linearKeys: LinearKeys.extract(title: n.title, branch: n.headRefName, body: body?.text ?? "",
                                                               teamKeys: teamKeys),
                                headOid: n.headRefOid, mergeStateStatus: n.mergeStateStatus,
-                               unresolvedThreads: n.reviewThreads.nodes.filter { !$0.isResolved }.count,
+                               unresolvedThreads: n.reviewThreads.unresolved,
                                labels: n.labels.nodes.map(\.name),
                                defaultMergeMethod: n.repository.viewerDefaultMergeMethod ?? "MERGE")
         }
