@@ -81,7 +81,7 @@ enum GitHub {
         let state: GitHubState
         var errorDescription: String? {
             if case .failed(let text) = state { return text }
-            return state.menuWarning
+            return state.statusWarning
         }
     }
 

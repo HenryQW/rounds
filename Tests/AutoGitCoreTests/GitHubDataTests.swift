@@ -60,7 +60,6 @@ private func response(_ prs: [String], search: [String]? = nil) -> Data {
         mine(3, updated: "2026-12-06T10:00:00Z"), mine(4, updated: "2026-12-08T10:00:00Z", archived: true),
     ]))
     #expect(snap.prs.map(\.number) == [2, 3, 1])
-    #expect(GitHubData.countsText(snap.prs) == "3 open, 1 failing")
 }
 
 @Test func approvalsCountDistinctApprovers() throws {

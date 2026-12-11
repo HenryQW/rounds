@@ -56,6 +56,7 @@ public enum AutoGitFeature {
     @MainActor public static func start() {
         guard isEnabled else { return }
         Demo.start(AutoGitModel.shared)
+        AutoGitAttention.noteChange()
     }
 
     /// Quit does not end the editing of a text field, so a typed value that is valid saves here (SET-6).
@@ -123,7 +124,7 @@ final class AutoGitModel {
     private(set) var lastPass: Date?
     private(set) var passRunning = false
     private(set) var summary: PassSummary?
-    /// Set when the record cannot be read; the menu shows it in place of the summary.
+    /// Set when the record cannot be read; the status row shows it in place of the summary.
     private(set) var summaryError: String?
     var intervalMinutes = 10
     var now = Date()
@@ -159,25 +160,10 @@ final class AutoGitModel {
         }
     }
 
-    var symbol: String {
-        if prs.github?.blocksJob == true { return "exclamationmark.triangle" }
-        return isOn ? "checkmark.seal.fill" : "seal"
-    }
-
-    /// The open PR count next to the icon, when the setting is on and the count is known (MNU-2).
-    var menuBarCount: Int? { settings.showPRCount ? prs.openCount : nil }
-
-    /// The PRs that need the user, while the count shows: more than 0 puts an orange dot on the icon (MNU-2, D32).
-    var menuBarNeedsYou: Int { menuBarCount == nil ? 0 : prs.needsYouCount ?? 0 }
-
-    var statusText: String {
-        MenuStatus.state(isOn: isOn, passRunning: passRunning, due: Pass.nextDue(last: lastPass, intervalMinutes: intervalMinutes), now: now)
-    }
-
-    /// The status item of the menu (MNU-1, D42).
-    var menuStatus: MenuStatus {
-        MenuStatus(isOn: isOn, passRunning: passRunning, due: Pass.nextDue(last: lastPass, intervalMinutes: intervalMinutes), now: now,
-                   problem: prs.github?.menuWarning, recordError: summaryError, last: summary)
+    /// The state and the last pass, for the status row of the session window (ATT-3, D42).
+    var statusLine: StatusLine {
+        StatusLine(isOn: isOn, passRunning: passRunning, due: Pass.nextDue(last: lastPass, intervalMinutes: intervalMinutes), now: now,
+                   problem: prs.github?.statusWarning, recordError: summaryError, last: summary)
     }
 
     func start() {
@@ -191,7 +177,7 @@ final class AutoGitModel {
         if !Demo.isOn { UserDefaults.standard.set(false, forKey: Self.onKey) }
     }
 
-    /// Opens the Auto Git window on a page. The menu, the app menu and the View menu all come here.
+    /// Opens the Auto Git window on a page. The status row of the session window and the View menu come here.
     func show(_ page: Page, _ openWindow: OpenWindowAction) {
         window.page = page
         // Demo windows open behind the user's work, so a screenshot check never takes keystrokes.
@@ -251,7 +237,7 @@ final class AutoGitModel {
         prs.apply(f, config: config, notify: false)
         change.after = f.snapshot?.prs ?? change.before
         guard let snap = f.snapshot, let gh = f.gh else {
-            let text = f.error ?? f.state?.menuWarning ?? "unknown error"
+            let text = f.error ?? f.state?.statusWarning ?? "unknown error"
             log(started, "error \(text)")
             return text
         }
@@ -344,8 +330,8 @@ final class AutoGitModel {
     }
 }
 
-/// Auto Git's scenes in Rounds: the menu bar item and the Auto Git window. The menu bar item shows only while Auto Git
-/// is on; the user can also drag it out of the menu bar, which turns Auto Git off.
+/// Auto Git's scene in Rounds: the Auto Git window. Auto Git has no menu bar item: the pull requests that need the user
+/// and its commands are in the session window of Rounds (`AutoGitAttention`, D51).
 public struct AutoGitScenes: Scene {
     @AppStorage(AutoGitFeature.enabledKey) private var stored = false
 
@@ -354,11 +340,6 @@ public struct AutoGitScenes: Scene {
     private var on: Bool { Demo.isOn ? Demo.showsAutoGit : stored }
 
     public var body: some Scene {
-        MenuBarExtra(isInserted: Binding(get: { on }, set: { if !Demo.isOn { stored = $0 } })) {
-            if on { MenuContent(model: AutoGitModel.shared) }
-        } label: {
-            if on { MenuLabel(model: AutoGitModel.shared) }
-        }
         // The lists are in one window with a sidebar (D15). The settings are pages of Rounds Settings (D50).
         Window("Auto Git", id: WindowModel.id) {
             // One container for both states, so the window counts as open (a Dock icon, Command-Tab) in each of them.
@@ -379,44 +360,6 @@ public struct AutoGitScenes: Scene {
     }
 }
 
-/// The status item shows the image, then the text (MNU-2).
-struct MenuLabel: View {
-    let model: AutoGitModel
-
-    var body: some View {
-        HStack {
-            if model.menuBarNeedsYou > 0 { Image(nsImage: Self.dotted(model.symbol)) } else { Image(systemName: model.symbol) }
-            if let count = model.menuBarCount { Text("\(count)").monospacedDigit() }
-        }
-        .accessibilityLabel("Auto Git: \(model.statusText)" + (model.menuBarCount.map { ", \($0) open PRs" } ?? "")
-            + (model.menuBarNeedsYou > 0 ? ", \(model.menuBarNeedsYou) need you" : ""))
-    }
-
-    /// The icon with a small orange dot at its top right (MNU-2). A status item draws a template image in one colour, so
-    /// this image is not a template: it draws the symbol in the label colour of the menu bar's appearance at draw time.
-    private static func dotted(_ symbol: String) -> NSImage {
-        let config = NSImage.SymbolConfiguration(pointSize: NSFont.menuBarFont(ofSize: 0).pointSize, weight: .regular)
-        guard let base = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(config) else {
-            return NSImage()
-        }
-        let image = NSImage(size: base.size, flipped: false) { rect in
-            base.draw(in: rect)
-            NSColor.labelColor.set()
-            rect.fill(using: .sourceAtop)
-            let dot = NSRect(x: rect.maxX - 6, y: rect.maxY - 6, width: 6, height: 6)
-            // A clear ring keeps the dot apart from the symbol.
-            NSGraphicsContext.current?.compositingOperation = .clear
-            NSBezierPath(ovalIn: dot.insetBy(dx: -1.5, dy: -1.5)).fill()
-            NSGraphicsContext.current?.compositingOperation = .sourceOver
-            NSColor.systemOrange.setFill()
-            NSBezierPath(ovalIn: dot).fill()
-            return true
-        }
-        image.isTemplate = false
-        return image
-    }
-}
-
 /// The View menu's pages: each opens the Auto Git window on its page.
 struct AppCommands: Commands {
     @AppStorage(AutoGitFeature.enabledKey) private var stored = false
@@ -432,99 +375,4 @@ struct AppCommands: Commands {
             }
         }
     }
-}
-
-/// The quick switch: the status item, then the commands. Only state has colour: the status dot and the PR marks
-/// (DESIGN.md P4, D42); the account, Activity and Check for Updates are in the window.
-struct MenuContent: View {
-    @Bindable var model: AutoGitModel
-    @Environment(\.openWindow) private var openWindow
-    @Environment(\.openSettings) private var openSettings
-
-    var body: some View {
-        // A click opens Activity, where the last pass is in full.
-        let status = model.menuStatus
-        Button { model.show(.activity, openWindow) } label: {
-            Image(nsImage: Self.mark(status.dot, size: 8))
-            Text(status.title)
-            Text(status.detail)
-        }
-        .accessibilityLabel("\(status.title). \(status.detail)")
-        Divider()
-        if model.isOn {
-            item("Stop", "stop.fill") { model.stop() }
-        } else {
-            item("Start", "play.fill", disabled: ghBlocks) { model.start() }
-        }
-        item("Run Now", "bolt.fill", disabled: !model.isOn || model.passRunning || ghBlocks) { model.runNow() }
-        item("Dry Run", "eye", disabled: model.dryRun.running) {
-            model.dryRun.run()
-            model.show(.dryRun, openWindow)
-        }
-        Divider()
-        if model.settings.showPRsInMenu, model.prs.openCount != nil {
-            openPRs
-        } else {
-            item("My PRs: \(model.prs.menuText)", Page.myPRs.symbol) { model.show(.myPRs, openWindow) }
-                .keyboardShortcut("1")
-        }
-        // Rounds Settings on the Auto Git page: one Settings window for the whole app (D50).
-        item("Settings…", "gearshape") {
-            AutoGitFeature.selectSettingsPage(.autoGit)
-            NSApp.activate(ignoringOtherApps: true)
-            openSettings()
-        }
-        .keyboardShortcut(",")
-        Divider()
-        item("Quit Rounds", "power") { NSApp.terminate(nil) }.keyboardShortcut("q")
-    }
-
-    /// The open PRs as items (MNU-3): the CI mark, the title, and under it the repo, number and first reason. A click
-    /// opens the PR on GitHub.
-    @ViewBuilder private var openPRs: some View {
-        let menu = PRList.menu(PRList.myPRs(model.prs.prs, config: model.prs.config))
-        ForEach(menu.sections) { s in
-            Section(s.title) {
-                ForEach(s.rows) { r in
-                    Button {
-                        if let url = r.url { NSWorkspace.shared.open(url) }
-                    } label: {
-                        Image(nsImage: Self.mark(r.mark))
-                        Text(Self.cut(r.title))
-                        Text(r.subtitle.components(separatedBy: " · ").first ?? "")
-                    }
-                    .badge(r.reasons.first.map { Text($0.text) })
-                    .accessibilityLabel("\(r.mark.name), \(r.title)")
-                }
-            }
-        }
-        Divider()
-        if menu.hidden > 0 {
-            item("Show All \(model.prs.prs.count) in My PRs", Page.myPRs.symbol) { model.show(.myPRs, openWindow) }
-                .keyboardShortcut("1")
-        } else {
-            // The page that was open last.
-            item("Open Auto Git", "macwindow") { model.show(model.window.page ?? .myPRs, openWindow) }
-                .keyboardShortcut("1")
-        }
-    }
-
-    /// A row mark in its colour: a menu draws its images as templates (one colour) unless the image says otherwise.
-    private static func mark(_ m: RowMark, size: CGFloat = 11) -> NSImage {
-        let config = NSImage.SymbolConfiguration(pointSize: size, weight: .semibold)
-            .applying(NSImage.SymbolConfiguration(hierarchicalColor: m.tone.nsColor))
-        let image = NSImage(systemSymbolName: m.symbol, accessibilityDescription: m.name)?.withSymbolConfiguration(config) ?? NSImage()
-        image.isTemplate = false
-        return image
-    }
-
-    /// A menu does not cut a long title, so the menu would grow to its width.
-    private static func cut(_ s: String) -> String { s.count > 50 ? s.prefix(49) + "…" : s }
-
-    private func item(_ title: String, _ symbol: String, disabled: Bool = false, action: @escaping () -> Void) -> some View {
-        Button(action: action) { Label(title, systemImage: symbol) }.disabled(disabled)
-    }
-
-    /// No gh or no gh login: a pass would fail, so it does not start.
-    private var ghBlocks: Bool { model.prs.github?.blocksJob ?? false }
 }

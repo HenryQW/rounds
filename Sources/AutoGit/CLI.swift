@@ -18,7 +18,7 @@ enum CLI {
             if let configError { print("error \(configError)"); exit(1) }
             let started = Date()
             let f = await GitHub.fetch(config: config, withApprove: Pass.approveRuns(config.approve, includeOff: true))
-            guard let snap = f.snapshot else { print("error \(f.error ?? f.state?.menuWarning ?? "unknown")"); exit(1) }
+            guard let snap = f.snapshot else { print("error \(f.error ?? f.state?.statusWarning ?? "unknown")"); exit(1) }
             let stamp = Pass.stamp(started)
             for action in Pass.plan(snap, config: config, includeOff: true) {
                 let isMerge: Bool = switch action {

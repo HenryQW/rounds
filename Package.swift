@@ -14,11 +14,11 @@ let package = Package(
         .target(name: "AutoGitCore"),
         .target(name: "AutoGit", dependencies: ["AutoGitCore", "RoundsUI"]),
         .executableTarget(
-            name: "Rounds", dependencies: ["RoundsCore", "RoundsUI", "AutoGit", .product(name: "Sparkle", package: "Sparkle")],
+            name: "Rounds", dependencies: ["RoundsCore", "RoundsUI", "AutoGit", "AutoGitCore", .product(name: "Sparkle", package: "Sparkle")],
             // scripts/bundle.sh puts Sparkle.framework in Contents/Frameworks.
             linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]),
         .testTarget(name: "RoundsCoreTests", dependencies: ["RoundsCore"], resources: [.copy("Fixtures")]),
-        .testTarget(name: "RoundsAppTests", dependencies: ["Rounds", "RoundsCore"]),
+        .testTarget(name: "RoundsAppTests", dependencies: ["Rounds", "RoundsCore", "AutoGitCore"]),
         .testTarget(name: "AutoGitCoreTests", dependencies: ["AutoGitCore"]),
     ]
 )

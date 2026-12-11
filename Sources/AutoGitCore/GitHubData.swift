@@ -315,10 +315,4 @@ public enum GitHubData {
         return Snapshot(user: GitHubUser(login: v.login, avatarURL: v.avatarUrl), prs: prs, approveCandidates: candidates,
                         bodies: known, missingBodies: missing)
     }
-
-    /// For the menu, for example "5 open, 1 failing".
-    public static func countsText(_ prs: [PullRequest]) -> String {
-        let failing = prs.filter { $0.ci == .failing }.count
-        return "\(prs.count) open" + (failing > 0 ? ", \(failing) failing" : "")
-    }
 }

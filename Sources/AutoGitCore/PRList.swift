@@ -26,7 +26,7 @@ public struct RowMark: Equatable, Sendable {
     public static let error = RowMark(symbol: "exclamationmark.triangle.fill", tone: .failed, name: "Error")
 
     /// The mark of an open PR (D41): the tone and a shape of its first reason, so the row says at a glance what holds
-    /// it, in the menu and in My PRs. With no reason (ready to merge) or as a draft, the CI mark.
+    /// it, in Last Call and in My PRs. With no reason (ready to merge) or as a draft, the CI mark.
     public static func status(_ first: Chip?, ci state: CIState) -> RowMark {
         guard let first else { return ci(state) }
         switch first.tone {
@@ -247,22 +247,9 @@ public enum PRList {
         ].filter { !$0.rows.isEmpty }
     }
 
-    /// The open PRs in the menu bar menu (MNU-3): Needs you, Ready to merge, then Waiting on others, no drafts, at most
-    /// `limit` rows in all. `hidden` counts the open PRs, drafts included, that the menu leaves out, so "Show All" names
-    /// the full count.
-    public static func menu(_ sections: [PRSection], limit: Int = 8) -> (sections: [PRSection], hidden: Int) {
-        var left = limit, shown: [PRSection] = []
-        for var s in sections where ["needs-you", "ready", "waiting"].contains(s.id) {
-            s.rows = Array(s.rows.prefix(left))
-            left -= s.rows.count
-            if !s.rows.isEmpty { shown.append(s) }
-        }
-        return (shown, sections.map(\.rows.count).reduce(0, +) - shown.map(\.rows.count).reduce(0, +))
-    }
-
-    /// The number of open PRs in Needs you, for the dot on the menu bar icon (MNU-2).
-    public static func needsYouCount(_ prs: [PullRequest], config c: ConfigFields) -> Int {
-        myPRs(prs, config: c).first { $0.id == "needs-you" }?.rows.count ?? 0
+    /// The rows of Needs you, for Last Call in the session window of Rounds (ATT-1).
+    public static func needsYou(_ prs: [PullRequest], config c: ConfigFields) -> [PRRow] {
+        myPRs(prs, config: c).first { $0.id == "needs-you" }?.rows ?? []
     }
 
     /// Dry Run: Would merge, Would approve, Not approved and Not merged (both folded), Errors. A skip says which

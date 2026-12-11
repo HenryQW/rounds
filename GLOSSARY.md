@@ -252,7 +252,7 @@ The one summary notification of a fetch or a pass ("2 PRs changed"), NTF-1.
 _Avoid_: alert, banner
 
 **Needs you**:
-A PR that cannot merge and whose first reason is red or orange (LST-4): the user acts next. A My PRs section and the cause of the orange dot on the menu bar icon (D32).
+A PR that cannot merge and whose first reason is red or orange (LST-4): the user acts next. A My PRs section, and the PRs that are rows of Last Call in the session window (D32, D51).
 _Avoid_: urgent, blocked
 
 **Waiting on others**:

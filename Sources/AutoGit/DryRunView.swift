@@ -40,7 +40,7 @@ final class DryRunModel {
             }
             let f = await GitHub.fetch(config: config, withApprove: Pass.approveRuns(config.approve, includeOff: true))
             guard let snap = f.snapshot else {
-                let text = f.error ?? f.state?.menuWarning ?? "Unknown error."
+                let text = f.error ?? f.state?.statusWarning ?? "Unknown error."
                 error = text
                 sections = PRList.dryRun([], config: config, error: text, at: started)
                 return

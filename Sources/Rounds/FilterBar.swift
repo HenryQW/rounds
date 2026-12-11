@@ -4,7 +4,8 @@ import SwiftUI
 /// The session window's filters (spec 5.2): four neutral status tiles with a hairline, each a symbol in its status
 /// colour and a count in the text colour, and one toggle per source with its icon and count. Names are in the hints and accessibility labels. A click on the
 /// selected tile goes back to All. Counts include child sessions and count each Bouncer pool once. They never follow the search; the tile
-/// counts leave out hidden sources; the source counts leave out older rows (starred ones), so they add up to the tiles.
+/// counts leave out hidden sources; the source counts leave out older rows (starred ones), so they add up to the tiles
+/// for sessions. Last Call adds the pull requests that need the user (Auto Git), which belong to no source.
 struct FilterBar: View {
     @Bindable var model: AppModel
     @Bindable var state: PanelState
@@ -19,7 +20,7 @@ struct FilterBar: View {
         let unit = hours % 24 == 0 ? (age == 1 ? "day" : "days") : (age == 1 ? "hour" : "hours")
         VStack(spacing: 8) {
             HStack(spacing: 8) {
-                tile(.yourTurn, "Last Call", "Your Turn", "waits, and results you have not opened", "exclamationmark.circle.fill", .orange, count(.yourTurn), key: 2)
+                tile(.yourTurn, "Last Call", "Your Turn", "waits, and results you have not opened", "exclamationmark.circle.fill", .orange, count(.yourTurn) + model.pullRequests.count, key: 2)
                     .contextMenu { Button("Mark All as Seen") { model.markAllSeen() } }
                 tile(.running, "On Tap", "Running", "sessions at work", "spigot.fill", .blue, count(.running), key: 3)
                 tile(.quiet, "Served", "Quiet", "opened results, stopped or offline sessions", "checkmark.circle.fill", .green, count(.quiet), key: 4)

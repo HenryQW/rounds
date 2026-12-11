@@ -67,7 +67,7 @@ struct ActivityPage: View {
     var body: some View {
         PRListView(title: "Activity", subtitle: subtitle, sections: model.sections, state: list) {
             ContentUnavailableView(model.scope == .live ? "No Passes" : "No Dry Runs", systemImage: "clock",
-                                   description: Text(model.scope == .live ? "Start or Run Now runs a pass." : "Dry Run in the menu runs one."))
+                                   description: Text(model.scope == .live ? "Start or Run Now runs a pass." : "Dry Run in the session window runs one."))
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             if let error = model.error { ErrorLine(text: error) }

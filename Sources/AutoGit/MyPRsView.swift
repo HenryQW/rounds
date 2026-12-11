@@ -5,12 +5,13 @@ import SwiftUI
 
 @MainActor @Observable
 final class PRsModel {
-    var prs: [PullRequest] = []
-    var updated: Date?
-    var error: String?
+    // Each of these can change the pull requests that need the user, which Rounds lists in Last Call (D51).
+    var prs: [PullRequest] = [] { didSet { AutoGitAttention.noteChange() } }
+    var updated: Date? { didSet { AutoGitAttention.noteChange() } }
+    var error: String? { didSet { AutoGitAttention.noteChange() } }
     var loading = false
-    var config = ConfigFields()
-    var github: GitHubState?
+    var config = ConfigFields() { didSet { AutoGitAttention.noteChange() } }
+    var github: GitHubState? { didSet { AutoGitAttention.noteChange() } }
     /// The row actions that run now, by PR: "Merging…", "Closing…", "Rerunning…" or "Updating…" (NTF-2).
     var busy: [URL: String] = [:]
     /// The bodies of the open PRs, so a fetch asks only for new or edited ones (D19).
@@ -19,9 +20,11 @@ final class PRsModel {
     @ObservationIgnored private(set) var fetched: Date?
     @ObservationIgnored private let store: SharedStore
 
-    /// Shows the open PRs of the record at once, so the window is never empty while the first refresh runs.
+    /// Shows the open PRs of the record at once, so the window is never empty while the first refresh runs. The saved
+    /// rules come with them: a PR needs the user for the same reasons before and after the first refresh (ATT-2).
     init(store: SharedStore) {
         self.store = store
+        config = loadConfig().0
         do {
             let s = try store.get()
             prs = try s.openPRs()
@@ -31,16 +34,8 @@ final class PRsModel {
         }
     }
 
-    var menuText: String {
-        if cannotLoad { return "cannot load" }
-        return updated == nil ? "loading" : GitHubData.countsText(prs)
-    }
-
-    /// The count next to the menu bar icon (MNU-2); nil while the PRs are not known, so it never shows a false zero.
+    /// The count of open PRs; nil while the PRs are not known, so nothing shows a false zero.
     var openCount: Int? { cannotLoad || updated == nil ? nil : prs.count }
-
-    /// The PRs in Needs you, for the dot on the menu bar icon (MNU-2); nil while the PRs are not known.
-    var needsYouCount: Int? { openCount == nil ? nil : PRList.needsYouCount(prs, config: config) }
 
     var cannotLoad: Bool { error != nil || (github.map { !$0.isSignedIn } ?? false) }
 
@@ -259,8 +254,8 @@ extension GitHubState {
     var isSignedIn: Bool { user != nil }
     var user: GitHubUser? { if case .signedIn(let user) = self { user } else { nil } }
 
-    /// One warning line for the menu; nil when signed in.
-    var menuWarning: String? {
+    /// One warning line for the status row; nil when signed in.
+    var statusWarning: String? {
         switch self {
         case .signedIn: nil
         case .notInstalled: "GitHub CLI not found"

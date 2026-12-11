@@ -394,3 +394,14 @@ Append only. One entry per decision: `D<n>`, date, the question, the options, th
 - Names: the model is `AutoGitModel` (Rounds has an `AppModel` of its own), and the file of `AutoGitFeature` has its name.
 - Not in this change, each needs a design pick: where the PRs that need the user show (the menu bar item or the pill and the session window), one Linear set-up (Rounds reads the workspace and the team keys that the Auto Git page asks for), one GitHub status, Auto Git notices through the Rounds notification channels, and one design file.
 - Check: 409 tests pass. In demo mode the Settings window opens on `settings-auto-git` and `settings-auto-approve`, and the Auto Git window opens on `my-prs`. Not checked on a screen: no screen capture in the agent session.
+
+## D51: The PRs that need the user are rows of Last Call; no menu bar item
+
+- Question (2026-12-12): Rounds shows what needs the user in the pill and the session window. Auto Git showed it in a menu bar item with its own count and dot. Where do the PRs that need the user show? Mockups: `.context/mockups/pr-attention.html`.
+- Options: 1, the pill and the session window, with no menu bar item. 2, both places. 3, the menu bar item only (D49).
+- Choice: 1 (Henry picked it). One count of what needs the user (ATT-1, ATT-2). The state of Auto Git and the commands of the menu are one status row at the foot of the session window (ATT-3). Rounds has no menu bar item again (Rounds spec 5.1).
+- Gone with the menu: "Show open PRs in the menu bar", "Show open PRs in the menu" and their user defaults, the list of open PRs in the menu (My PRs has it), `--demo-menu`, MNU-1 to MNU-3.
+- Not in the mockup: the More menu of the status row. Run Now and the way to My PRs, Activity and Merged had no other place.
+- Rounds owns the counts and the seen marks, and Auto Git owns the rows (ATT-4). A PR row is not a part of the keyboard selection of the session window yet.
+- Not in this change: sounds and remote messages for a PR (Auto Git still posts its own notice, NTF-1), and one Linear and one GitHub set-up.
+- Check: 409 tests pass. In demo mode the session window is 218 pt taller with `window-prs` (the section, its rows and the status row) than with `window`. Not checked on a screen.
