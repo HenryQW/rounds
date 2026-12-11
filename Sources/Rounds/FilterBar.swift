@@ -5,7 +5,7 @@ import SwiftUI
 /// colour and a count in the text colour, and one toggle per source with its icon and count. Names are in the hints and accessibility labels. A click on the
 /// selected tile goes back to All. Counts include child sessions and count each Bouncer pool once. They never follow the search; the tile
 /// counts leave out hidden sources; the source counts leave out older rows (starred ones), so they add up to the tiles
-/// for sessions. Last Call adds the pull requests that need the user (Auto Git), which belong to no source.
+/// for sessions. Last Call adds the pull requests that need the user (House Rules), which belong to no source.
 struct FilterBar: View {
     @Bindable var model: AppModel
     @Bindable var state: PanelState

@@ -4,7 +4,7 @@ import Observation
 import RoundsUI
 import SwiftUI
 
-/// A page of the Auto Git window's sidebar. The raw value is the `--demo-scene` name.
+/// A page of the House Rules window's sidebar. The raw value is the `--demo-scene` name.
 enum Page: String, CaseIterable, Identifiable {
     /// In sidebar order; the View menu opens them with Command-1 to Command-4.
     case myPRs = "my-prs", dryRun = "dry-run", activity, merged
@@ -40,7 +40,7 @@ enum Page: String, CaseIterable, Identifiable {
     }
 }
 
-/// The Auto Git window's state: its page, and the list state of each list page, kept while the window is closed.
+/// The House Rules window's state: its page, and the list state of each list page, kept while the window is closed.
 @MainActor @Observable
 final class WindowModel {
     static let id = "main"
@@ -54,7 +54,7 @@ final class WindowModel {
     let activity = PRListState()
 }
 
-/// One window with a sidebar (D15): the list pages, and at its foot the way to the Auto Git pages of Rounds Settings
+/// One window with a sidebar (D15): the list pages, and at its foot the way to the House Rules pages of Rounds Settings
 /// (D50). A Dock icon and Command-Tab while it is open.
 struct MainView: View {
     @Bindable var model: AutoGitModel
@@ -100,7 +100,7 @@ struct MainView: View {
         HStack(spacing: 8) {
             Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 32, height: 32).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 0) {
-                Text("Auto Git").font(.headline)
+                Text("House Rules").font(.headline)
                 Text("Version \(Self.version)").font(.caption).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
@@ -112,9 +112,9 @@ struct MainView: View {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
     }
 
-    /// The Auto Git settings are pages of Rounds Settings: one Settings window for the whole app (D50).
+    /// The House Rules settings are pages of Rounds Settings: one Settings window for the whole app (D50).
     private var settingsButton: some View {
-        footButton("Settings…", "gearshape", id: "settings", help: "Open the Auto Git pages of Rounds Settings") { showSettings(.autoGit) }
+        footButton("Settings…", "gearshape", id: "settings", help: "Open the House Rules pages of Rounds Settings") { showSettings(.autoGit) }
     }
 
     private func showSettings(_ page: AutoGitSettingsPage) {

@@ -212,11 +212,15 @@ A filter that shows or hides all sessions of one agent.
 The app's own colour: the icon, the running pill and the Another Round? banner.
 _Avoid_: brand blue, accent (that is the system's selection colour)
 
-## Auto Git
+## House Rules
 
 Approves teammates' PRs, merges my own when they are ready, and lists my open PRs.
 
-## Auto Git: Passes
+**House Rules**:
+The part of Rounds that approves and merges pull requests by the user's rules. A top-level name, as Last Call is; the plain words beside it are "pull request rules".
+_Avoid_: Auto Git (its first name, which the code and its files keep), auto-git, PR bot
+
+## House Rules: Passes
 
 **Pass**:
 One run of the functions that are on: one GitHub query, then the approvals and merges it allows, each written to the record and the log.
@@ -236,7 +240,7 @@ A pass with no writes; functions that are off run too. The Dry Run page says so 
 The SQLite file of passes, their actions, the user's PRs, the PR events and the merged PRs (ADR 0002). The app is its only writer.
 _Avoid_: database, cache, history
 
-**Auto Git window**:
+**House Rules window**:
 The one window of the app: a sidebar with My PRs, Dry Run, Activity, Merged and Settings (D15).
 _Avoid_: main window, Settings window
 
@@ -262,7 +266,7 @@ _Avoid_: waiting, pending
 **Part week**:
 A week of the Merged chart that the range covers for fewer than 7 days: the first or the current week (D32).
 
-## Auto Git: PRs
+## House Rules: PRs
 
 **My PRs**:
 The user's own open PRs, from `gh` (author `@me`).

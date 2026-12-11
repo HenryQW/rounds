@@ -35,13 +35,13 @@ final class SettingsState {
 /// The Settings pages in the sidebar (spec 5.4), each with a title and one line on what it is for.
 enum SettingsPage: String, CaseIterable, Identifiable {
     case general, pill, filters, agents, organizations, tickets, notifications, history, keys
-    /// The Auto Git pages (spec 8). The Auto Git module owns their names and forms; the raw values are the same.
-    case autoGit = "auto-git", autoApprove = "auto-approve", autoMerge = "auto-merge"
+    /// The House Rules pages (spec 8). The House Rules module owns their names and forms; the raw values are the same.
+    case autoGit = "house-rules", autoApprove = "auto-approve", autoMerge = "auto-merge"
     var id: Self { self }
 
     /// The pages of Rounds itself, in sidebar order.
     static let rounds: [SettingsPage] = [.general, .pill, .filters, .agents, .organizations, .tickets, .notifications, .history, .keys]
-    /// The Auto Git section of the sidebar: its first page has the switch, and the others show while Auto Git is on.
+    /// The House Rules section of the sidebar: its first page has the switch, and the others show while House Rules is on.
     static func autoGit(on: Bool) -> [SettingsPage] { on ? [.autoGit, .autoApprove, .autoMerge] : [.autoGit] }
     var autoGitPage: AutoGitSettingsPage? { AutoGitSettingsPage(rawValue: rawValue) }
 
@@ -97,7 +97,7 @@ struct SettingsView: View {
     @Bindable private var drawer = DrawerSettings.shared
     @Bindable private var updater = Updater.shared
     @Bindable private var push = PushStore.shared
-    /// Auto Git is off until the user turns it on, on its page (spec 8). Read here so that the sidebar follows the switch.
+    /// House Rules is off until the user turns it on, on its page (spec 8). Read here so that the sidebar follows the switch.
     @AppStorage(AutoGitFeature.enabledKey) private var autoGit = false
 
     /// Settings pages in a sidebar (spec 5.4).
@@ -105,8 +105,8 @@ struct SettingsView: View {
         NavigationSplitView {
             List(selection: $state.page) {
                 ForEach(SettingsPage.rounds) { Label($0.title, systemImage: $0.symbol).tag($0) }
-                // Demo mode reads no setting: Auto Git is on there only for one of its scenes.
-                Section("Auto Git") {
+                // Demo mode reads no setting: House Rules is on there only for one of its scenes.
+                Section("House Rules") {
                     ForEach(SettingsPage.autoGit(on: Demo.isOn ? AutoGitFeature.isEnabled : autoGit)) {
                         Label($0.title, systemImage: $0.symbol).tag($0)
                     }
@@ -131,7 +131,7 @@ struct SettingsView: View {
                     .onAppear { HistoryState.shared.open() }
                     .onDisappear { HistoryState.shared.close() }
             case .keys: page(.keys) { keys }
-            // One branch for the Auto Git pages, so a change of page keeps the view and its undo.
+            // One branch for the House Rules pages, so a change of page keeps the view and its undo.
             case .autoGit, .autoApprove, .autoMerge: AutoGitSettings(page: state.page?.autoGitPage ?? .autoGit)
             }
         }
@@ -145,7 +145,7 @@ struct SettingsView: View {
         // Cancel or any other close clears a key typed but not saved.
         .sheet(isPresented: $state.linearSheet, onDismiss: { state.linearKey = "" }) { linearSheet }
         .sheet(item: $state.pushSheet, onDismiss: { (state.pushValues, state.pushChecking, state.pushError) = ([:], false, nil) }) { pushSheet($0) }
-        // Auto Approve and Auto Merge leave the sidebar when Auto Git goes off.
+        // Auto Approve and Auto Merge leave the sidebar when House Rules goes off.
         .onChange(of: autoGit) { _, on in
             if !on, state.page == .autoApprove || state.page == .autoMerge { state.page = .autoGit }
         }

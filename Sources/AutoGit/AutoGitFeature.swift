@@ -7,14 +7,14 @@ import SwiftUI
 // Command Line Tools have no SwiftUI macro plugin: no @State, @Entry or #Preview (ADR 0001).
 // View state lives in @Observable models that the app owns; views bind them with @Bindable.
 
-/// The Auto Git pages of Rounds Settings (spec 5.4, 8). The raw value is the page's name in a `--demo-scene`
-/// (`settings-auto-git`). Auto Git owns their names and their forms; Rounds puts them in its Settings sidebar.
+/// The House Rules pages of Rounds Settings (spec 5.4, 8). The raw value is the page's name in a `--demo-scene`
+/// (`settings-house-rules`). House Rules owns their names and their forms; Rounds puts them in its Settings sidebar.
 public enum AutoGitSettingsPage: String, CaseIterable, Sendable {
-    case autoGit = "auto-git", autoApprove = "auto-approve", autoMerge = "auto-merge"
+    case autoGit = "house-rules", autoApprove = "auto-approve", autoMerge = "auto-merge"
 
     public var title: String {
         switch self {
-        case .autoGit: "Auto Git"
+        case .autoGit: "House Rules"
         case .autoApprove: "Auto Approve"
         case .autoMerge: "Auto Merge"
         }
@@ -37,19 +37,20 @@ public enum AutoGitSettingsPage: String, CaseIterable, Sendable {
     }
 }
 
-/// Auto Git as a part of Rounds: the calls that Rounds makes. Auto Git is off until the user turns it on in Rounds
+/// House Rules as a part of Rounds: the calls that Rounds makes. The user sees the name House Rules (D52); the code, the
+/// user defaults and the files keep the first name, Auto Git. House Rules is off until the user turns it on in Rounds
 /// Settings; while it is off, it shows nothing, runs no `gh` and makes no model.
 public enum AutoGitFeature {
-    /// The user default of the setting "Auto Git".
+    /// The user default of the setting "House Rules".
     public static let enabledKey = "autoGitEnabled"
 
     /// The settings that Quit saves; set when the app model starts.
     @MainActor static weak var settings: SettingsModel?
 
-    /// Demo mode reads no setting: Auto Git is on only when the demo asks for one of its scenes.
+    /// Demo mode reads no setting: House Rules is on only when the demo asks for one of its scenes.
     public static var isEnabled: Bool { Demo.isOn ? Demo.showsAutoGit : UserDefaults.standard.bool(forKey: enabledKey) }
 
-    /// `Rounds --auto-git-dry-run`: prints one dry pass and exits. Call it before the app starts.
+    /// `Rounds --house-rules-dry-run`: prints one dry pass and exits. Call it before the app starts.
     public static func runCommandLine() { CLI.runIfAsked() }
 
     /// After launch: makes the model, so that passes run with no window open, and opens the demo scene.
@@ -65,8 +66,8 @@ public enum AutoGitFeature {
     /// Rounds sets it: selects a page of Rounds Settings. The caller then opens the Settings window.
     @MainActor public static var selectSettingsPage: @MainActor (AutoGitSettingsPage) -> Void = { _ in }
 
-    /// The text of an action or a pass that stopped because the user turned Auto Git off.
-    static let turnedOff = "Auto Git was turned off"
+    /// The text of an action or a pass that stopped because the user turned House Rules off.
+    static let turnedOff = "House Rules was turned off"
 }
 
 /// The one connection to the data store (ADR 0002) that the models share. It opens at first use, and again
@@ -84,7 +85,7 @@ final class SharedStore {
         if Demo.isOn { try Demo.seed(opened, now: Date()) }
         store = opened
         if let moved = opened.movedAside {
-            alertLater("Record Was Damaged", "Auto Git moved the damaged record to \(moved.path) and started a new one.")
+            alertLater("Record Was Damaged", "House Rules moved the damaged record to \(moved.path) and started a new one.")
         }
         do {
             try opened.prune(now: Date())
@@ -115,7 +116,7 @@ final class SharedStore {
 @MainActor @Observable
 final class AutoGitModel {
     private static let onKey = "schedulerOn"
-    /// Made at first use, which is only while Auto Git is on.
+    /// Made at first use, which is only while House Rules is on.
     static let shared = AutoGitModel()
 
     /// On: passes run every interval. Kept across launches; demo mode neither reads nor saves it.
@@ -177,7 +178,7 @@ final class AutoGitModel {
         if !Demo.isOn { UserDefaults.standard.set(false, forKey: Self.onKey) }
     }
 
-    /// Opens the Auto Git window on a page. The status row of the session window and the View menu come here.
+    /// Opens the House Rules window on a page. The status row of the session window and the View menu come here.
     func show(_ page: Page, _ openWindow: OpenWindowAction) {
         window.page = page
         // Demo windows open behind the user's work, so a screenshot check never takes keystrokes.
@@ -241,7 +242,7 @@ final class AutoGitModel {
             log(started, "error \(text)")
             return text
         }
-        // The user can turn Auto Git off during the fetch: the pass stops here. `GitHub.write` refuses each later write.
+        // The user can turn House Rules off during the fetch: the pass stops here. `GitHub.write` refuses each later write.
         guard AutoGitFeature.isEnabled else { return AutoGitFeature.turnedOff }
         // Each action goes to the record as soon as it is done, so a crash or quit mid-pass loses none. A failed record
         // write (alerted) stops the pass.
@@ -330,7 +331,7 @@ final class AutoGitModel {
     }
 }
 
-/// Auto Git's scene in Rounds: the Auto Git window. Auto Git has no menu bar item: the pull requests that need the user
+/// The scene of House Rules in Rounds: the House Rules window. House Rules has no menu bar item: the pull requests that need the user
 /// and its commands are in the session window of Rounds (`AutoGitAttention`, D51).
 public struct AutoGitScenes: Scene {
     @AppStorage(AutoGitFeature.enabledKey) private var stored = false
@@ -341,13 +342,13 @@ public struct AutoGitScenes: Scene {
 
     public var body: some Scene {
         // The lists are in one window with a sidebar (D15). The settings are pages of Rounds Settings (D50).
-        Window("Auto Git", id: WindowModel.id) {
+        Window("House Rules", id: WindowModel.id) {
             // One container for both states, so the window counts as open (a Dock icon, Command-Tab) in each of them.
             ZStack {
                 if on {
                     MainView(model: AutoGitModel.shared, window: AutoGitModel.shared.window)
                 } else {
-                    ContentUnavailableView("Auto Git Is Off", systemImage: "seal", description: Text("Turn it on in Rounds Settings, on the Auto Git page."))
+                    ContentUnavailableView("House Rules Is Off", systemImage: "seal", description: Text("Turn it on in Rounds Settings, on the House Rules page."))
                 }
             }
             .onAppear { AppWindows.opened(WindowModel.id) }
@@ -360,7 +361,7 @@ public struct AutoGitScenes: Scene {
     }
 }
 
-/// The View menu's pages: each opens the Auto Git window on its page.
+/// The View menu's pages: each opens the House Rules window on its page.
 struct AppCommands: Commands {
     @AppStorage(AutoGitFeature.enabledKey) private var stored = false
     @Environment(\.openWindow) private var openWindow

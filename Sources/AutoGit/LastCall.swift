@@ -3,15 +3,15 @@ import AutoGitCore
 import RoundsUI
 import SwiftUI
 
-/// What the session window of Rounds shows of Auto Git (D51): the user's pull requests that need the user, as rows of
-/// Last Call, and one status row with the commands that the menu bar item had. Auto Git has no surface of its own for
+/// What the session window of Rounds shows of House Rules (D51): the user's pull requests that need the user, as rows of
+/// Last Call, and one status row with the commands that the menu bar item had. House Rules has no surface of its own for
 /// "something needs you": the pill and Last Call are the one place.
 @MainActor public enum AutoGitAttention {
     /// Rounds sets it. It runs after `pullRequests` can have changed: a fetch, a setting, the switch.
     public static var changed: @MainActor () -> Void = {}
     private static var pending = false
 
-    /// Auto Git calls this at each change. Rounds hears one call, in the next turn of the main queue: a fetch changes
+    /// House Rules calls this at each change. Rounds hears one call, in the next turn of the main queue: a fetch changes
     /// several values, and the first change can come while the model is still being made.
     static func noteChange() {
         guard !pending else { return }
@@ -24,7 +24,7 @@ import SwiftUI
         }
     }
 
-    /// The rows of the section Needs you of My PRs. Nil while Auto Git is off or the PRs are not known (before the
+    /// The rows of the section Needs you of My PRs. Nil while House Rules is off or the PRs are not known (before the
     /// first load, with no network, with no gh): "not known" is not "none".
     public static var pullRequests: [PRRow]? {
         guard AutoGitFeature.isEnabled else { return nil }
@@ -72,12 +72,12 @@ public struct PullRequestRowContent: View {
     }
 }
 
-/// The foot of the session window while Auto Git is on (D51): the state and the last pass, then the commands that the
+/// The foot of the session window while House Rules is on (D51): the state and the last pass, then the commands that the
 /// menu bar item had. A click on the text opens Activity, where the last pass is in full.
 public struct AutoGitStatusRow: View {
     @AppStorage(AutoGitFeature.enabledKey) private var stored = false
     @Environment(\.openWindow) private var openWindow
-    /// Rounds closes its session window when a command opens the Auto Git window.
+    /// Rounds closes its session window when a command opens the House Rules window.
     private let opened: () -> Void
 
     public init(onOpenWindow opened: @escaping () -> Void = {}) { self.opened = opened }
@@ -99,7 +99,7 @@ public struct AutoGitStatusRow: View {
                     Image(systemName: "circle.fill").font(.system(size: 8, weight: .semibold)).foregroundStyle(status.tone.color)
                         .frame(width: 8)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Auto Git · \(status.title)").font(.caption.weight(.medium)).lineLimit(1)
+                        Text("House Rules · \(status.title)").font(.caption.weight(.medium)).lineLimit(1)
                         Text(status.detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
                     Spacer(minLength: 0)
@@ -108,7 +108,7 @@ public struct AutoGitStatusRow: View {
             }
             .buttonStyle(.plain)
             .help("Open Activity, where the last pass is in full")
-            .accessibilityLabel("Auto Git. \(status.title). \(status.detail)")
+            .accessibilityLabel("House Rules. \(status.title). \(status.detail)")
             Button("Dry Run") {
                 model.dryRun.run()
                 show(.dryRun, model)
@@ -130,8 +130,8 @@ public struct AutoGitStatusRow: View {
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .fixedSize()
-            .help("More Auto Git commands")
-            .accessibilityLabel("More Auto Git commands")
+            .help("More House Rules commands")
+            .accessibilityLabel("More House Rules commands")
         }
         .controlSize(.small)
         .padding(.horizontal, Space.sm)

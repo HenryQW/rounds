@@ -206,7 +206,7 @@ struct MyPRsPage: View {
                        available: failing) { Task { await model.rerunFailedJobs(pr) } },
             RowCommand(title: "Update Branch", symbol: "arrow.triangle.branch", available: behind) { Task { await model.updateBranch(pr) } },
             RowCommand(title: "Merge…", symbol: "arrow.triangle.merge", available: args != nil) {
-                guard let args, confirm("Merge \(pr.repo) #\(pr.number) into \(pr.base)?", "\(pr.title)\n\nAuto Git merges it with \(how).",
+                guard let args, confirm("Merge \(pr.repo) #\(pr.number) into \(pr.base)?", "\(pr.title)\n\nHouse Rules merges it with \(how).",
                                         button: "Merge") else { return }
                 Task { await manual(.merge(pr, arguments: args)) }
             },

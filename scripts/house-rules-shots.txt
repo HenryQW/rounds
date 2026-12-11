@@ -1,4 +1,4 @@
-# The shot list of the Auto Git UI checks (the app is Rounds; build it with scripts/bundle.sh): one demo window a line, "<name> <demo arguments>" (the scripts add --demo).
+# The shot list of the House Rules UI checks (the app is Rounds; build it with scripts/bundle.sh): one demo window a line, "<name> <demo arguments>" (the scripts add --demo).
 # Take them all, or compare two builds pixel by pixel: ui-checks.md of the macos-app skill (scripts/ui/shots.sh, same.sh).
 
 # Each page: light, dark, the minimum size, and tall with the rows open.
@@ -18,8 +18,8 @@ merged-light --demo-scene merged --demo-appearance light
 merged-dark --demo-scene merged --demo-appearance dark
 merged-min --demo-scene merged --demo-appearance light --demo-size 600x456
 merged-tall --demo-scene merged --demo-appearance light --demo-size 880x1200 --demo-open
-settings-auto-git-light --demo-scene settings-auto-git --demo-appearance light
-settings-auto-git-dark --demo-scene settings-auto-git --demo-appearance dark
+settings-house-rules-light --demo-scene settings-house-rules --demo-appearance light
+settings-house-rules-dark --demo-scene settings-house-rules --demo-appearance dark
 settings-auto-approve-light --demo-scene settings-auto-approve --demo-appearance light
 settings-auto-approve-dark --demo-scene settings-auto-approve --demo-appearance dark
 settings-auto-merge-light --demo-scene settings-auto-merge --demo-appearance light
@@ -46,6 +46,6 @@ activity-search-none --demo-scene activity --demo-appearance light --demo-search
 merged-repo --demo-scene merged --demo-appearance light --demo-merged-repo 0
 merged-repo-dark --demo-scene merged --demo-appearance dark --demo-merged-repo 1
 
-# The session window of Rounds with the pull requests that need you and the Auto Git row (ATT-1, ATT-3).
+# The session window of Rounds with the pull requests that need you and the House Rules row (ATT-1, ATT-3).
 window-prs-light --demo-scene window-prs --demo-appearance light
 window-prs-dark --demo-scene window-prs --demo-appearance dark

@@ -215,8 +215,8 @@ public final class ActionStore {
             // The version comes first, so a file from a newer app stays as it is.
             let version = try Statement(db, "PRAGMA user_version").first { Int($0.int64(0) ?? 0) } ?? 0
             guard version <= migrations.count else {
-                throw ActionStoreError(message: "The record has schema version \(version), and this Auto Git reads up to "
-                                       + "version \(migrations.count). Use a newer Auto Git.")
+                throw ActionStoreError(message: "The record has schema version \(version), and this Rounds reads up to "
+                                       + "version \(migrations.count). Use a newer Rounds.")
             }
             // Takes effect only before the first table; migrate() vacuums an older file to apply it.
             try exec(db, "PRAGMA auto_vacuum=INCREMENTAL")

@@ -16,7 +16,7 @@ extension View {
 }
 
 /// One page of the Settings window (spec 5.4): a grouped form under the page title and one line on what the page is for.
-/// Every page uses it, so the pages of Rounds and of Auto Git look the same.
+/// Every page uses it, so the pages of Rounds and of House Rules look the same.
 public struct SettingsPageForm<Content: View>: View {
     private let title: String
     private let summary: String

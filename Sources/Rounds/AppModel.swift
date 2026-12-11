@@ -48,7 +48,7 @@ final class AppModel {
     private(set) var unseenWaitCount = 0
     private(set) var runningCount = 0
     var ringing: Bool { unseenWaitCount > 0 }
-    /// The user's pull requests that need the user, from Auto Git (spec 8): rows of Last Call under the sessions. Each is
+    /// The user's pull requests that need the user, from House Rules (spec 8): rows of Last Call under the sessions. Each is
     /// a wait: the pill counts it and is orange for it.
     private(set) var pullRequests: [PRRow] = []
     /// The pull requests the user opened from Last Call, each with the reasons it had then, so a new reason rings again.
@@ -489,9 +489,9 @@ final class AppModel {
         if runningCount != running { runningCount = running }
     }
 
-    /// Auto Git calls this when its pull requests that need the user can have changed (`AutoGitAttention.changed`).
+    /// House Rules calls this when its pull requests that need the user can have changed (`AutoGitAttention.changed`).
     func pullRequestsChanged() {
-        // Nil: Auto Git is off, or the pull requests are not known now. The list is empty then, and the marks stay.
+        // Nil: House Rules is off, or the pull requests are not known now. The list is empty then, and the marks stay.
         let known = AutoGitAttention.pullRequests
         if let known {
             var seen = seenPullRequests

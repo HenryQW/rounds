@@ -1,15 +1,15 @@
 import AutoGitCore
 import Foundation
 
-/// `Rounds --auto-git-dry-run`: one pass with no writes, printed to stdout, then exit. Functions that are off run too,
+/// `Rounds --house-rules-dry-run`: one pass with no writes, printed to stdout, then exit. Functions that are off run too,
 /// marked "[function off]". For checks from a terminal; the app's Dry Run shows the same lines.
 /// It writes nothing to the record: the app is its only writer (ADR 0002).
 enum CLI {
     static func runIfAsked() {
-        guard CommandLine.arguments.contains("--auto-git-dry-run") else { return }
+        guard CommandLine.arguments.contains("--house-rules-dry-run") else { return }
         // Off means that no `gh` runs, from the terminal too.
         guard AutoGitFeature.isEnabled else {
-            print("error Auto Git is off. Turn it on in Rounds Settings, on the Auto Git page.")
+            print("error House Rules is off. Turn it on in Rounds Settings, on the House Rules page.")
             exit(1)
         }
         let done = DispatchSemaphore(value: 0)
