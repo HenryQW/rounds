@@ -22,7 +22,10 @@ cask "rounds" do
   end
 
   zap trash: [
+    "~/.config/auto-git",
+    "~/Library/Application Support/Auto Git",
     "~/Library/Application Support/Rounds",
+    "~/Library/Logs/auto-git.log",
     "~/Library/Preferences/com.henryqw.rounds.plist",
   ]
 
