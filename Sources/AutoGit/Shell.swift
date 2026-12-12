@@ -54,6 +54,26 @@ enum Shell {
     alert.runModal()
 }
 
+/// The answer to `confirm`: the button that names the action, the second button, or Cancel.
+enum Confirmation { case action, second, cancel }
+
+/// A confirmation with a text button that names the action; Cancel is the Escape key. `second` adds one more button
+/// between the two, for a safe way to the same goal.
+@MainActor func confirm(_ title: String, _ text: String, button: String, second: String? = nil) -> Confirmation {
+    NSApp.activate(ignoringOtherApps: true)
+    let alert = NSAlert()
+    alert.messageText = title
+    alert.informativeText = text
+    alert.addButton(withTitle: button)
+    if let second { alert.addButton(withTitle: second) }
+    alert.addButton(withTitle: "Cancel")
+    switch alert.runModal() {
+    case .alertFirstButtonReturn: return .action
+    case .alertSecondButtonReturn where second != nil: return .second
+    default: return .cancel
+    }
+}
+
 enum Paths {
     static let home = FileManager.default.homeDirectoryForCurrentUser
     static let config = home.appending(path: ".config/auto-git/config.json")

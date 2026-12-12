@@ -221,22 +221,37 @@ private func pass(_ id: Int64, minute: Double, running: Bool = false, error: Str
     #expect(Chip.reasons("needs approval") == [Chip("Needs approval", tone: .muted)])
 }
 
-// MARK: Menu status (D42)
+// MARK: Status line (D42, D53)
 
-@Test func menuStatusColoursTheStateAndShortensTheLastPass() {
+@Test func statusLineColoursTheStateAndShortensTheLastPass() {
     let now = Date(timeIntervalSince1970: 1796700000)
     let due = now.addingTimeInterval(90)
-    let today = PassSummary(id: 1, started: now.addingTimeInterval(-600), finished: now, source: .app, trigger: .schedule,
-                            dryRun: false, error: nil, counts: [.skip: 31])
-    let ok = StatusLine(isOn: true, passRunning: false, due: due, now: now, problem: nil, recordError: nil, last: today)
-    #expect(ok.title == "Running · next pass in 2 min" && ok.tone == .ready)
-    #expect(ok.detail.hasPrefix("Last pass ") && ok.detail.hasSuffix(" · 31 skipped") && !ok.detail.contains("2026"))
-    #expect(StatusLine(isOn: false, passRunning: false, due: due, now: now, problem: nil, recordError: nil, last: nil).tone == .muted)
-    #expect(StatusLine(isOn: true, passRunning: true, due: due, now: now, problem: nil, recordError: nil, last: nil).tone == .running)
-    // gh, the record and a failed pass are red; the gh warning replaces the state line.
-    let noGH = StatusLine(isOn: true, passRunning: false, due: due, now: now, problem: "Not signed in to GitHub CLI", recordError: nil, last: today)
-    #expect(noGH.title == "Not signed in to GitHub CLI" && noGH.tone == .failed)
-    let failed = PassSummary(id: 2, started: now, finished: now, source: .app, trigger: .schedule, dryRun: false, error: "offline", counts: [.error: 1])
-    #expect(StatusLine(isOn: true, passRunning: false, due: due, now: now, problem: nil, recordError: nil, last: failed).tone == .failed)
-    #expect(StatusLine(isOn: true, passRunning: false, due: due, now: now, problem: nil, recordError: "locked", last: nil).detail == "Cannot read the record: locked")
+    func summary(_ counts: [PassSummary.Kind: Int], error: String? = nil) -> PassSummary {
+        PassSummary(id: 1, started: now.addingTimeInterval(-600), finished: now, source: .app, trigger: .schedule, dryRun: false,
+                    error: error, counts: counts)
+    }
+    let ok = StatusLine(isOn: true, passRunning: false, due: due, now: now, problem: nil, recordError: nil, last: summary([.skip: 31]))
+    #expect(ok.state == "Running" && ok.next == "Next pass in 2 min" && ok.tone == .ready)
+    // A pass with only skips shows them; the day is left out for a pass of today.
+    #expect(ok.last.hasSuffix(" · 31 skipped") && !ok.last.contains("2026"))
+    // The skips give way to what the pass did. In the one line, the time gives way next.
+    let did = StatusLine(isOn: true, passRunning: false, due: due, now: now, problem: nil, recordError: nil,
+                         last: summary([.approved: 2, .merged: 1, .skip: 5]))
+    #expect(did.last.hasSuffix(" · 2 approved, 1 merged") && did.briefs == [did.last, "2 approved, 1 merged"])
+    // An older pass keeps its day, not its counts.
+    let later = StatusLine(isOn: false, passRunning: false, due: due, now: now.addingTimeInterval(3 * 86400), problem: nil, recordError: nil,
+                           last: summary([.merged: 1]))
+    #expect(later.briefs.count == 2 && later.briefs[1].hasPrefix("Last pass ") && later.briefs[0].hasSuffix(" · 1 merged"))
+    let stopped = StatusLine(isOn: false, passRunning: false, due: due, now: now, problem: nil, recordError: nil, last: nil)
+    #expect(stopped.state == "Stopped" && stopped.next == nil && stopped.briefs == ["No passes yet"] && stopped.tone == .muted)
+    // The one line shows the pass in progress in place of the last pass.
+    let running = StatusLine(isOn: true, passRunning: true, due: due, now: now, problem: nil, recordError: nil, last: summary([.skip: 1]))
+    #expect(running.briefs == ["Pass in progress"] && running.tone == .running)
+    // gh, the record and a failed pass are red; the gh warning replaces the state, and the one line has no detail.
+    let noGH = StatusLine(isOn: true, passRunning: false, due: due, now: now, problem: "Not signed in to GitHub CLI", recordError: nil,
+                          last: summary([.skip: 1]))
+    #expect(noGH.state == "Not signed in to GitHub CLI" && noGH.next == nil && noGH.briefs.isEmpty && noGH.tone == .failed)
+    #expect(StatusLine(isOn: true, passRunning: false, due: due, now: now, problem: nil, recordError: nil,
+                       last: summary([.error: 1], error: "offline")).tone == .failed)
+    #expect(StatusLine(isOn: true, passRunning: false, due: due, now: now, problem: nil, recordError: "locked", last: nil).last == "Cannot read the record: locked")
 }

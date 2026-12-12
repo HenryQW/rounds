@@ -35,6 +35,14 @@ public struct PassSummary: Equatable, Sendable {
         countChips.map(\.text).joined(separator: ", ")
     }
 
+    /// The counts for one line of the session window (ATT-3): what the pass did and its errors ("2 approved, 1 merged").
+    /// The skips are left out, because Activity has them; a pass with only skips shows them ("31 skipped").
+    public var shortCountsText: String {
+        var done = self
+        done.counts[.skip] = nil
+        return done.counts.isEmpty ? countsText : done.countsText
+    }
+
     /// The counts of `countsText` as chips, in the same order, each with the colour of its outcome (ACT-1): green done
     /// or would be done, purple merged, grey closed or skipped, red an error.
     public var countChips: [Chip] {

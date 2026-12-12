@@ -10,12 +10,12 @@ House Rules is off by default. While it is off, it runs nothing.
 ## Turn it on
 
 1. Install the [GitHub CLI](https://cli.github.com) and sign in with `gh auth login`.
-2. In Rounds Settings, on the House Rules page, turn on House Rules. The pages Auto Approve and Auto Merge come into Settings, and the session window gets a House Rules row at its foot.
+2. In Rounds Settings, on the House Rules page, turn on House Rules. The pages Auto Approve and Auto Merge come into Settings, and the foot of the session window shows the state of House Rules: Stopped.
 3. Set the rules on the Auto Approve and Auto Merge pages. Each function has its own switch.
-4. Open the session window and click Dry Run in the House Rules row. The Dry Run page shows what a pass would do, and writes nothing to GitHub.
-5. Click Start in the same row. A pass runs at once, and then each time the interval ends (10 minutes at first).
+4. Open the session window. In the House Rules line at its foot, open the More menu (the button with three dots) and click Dry Run. The Dry Run page shows what a pass would do, and writes nothing to GitHub.
+5. Click Start… in the same line. House Rules says what the first pass does with your rules: the authors whose pull requests it approves, the base branches that it merges into, and the interval. Click Start. A pass runs at once, and then each time the interval ends (10 minutes at first). Dry Run First shows the same pass with no writes, and starts nothing.
 
-Stop turns the timer off. To take House Rules away, turn the setting off.
+Stop turns the timer off, and asks nothing. The state (Running or Stopped) with Start and Stop is also at the top of the House Rules window and on the House Rules page of Settings. To take House Rules away, turn the setting off.
 
 ## What you see
 

@@ -196,6 +196,8 @@ struct EnableSection: View {
             })) {
                 described("House Rules", "Your PRs that need you show in Last Call. Nothing runs until you click Start there.")
             }
+            // The state with Start or Stop, only while the switch is on: no model is made before (D53).
+            if Demo.isOn ? Demo.showsAutoGit : stored { AutoGitStateLine(model: AutoGitModel.shared) }
         }
     }
 }

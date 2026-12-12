@@ -207,27 +207,15 @@ struct MyPRsPage: View {
             RowCommand(title: "Update Branch", symbol: "arrow.triangle.branch", available: behind) { Task { await model.updateBranch(pr) } },
             RowCommand(title: "Merge…", symbol: "arrow.triangle.merge", available: args != nil) {
                 guard let args, confirm("Merge \(pr.repo) #\(pr.number) into \(pr.base)?", "\(pr.title)\n\nHouse Rules merges it with \(how).",
-                                        button: "Merge") else { return }
+                                        button: "Merge") == .action else { return }
                 Task { await manual(.merge(pr, arguments: args)) }
             },
             RowCommand(title: "Close…", symbol: "xmark.circle") {
                 guard confirm("Close \(pr.repo) #\(pr.number)?", "\(pr.title)\n\nThe branch stays, so you can open the PR again on GitHub.",
-                              button: "Close PR") else { return }
+                              button: "Close PR") == .action else { return }
                 Task { await manual(.close(pr)) }
             },
         ]
-    }
-
-
-    /// A confirmation with a text button that names the action; Cancel is the Escape key.
-    private func confirm(_ title: String, _ text: String, button: String) -> Bool {
-        NSApp.activate(ignoringOtherApps: true)
-        let alert = NSAlert()
-        alert.messageText = title
-        alert.informativeText = text
-        alert.addButton(withTitle: button)
-        alert.addButton(withTitle: "Cancel")
-        return alert.runModal() == .alertFirstButtonReturn
     }
 }
 

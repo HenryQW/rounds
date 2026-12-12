@@ -230,7 +230,7 @@ _Avoid_: job, run
 Auto approve or auto merge; each has its own section in config.json and its own Settings page, with an enabled switch.
 
 **Started / Stopped**:
-Started means passes run every interval while the app is open; Stopped means no pass runs.
+Started means passes run every interval while the app is open; Stopped means no pass runs. The state line shows the words "Running" and "Stopped" with one Start or Stop button, in the status row of the session window, the head of the House Rules window and the House Rules page of Settings. Start asks first and says what the first pass does.
 _Avoid_: running, loaded
 
 **Dry run**:

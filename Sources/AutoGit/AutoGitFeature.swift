@@ -161,13 +161,29 @@ final class AutoGitModel {
         }
     }
 
-    /// The state and the last pass, for the status row of the session window (ATT-3, D42).
+    /// The state and the last pass, for each place that shows them (`AutoGitStateLine`; ATT-3, WIN-2, D53).
     var statusLine: StatusLine {
         StatusLine(isOn: isOn, passRunning: passRunning, due: Pass.nextDue(last: lastPass, intervalMinutes: intervalMinutes), now: now,
                    problem: prs.github?.statusWarning, recordError: summaryError, last: summary)
     }
 
-    func start() {
+    /// Start from Stopped asks first (JOB-1, D53): a pass approves and merges real PRs, so the alert says what the first
+    /// pass does with the current settings. Dry Run First shows the same pass with no writes, and the state stays Stopped.
+    /// `opened` runs after the House Rules window opened.
+    func askToStart(_ openWindow: OpenWindowAction, opened: () -> Void = {}) {
+        let (config, error) = loadConfig()
+        let text = error.map { "\($0)\n\nNo pass runs until House Rules can read this file." } ?? StartPlan.text(config)
+        switch confirm("Start House Rules?", text, button: "Start", second: "Dry Run First") {
+        case .action: start()
+        case .second:
+            runDryRun(openWindow)
+            opened()
+        case .cancel: break
+        }
+    }
+
+    /// Only `askToStart` calls it: the user confirmed the start.
+    private func start() {
         isOn = true
         if !Demo.isOn { UserDefaults.standard.set(true, forKey: Self.onKey) }
         runNow()
@@ -176,6 +192,12 @@ final class AutoGitModel {
     func stop() {
         isOn = false
         if !Demo.isOn { UserDefaults.standard.set(false, forKey: Self.onKey) }
+    }
+
+    /// The Dry Run command: runs one dry run and opens its page.
+    func runDryRun(_ openWindow: OpenWindowAction) {
+        dryRun.run()
+        show(.dryRun, openWindow)
     }
 
     /// Opens the House Rules window on a page. The status row of the session window and the View menu come here.

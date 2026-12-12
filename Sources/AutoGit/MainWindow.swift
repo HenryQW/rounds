@@ -95,21 +95,9 @@ struct MainView: View {
         }
     }
 
-    /// The sidebar's head: the app icon, name and version.
+    /// The sidebar's head: the state of House Rules with Start or Stop (WIN-2, D53). The window title names House Rules.
     private var header: some View {
-        HStack(spacing: 8) {
-            Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 32, height: 32).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 0) {
-                Text("House Rules").font(.headline)
-                Text("Version \(Self.version)").font(.caption).foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 16)
-    }
-
-    private static var version: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
+        AutoGitStateLine(model: model).controlSize(.small).padding(.horizontal, 16)
     }
 
     /// The House Rules settings are pages of Rounds Settings: one Settings window for the whole app (D50).

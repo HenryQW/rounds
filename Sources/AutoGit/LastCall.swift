@@ -72,8 +72,9 @@ public struct PullRequestRowContent: View {
     }
 }
 
-/// The foot of the session window while House Rules is on (D51): the state and the last pass, then the commands that the
-/// menu bar item had. A click on the text opens Activity, where the last pass is in full.
+/// The status row, the one foot line of the session window while House Rules is on (ATT-3, D53): the state and the last
+/// pass with Start or Stop (`AutoGitStateLine`), then the menu of the other commands. A click on the text opens
+/// Activity, where the last pass is in full. Rounds puts its Settings button after it.
 public struct AutoGitStatusRow: View {
     @AppStorage(AutoGitFeature.enabledKey) private var stored = false
     @Environment(\.openWindow) private var openWindow
@@ -94,34 +95,15 @@ public struct AutoGitStatusRow: View {
         // No gh or no gh login: a pass would fail, so it does not start.
         let blocked = model.prs.github?.blocksJob ?? false
         return HStack(spacing: Space.xs) {
-            Button { show(.activity, model) } label: {
-                HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
-                    Image(systemName: "circle.fill").font(.system(size: 8, weight: .semibold)).foregroundStyle(status.tone.color)
-                        .frame(width: 8)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("House Rules · \(status.title)").font(.caption.weight(.medium)).lineLimit(1)
-                        Text(status.detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                    }
-                    Spacer(minLength: 0)
-                }
-                .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .help("Open Activity, where the last pass is in full")
-            .accessibilityLabel("House Rules. \(status.title). \(status.detail)")
-            Button("Dry Run") {
-                model.dryRun.run()
-                show(.dryRun, model)
-            }
-            .disabled(model.dryRun.running)
-            .help("Show what a pass would do, with no writes to GitHub")
-            if model.isOn {
-                Button("Stop") { model.stop() }.help("Stop the passes")
-            } else {
-                Button("Start") { model.start() }.disabled(blocked).help("Run a pass now, and then on the timer")
-            }
+            AutoGitStateLine(model: model, layout: .line, opened: opened) { show(.activity, model) }
+                .help("\(status.state). \(status.next.map { "\($0). " } ?? "")\(status.last). Click to open Activity.")
             Menu {
                 Button("Run Now") { model.runNow() }.disabled(!model.isOn || model.passRunning || blocked)
+                Button("Dry Run") {
+                    model.runDryRun(openWindow)
+                    opened()
+                }
+                .disabled(model.dryRun.running)
                 Divider()
                 ForEach(Page.allCases) { page in Button(page.title) { show(page, model) } }
             } label: {
@@ -134,9 +116,6 @@ public struct AutoGitStatusRow: View {
             .accessibilityLabel("More House Rules commands")
         }
         .controlSize(.small)
-        .padding(.horizontal, Space.sm)
-        .padding(.vertical, Space.xs)
-        .lifted()
     }
 
     private func show(_ page: Page, _ model: AutoGitModel) {
