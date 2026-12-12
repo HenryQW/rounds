@@ -30,11 +30,6 @@ final class SettingsModel {
     let paths = ListEditorModel()
     let teams = ListEditorModel()
     let mergeBases = ListEditorModel()
-    /// One notice when a fetch or a pass changes something (NTF-1). On by default, applies at once and is kept across
-    /// launches; demo mode shows it on and saves nothing.
-    var notify = Demo.isOn || Notifier.isOn {
-        didSet { if !Demo.isOn { UserDefaults.standard.set(notify, forKey: Notifier.key) } }
-    }
 
     /// Reads config.json again, so a change on disk shows when the window opens. A change on disk clears Undo: an undo
     /// would write over it. Demo mode reads no file.
@@ -166,7 +161,8 @@ final class ListEditorModel {
     var error: String?
 }
 
-/// One House Rules page of Rounds Settings (D50). While House Rules is off, it is the switch alone, and no model is made.
+/// One House Rules page of Rounds Settings (D50). While House Rules is off, it is the switch alone, on the Schedule page,
+/// and no model is made.
 public struct AutoGitSettings: View {
     private let page: AutoGitSettingsPage
     @AppStorage(AutoGitFeature.enabledKey) private var stored = false
@@ -175,9 +171,47 @@ public struct AutoGitSettings: View {
 
     public var body: some View {
         if Demo.isOn ? Demo.showsAutoGit : stored {
-            SettingsView(model: AutoGitModel.shared.settings, page: page)
+            SettingsView(model: AutoGitModel.shared.settings, content: .page(page))
         } else {
             SettingsPageForm(AutoGitSettingsPage.autoGit.title, AutoGitSettingsPage.autoGit.summary) { EnableSection() }
+        }
+    }
+}
+
+/// The House Rules group of the Tickets page of Rounds Settings (SET-9): the Linear workspace and teams of the pull
+/// request links, under the Linear row, so Linear has one set-up. Nothing while House Rules is off, and no model then.
+public struct AutoGitLinearSettings: View {
+    private let connected: String?
+    @AppStorage(AutoGitFeature.enabledKey) private var stored = false
+
+    /// - Parameter connectedWorkspace: the workspace of the Linear key that is connected in Rounds; nil with none.
+    public init(connectedWorkspace: String?) { connected = connectedWorkspace }
+
+    public var body: some View {
+        if Demo.isOn ? Demo.showsAutoGit : stored {
+            SettingsView(model: AutoGitModel.shared.settings, content: .linear(connected: connected))
+        }
+    }
+}
+
+/// The House Rules group of the Notifications page of Rounds Settings (NTF-1): the switch of the pull request notice.
+/// On by default, applies at once and is kept across launches; demo mode shows it on and saves nothing. Nothing while
+/// House Rules is off.
+public struct AutoGitNotificationSettings: View {
+    @AppStorage(AutoGitFeature.enabledKey) private var stored = false
+    @AppStorage(Notifier.key) private var notify = true
+
+    public init() {}
+
+    public var body: some View {
+        if Demo.isOn ? Demo.showsAutoGit : stored {
+            Section {
+                Toggle(isOn: Binding(get: { Demo.isOn || notify }, set: { if !Demo.isOn { notify = $0 } })) {
+                    described("Notify about changes", "One notice when a PR or a pass changes.")
+                }
+            } header: {
+                Text("Pull requests")
+            }
         }
     }
 }
@@ -194,7 +228,7 @@ struct EnableSection: View {
                 // The pull requests that need you come into Last Call, or leave it.
                 AutoGitAttention.noteChange()
             })) {
-                described("House Rules", "Your PRs that need you show in Last Call. Nothing runs until you click Start there.")
+                described("House Rules", "Your PRs that need you show in Last Call. Nothing runs until you click Start at the foot of the session window.")
             }
             // The state with Start or Stop, only while the switch is on: no model is made before (D53).
             if Demo.isOn ? Demo.showsAutoGit : stored { AutoGitStateLine(model: AutoGitModel.shared) }
@@ -205,58 +239,74 @@ struct EnableSection: View {
 struct SettingsView: View {
     /// Names every base branch, so the note never claims a branch that is not in the list.
     static func mergeBasesNote(_ bases: [String]) -> String {
-        guard !bases.isEmpty else { return "Auto-merge merges nothing until you add a base branch." }
+        guard !bases.isEmpty else { return "Auto Merge merges nothing until you add a base branch." }
         let list = ListFormatter.localizedString(byJoining: bases)
-        return "Auto-merge merges PRs into \(list) without you."
+        return "Auto Merge merges PRs into \(list) without you."
+    }
+
+    /// What the view shows: one page of the House Rules section, or the Linear group of the Tickets page (SET-9).
+    enum Content: Hashable {
+        case page(AutoGitSettingsPage)
+        case linear(connected: String?)
     }
 
     @Bindable var model: SettingsModel
-    let page: AutoGitSettingsPage
+    let content: Content
     @Environment(\.undoManager) private var undoManager
     /// The text field that has focus; when it loses focus, its draft saves.
     @FocusState private var focus: TextSetting?
 
-    init(model: SettingsModel, page: AutoGitSettingsPage) {
+    init(model: SettingsModel, content: Content) {
         _model = Bindable(model)
-        self.page = page
+        self.content = content
     }
 
-    /// One House Rules page of Rounds Settings (D50). Each change saves at once (SET-5).
+    /// One House Rules page of Rounds Settings (D50), or the House Rules rows of the Tickets page. Each change saves at
+    /// once (SET-5).
     var body: some View {
-        VStack(spacing: 0) {
-            if let error = model.loadError {
-                // The switch stays: a file that cannot be read must not keep the user from turning House Rules off.
-                SettingsPageForm(page.title, page.summary) {
-                    if page == .autoGit { EnableSection() }
-                    Section {
-                        Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
-                    } header: {
-                        Text("Cannot Read Settings")
+        switch content {
+        case .page(let page):
+            lifecycle(VStack(spacing: 0) {
+                if let error = model.loadError {
+                    // The switch stays: a file that cannot be read must not keep the user from turning House Rules off.
+                    SettingsPageForm(page.title, page.summary) {
+                        if page == .autoGit { EnableSection() }
+                        Section {
+                            Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
+                        } header: {
+                            Text("Cannot Read Settings")
+                        }
                     }
+                } else {
+                    form(page).id(page)
                 }
-            } else {
-                form.id(page)
-            }
-        }
-        .onAppear {
-            model.undoManager = undoManager
-            model.load()
-        }
-        .onChange(of: focus) { old, _ in if let old { model.commit(old) } }
-        .onDisappear {
-            model.commitDrafts()
-            // Undo belongs to this page: on another page, Command-Z would change a setting that the user cannot see.
-            undoManager?.removeAllActions(withTarget: model)
+            })
+        case .linear(let connected): linear(connected)
         }
     }
 
-    private var form: some View {
+    /// Reads the file when the view shows, saves the draft of a field that loses focus, and saves every draft when the
+    /// view goes.
+    private func lifecycle(_ view: some View) -> some View {
+        view
+            .onAppear {
+                model.undoManager = undoManager
+                model.load()
+            }
+            .onChange(of: focus) { old, _ in if let old { model.commit(old) } }
+            .onDisappear {
+                model.commitDrafts()
+                // Undo belongs to this page: on another page, Command-Z would change a setting that the user cannot see.
+                undoManager?.removeAllActions(withTarget: model)
+            }
+    }
+
+    private func form(_ page: AutoGitSettingsPage) -> some View {
         SettingsPageForm(page.title, page.summary) {
             switch page {
             case .autoGit:
                 EnableSection()
                 general
-                linear
             case .autoApprove: approve
             case .autoMerge: merge
             }
@@ -293,12 +343,9 @@ struct SettingsView: View {
                         .labelsHidden()
                 }
             } label: {
-                described("Pass every", "A pass runs each function that is on.")
+                described("Pass every", "A pass runs each rule that is on.")
             }
             fieldError(.interval)
-            Toggle(isOn: $model.notify) {
-                described("Notify about changes", "One notice when a PR or a pass changes.")
-            }
         } footer: {
             // The file that each change writes. Demo mode writes no file, so it shows no path (WIN-4).
             if !Demo.isOn { Text("The rules are saved in ~/.config/auto-git/config.json.") }
@@ -353,7 +400,7 @@ struct SettingsView: View {
         .dimmed(off)
     }
 
-    /// The explanation of a function's switch while it is off: the rows under it stay editable (SET-4).
+    /// The explanation of a rule's switch while it is off: the rows under it stay editable (SET-4).
     private static let offNote = "Off: the settings below have no effect."
 
     @ViewBuilder private var merge: some View {
@@ -387,21 +434,36 @@ struct SettingsView: View {
             .dimmed(off)
     }
 
-    @ViewBuilder private var linear: some View {
-        Section {
-            LabeledContent {
-                committing(TextField("Workspace", text: model.text(.workspace), prompt: Text("None")).settingField(), .workspace)
-            } label: {
-                described("Workspace", "Keys open linear.app/<name>. Empty: off.")
+    /// The Linear group of the Tickets page (SET-9). The workspace of a connected Linear key is the workspace of the
+    /// links, so the field shows only with no connected key. The header shows in each state of the group, so it has the
+    /// lifecycle of the settings.
+    @ViewBuilder private func linear(_ connected: String?) -> some View {
+        let header = AnyView(lifecycle(Text("Linear keys in My PRs")))
+        if let error = model.loadError {
+            Section {
+                Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
+            } header: {
+                header
             }
-            fieldError(.workspace)
-        } header: {
-            Text("Linear keys in My PRs")
+        } else {
+            if connected == nil {
+                Section {
+                    LabeledContent {
+                        committing(TextField("Workspace", text: model.text(.workspace), prompt: Text("None")).settingField(), .workspace)
+                    } label: {
+                        described("Workspace", "Keys open linear.app/<name>. Empty: off.")
+                    }
+                    fieldError(.workspace)
+                } header: {
+                    header
+                }
+            }
+            ListEditor(title: "Team keys", help: "Only keys of these teams link. Empty: all teams.",
+                       placeholder: "Team key", items: model.fields.linearTeamKeys, model: model.teams,
+                       add: Validation.add(teamKey:to:), save: { try model.save(\.linearTeamKeys, $0) },
+                       header: connected == nil ? nil : header)
+                .dimmed(LinearKeys.workspace(connected: connected, saved: model.fields.linearWorkspace).isEmpty)
         }
-        ListEditor(title: "Team keys", help: "Only keys of these teams link. Empty: all teams.",
-                   placeholder: "Team key", items: model.fields.linearTeamKeys, model: model.teams,
-                   add: Validation.add(teamKey:to:), save: { try model.save(\.linearTeamKeys, $0) })
-            .dimmed(model.fields.linearWorkspace.isEmpty)
     }
 }
 
@@ -418,6 +480,8 @@ struct ListEditor: View {
     var warning: String? = nil
     /// Orange triangle when true, a plain info line when false.
     var warningIsRisk = true
+    /// The header of the group, for a list that is the first section of its group.
+    var header: AnyView? = nil
 
     /// The list is as tall as its rows, from 1 (the empty state) to 6; more rows scroll (SET-4).
     private static let rowHeight: CGFloat = 24
@@ -461,6 +525,8 @@ struct ListEditor: View {
                 .font(.callout)
             }
             if let error = model.error { InvalidValueLine(text: error) }
+        } header: {
+            if let header { header }
         }
     }
 
@@ -508,7 +574,7 @@ extension View {
     }
 
     /// A setting that has no effect now (SET-4): secondary text and grey switches. It stays editable, so the user can
-    /// prepare the rules before turning the function on.
+    /// prepare the settings before turning the rule on.
     func dimmed(_ on: Bool) -> some View {
         foregroundStyle(on ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
             .tint(on ? Color.secondary : nil)

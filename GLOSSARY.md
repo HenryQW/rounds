@@ -217,8 +217,12 @@ _Avoid_: brand blue, accent (that is the system's selection colour)
 Approves teammates' PRs, merges my own when they are ready, and lists my open PRs.
 
 **House Rules**:
-The part of Rounds that approves and merges pull requests by the user's rules. A top-level name, as Last Call is; the plain words beside it are "pull request rules".
+The part of Rounds that approves and merges pull requests by the user's rules. A top-level name, as Last Call is; the plain words beside it are "pull request rules". It names the feature only: the section of Settings, its switch and the status row. No page and no window has this name (D54).
 _Avoid_: Auto Git (its first name, which the code and its files keep), auto-git, PR bot
+
+**Schedule**:
+The first Settings page of House Rules: the switch that turns it on, and the time between passes. Auto Approve and Auto Merge are the other two.
+_Avoid_: House Rules page, General
 
 ## House Rules: Passes
 
@@ -240,9 +244,9 @@ A pass with no writes; functions that are off run too. The Dry Run page says so 
 The SQLite file of passes, their actions, the user's PRs, the PR events and the merged PRs (ADR 0002). The app is its only writer.
 _Avoid_: database, cache, history
 
-**House Rules window**:
-The one window of the app: a sidebar with My PRs, Dry Run, Activity, Merged and Settings (D15).
-_Avoid_: main window, Settings window
+**Pull Requests window**:
+The window of House Rules: a sidebar with My PRs, Dry Run, Activity and Merged (D15). Its settings are pages of Rounds Settings (D50).
+_Avoid_: House Rules window (its name until D54), main window, Settings window
 
 **Activity**:
 The page that lists the passes in the record and their actions. It replaces Open Log.

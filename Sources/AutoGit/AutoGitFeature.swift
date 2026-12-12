@@ -9,12 +9,14 @@ import SwiftUI
 
 /// The House Rules pages of Rounds Settings (spec 5.4, 8). The raw value is the page's name in a `--demo-scene`
 /// (`settings-house-rules`). House Rules owns their names and their forms; Rounds puts them in its Settings sidebar.
+/// "House Rules" names the feature and the sidebar section only: the first page is Schedule (D54). Its raw value stays,
+/// so no scene and no saved value moves.
 public enum AutoGitSettingsPage: String, CaseIterable, Sendable {
     case autoGit = "house-rules", autoApprove = "auto-approve", autoMerge = "auto-merge"
 
     public var title: String {
         switch self {
-        case .autoGit: "House Rules"
+        case .autoGit: "Schedule"
         case .autoApprove: "Auto Approve"
         case .autoMerge: "Auto Merge"
         }
@@ -22,7 +24,7 @@ public enum AutoGitSettingsPage: String, CaseIterable, Sendable {
 
     public var symbol: String {
         switch self {
-        case .autoGit: "checkmark.seal"
+        case .autoGit: "timer"
         case .autoApprove: "checkmark.circle"
         case .autoMerge: "arrow.triangle.merge"
         }
@@ -30,7 +32,7 @@ public enum AutoGitSettingsPage: String, CaseIterable, Sendable {
 
     public var summary: String {
         switch self {
-        case .autoGit: "Approves and merges GitHub pull requests on a timer."
+        case .autoGit: "House Rules approves and merges GitHub pull requests on a timer."
         case .autoApprove: "Approves your teammates' PRs that pass the rules."
         case .autoMerge: "Merges your own PRs when every condition holds."
         }
@@ -297,7 +299,7 @@ final class AutoGitModel {
         case .approve, .skip: return
         }
         guard let gh = GitHub.ghPath() else {
-            showAlert(failure, "gh is not installed.")
+            showAlert(failure, "\(GitHubState.notFoundText).")
             return
         }
         let started = Date()
@@ -353,8 +355,9 @@ final class AutoGitModel {
     }
 }
 
-/// The scene of House Rules in Rounds: the House Rules window. House Rules has no menu bar item: the pull requests that need the user
-/// and its commands are in the session window of Rounds (`AutoGitAttention`, D51).
+/// The scene of House Rules in Rounds: the Pull Requests window (D54: "House Rules" names the feature, not a window).
+/// House Rules has no menu bar item: the pull requests that need the user and its commands are in the session window of
+/// Rounds (`AutoGitAttention`, D51).
 public struct AutoGitScenes: Scene {
     @AppStorage(AutoGitFeature.enabledKey) private var stored = false
 
@@ -364,13 +367,13 @@ public struct AutoGitScenes: Scene {
 
     public var body: some Scene {
         // The lists are in one window with a sidebar (D15). The settings are pages of Rounds Settings (D50).
-        Window("House Rules", id: WindowModel.id) {
+        Window("Pull Requests", id: WindowModel.id) {
             // One container for both states, so the window counts as open (a Dock icon, Command-Tab) in each of them.
             ZStack {
                 if on {
                     MainView(model: AutoGitModel.shared, window: AutoGitModel.shared.window)
                 } else {
-                    ContentUnavailableView("House Rules Is Off", systemImage: "seal", description: Text("Turn it on in Rounds Settings, on the House Rules page."))
+                    ContentUnavailableView("House Rules Is Off", systemImage: "seal", description: Text("Turn it on in Rounds Settings, on the \(AutoGitSettingsPage.autoGit.title) page."))
                 }
             }
             .onAppear { AppWindows.opened(WindowModel.id) }

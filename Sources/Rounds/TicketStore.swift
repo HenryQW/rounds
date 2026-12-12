@@ -1,3 +1,5 @@
+import AutoGit
+import AutoGitCore
 import Foundation
 import Observation
 import RoundsCore
@@ -14,13 +16,21 @@ final class TicketStore {
 
     /// `.noKey` also while a key waits for its first answer (`hasLinearKey` tells the two apart), so nothing says
     /// offline before a request failed.
-    private(set) var linearStatus = LinearStatus.noKey
+    /// A change tells House Rules the workspace of the connected key: its pull request links use it (spec 5.4).
+    private(set) var linearStatus = LinearStatus.noKey {
+        didSet { if linearStatus != oldValue { AutoGitFeature.linearWorkspace = connectedWorkspace } }
+    }
     /// nil until the first check of `gh` answers. A change regroups, as rows hide their guesses without `gh`.
     private(set) var githubStatus: GitHubStatus? { didSet { if githubStatus != oldValue { changed() } } }
     private(set) var hasLinearKey = false
     private(set) var linearKeyBusy = false
     private(set) var linearKeychainError: LinearKeychainError?
     private(set) var linearPermissionError: String?
+
+    /// The workspace of the Linear key while it is connected; nil with no key, or a key that Linear did not answer for.
+    var connectedWorkspace: String? {
+        if case .connected(let workspace) = linearStatus, hasLinearKey { workspace } else { nil }
+    }
 
     enum LinearKeychainError: String {
         case read = "Could not read the Linear key from Keychain."
@@ -444,9 +454,9 @@ final class TicketStore {
     /// out: the login for Settings. A change to signed in makes the GitHub lookups due that waited for it. One check
     /// at a time.
     func checkGitHub() {
-        // An app started from Finder has no shell PATH.
-        gh = ["/opt/homebrew/bin/gh", "/usr/local/bin/gh", URL.homeDirectory.appending(path: ".local/bin/gh").path]
-            .first { FileManager.default.isExecutableFile(atPath: $0) }
+        // An app started from Finder has no shell PATH. House Rules searches the same folders (one answer on "gh not found").
+        gh = GitHubState.findGH(path: ProcessInfo.processInfo.environment["PATH"] ?? "", home: URL.homeDirectory.path,
+                                isExecutable: FileManager.default.isExecutableFile(atPath:))
         guard let gh else { return githubStatus = .notFound }
         guard OrganizationSettingsState.shared.hasLease else { return githubStatus = .offline }
         guard !checkingGitHub else { return }

@@ -20,10 +20,12 @@ enum Demo {
     private static var scene: String? { argument("--demo-scene") }
     /// Rounds has its own demo scenes. House Rules shows in a demo only for one of its pages (a list page, or a page of
     /// Rounds Settings: `settings-house-rules`, `settings-auto-approve`, `settings-auto-merge`), or for the scene of the
-    /// session window with its pull requests (`window-prs`).
+    /// session window with its pull requests (`window-prs`). `--demo-house-rules` turns it on in every other scene: the
+    /// Tickets and Notifications pages of Rounds Settings have rows that show only while it is on (WIN-4).
     static var showsAutoGit: Bool {
         let settings = scene.map { $0.hasPrefix("settings-") && AutoGitSettingsPage(rawValue: String($0.dropFirst("settings-".count))) != nil }
-        return isOn && (scene.flatMap(Page.init(rawValue:)) != nil || settings == true || scene == "window-prs")
+        return isOn && (scene.flatMap(Page.init(rawValue:)) != nil || settings == true || scene == "window-prs"
+                        || CommandLine.arguments.contains("--demo-house-rules"))
     }
 
     private static func argument(_ name: String) -> String? {

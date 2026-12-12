@@ -21,7 +21,7 @@ The name is a round of drinks, one for each session. When nothing needs you, Rou
 - **Tiles:** Last Call (Your Turn), On Tap (Running), Served (Quiet) and Aged (Older). Each tile filters the list.
 - **Live state from hooks:** Needs input, Failed, Working, Background, Ready, Finished, Stopped and Offline, with the tool or question as detail. Working rows show a small glass that fills and empties.
 - **Marks:** Star, Mark as Done and Hide, with Undo.
-- **House Rules (off by default):** approves teammates' pull requests and merges your own on a timer, with the `gh` CLI. Your pull requests that need you are rows of Last Call, and the pill counts them. Turn it on in Settings, on the House Rules page. See [House Rules](https://rounds.henry.wang/house-rules).
+- **House Rules (off by default):** approves teammates' pull requests and merges your own on a timer, with the `gh` CLI. Your pull requests that need you are rows of Last Call, and the pill counts them. Turn it on in Settings, on the Schedule page of the House Rules section. See [House Rules](https://rounds.henry.wang/house-rules).
 - **Keyboard first:** a global shortcut, ↑ ↓ and Return, and ⌘1 to ⌘5 for the tiles.
 
 ## Requirements

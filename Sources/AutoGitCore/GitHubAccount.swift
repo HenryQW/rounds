@@ -41,9 +41,16 @@ public enum GitHubState: Equatable, Sendable {
     public static let installCommand = "brew install gh"
     public static let loginCommand = "gh auth login"
 
-    /// The gh binary: Homebrew paths first, then each PATH directory.
-    public static func findGH(path: String, isExecutable: (String) -> Bool) -> String? {
-        let dirs = ["/opt/homebrew/bin", "/usr/local/bin"] + path.split(separator: ":").map(String.init)
+    /// The words of a gh problem (GH-2). Every place that names one uses them: the Tickets page of Rounds Settings, the
+    /// hover card, the status row, My PRs and the alerts.
+    public static let notFoundText = "gh not found"
+    public static let notSignedInText = "gh not signed in"
+    public static let errorText = "gh error"
+
+    /// The gh binary: the Homebrew folders, then `~/.local/bin`, then each PATH directory. Rounds and House Rules both
+    /// search here, so they never disagree on "gh not found" (GH-2). An app started from Finder has no shell PATH.
+    public static func findGH(path: String, home: String, isExecutable: (String) -> Bool) -> String? {
+        let dirs = ["/opt/homebrew/bin", "/usr/local/bin", "\(home)/.local/bin"] + path.split(separator: ":").map(String.init)
         return dirs.map { "\($0)/gh" }.first(where: isExecutable)
     }
 

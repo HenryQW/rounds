@@ -24,6 +24,9 @@ settings-auto-approve-light --demo-scene settings-auto-approve --demo-appearance
 settings-auto-approve-dark --demo-scene settings-auto-approve --demo-appearance dark
 settings-auto-merge-light --demo-scene settings-auto-merge --demo-appearance light
 settings-auto-merge-dark --demo-scene settings-auto-merge --demo-appearance dark
+# The House Rules rows of two Rounds pages, which show only while it is on (SET-9, NTF-1).
+settings-tickets-on --demo-scene settings-tickets --demo-house-rules --demo-appearance light
+settings-notifications-on --demo-scene settings-notifications --demo-house-rules --demo-appearance light
 
 # States with their own look.
 my-prs-details --demo-scene my-prs --demo-appearance light --demo-select 0 --demo-details --demo-size 880x760

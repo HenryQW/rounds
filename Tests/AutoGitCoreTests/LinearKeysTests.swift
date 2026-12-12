@@ -35,6 +35,14 @@ import Testing
     #expect(LinearKeys.url(for: "ABC-1", workspace: "") == nil)
 }
 
+/// The connected Linear key names the workspace; the saved one counts only with no connected key (SET-9).
+@Test func connectedWorkspaceWinsOverTheSavedOne() {
+    #expect(LinearKeys.workspace(connected: "acme", saved: "old") == "acme")
+    #expect(LinearKeys.workspace(connected: nil, saved: "old") == "old")
+    #expect(LinearKeys.workspace(connected: "", saved: "old") == "old")
+    #expect(LinearKeys.workspace(connected: nil, saved: "") == "")
+}
+
 @Test func configReadsLinearKeysAndDefaults() throws {
     let f = try ConfigDocument(data: Data(#"{"authors": [], "linear_team_keys": ["abc"]}"#.utf8)).fields
     #expect(f.linearWorkspace == "")

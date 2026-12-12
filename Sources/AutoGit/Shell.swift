@@ -1,6 +1,7 @@
 import AppKit
 import AutoGitCore
 import Foundation
+import Synchronization
 
 enum Shell {
     /// A call that takes longer is stopped: a network that drops packets can hold gh for a long time, and a pass that
@@ -45,7 +46,7 @@ enum Shell {
     }
 }
 
-/// A plain alert. Without the House Rules window the app has no Dock icon, so it comes to the front first.
+/// A plain alert. Without the Pull Requests window the app has no Dock icon, so it comes to the front first.
 @MainActor func showAlert(_ title: String, _ message: String) {
     NSApp.activate(ignoringOtherApps: true)
     let alert = NSAlert()
@@ -91,9 +92,10 @@ enum GitHub {
         return env
     }
 
-    /// The gh binary: Homebrew paths, then PATH; nil when gh is not installed.
+    /// The gh binary: Homebrew paths, `~/.local/bin`, then PATH; nil when gh is not installed.
     static func ghPath() -> String? {
-        GitHubState.findGH(path: environment["PATH"] ?? "", isExecutable: FileManager.default.isExecutableFile(atPath:))
+        GitHubState.findGH(path: environment["PATH"] ?? "", home: Paths.home.path,
+                           isExecutable: FileManager.default.isExecutableFile(atPath:))
     }
 
     /// A gh call that failed, with the state that the page shows (GH-2).
@@ -198,7 +200,7 @@ enum GitHub {
     static func details(_ pr: PullRequest) async -> Result<PRDetails, DetailsError> {
         // Demo mode runs no gh.
         if Demo.isOn { return .success(Demo.details(pr)) }
-        guard let gh = ghPath() else { return .failure(DetailsError(text: "gh is not installed.")) }
+        guard let gh = ghPath() else { return .failure(DetailsError(text: "\(GitHubState.notFoundText).")) }
         do {
             return .success(try PRDetails.parse(try await read(gh, PRDetails.arguments(repo: pr.repo, number: pr.number))))
         } catch {
@@ -214,7 +216,7 @@ enum GitHub {
     /// error text, or nil.
     static func rerunFailedJobs(_ pr: PullRequest) async -> String? {
         if Demo.isOn { return "Demo mode writes nothing to GitHub." }
-        guard let gh = ghPath() else { return "gh is not installed." }
+        guard let gh = ghPath() else { return "\(GitHubState.notFoundText)." }
         do {
             let runs = try Rerun.failedRuns(try await read(gh, Rerun.listArguments(pr)))
             guard !runs.isEmpty else {
@@ -234,7 +236,7 @@ enum GitHub {
     /// or nil.
     static func updateBranch(_ pr: PullRequest) async -> String? {
         if Demo.isOn { return "Demo mode writes nothing to GitHub." }
-        guard let gh = ghPath() else { return "gh is not installed." }
+        guard let gh = ghPath() else { return "\(GitHubState.notFoundText)." }
         return await write(gh, MergeRules.updateBranchArguments(pr))
     }
 
@@ -252,11 +254,25 @@ enum GitHub {
     }
 }
 
-/// Reads config.json; nil and an error text when it cannot. Demo mode reads no file.
+extension AutoGitFeature {
+    private static let connectedWorkspace = Mutex<String?>(nil)
+
+    /// Rounds sets it: the workspace of the Linear key that is connected on its Tickets page, nil with none (SET-9).
+    /// Rounds knows House Rules, not the reverse. A pass reads the rules off the main thread, so it has a lock.
+    public static var linearWorkspace: String? {
+        get { connectedWorkspace.withLock { $0 } }
+        set { connectedWorkspace.withLock { $0 = newValue } }
+    }
+}
+
+/// Reads config.json; nil and an error text when it cannot. Demo mode reads no file. The lists and the passes read the
+/// rules here, so the workspace of the Linear key that is connected in Rounds is the workspace of their links (SET-9).
 func loadConfig() -> (ConfigFields, String?) {
     if Demo.isOn { return (Demo.config, nil) }
     do {
-        return (try ConfigDocument.load(from: Paths.config).fields, nil)
+        var fields = try ConfigDocument.load(from: Paths.config).fields
+        fields.linearWorkspace = LinearKeys.workspace(connected: AutoGitFeature.linearWorkspace, saved: fields.linearWorkspace)
+        return (fields, nil)
     } catch {
         return (ConfigFields(), "Cannot read \(Paths.config.path): \(error.localizedDescription)")
     }

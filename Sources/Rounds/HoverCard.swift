@@ -1,4 +1,5 @@
 import AppKit
+import AutoGitCore
 import Observation
 import RoundsCore
 import RoundsUI
@@ -235,8 +236,8 @@ private struct HoverCardView: View {
     private func unavailable(_ service: TicketService) -> String? {
         if service == .linear { return TicketStore.shared.linearStatus == .invalidKey ? "Linear key not valid" : nil }
         switch TicketStore.shared.githubStatus {
-        case .notFound: return "gh not found"
-        case .notSignedIn: return "gh not signed in"
+        case .notFound: return GitHubState.notFoundText
+        case .notSignedIn: return GitHubState.notSignedInText
         // nil: the first check has not answered, so the card says "Loading…".
         case .signedIn, .offline, nil: return nil
         }

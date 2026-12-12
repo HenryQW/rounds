@@ -242,13 +242,13 @@ extension GitHubState {
     var isSignedIn: Bool { user != nil }
     var user: GitHubUser? { if case .signedIn(let user) = self { user } else { nil } }
 
-    /// One warning line for the status row; nil when signed in.
+    /// One warning line for the status row, in the words of every gh problem (GH-2); nil when signed in.
     var statusWarning: String? {
         switch self {
         case .signedIn: nil
-        case .notInstalled: "GitHub CLI not found"
-        case .notSignedIn: "Not signed in to GitHub CLI"
-        case .failed: "GitHub CLI error"
+        case .notInstalled: Self.notFoundText
+        case .notSignedIn: Self.notSignedInText
+        case .failed: Self.errorText
         }
     }
 }
@@ -276,25 +276,25 @@ struct AccountBadge: View {
             Text(user.login).font(.callout).foregroundStyle(.secondary)
         }
         .padding(.horizontal, 4)
-        .help("Signed in to GitHub CLI as \(user.login)")
+        .help("Your gh account is \(user.login)")
         .accessibilityElement(children: .combine)
         .accessibilityLabel("GitHub account \(user.login)")
     }
 }
 
-/// The native empty state for a GitHub CLI that is missing, signed out or failing.
+/// The native empty state for a gh that is missing, signed out or failing, in the words of every gh problem (GH-2).
 struct GitHubProblemView: View {
     let state: GitHubState
 
     var body: some View {
         switch state {
         case .notInstalled:
-            problem("GitHub CLI not found", "terminal", "Install it with:", GitHubState.installCommand)
+            problem(GitHubState.notFoundText, "terminal", "Install it with:", GitHubState.installCommand)
         case .notSignedIn:
-            problem("Not signed in to GitHub CLI", "person.crop.circle.badge.exclamationmark", "Run:", GitHubState.loginCommand)
+            problem(GitHubState.notSignedInText, "person.crop.circle.badge.exclamationmark", "Run:", GitHubState.loginCommand)
         case .failed(let text):
             ContentUnavailableView {
-                Label("GitHub CLI Error", systemImage: "exclamationmark.triangle")
+                Label(GitHubState.errorText, systemImage: "exclamationmark.triangle")
             } description: {
                 Text(text).textSelection(.enabled)
             }
