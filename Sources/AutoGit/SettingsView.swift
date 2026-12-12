@@ -30,19 +30,6 @@ final class SettingsModel {
     let paths = ListEditorModel()
     let teams = ListEditorModel()
     let mergeBases = ListEditorModel()
-    /// Open at login, from the system's login item record for this app.
-    /// The open PR count next to the menu bar icon (MNU-2). Applies at once and is kept across launches; demo mode shows
-    /// it and saves nothing.
-    var showPRCount = Demo.isOn || UserDefaults.standard.bool(forKey: SettingsModel.prCountKey) {
-        didSet { if !Demo.isOn { UserDefaults.standard.set(showPRCount, forKey: Self.prCountKey) } }
-    }
-    private static let prCountKey = "showPRCount"
-    /// The open PRs as items in the menu bar menu (MNU-3). Applies at once and is kept across launches; demo mode shows
-    /// them and saves nothing.
-    var showPRsInMenu = Demo.isOn || UserDefaults.standard.bool(forKey: SettingsModel.prsInMenuKey) {
-        didSet { if !Demo.isOn { UserDefaults.standard.set(showPRsInMenu, forKey: Self.prsInMenuKey) } }
-    }
-    private static let prsInMenuKey = "showPRsInMenu"
     /// One notice when a fetch or a pass changes something (NTF-1). On by default, applies at once and is kept across
     /// launches; demo mode shows it on and saves nothing.
     var notify = Demo.isOn || Notifier.isOn {
@@ -201,8 +188,13 @@ struct EnableSection: View {
 
     var body: some View {
         Section {
-            Toggle(isOn: Binding(get: { Demo.isOn ? Demo.showsAutoGit : stored }, set: { if !Demo.isOn { stored = $0 } })) {
-                described("Auto Git", "Shows a menu bar item. Nothing runs until you click Start in its menu.")
+            Toggle(isOn: Binding(get: { Demo.isOn ? Demo.showsAutoGit : stored }, set: { on in
+                guard !Demo.isOn else { return }
+                stored = on
+                // The pull requests that need you come into Last Call, or leave it.
+                AutoGitAttention.noteChange()
+            })) {
+                described("Auto Git", "Your PRs that need you show in Last Call. Nothing runs until you click Start there.")
             }
         }
     }
@@ -302,12 +294,6 @@ struct SettingsView: View {
                 described("Pass every", "A pass runs each function that is on.")
             }
             fieldError(.interval)
-            Toggle(isOn: $model.showPRCount) {
-                described("Show open PRs in the menu bar", "Count, and a dot when a PR needs you.")
-            }
-            Toggle(isOn: $model.showPRsInMenu) {
-                described("Show open PRs in the menu", "Lists them in the menu; a click opens one.")
-            }
             Toggle(isOn: $model.notify) {
                 described("Notify about changes", "One notice when a PR or a pass changes.")
             }

@@ -45,3 +45,7 @@ activity-open-min --demo-scene activity --demo-appearance light --demo-open --de
 activity-search-none --demo-scene activity --demo-appearance light --demo-search zzzz
 merged-repo --demo-scene merged --demo-appearance light --demo-merged-repo 0
 merged-repo-dark --demo-scene merged --demo-appearance dark --demo-merged-repo 1
+
+# The session window of Rounds with the pull requests that need you and the Auto Git row (ATT-1, ATT-3).
+window-prs-light --demo-scene window-prs --demo-appearance light
+window-prs-dark --demo-scene window-prs --demo-appearance dark

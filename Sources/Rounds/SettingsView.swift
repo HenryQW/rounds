@@ -145,7 +145,7 @@ struct SettingsView: View {
         // Cancel or any other close clears a key typed but not saved.
         .sheet(isPresented: $state.linearSheet, onDismiss: { state.linearKey = "" }) { linearSheet }
         .sheet(item: $state.pushSheet, onDismiss: { (state.pushValues, state.pushChecking, state.pushError) = ([:], false, nil) }) { pushSheet($0) }
-        // Auto Approve and Auto Merge leave the sidebar when Auto Git goes off (its switch, or its menu bar item dragged out).
+        // Auto Approve and Auto Merge leave the sidebar when Auto Git goes off.
         .onChange(of: autoGit) { _, on in
             if !on, state.page == .autoApprove || state.page == .autoMerge { state.page = .autoGit }
         }

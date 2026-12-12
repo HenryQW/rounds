@@ -16,13 +16,14 @@ struct RoundsApp: App {
 
     init() {
         AutoGitFeature.runCommandLine()
+        AutoGitAttention.changed = { AppModel.shared.pullRequestsChanged() }
         AutoGitFeature.selectSettingsPage = { SettingsState.shared.page = SettingsPage(rawValue: $0.rawValue) }
         // Hover hints (`.help`) show after 0.5 s: the system default (key not set) felt slower than 1 s.
         UserDefaults.standard.register(defaults: ["NSInitialToolTipDelay": 500])
         HotkeyManager.shared.onPress = { PanelController.shared.toggle() }
         HotkeyManager.shared.register(HotkeyManager.saved())
-        // NSApp does not exist yet in App.init; the drawer makes its pill once the app runs. The pill is the only visible
-        // entry point of Rounds: the one menu bar item is Auto Git's, while Auto Git is on (spec 5.1, 8).
+        // NSApp does not exist yet in App.init; the drawer makes its pill once the app runs. The pill is the app's only
+        // visible entry point: there is no menu bar item (spec 5.1).
         DispatchQueue.main.async {
             EdgeDrawer.shared.start()
             PanelController.shared.prepare()

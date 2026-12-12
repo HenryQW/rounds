@@ -28,8 +28,8 @@ private func pr(_ n: Int, draft: Bool = false, rollup: String? = "SUCCESS", revi
                                                        ["o/r #1 · into dev"], ["o/r #2 · into dev", "o/r #7 · into dev"],
                                                        ["o/r #4 · into dev"]])
     #expect(sections.map(\.count) == [3, 1, 2, 1])
-    #expect(PRList.needsYouCount([pr(1), pr(2, rollup: "PENDING"), pr(3, review: "CHANGES_REQUESTED"), behind], config: c) == 2)
-    #expect(PRList.needsYouCount([pr(1), pr(4, draft: true, rollup: "FAILURE")], config: c) == 0)
+    #expect(PRList.needsYou([pr(1), pr(2, rollup: "PENDING"), pr(3, review: "CHANGES_REQUESTED"), behind], config: c).map(\.subtitle) == ["o/r #3 · into dev", "o/r #5 · into dev"])
+    #expect(PRList.needsYou([pr(1), pr(4, draft: true, rollup: "FAILURE")], config: c).isEmpty)
     let needsYou = sections[0].rows, waiting = sections[2].rows
     #expect(needsYou[0].reasons == [Chip("Changes requested", tone: .needsUser)])
     #expect(needsYou[2].reasons == [Chip("Behind base", tone: .needsUser), Chip("Needs approval", tone: .muted)])
@@ -221,17 +221,6 @@ private func pass(_ id: Int64, minute: Double, running: Bool = false, error: Str
     #expect(Chip.reasons("needs approval") == [Chip("Needs approval", tone: .muted)])
 }
 
-@Test func theMenuShowsNeedsYouReadyThenWaitingUpToTheLimitAndNoDrafts() {
-    let prs = [pr(1), pr(2, rollup: "FAILURE"), pr(3, rollup: "PENDING"), pr(4, draft: true), pr(5, rollup: "PENDING")]
-    let all = PRList.myPRs(prs, config: ConfigFields())
-    let menu = PRList.menu(all)
-    #expect(menu.sections.map(\.title) == ["Needs you", "Ready to merge", "Waiting on others"])
-    #expect(menu.sections.map(\.rows.count) == [1, 1, 2] && menu.hidden == 1)
-    let short = PRList.menu(all, limit: 3)
-    #expect(short.sections.map(\.rows.count) == [1, 1, 1] && short.hidden == 2)
-    #expect(PRList.menu(PRList.myPRs([pr(4, draft: true)], config: ConfigFields())).sections.isEmpty)
-}
-
 // MARK: Menu status (D42)
 
 @Test func menuStatusColoursTheStateAndShortensTheLastPass() {
@@ -239,15 +228,15 @@ private func pass(_ id: Int64, minute: Double, running: Bool = false, error: Str
     let due = now.addingTimeInterval(90)
     let today = PassSummary(id: 1, started: now.addingTimeInterval(-600), finished: now, source: .app, trigger: .schedule,
                             dryRun: false, error: nil, counts: [.skip: 31])
-    let ok = MenuStatus(isOn: true, passRunning: false, due: due, now: now, problem: nil, recordError: nil, last: today)
+    let ok = StatusLine(isOn: true, passRunning: false, due: due, now: now, problem: nil, recordError: nil, last: today)
     #expect(ok.title == "Running · next pass in 2 min" && ok.tone == .ready)
     #expect(ok.detail.hasPrefix("Last pass ") && ok.detail.hasSuffix(" · 31 skipped") && !ok.detail.contains("2026"))
-    #expect(MenuStatus(isOn: false, passRunning: false, due: due, now: now, problem: nil, recordError: nil, last: nil).tone == .muted)
-    #expect(MenuStatus(isOn: true, passRunning: true, due: due, now: now, problem: nil, recordError: nil, last: nil).tone == .running)
+    #expect(StatusLine(isOn: false, passRunning: false, due: due, now: now, problem: nil, recordError: nil, last: nil).tone == .muted)
+    #expect(StatusLine(isOn: true, passRunning: true, due: due, now: now, problem: nil, recordError: nil, last: nil).tone == .running)
     // gh, the record and a failed pass are red; the gh warning replaces the state line.
-    let noGH = MenuStatus(isOn: true, passRunning: false, due: due, now: now, problem: "Not signed in to GitHub CLI", recordError: nil, last: today)
+    let noGH = StatusLine(isOn: true, passRunning: false, due: due, now: now, problem: "Not signed in to GitHub CLI", recordError: nil, last: today)
     #expect(noGH.title == "Not signed in to GitHub CLI" && noGH.tone == .failed)
     let failed = PassSummary(id: 2, started: now, finished: now, source: .app, trigger: .schedule, dryRun: false, error: "offline", counts: [.error: 1])
-    #expect(MenuStatus(isOn: true, passRunning: false, due: due, now: now, problem: nil, recordError: nil, last: failed).tone == .failed)
-    #expect(MenuStatus(isOn: true, passRunning: false, due: due, now: now, problem: nil, recordError: "locked", last: nil).detail == "Cannot read the record: locked")
+    #expect(StatusLine(isOn: true, passRunning: false, due: due, now: now, problem: nil, recordError: nil, last: failed).tone == .failed)
+    #expect(StatusLine(isOn: true, passRunning: false, due: due, now: now, problem: nil, recordError: "locked", last: nil).detail == "Cannot read the record: locked")
 }

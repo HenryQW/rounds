@@ -19,10 +19,11 @@ enum Demo {
 
     private static var scene: String? { argument("--demo-scene") }
     /// Rounds has its own demo scenes. Auto Git shows in a demo only for one of its pages (a list page, or a page of
-    /// Rounds Settings: `settings-auto-git`, `settings-auto-approve`, `settings-auto-merge`), or for its menu.
+    /// Rounds Settings: `settings-auto-git`, `settings-auto-approve`, `settings-auto-merge`), or for the scene of the
+    /// session window with its pull requests (`window-prs`).
     static var showsAutoGit: Bool {
         let settings = scene.map { $0.hasPrefix("settings-") && AutoGitSettingsPage(rawValue: String($0.dropFirst("settings-".count))) != nil }
-        return isOn && (scene.flatMap(Page.init(rawValue:)) != nil || settings == true || CommandLine.arguments.contains("--demo-menu"))
+        return isOn && (scene.flatMap(Page.init(rawValue:)) != nil || settings == true || scene == "window-prs")
     }
 
     private static func argument(_ name: String) -> String? {
@@ -151,15 +152,6 @@ enum Demo {
         case "light": NSApp.appearance = NSAppearance(named: .aqua)
         case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
         default: break
-        }
-        // `--demo-menu`: opens the menu bar menu, so a check can capture it with no click.
-        if CommandLine.arguments.contains("--demo-menu") {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
-                MainActor.assumeIsolated {
-                    func buttons(_ v: NSView) -> [NSStatusBarButton] { (v as? NSStatusBarButton).map { [$0] } ?? v.subviews.flatMap(buttons) }
-                    NSApp.windows.compactMap(\.contentView).flatMap(buttons).first?.performClick(nil)
-                }
-            }
         }
         guard let scene, let page = Page(rawValue: scene) else { return }
         if page == .dryRun { model.dryRun.run() }

@@ -1,8 +1,8 @@
 import Foundation
 
-/// The status item at the top of the menu bar menu (MNU-1, D42): one line for the state, one for the last pass, and a
-/// dot in the colour of the state.
-public struct MenuStatus: Equatable, Sendable {
+/// The status of Auto Git in the session window of Rounds (ATT-3, D42): one line for the state, one for the last pass,
+/// and a dot in the colour of the state.
+public struct StatusLine: Equatable, Sendable {
     public let title: String
     public let detail: String
     /// Green started, blue while a pass runs, grey stopped, red when gh, the record or the last pass failed.
@@ -32,7 +32,7 @@ public struct MenuStatus: Equatable, Sendable {
         tone = failed ? .failed : !isOn ? .muted : passRunning ? .running : .ready
     }
 
-    /// The state line, also the menu bar icon's VoiceOver text.
+    /// The state line.
     public static func state(isOn: Bool, passRunning: Bool, due: Date, now: Date) -> String {
         guard isOn else { return "Stopped" }
         if passRunning { return "Running · pass in progress" }

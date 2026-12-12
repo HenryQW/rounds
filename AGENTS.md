@@ -30,5 +30,5 @@ Rounds: a native macOS 27 background app that shows the live state of AI coding 
 - Screenshots: the window only (`screencapture -x -o -l <window id>`), never the full screen; delete them after review.
 - Never send keys or move the pointer while the user is active (`HIDIdleTime`).
 - The global shortcut may be empty on purpose (a stored `null`); restore it after a temporary change.
-- Auto Git: never click Start or Run Now, and never start a live pass. A live pass approves and merges real PRs; only the user starts it. Check with Dry Run, `Rounds --auto-git-dry-run` or a demo scene.
+- Auto Git: never click Start or Run Now (the status row of the session window), and never start a live pass. A live pass approves and merges real PRs; only the user starts it. Check with Dry Run, `Rounds --auto-git-dry-run` or a demo scene.
 - Never touch `~/.claude/settings.json` or `~/.codex/` except through the app's Settings install.

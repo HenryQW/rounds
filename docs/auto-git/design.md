@@ -4,7 +4,7 @@ How Auto Git should feel, and the ideas behind each screen. Specific rules (size
 
 ## Character
 
-A quiet switch. The menu bar icon says if Auto Git is started; the menu says when the next pass runs and what the last one did. It speaks with an alert only when a command fails. The Auto Git window holds every list and setting behind one sidebar, as Mail or Reminders do. Its lists (My PRs, Dry Run, Activity) are one dense, Linear-style list view: a state mark, a title, the reason as a chip, a time; colour only where it names who acts.
+A quiet switch. One row at the foot of the session window of Rounds says if Auto Git is started, when the next pass runs and what the last one did. It speaks with an alert only when a command fails. The Auto Git window holds every list and setting behind one sidebar, as Mail or Reminders do. Its lists (My PRs, Dry Run, Activity) are one dense, Linear-style list view: a state mark, a title, the reason as a chip, a time; colour only where it names who acts.
 
 ## Principles
 

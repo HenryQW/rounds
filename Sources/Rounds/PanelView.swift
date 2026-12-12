@@ -1,3 +1,5 @@
+import AutoGit
+import AutoGitCore
 import AppKit
 import RoundsCore
 import RoundsUI
@@ -138,6 +140,10 @@ struct PanelView: View {
     @Bindable var state: PanelState
     let controller: PanelController
     @FocusState private var searchFocused: Bool
+    /// Auto Git (spec 8) is off until the user turns it on. Demo mode reads no setting.
+    @AppStorage(AutoGitFeature.enabledKey) private var autoGitStored = false
+    private var autoGit: Bool { Demo.isOn ? AutoGitFeature.isEnabled : autoGitStored }
+    private static let pullRequestsId = "pull-requests"
 
     /// Three left edges on a 4 pt grid (spec 5.2): 16 for the bars, the section icon and the chevron; 40 for the section
     /// name and the row dot under it; 82 for the row title, where children start. Fills start 8 from the window edge.
@@ -152,11 +158,12 @@ struct PanelView: View {
                 // Not lazy (at most about 100 rows): every row is laid out, so the height is real.
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(controller.sections()) { section($0) }
+                    pullRequestSection
                     // In the content, not an overlay, so the window fits it: an overlay got what the bars left of the
                     // minimum height, and showed only a scroll bar.
                     if anotherRound {
                         AnotherRound(model: model, state: state, controller: controller).padding(.vertical, 24)
-                    } else if controller.sections().isEmpty {
+                    } else if controller.sections().isEmpty && shownPullRequests.isEmpty {
                         ContentUnavailableView(emptyTitle, systemImage: "spigot").padding(.vertical, 24)
                     }
                 }
@@ -182,6 +189,9 @@ struct PanelView: View {
         }
         // A bar, not an inset: the list gets a hard scroll edge under it, so rows do not show behind the buttons.
         .safeAreaBar(edge: .bottom) {
+            VStack(spacing: 0) {
+            // Auto Git's state and commands (spec 5.2, 8): Rounds has no menu bar item.
+            if autoGit { AutoGitStatusRow { controller.close() }.padding(.horizontal, 8).padding(.top, 8) }
             HStack(alignment: .center, spacing: 8) {
                 // The brand mark: the app icon and name (spec 5.2).
                 Label { Text("Rounds").foregroundStyle(.secondary) } icon: {
@@ -197,6 +207,7 @@ struct PanelView: View {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
+            }
         }
         .scrollEdgeEffectStyle(.hard, for: .bottom)
         .navigationTitle("Rounds")
@@ -216,6 +227,59 @@ struct PanelView: View {
     private var anotherRound: Bool {
         state.filter == .yourTurn && model.query.isEmpty && !model.newSessionApps.isEmpty
             && !model.allGroups.sessions.contains { $0.status.group == .yourTurn && !state.hiddenSources.contains($0.sourceName) }
+            // A pull request that needs the user is in Your Turn too.
+            && model.pullRequests.isEmpty
+    }
+
+    /// The user's pull requests that need the user (spec 5.2): one section under the sessions, in All and in Last Call.
+    /// A search keeps the ones whose title, repo or number has the text.
+    private var shownPullRequests: [PRRow] {
+        guard state.filter == .all || state.filter == .yourTurn else { return [] }
+        let query = model.query
+        return query.isEmpty ? model.pullRequests
+            : model.pullRequests.filter { $0.title.localizedCaseInsensitiveContains(query) || $0.subtitle.localizedCaseInsensitiveContains(query) }
+    }
+
+    @ViewBuilder private var pullRequestSection: some View {
+        let rows = shownPullRequests
+        if !rows.isEmpty {
+            sectionHeader(id: Self.pullRequestsId, name: "Pull requests", count: rows.count, help: "Your open pull requests that need you, from Auto Git") {
+                Image(systemName: "arrow.triangle.pull").foregroundStyle(.secondary).frame(width: 16)
+            }
+            if !state.collapsed.contains(Self.pullRequestsId) { ForEach(rows) { pullRequestRow($0) } }
+        }
+    }
+
+    /// A pull request row on the grid of a session row. A click opens it on GitHub, with one click or two as for a
+    /// session (Settings > General); it has the grey hover fill and is not a part of the keyboard selection.
+    private func pullRequestRow(_ row: PRRow) -> some View {
+        let open = {
+            model.open(row)
+            controller.close()
+        }
+        return PullRequestRowContent(row)
+            .padding(.leading, Self.disclosureWidth + Self.disclosureSpacing)
+            .rowInsets()
+            .contentShape(.rect)
+            .onTapGesture { if DrawerSettings.shared.openClicks == 1 { open() } }
+            .simultaneousGesture(TapGesture(count: 2).onEnded { if DrawerSettings.shared.openClicks == 2 { open() } })
+            .hoverFill(state.hoveredId == row.id)
+            .onHover { inside in
+                if inside { state.hoveredId = row.id } else if state.hoveredId == row.id { state.hoveredId = nil }
+            }
+            .contextMenu {
+                Button("Open on GitHub", action: open)
+                if let url = row.url {
+                    Button("Copy Link") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(url.absoluteString, forType: .string)
+                    }
+                }
+            }
+            .accessibilityAddTraits(.isButton)
+            .accessibilityHint("Opens the pull request on GitHub")
+            .accessibilityAction(.default, open)
+            .id(row.id)
     }
 
     private var emptyTitle: String {
@@ -265,21 +329,17 @@ struct PanelView: View {
     }
 
     /// A project's header and, unless it is folded, its rows. A click on the header folds or unfolds the section.
-    @ViewBuilder
-    private func section(_ project: ProjectSection) -> some View {
-        let folded = state.collapsed.contains(project.id), hoverId = "section:" + project.id
-        Button {
-            if folded { state.collapsed.remove(project.id) } else { state.collapsed.insert(project.id) }
+    /// The header of a section: its icon, name and count. A click folds the section.
+    private func sectionHeader(id: String, name: String, count: Int, help: String, @ViewBuilder icon: () -> some View) -> some View {
+        let folded = state.collapsed.contains(id), hoverId = "section:" + id
+        return Button {
+            if folded { state.collapsed.remove(id) } else { state.collapsed.insert(id) }
         } label: {
             HStack(spacing: 8) {
-                if project.id == ProjectSection.starredId {
-                    Image(systemName: "star.fill").foregroundStyle(.yellow).frame(width: 16)
-                } else {
-                    Badge.project(project.id, name: project.name, size: 16)
-                }
+                icon()
                 // A small tracked label, as section names are taxonomy, not titles.
-                Text(project.name).foregroundStyle(.secondary).tracking(0.4)
-                Text("\(project.rows.count)").foregroundStyle(.tertiary).monospacedDigit()
+                Text(name).foregroundStyle(.secondary).tracking(0.4)
+                Text("\(count)").foregroundStyle(.tertiary).monospacedDigit()
                 Spacer(minLength: 0)
                 // As in a sidebar, the chevron shows under the pointer.
                 Image(systemName: "chevron.right").foregroundStyle(.secondary)
@@ -296,9 +356,22 @@ struct PanelView: View {
         .buttonStyle(.plain)
         .padding(.top, 16)
         .onHover { hover(hoverId, $0) }
-        .help(project.id == ProjectSection.starredId ? "Sessions you starred here (⌘S) or in Claude" : project.id)
+        .help(help)
         .accessibilityAddTraits(.isHeader)
         .accessibilityValue(folded ? "Folded" : "Unfolded")
+    }
+
+    @ViewBuilder
+    private func section(_ project: ProjectSection) -> some View {
+        let folded = state.collapsed.contains(project.id)
+        sectionHeader(id: project.id, name: project.name, count: project.rows.count,
+                      help: project.id == ProjectSection.starredId ? "Sessions you starred here (⌘S) or in Claude" : project.id) {
+            if project.id == ProjectSection.starredId {
+                Image(systemName: "star.fill").foregroundStyle(.yellow).frame(width: 16)
+            } else {
+                Badge.project(project.id, name: project.name, size: 16)
+            }
+        }
         if !folded {
             ForEach(project.rows) { row in
                 if row.isContext {

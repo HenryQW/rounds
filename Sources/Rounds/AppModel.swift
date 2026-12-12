@@ -1,6 +1,8 @@
 import AppKit
-import RoundsCore
+import AutoGit
+import AutoGitCore
 import Observation
+import RoundsCore
 import os
 
 let log = Logger(subsystem: "com.henryqw.rounds", category: "app")
@@ -46,6 +48,12 @@ final class AppModel {
     private(set) var unseenWaitCount = 0
     private(set) var runningCount = 0
     var ringing: Bool { unseenWaitCount > 0 }
+    /// The user's pull requests that need the user, from Auto Git (spec 8): rows of Last Call under the sessions. Each is
+    /// a wait: the pill counts it and is orange for it.
+    private(set) var pullRequests: [PRRow] = []
+    /// The pull requests the user opened from Last Call, each with the reasons it had then, so a new reason rings again.
+    @ObservationIgnored private var seenPullRequests = SeenPullRequests(appDefaults.dictionary(forKey: AppModel.seenPullRequestsKey) as? [String: [String]] ?? [:])
+    private static let seenPullRequestsKey = "seenPullRequests"
     private(set) var marks = AppModel.loadMarks()
     private(set) var banner: String?
     private(set) var hookStatus: HookInstallStatus = .missing
@@ -452,13 +460,7 @@ final class AppModel {
         let sessions = allGroups.sessions
         PushStore.shared.check(sessions)
         HistoryStore.shared.check(sessions) { URL(fileURLWithPath: root(for: $0.cwd)).lastPathComponent }
-        // The pill shows the Last Call count; it rings only for a wait the user has not opened.
-        let g = allGroups, running = g.countedSessions.count { $0.countedGroup == .running }
-        if yourTurnCount != g.lastCallCount { yourTurnCount = g.lastCallCount }
-        if waitCount != g.waitCount { waitCount = g.waitCount }
-        if failedCount != g.failedCount { failedCount = g.failedCount }
-        if unseenWaitCount != g.unseenWaitCount { unseenWaitCount = g.unseenWaitCount }
-        if runningCount != running { runningCount = running }
+        publishCounts()
         // Only the rows the window lists are looked up; the older, done and hidden ones only while the Aged filter or a
         // search shows them.
         var ids = Set(sessions.map(\.id))
@@ -475,7 +477,56 @@ final class AppModel {
 
     /// Mark All as Seen (the Last Call tile's menu): every unseen Last Call session is seen now, so a result leaves Last
     /// Call and a wait stops the pill's ringing.
+    /// The pill shows the Last Call count: the sessions, and the pull requests that need the user. It rings only for a
+    /// wait the user has not opened.
+    private func publishCounts() {
+        let g = allGroups, running = g.countedSessions.count { $0.countedGroup == .running }
+        let prs = pullRequests.count, unseenPRs = pullRequests.count { !isSeen($0) }
+        if yourTurnCount != g.lastCallCount + prs { yourTurnCount = g.lastCallCount + prs }
+        if waitCount != g.waitCount + prs { waitCount = g.waitCount + prs }
+        if failedCount != g.failedCount { failedCount = g.failedCount }
+        if unseenWaitCount != g.unseenWaitCount + unseenPRs { unseenWaitCount = g.unseenWaitCount + unseenPRs }
+        if runningCount != running { runningCount = running }
+    }
+
+    /// Auto Git calls this when its pull requests that need the user can have changed (`AutoGitAttention.changed`).
+    func pullRequestsChanged() {
+        // Nil: Auto Git is off, or the pull requests are not known now. The list is empty then, and the marks stay.
+        let known = AutoGitAttention.pullRequests
+        if let known {
+            var seen = seenPullRequests
+            seen.keep(known)
+            saveSeenPullRequests(seen)
+        }
+        let rows = known ?? []
+        if rows != pullRequests { pullRequests = rows }
+        publishCounts()
+    }
+
+    /// With "Stop the alert for opened sessions" off, nothing is seen, as for sessions.
+    func isSeen(_ pr: PRRow) -> Bool { seenStopsAlert && seenPullRequests.contains(pr) }
+
+    /// Opens the pull request on GitHub. It stays in Last Call while it needs the user, and the pill stops ringing for it.
+    func open(_ pr: PRRow) {
+        if let url = pr.url { NSWorkspace.shared.open(url) }
+        markSeen([pr])
+    }
+
+    private func markSeen(_ prs: [PRRow]) {
+        var seen = seenPullRequests
+        seen.mark(prs)
+        saveSeenPullRequests(seen)
+        publishCounts()
+    }
+
+    private func saveSeenPullRequests(_ seen: SeenPullRequests) {
+        guard seen != seenPullRequests else { return }
+        seenPullRequests = seen
+        appDefaults.set(seen.stored, forKey: Self.seenPullRequestsKey)
+    }
+
     func markAllSeen() {
+        markSeen(pullRequests)
         let now = Date()
         updateMarks { marks in
             for r in allGroups.sessions where r.status.group == .yourTurn && !r.isSeen { marks.markSeen(r.id, at: now) }
