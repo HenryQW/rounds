@@ -279,7 +279,8 @@ ok "lock: parallel question replaces keep each line" "$(grep -c '| v2 ' "$tmp/lk
 (cd "$tmp" && export BOUNCER_DATA="$tmp/lk" BOUNCER_REPO=r BOUNCER_LANE= S="$OLDPWD"
   { sleep 3; echo "1. yes"; } | "$S/bouncer-questions" parse >/dev/null & sleep 0.5
   t0=$(date +%s); "$S/bouncer-questions" add "LK-9 | s | q?"; echo $(( $(date +%s) - t0 )) > "$tmp/lk/took"; wait)
-ok "lock: a parse that waits for its reply holds no lock" "$(cat "$tmp/lk/took")" 0
+# Whole seconds: an add that crosses a second boundary takes "1". A parse that held the lock would make it wait 2.5 s.
+ok "lock: a parse that waits for its reply holds no lock" "$([ "$(cat "$tmp/lk/took")" -lt 2 ] && echo free)" free
 
 # bouncer-ledger (LEDGER sections in the records; a fake gh answers PR states)
 mkdir -p "$tmp/bin"; printf '#!/bin/sh\ncase "$3" in *merged*) echo MERGED;; *open*) echo OPEN;; *) exit 1;; esac\n' > "$tmp/bin/gh"; chmod +x "$tmp/bin/gh"
