@@ -55,7 +55,7 @@ private func pr(_ n: Int, draft: Bool = false, rollup: String? = "SUCCESS", revi
     #expect(PRList.myPRs([], config: c).isEmpty)
 }
 
-@Test func dryRunSaysOnceWhenAFunctionIsOffAndGreysItsMarks() {
+@Test func dryRunSaysOnceWhenARuleIsOffAndGreysItsMarks() {
     var c = ConfigFields()
     c.approve.enabled = false
     c.merge.enabled = true
@@ -69,10 +69,10 @@ private func pr(_ n: Int, draft: Bool = false, rollup: String? = "SUCCESS", revi
         .skip(url: URL(string: "https://github.com/acme/web/pull/6")!, who: "carol", reason: "draft", title: "PR 6"),
     ]
     let sections = PRList.dryRun(plan, config: c, error: nil, at: t0)
-    // A skip is under the function that skipped it (D45).
+    // A skip is under the rule that skipped it (D45).
     #expect(sections.map(\.title) == ["Would merge", "Would approve", "Not approved", "Not merged"])
-    #expect(sections.map(\.note) == [nil, "Auto approve is off", nil, nil])
-    // The note of a function that is off opens its Settings page.
+    #expect(sections.map(\.note) == [nil, "Auto Approve is off", nil, nil])
+    // The note of a rule that is off opens its Settings page.
     #expect(sections.map(\.noteTarget) == [nil, "auto-approve", nil, nil])
     #expect(sections[0].rows[0].mark == .wouldMerge && sections[0].rows[0].subtitle == "o/r #1 · into dev · squash, delete branch")
     #expect(sections[1].rows[0].mark == .wouldApproveOff && sections[1].rows[0].subtitle == "acme/web #5 · bob · no checks")
@@ -83,6 +83,20 @@ private func pr(_ n: Int, draft: Bool = false, rollup: String? = "SUCCESS", revi
     let failed = PRList.dryRun([], config: c, error: "gh: HTTP 502", at: t0)
     #expect(failed.map(\.title) == ["Errors"])
     #expect(failed[0].rows[0].mark == .error && failed[0].rows[0].subtitle == "gh: HTTP 502" && failed[0].rows[0].wraps)
+
+    // Activity shows a dry run as one section (D55): each section is a fold line with its count, and the rows that it
+    // would act on are open. A rule that is off keeps its link. An error is a row.
+    let one = PRList.dryRunSection(sections, id: 7, finished: "Today at 10:00")
+    #expect(one.id == "dry-run 7" && one.title == "Dry run · Today at 10:00" && one.note == nil && one.rows.isEmpty)
+    #expect(one.folds.map(\.label) == ["1 would merge", "1 would approve", "1 not approved", "1 not merged"])
+    #expect(one.folds.map(\.open) == [true, true, false, false])
+    #expect(one.folds.map(\.note) == [nil, "Auto Approve is off", nil, nil] && one.folds[1].noteTarget == "auto-approve")
+    #expect(one.footnote == "Nothing is approved or merged in a dry run. Rules that are off run too.")
+    let running = PRList.dryRunSection([], id: 8, finished: nil)
+    #expect(running.title == "Dry run" && running.note == "Checking PRs")
+    #expect(PRList.dryRunSection([], id: 8, finished: "x").note == "Nothing to do")
+    let stopped = PRList.dryRunSection(failed, id: 9, finished: "x")
+    #expect(stopped.rows.map(\.mark) == [.error] && stopped.folds.isEmpty && stopped.note == nil)
 }
 
 private func summary(_ id: Int64, dryRun: Bool = false, error: String? = nil, counts: [PassSummary.Kind: Int] = [:]) -> PassSummary {
@@ -174,7 +188,7 @@ private func pass(_ id: Int64, minute: Double, running: Bool = false, error: Str
         ("3 unresolved review threads", .needsUser), ("label ready-to-merge missing", .needsUser),
         ("unknown merge method FAST", .needsUser),
         ("CI running", .running), ("Merge state not known yet", .running),
-        ("needs approval", .muted), ("draft", .muted), ("no auto-merge into main", .muted), ("base dev excluded", .muted),
+        ("needs approval", .muted), ("draft", .muted), ("no Auto Merge into main", .muted), ("base dev excluded", .muted),
         ("no checks", .muted), ("blocked by branch protection", .muted), ("merge state HAS_HOOKS", .muted),
         ("CI not green yet", .muted), ("many unresolved review threads", .muted), ("", .muted),
     ]
@@ -200,6 +214,9 @@ private func pass(_ id: Int64, minute: Double, running: Bool = false, error: Str
     // The reason chip is not in the subtitle, and search still finds it.
     #expect(PRSection.search(sections, "ci failing").first?.rows.count == 2)
     #expect(PRSection.search(sections, "nothing").isEmpty)
+    // A dry run in progress has no rows yet: a search keeps its section, so the user sees that it runs.
+    let checking = PRList.dryRunSection([], id: 7, finished: nil)
+    #expect(PRSection.search([checking] + sections, "pr 3").map(\.id) == [checking.id, found[0].id])
 }
 
 @Test func aWaitingRowShowsEveryReasonTheUrgentFirst() {
@@ -221,22 +238,37 @@ private func pass(_ id: Int64, minute: Double, running: Bool = false, error: Str
     #expect(Chip.reasons("needs approval") == [Chip("Needs approval", tone: .muted)])
 }
 
-// MARK: Menu status (D42)
+// MARK: Status line (D42, D53)
 
-@Test func menuStatusColoursTheStateAndShortensTheLastPass() {
+@Test func statusLineColoursTheStateAndShortensTheLastPass() {
     let now = Date(timeIntervalSince1970: 1796700000)
     let due = now.addingTimeInterval(90)
-    let today = PassSummary(id: 1, started: now.addingTimeInterval(-600), finished: now, source: .app, trigger: .schedule,
-                            dryRun: false, error: nil, counts: [.skip: 31])
-    let ok = StatusLine(isOn: true, passRunning: false, due: due, now: now, problem: nil, recordError: nil, last: today)
-    #expect(ok.title == "Running · next pass in 2 min" && ok.tone == .ready)
-    #expect(ok.detail.hasPrefix("Last pass ") && ok.detail.hasSuffix(" · 31 skipped") && !ok.detail.contains("2026"))
-    #expect(StatusLine(isOn: false, passRunning: false, due: due, now: now, problem: nil, recordError: nil, last: nil).tone == .muted)
-    #expect(StatusLine(isOn: true, passRunning: true, due: due, now: now, problem: nil, recordError: nil, last: nil).tone == .running)
-    // gh, the record and a failed pass are red; the gh warning replaces the state line.
-    let noGH = StatusLine(isOn: true, passRunning: false, due: due, now: now, problem: "Not signed in to GitHub CLI", recordError: nil, last: today)
-    #expect(noGH.title == "Not signed in to GitHub CLI" && noGH.tone == .failed)
-    let failed = PassSummary(id: 2, started: now, finished: now, source: .app, trigger: .schedule, dryRun: false, error: "offline", counts: [.error: 1])
-    #expect(StatusLine(isOn: true, passRunning: false, due: due, now: now, problem: nil, recordError: nil, last: failed).tone == .failed)
-    #expect(StatusLine(isOn: true, passRunning: false, due: due, now: now, problem: nil, recordError: "locked", last: nil).detail == "Cannot read the record: locked")
+    func summary(_ counts: [PassSummary.Kind: Int], error: String? = nil) -> PassSummary {
+        PassSummary(id: 1, started: now.addingTimeInterval(-600), finished: now, source: .app, trigger: .schedule, dryRun: false,
+                    error: error, counts: counts)
+    }
+    let ok = StatusLine(isOn: true, passRunning: false, due: due, now: now, problem: nil, recordError: nil, last: summary([.skip: 31]))
+    #expect(ok.state == "Running" && ok.next == "Next pass in 2 min" && ok.tone == .ready)
+    // A pass with only skips shows them; the day is left out for a pass of today.
+    #expect(ok.last.hasSuffix(" · 31 skipped") && !ok.last.contains("2026"))
+    // The skips give way to what the pass did. In the one line, the time gives way next.
+    let did = StatusLine(isOn: true, passRunning: false, due: due, now: now, problem: nil, recordError: nil,
+                         last: summary([.approved: 2, .merged: 1, .skip: 5]))
+    #expect(did.last.hasSuffix(" · 2 approved, 1 merged") && did.briefs == [did.last, "2 approved, 1 merged"])
+    // An older pass keeps its day, not its counts.
+    let later = StatusLine(isOn: false, passRunning: false, due: due, now: now.addingTimeInterval(3 * 86400), problem: nil, recordError: nil,
+                           last: summary([.merged: 1]))
+    #expect(later.briefs.count == 2 && later.briefs[1].hasPrefix("Last pass ") && later.briefs[0].hasSuffix(" · 1 merged"))
+    let stopped = StatusLine(isOn: false, passRunning: false, due: due, now: now, problem: nil, recordError: nil, last: nil)
+    #expect(stopped.state == "Stopped" && stopped.next == nil && stopped.briefs == ["No passes yet"] && stopped.tone == .muted)
+    // The one line shows the pass in progress in place of the last pass.
+    let running = StatusLine(isOn: true, passRunning: true, due: due, now: now, problem: nil, recordError: nil, last: summary([.skip: 1]))
+    #expect(running.briefs == ["Pass in progress"] && running.tone == .running)
+    // gh, the record and a failed pass are red; the gh warning replaces the state, and the one line has no detail.
+    let noGH = StatusLine(isOn: true, passRunning: false, due: due, now: now, problem: "Not signed in to GitHub CLI", recordError: nil,
+                          last: summary([.skip: 1]))
+    #expect(noGH.state == "Not signed in to GitHub CLI" && noGH.next == nil && noGH.briefs.isEmpty && noGH.tone == .failed)
+    #expect(StatusLine(isOn: true, passRunning: false, due: due, now: now, problem: nil, recordError: nil,
+                       last: summary([.error: 1], error: "offline")).tone == .failed)
+    #expect(StatusLine(isOn: true, passRunning: false, due: due, now: now, problem: nil, recordError: "locked", last: nil).last == "Cannot read the record: locked")
 }

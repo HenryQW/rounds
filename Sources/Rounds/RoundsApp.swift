@@ -3,7 +3,7 @@ import SwiftUI
 
 // No @State here: Command Line Tools ship no SwiftUIMacros plugin, so view state lives in @Observable objects.
 final class RoundsDelegate: NSObject, NSApplicationDelegate {
-    // Rounds stays open when its last window (Settings or the House Rules window) closes.
+    // Rounds stays open when its last window (Settings or the Pull Requests window) closes.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     @MainActor func applicationWillTerminate(_ notification: Notification) { AutoGitFeature.willTerminate() }

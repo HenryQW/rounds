@@ -11,7 +11,7 @@ enum Notifier {
 
     static var canPost: Bool { Bundle.main.bundleIdentifier == "com.henryqw.rounds" && !Demo.isOn }
 
-    /// The General switch "Notify about changes": on until the user turns it off.
+    /// The switch "Notify about changes" of the Notifications page of Rounds Settings: on until the user turns it off.
     static var isOn: Bool { UserDefaults.standard.object(forKey: key) as? Bool ?? true }
 
     /// Takes the clicks at launch, so a notice from an earlier run opens My PRs too.

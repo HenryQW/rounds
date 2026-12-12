@@ -189,25 +189,31 @@ struct PanelView: View {
         }
         // A bar, not an inset: the list gets a hard scroll edge under it, so rows do not show behind the buttons.
         .safeAreaBar(edge: .bottom) {
-            VStack(spacing: 0) {
-            // The state and the commands of House Rules (spec 5.2, 8): Rounds has no menu bar item.
-            if autoGit { AutoGitStatusRow { controller.close() }.padding(.horizontal, 8).padding(.top, 8) }
-            HStack(alignment: .center, spacing: 8) {
-                // The brand mark: the app icon and name (spec 5.2).
-                Label { Text("Rounds").foregroundStyle(.secondary) } icon: {
-                    Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 16, height: 16)
+            VStack(alignment: .leading, spacing: 8) {
+                // The House Rules line has the place of the brand mark, so a notice goes above the line.
+                if autoGit, let notice { noticeLabel(notice) }
+                HStack(alignment: .center, spacing: 8) {
+                    if autoGit {
+                        // The state and the commands of House Rules (spec 5.2, 8): Rounds has no menu bar item. The
+                        // line is as high as the brand mark, so the foot has one height with House Rules on or off.
+                        AutoGitStatusRow { controller.close() }.frame(height: 16)
+                    } else {
+                        // The brand mark: the app icon and name (spec 5.2).
+                        Label { Text("Rounds").foregroundStyle(.secondary) } icon: {
+                            Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 16, height: 16)
+                        }
+                        .font(.caption)
+                        if let notice { noticeLabel(notice) }
+                        Spacer()
+                    }
+                    SettingsLink { Image(systemName: "gearshape") }
+                        .buttonStyle(.borderless)
+                        .help("Settings (⌘,)")
+                        .accessibilityLabel("Settings")
                 }
-                .font(.caption)
-                if let notice { Label(notice, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.secondary) }
-                Spacer()
-                SettingsLink { Image(systemName: "gearshape") }
-                    .buttonStyle(.borderless)
-                    .help("Settings (⌘,)")
-                    .accessibilityLabel("Settings")
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
-            }
         }
         .scrollEdgeEffectStyle(.hard, for: .bottom)
         .navigationTitle("Rounds")
@@ -291,6 +297,10 @@ struct PanelView: View {
         case .quiet: return "Nothing Served"
         case .older: return "Nothing Aged"
         }
+    }
+
+    private func noticeLabel(_ text: String) -> some View {
+        Label(text, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.secondary)
     }
 
     private var notice: String? {
@@ -525,8 +535,7 @@ struct SessionRowView: View {
     }
 
     /// The width the time column keeps: a two-digit time in the row's format ("59 min ago").
-    private static let widestTime = Date.now.addingTimeInterval(-59 * 60)
-        .formatted(.relative(presentation: .numeric, unitsStyle: .narrow))
+    private static let widestTime = RowAge.text(.now.addingTimeInterval(-59 * 60))
 
     let row: SessionRow
     let subtitle: String
@@ -590,8 +599,7 @@ struct SessionRowView: View {
                 // One width for every row's time, so the glasses before it line up (spec 5.2). A longer time still fits.
                 ZStack(alignment: .trailing) {
                     Text(Self.widestTime).hidden()
-                    // A hook time can be a few ms ahead of this clock; never show "in 0 sec".
-                    Text(min(row.status.since, .now.addingTimeInterval(-1)), format: .relative(presentation: .numeric, unitsStyle: .narrow))
+                    Text(RowAge.text(row.status.since))
                 }
                 .font(.caption2.monospaced()).foregroundStyle(.secondary)
                 if !row.tickets.isEmpty || !row.pullRequests.isEmpty {

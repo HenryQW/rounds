@@ -5,10 +5,12 @@ import Testing
 private let ok = CommandResult(status: 0, out: "{}", err: "")
 private let failed = CommandResult(status: 1, out: "", err: "HTTP 502")
 
-@Test func findsGHInHomebrewThenPath() {
-    #expect(GitHubState.findGH(path: "/usr/bin:/opt/x/bin", isExecutable: { $0 == "/opt/x/bin/gh" }) == "/opt/x/bin/gh")
-    #expect(GitHubState.findGH(path: "/opt/x/bin", isExecutable: { _ in true }) == "/opt/homebrew/bin/gh")
-    #expect(GitHubState.findGH(path: "/usr/bin", isExecutable: { _ in false }) == nil)
+@Test func findsGHInHomebrewThenHomeThenPath() {
+    #expect(GitHubState.findGH(path: "/usr/bin:/opt/x/bin", home: "/h", isExecutable: { $0 == "/opt/x/bin/gh" }) == "/opt/x/bin/gh")
+    #expect(GitHubState.findGH(path: "/opt/x/bin", home: "/h", isExecutable: { _ in true }) == "/opt/homebrew/bin/gh")
+    // The folder that the Tickets page of Rounds searched and House Rules did not: one answer for both (GH-2).
+    #expect(GitHubState.findGH(path: "/opt/x/bin", home: "/h", isExecutable: { !$0.hasPrefix("/opt/homebrew") && !$0.hasPrefix("/usr/local") }) == "/h/.local/bin/gh")
+    #expect(GitHubState.findGH(path: "/usr/bin", home: "/h", isExecutable: { _ in false }) == nil)
 }
 
 @Test func missingBinaryIsNotInstalled() {

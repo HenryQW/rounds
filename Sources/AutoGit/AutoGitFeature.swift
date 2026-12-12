@@ -9,12 +9,14 @@ import SwiftUI
 
 /// The House Rules pages of Rounds Settings (spec 5.4, 8). The raw value is the page's name in a `--demo-scene`
 /// (`settings-house-rules`). House Rules owns their names and their forms; Rounds puts them in its Settings sidebar.
+/// "House Rules" names the feature and the sidebar section only: the first page is Schedule (D54). Its raw value stays,
+/// so no scene and no saved value moves.
 public enum AutoGitSettingsPage: String, CaseIterable, Sendable {
     case autoGit = "house-rules", autoApprove = "auto-approve", autoMerge = "auto-merge"
 
     public var title: String {
         switch self {
-        case .autoGit: "House Rules"
+        case .autoGit: "Schedule"
         case .autoApprove: "Auto Approve"
         case .autoMerge: "Auto Merge"
         }
@@ -22,7 +24,7 @@ public enum AutoGitSettingsPage: String, CaseIterable, Sendable {
 
     public var symbol: String {
         switch self {
-        case .autoGit: "checkmark.seal"
+        case .autoGit: "timer"
         case .autoApprove: "checkmark.circle"
         case .autoMerge: "arrow.triangle.merge"
         }
@@ -30,7 +32,7 @@ public enum AutoGitSettingsPage: String, CaseIterable, Sendable {
 
     public var summary: String {
         switch self {
-        case .autoGit: "Approves and merges GitHub pull requests on a timer."
+        case .autoGit: "House Rules approves and merges GitHub pull requests on a timer."
         case .autoApprove: "Approves your teammates' PRs that pass the rules."
         case .autoMerge: "Merges your own PRs when every condition holds."
         }
@@ -161,13 +163,36 @@ final class AutoGitModel {
         }
     }
 
-    /// The state and the last pass, for the status row of the session window (ATT-3, D42).
+    /// The state and the last pass, for each place that shows them (`AutoGitStateLine`; ATT-3, WIN-2, D53).
     var statusLine: StatusLine {
         StatusLine(isOn: isOn, passRunning: passRunning, due: Pass.nextDue(last: lastPass, intervalMinutes: intervalMinutes), now: now,
                    problem: prs.github?.statusWarning, recordError: summaryError, last: summary)
     }
 
-    func start() {
+    /// Start from Stopped asks first (JOB-1, D53): a pass approves and merges real PRs, so the alert says what the first
+    /// pass does with the current settings. Dry Run First shows the same pass with no writes, and the state stays Stopped.
+    /// `opened` runs after the Pull Requests window opened.
+    func askToStart(_ openWindow: OpenWindowAction, opened: () -> Void = {}) {
+        while true {
+            let (config, error) = loadConfig()
+            let text = error.map { "\($0)\n\nNo pass runs until House Rules can read this file." } ?? StartPlan.text(config)
+            switch confirm("Start House Rules?", text, button: "Start", second: "Dry Run First") {
+            case .action:
+                // The file can change while the alert shows (an editor, a sync). The first pass reads the settings
+                // again, so the user confirms the settings that it reads: the alert comes again with the new text.
+                if loadConfig() != (config, error) { continue }
+                start()
+            case .second:
+                runDryRun(openWindow)
+                opened()
+            case .cancel: break
+            }
+            return
+        }
+    }
+
+    /// Only `askToStart` calls it: the user confirmed the start.
+    private func start() {
         isOn = true
         if !Demo.isOn { UserDefaults.standard.set(true, forKey: Self.onKey) }
         runNow()
@@ -178,7 +203,13 @@ final class AutoGitModel {
         if !Demo.isOn { UserDefaults.standard.set(false, forKey: Self.onKey) }
     }
 
-    /// Opens the House Rules window on a page. The status row of the session window and the View menu come here.
+    /// The Dry Run command: runs one dry run and opens Activity, where it is the first section (D55).
+    func runDryRun(_ openWindow: OpenWindowAction) {
+        dryRun.run()
+        show(.activity, openWindow)
+    }
+
+    /// Opens the Pull Requests window on a page. The status row of the session window and the View menu come here.
     func show(_ page: Page, _ openWindow: OpenWindowAction) {
         window.page = page
         // Demo windows open behind the user's work, so a screenshot check never takes keystrokes.
@@ -275,7 +306,7 @@ final class AutoGitModel {
         case .approve, .skip: return
         }
         guard let gh = GitHub.ghPath() else {
-            showAlert(failure, "gh is not installed.")
+            showAlert(failure, "\(GitHubState.notFoundText).")
             return
         }
         let started = Date()
@@ -331,8 +362,9 @@ final class AutoGitModel {
     }
 }
 
-/// The scene of House Rules in Rounds: the House Rules window. House Rules has no menu bar item: the pull requests that need the user
-/// and its commands are in the session window of Rounds (`AutoGitAttention`, D51).
+/// The scene of House Rules in Rounds: the Pull Requests window (D54: "House Rules" names the feature, not a window).
+/// House Rules has no menu bar item: the pull requests that need the user and its commands are in the session window of
+/// Rounds (`AutoGitAttention`, D51).
 public struct AutoGitScenes: Scene {
     @AppStorage(AutoGitFeature.enabledKey) private var stored = false
 
@@ -342,13 +374,13 @@ public struct AutoGitScenes: Scene {
 
     public var body: some Scene {
         // The lists are in one window with a sidebar (D15). The settings are pages of Rounds Settings (D50).
-        Window("House Rules", id: WindowModel.id) {
+        Window("Pull Requests", id: WindowModel.id) {
             // One container for both states, so the window counts as open (a Dock icon, Command-Tab) in each of them.
             ZStack {
                 if on {
                     MainView(model: AutoGitModel.shared, window: AutoGitModel.shared.window)
                 } else {
-                    ContentUnavailableView("House Rules Is Off", systemImage: "seal", description: Text("Turn it on in Rounds Settings, on the House Rules page."))
+                    ContentUnavailableView("House Rules Is Off", systemImage: "seal", description: Text("Turn it on in Rounds Settings, on the \(AutoGitSettingsPage.autoGit.title) page."))
                 }
             }
             .onAppear { AppWindows.opened(WindowModel.id) }
@@ -361,7 +393,7 @@ public struct AutoGitScenes: Scene {
     }
 }
 
-/// The View menu's pages: each opens the House Rules window on its page.
+/// The View menu's pages: each opens the Pull Requests window on its page.
 struct AppCommands: Commands {
     @AppStorage(AutoGitFeature.enabledKey) private var stored = false
     @Environment(\.openWindow) private var openWindow

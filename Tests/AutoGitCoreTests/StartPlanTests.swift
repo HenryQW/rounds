@@ -1,0 +1,21 @@
+import Testing
+@testable import AutoGitCore
+
+@Test func startTextNamesTheAuthorsTheBasesAndTheInterval() {
+    var c = ConfigFields()
+    c.approve.authors = ["bob", "carol", "dave"]
+    c.merge.enabled = true
+    c.intervalMinutes = 15
+    #expect(StartPlan.text(c) == "Approves open PRs from bob, carol and dave. Merges your PRs into dev and develop. A pass runs now, then every 15 min.")
+}
+
+@Test func startTextSaysWhenAFunctionDoesNothing() {
+    // The defaults: approve is on with no author, merge is off.
+    #expect(StartPlan.text(ConfigFields()) == "Auto Approve has no authors, so it approves nothing. Auto Merge is off, so it merges nothing. A pass runs now, then every 10 min.")
+    var c = ConfigFields()
+    c.approve.enabled = false
+    c.approve.authors = ["bob"]
+    c.merge.enabled = true
+    c.merge.bases = []
+    #expect(StartPlan.text(c) == "Auto Approve is off, so it approves nothing. Auto Merge has no base branch, so it merges nothing. A pass runs now, then every 10 min.")
+}

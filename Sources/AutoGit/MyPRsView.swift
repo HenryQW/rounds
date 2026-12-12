@@ -207,27 +207,15 @@ struct MyPRsPage: View {
             RowCommand(title: "Update Branch", symbol: "arrow.triangle.branch", available: behind) { Task { await model.updateBranch(pr) } },
             RowCommand(title: "Merge…", symbol: "arrow.triangle.merge", available: args != nil) {
                 guard let args, confirm("Merge \(pr.repo) #\(pr.number) into \(pr.base)?", "\(pr.title)\n\nHouse Rules merges it with \(how).",
-                                        button: "Merge") else { return }
+                                        button: "Merge") == .action else { return }
                 Task { await manual(.merge(pr, arguments: args)) }
             },
             RowCommand(title: "Close…", symbol: "xmark.circle") {
                 guard confirm("Close \(pr.repo) #\(pr.number)?", "\(pr.title)\n\nThe branch stays, so you can open the PR again on GitHub.",
-                              button: "Close PR") else { return }
+                              button: "Close PR") == .action else { return }
                 Task { await manual(.close(pr)) }
             },
         ]
-    }
-
-
-    /// A confirmation with a text button that names the action; Cancel is the Escape key.
-    private func confirm(_ title: String, _ text: String, button: String) -> Bool {
-        NSApp.activate(ignoringOtherApps: true)
-        let alert = NSAlert()
-        alert.messageText = title
-        alert.informativeText = text
-        alert.addButton(withTitle: button)
-        alert.addButton(withTitle: "Cancel")
-        return alert.runModal() == .alertFirstButtonReturn
     }
 }
 
@@ -254,13 +242,13 @@ extension GitHubState {
     var isSignedIn: Bool { user != nil }
     var user: GitHubUser? { if case .signedIn(let user) = self { user } else { nil } }
 
-    /// One warning line for the status row; nil when signed in.
+    /// One warning line for the status row, in the words of every gh problem (GH-2); nil when signed in.
     var statusWarning: String? {
         switch self {
         case .signedIn: nil
-        case .notInstalled: "GitHub CLI not found"
-        case .notSignedIn: "Not signed in to GitHub CLI"
-        case .failed: "GitHub CLI error"
+        case .notInstalled: Self.notFoundText
+        case .notSignedIn: Self.notSignedInText
+        case .failed: Self.errorText
         }
     }
 }
@@ -288,25 +276,25 @@ struct AccountBadge: View {
             Text(user.login).font(.callout).foregroundStyle(.secondary)
         }
         .padding(.horizontal, 4)
-        .help("Signed in to GitHub CLI as \(user.login)")
+        .help("Your gh account is \(user.login)")
         .accessibilityElement(children: .combine)
         .accessibilityLabel("GitHub account \(user.login)")
     }
 }
 
-/// The native empty state for a GitHub CLI that is missing, signed out or failing.
+/// The native empty state for a gh that is missing, signed out or failing, in the words of every gh problem (GH-2).
 struct GitHubProblemView: View {
     let state: GitHubState
 
     var body: some View {
         switch state {
         case .notInstalled:
-            problem("GitHub CLI not found", "terminal", "Install it with:", GitHubState.installCommand)
+            problem(GitHubState.notFoundText, "terminal", "Install it with:", GitHubState.installCommand)
         case .notSignedIn:
-            problem("Not signed in to GitHub CLI", "person.crop.circle.badge.exclamationmark", "Run:", GitHubState.loginCommand)
+            problem(GitHubState.notSignedInText, "person.crop.circle.badge.exclamationmark", "Run:", GitHubState.loginCommand)
         case .failed(let text):
             ContentUnavailableView {
-                Label("GitHub CLI Error", systemImage: "exclamationmark.triangle")
+                Label(GitHubState.errorText, systemImage: "exclamationmark.triangle")
             } description: {
                 Text(text).textSelection(.enabled)
             }

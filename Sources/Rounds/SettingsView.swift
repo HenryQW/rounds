@@ -1,4 +1,5 @@
 import AutoGit
+import AutoGitCore
 import RoundsCore
 import RoundsUI
 import Observation
@@ -41,7 +42,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
 
     /// The pages of Rounds itself, in sidebar order.
     static let rounds: [SettingsPage] = [.general, .pill, .filters, .agents, .organizations, .tickets, .notifications, .history, .keys]
-    /// The House Rules section of the sidebar: its first page has the switch, and the others show while House Rules is on.
+    /// The House Rules section of the sidebar: its first page (Schedule) has the switch, and the others show while House Rules is on.
     static func autoGit(on: Bool) -> [SettingsPage] { on ? [.autoGit, .autoApprove, .autoMerge] : [.autoGit] }
     var autoGitPage: AutoGitSettingsPage? { AutoGitSettingsPage(rawValue: rawValue) }
 
@@ -416,7 +417,8 @@ struct SettingsView: View {
     }
 
     /// Where the ticket marks get titles and states (spec 2.8): the Linear key, kept in the Keychain, and the gh sign-in.
-    private var tickets: some View {
+    /// While House Rules is on, the Linear set-up of its pull request links is under the Linear row (spec 5.4).
+    @ViewBuilder private var tickets: some View {
         let store = TicketStore.shared
         let linear: (line: String, problem: Bool) = switch store.linearStatus {
         case _ where store.linearKeychainError != nil: ("Could not access Keychain.", true)
@@ -426,52 +428,58 @@ struct SettingsView: View {
         }
         let github: (line: String, problem: Bool) = switch store.githubStatus {
         case .signedIn(let user): ("Your gh account is \(user).", false)
-        case .notSignedIn: ("Run gh auth login in a shell.", true)
-        case .notFound: ("Install it with brew install gh.", false)
+        case .notSignedIn: ("Run \(GitHubState.loginCommand) in a shell.", true)
+        case .notFound: ("Install it with \(GitHubState.installCommand).", false)
         case .offline, nil: ("Uses the gh command line tool.", false)
         }
-        return Section {
-            integrationRow("Linear", linear.line, problem: linear.problem, logo: serviceLogo("linear", Self.linearColor)) {
-                if store.linearKeyBusy {
-                    statusLabel("Checking Keychain", .gray)
-                } else if store.hasLinearKey {
-                    let (word, color): (String, Color) = switch store.linearStatus {
-                    case .connected: ("Connected", .green)
-                    case .invalidKey: ("Key not valid", .orange)
-                    case .offline: ("Offline", .gray)
-                    // A saved key waits for its first answer.
-                    case .noKey: ("Checking", .gray)
-                    }
-                    statusMenu("Linear", word, color) {
-                        Button("Change Key…") { state.linearSheet = true }
-                        Button("Remove Key") { store.removeLinearKey() }
-                    }
-                } else if store.linearKeychainError == .read {
-                    Button("Try Again") { store.retryLinearKey() }
-                } else {
-                    Button("Connect…") { state.linearSheet = true }
-                }
-            }
-            .onAppear { store.prepareOrganizationDestinations() }
-            .help("Make a personal API key in Linear: Settings, Account, Security and access. Read permission is enough. Rounds sends Linear only branch names, PR links and issue IDs. The key stays in your Keychain.")
-            integrationRow("GitHub", github.line, problem: github.problem, logo: serviceLogo("github", Self.githubColor)) {
-                let status: (word: String, color: Color)? = switch store.githubStatus {
-                case .signedIn: ("Signed in", .green)
-                case .notSignedIn: ("Not signed in", .orange)
-                case .notFound: ("gh not found", .gray)
+        let linearRow = integrationRow("Linear", linear.line, problem: linear.problem, logo: serviceLogo("linear", Self.linearColor)) {
+            if store.linearKeyBusy {
+                statusLabel("Checking Keychain", .gray)
+            } else if store.hasLinearKey {
+                let (word, color): (String, Color) = switch store.linearStatus {
+                case .connected: ("Connected", .green)
+                case .invalidKey: ("Key not valid", .orange)
                 case .offline: ("Offline", .gray)
-                // The launch check has not answered yet.
-                case nil: nil
+                // A saved key waits for its first answer.
+                case .noKey: ("Checking", .gray)
                 }
-                if let status {
-                    statusMenu("GitHub", status.word, status.color) { Button("Check Again") { store.checkGitHub() } }
-                } else {
-                    statusLabel("Checking", .gray)
+                statusMenu("Linear", word, color) {
+                    Button("Change Key…") { state.linearSheet = true }
+                    Button("Remove Key") { store.removeLinearKey() }
                 }
+            } else if store.linearKeychainError == .read {
+                Button("Try Again") { store.retryLinearKey() }
+            } else {
+                Button("Connect…") { state.linearSheet = true }
             }
-            .help("Rounds runs gh from Homebrew or ~/.local/bin; sign in with gh auth login. It sends GitHub only repository names and PR and issue numbers.")
-        } footer: {
-            footer(store.linearPermissionError ?? store.linearKeychainError?.rawValue)
+        }
+        .onAppear { store.prepareOrganizationDestinations() }
+        .help("Make a personal API key in Linear: Settings, Account, Security and access. Read permission is enough. Rounds sends Linear only branch names, PR links and issue IDs. The key stays in your Keychain.")
+        let githubRow = integrationRow("GitHub", github.line, problem: github.problem, logo: serviceLogo("github", Self.githubColor)) {
+            let status: (word: String, color: Color)? = switch store.githubStatus {
+            case .signedIn: ("Signed in", .green)
+            case .notSignedIn: (GitHubState.notSignedInText, .orange)
+            case .notFound: (GitHubState.notFoundText, .gray)
+            case .offline: ("Offline", .gray)
+            // The launch check has not answered yet.
+            case nil: nil
+            }
+            if let status {
+                statusMenu("GitHub", status.word, status.color) { Button("Check Again") { store.checkGitHub() } }
+            } else {
+                statusLabel("Checking", .gray)
+            }
+        }
+        .help("Rounds runs gh from Homebrew, ~/.local/bin or your PATH; sign in with gh auth login. It sends GitHub only repository names and PR and issue numbers.")
+        let errors = footer(store.linearPermissionError ?? store.linearKeychainError?.rawValue)
+        // Demo mode reads no setting: House Rules is on there only when the demo asks for it.
+        if Demo.isOn ? AutoGitFeature.isEnabled : autoGit {
+            // Each service has one set-up: what House Rules needs from Linear is under the Linear row.
+            Section { linearRow } footer: { errors }
+            AutoGitLinearSettings(connectedWorkspace: store.connectedWorkspace)
+            Section { githubRow }
+        } else {
+            Section { linearRow; githubRow } footer: { errors }
         }
     }
 
@@ -552,6 +560,8 @@ struct SettingsView: View {
                 described("Send remote messages after", "Time with no key or pointer input.")
             }
         }
+        // The notice of House Rules, only while it is on (spec 5.4).
+        AutoGitNotificationSettings()
     }
 
     /// An agent row with hooks or an extension: Install… opens the preview sheet; a problem shows its repair action

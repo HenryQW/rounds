@@ -160,11 +160,11 @@ struct MergedPage: View {
             if model.error == nil {
                 ProgressView()
             } else {
-                ContentUnavailableView("Merged PRs Not Loaded", systemImage: "chart.bar",
+                ContentUnavailableView("Merged PRs Not Loaded", systemImage: Page.merged.symbol,
                                        description: Text("Refresh loads them again."))
             }
         } else if stats.repos.isEmpty {
-            ContentUnavailableView("No Merged PRs", systemImage: "chart.bar",
+            ContentUnavailableView("No Merged PRs", systemImage: Page.merged.symbol,
                                    description: Text("You merged no PRs in the last \(model.range.phrase)."))
         } else {
             ScrollView {

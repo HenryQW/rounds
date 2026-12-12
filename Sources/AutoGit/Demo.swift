@@ -4,7 +4,8 @@ import AutoGitCore
 /// Demo mode, for screenshots and UI checks with no user and no real data. `--demo` shows fixed placeholder data (owner
 /// acme; alice is the user, bob and carol are teammates), runs no `gh`, writes nothing to GitHub, and reads or saves no
 /// real data or settings: the record is a new placeholder file in the temp folder, and config.json is not read.
-/// `--demo-scene <my-prs|dry-run|activity|merged>` opens the House Rules window on that page after launch; it stays open.
+/// `--demo-scene <my-prs|activity|merged>` opens the Pull Requests window on that page after launch; it stays open.
+/// `--demo-scene dry-run` opens Activity and runs a dry run, which is its first section.
 /// The settings pages are scenes of Rounds Settings: `settings-house-rules`, `settings-auto-approve`, `settings-auto-merge`.
 /// `--demo-key` lets the demo window take focus, so a check sees the active window's look (the toolbar and title draw
 /// differently while it is key). It takes the focus from the user's app: use it only while the user is idle.
@@ -20,18 +21,25 @@ enum Demo {
     private static var scene: String? { argument("--demo-scene") }
     /// Rounds has its own demo scenes. House Rules shows in a demo only for one of its pages (a list page, or a page of
     /// Rounds Settings: `settings-house-rules`, `settings-auto-approve`, `settings-auto-merge`), or for the scene of the
-    /// session window with its pull requests (`window-prs`).
+    /// session window with its pull requests (`window-prs`). `--demo-house-rules` turns it on in every other scene: the
+    /// Tickets and Notifications pages of Rounds Settings have rows that show only while it is on (WIN-4).
     static var showsAutoGit: Bool {
         let settings = scene.map { $0.hasPrefix("settings-") && AutoGitSettingsPage(rawValue: String($0.dropFirst("settings-".count))) != nil }
-        return isOn && (scene.flatMap(Page.init(rawValue:)) != nil || settings == true || scene == "window-prs")
+        return isOn && (page != nil || settings == true || scene == "window-prs"
+                        || CommandLine.arguments.contains("--demo-house-rules"))
     }
+
+    /// The scene of a dry run: Activity, with the dry run as its first section.
+    private static let dryRunScene = "dry-run"
+    /// The page of the Pull Requests window that the scene opens.
+    private static var page: Page? { scene == dryRunScene ? .activity : scene.flatMap(Page.init(rawValue:)) }
 
     private static func argument(_ name: String) -> String? {
         let args = CommandLine.arguments
         return args.firstIndex(of: name).flatMap { args.indices.contains($0 + 1) ? args[$0 + 1] : nil }
     }
 
-    /// Approve is off, so Dry Run shows its note and grey marks; merge is on.
+    /// Approve is off, so a dry run shows its note and grey marks; merge is on.
     static var config: ConfigFields {
         var c = ConfigFields()
         c.approve.enabled = false
@@ -153,8 +161,8 @@ enum Demo {
         case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
         default: break
         }
-        guard let scene, let page = Page(rawValue: scene) else { return }
-        if page == .dryRun { model.dryRun.run() }
+        guard let scene, let page else { return }
+        if scene == dryRunScene { model.dryRun.run() }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
             MainActor.assumeIsolated {
                 guard let key = page.key,
@@ -188,13 +196,13 @@ enum Demo {
             .setContentSize(size.count == 2 ? NSSize(width: size[0], height: size[1]) : NSSize(width: 880, height: 560))
         let lists: [Page: (PRListState, [PRSection])] = [
             .myPRs: (model.window.myPRs, PRList.myPRs(model.prs.prs, config: model.prs.config)),
-            .dryRun: (model.window.dryRun, model.dryRun.sections),
-            .activity: (model.window.activity, model.activity.sections),
+            .activity: (model.window.activity, ActivityPage.sections(model.activity, model.dryRun)),
         ]
         guard let (list, sections) = lists[page] else { return }
-        // Open: every fold line, and every section that is folded at first (Not approved, Not merged, skip-only passes).
+        // Open: every fold line that is closed at first (Not approved, Not merged), and every section that is folded at
+        // first (skip-only passes).
         if args.contains("--demo-open") {
-            list.openFolds = Set(sections.flatMap { $0.folds.map(\.id) })
+            list.toggledFolds = Set(sections.flatMap { $0.folds.filter { !$0.open }.map(\.id) })
             list.toggled = Set(sections.filter(\.folded).map(\.id))
         }
         if let text = argument("--demo-search") { list.query = text }

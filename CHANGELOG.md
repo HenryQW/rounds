@@ -9,7 +9,7 @@ and changes only to code, tests, docs or the build.
 
 ### Features
 
-- House Rules is now a part of Rounds, and is off until you turn it on in Settings, on the House Rules page. It approves teammates' pull requests and merges your own on a timer, with the `gh` CLI. Your pull requests that need you are rows of Last Call, the pill counts them, and the foot of the session window has Start, Stop and Dry Run. Its settings are pages of Rounds Settings.
+- House Rules is now a part of Rounds, and is off until you turn it on in Settings, on the Schedule page of the House Rules section. It approves teammates' pull requests and merges your own on a timer, with the `gh` CLI. Your pull requests that need you are rows of Last Call, the pill counts them, and the foot of the session window has Start, Stop and Dry Run. Its settings are pages of Rounds Settings, and it uses the Linear key and the `gh` sign-in of the Tickets page.
 - The Bouncer plugin (0.14.0) runs Bouncer mode in the Claude Code CLI too: the same routing, questions, band and reports, with each Bartender as an interactive Claude Code session in a Herdr pane, in its own worktree. It needs Herdr. No Bartender runs as headless `claude -p`, which draws the plan limits faster. A new model or effort starts the Bartender's session again with its context, and a Bartender whose model has no auto mode in Claude Code (a Haiku model other than `claude-haiku-5-5`) asks in its pane before each action.
 
 ### Fixes

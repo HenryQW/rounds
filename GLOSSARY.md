@@ -217,35 +217,41 @@ _Avoid_: brand blue, accent (that is the system's selection colour)
 Approves teammates' PRs, merges my own when they are ready, and lists my open PRs.
 
 **House Rules**:
-The part of Rounds that approves and merges pull requests by the user's rules. A top-level name, as Last Call is; the plain words beside it are "pull request rules".
+The part of Rounds that approves and merges pull requests by the user's rules. A top-level name, as Last Call is; the plain words beside it are "pull request rules". It names the feature only: the section of Settings, its switch and the status row. No page and no window has this name (D54).
 _Avoid_: Auto Git (its first name, which the code and its files keep), auto-git, PR bot
+
+**Schedule**:
+The first Settings page of House Rules: the switch that turns it on, and the time between passes. Auto Approve and Auto Merge are the other two.
+_Avoid_: House Rules page, General
 
 ## House Rules: Passes
 
 **Pass**:
-One run of the functions that are on: one GitHub query, then the approvals and merges it allows, each written to the record and the log.
+One run of the rules that are on: one GitHub query, then the approvals and merges it allows, each written to the record and the log.
 _Avoid_: job, run
 
-**Function**:
-Auto approve or auto merge; each has its own section in config.json and its own Settings page, with an enabled switch.
+**Rule**:
+Auto Approve or Auto Merge, the two rules of House Rules; each has its own section in config.json and its own Settings page, with an enabled switch. The two names have capitals and no hyphen in every text the user sees.
+_Avoid_: function (the code comments and the older decisions use it), auto-merge, Auto approve
 
 **Started / Stopped**:
-Started means passes run every interval while the app is open; Stopped means no pass runs.
+Started means passes run every interval while the app is open; Stopped means no pass runs. The state line shows the words "Running" and "Stopped" with one Start or Stop button, in the status row of the session window, the head of the Pull Requests window and the Schedule page of Settings. Start asks first and says what the first pass does.
 _Avoid_: running, loaded
 
 **Dry run**:
-A pass with no writes; functions that are off run too. The Dry Run page says so in the section header ("Auto approve is off"); `AutoGit --dry-run` marks their lines "[function off]".
+A pass with no writes; rules that are off run too. It is the first section of Activity, which says so at the fold line of such a rule ("Auto Approve is off"); `Rounds --house-rules-dry-run` marks their lines "[rule off]". Dry Run, with capitals, is the command that runs one.
+_Avoid_: Dry Run page (it is gone, D55)
 
 **Record**:
 The SQLite file of passes, their actions, the user's PRs, the PR events and the merged PRs (ADR 0002). The app is its only writer.
 _Avoid_: database, cache, history
 
-**House Rules window**:
-The one window of the app: a sidebar with My PRs, Dry Run, Activity, Merged and Settings (D15).
-_Avoid_: main window, Settings window
+**Pull Requests window**:
+The window of House Rules: a sidebar with My PRs, Activity and Merged, and Settings… at its foot (D15, D55). Its settings are pages of Rounds Settings (D50).
+_Avoid_: House Rules window (its name until D54), main window, Settings window
 
 **Activity**:
-The page that lists the passes in the record and their actions. It replaces Open Log.
+The page that lists the passes in the record and their actions, with the dry run of this launch as its first section. It replaces Open Log.
 _Avoid_: history, log
 
 **Ready to merge**:
@@ -272,7 +278,7 @@ A week of the Merged chart that the range covers for fewer than 7 days: the firs
 The user's own open PRs, from `gh` (author `@me`).
 
 **Merged**:
-The page that shows how many PRs the user merged, per week and per repo, in a range (D22). Its merges come from GitHub search, not only from the merge function.
+The page that shows how many PRs the user merged, per week and per repo, in a range (D22). Its merges come from GitHub search, not only from Auto Merge.
 
 **PR event**:
 One change of a stored PR: state, CI, approvals, merge state, draft or head commit.
@@ -287,6 +293,6 @@ The number of distinct reviewers whose latest review is an approval.
 A Linear issue identifier such as `ABC-3226`, found in a PR's title, branch or body.
 
 **CI state**:
-Passing, failing, pending or none, from GitHub's check rollup state; both functions read it (SUCCESS counts SKIPPED and NEUTRAL checks as green).
+Passing, failing, pending or none, from GitHub's check rollup state; both rules read it (SUCCESS counts SKIPPED and NEUTRAL checks as green).
 
 Rules: one term per concept; the UI, the code and the docs use the same word; add a term when a new concept appears, in the same commit.

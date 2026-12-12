@@ -1,0 +1,22 @@
+import Foundation
+
+/// What Start does with the current settings, in plain words, for the confirmation of Start (JOB-1, D53). A function
+/// that does nothing says so: Start must not look as if it approves or merges when it does not.
+public enum StartPlan {
+    public static func text(_ c: ConfigFields) -> String {
+        let approve = !c.approve.enabled ? "Auto Approve is off, so it approves nothing."
+            // With no author the approve function does not run (`Pass.approveRuns`).
+            : c.approve.authors.isEmpty ? "Auto Approve has no authors, so it approves nothing."
+            : "Approves open PRs from \(list(c.approve.authors))."
+        let merge = !c.merge.enabled ? "Auto Merge is off, so it merges nothing."
+            // A PR merges only into a base of the list (`MergeRules.blocks`).
+            : c.merge.bases.isEmpty ? "Auto Merge has no base branch, so it merges nothing."
+            : "Merges your PRs into \(list(c.merge.bases))."
+        return "\(approve) \(merge) A pass runs now, then every \(c.intervalMinutes) min."
+    }
+
+    /// "a", "a and b", "a, b and c": the same text in every locale, as the rest of the sentence is.
+    static func list(_ items: [String]) -> String {
+        items.count < 2 ? items.joined() : "\(items.dropLast().joined(separator: ", ")) and \(items[items.count - 1])"
+    }
+}

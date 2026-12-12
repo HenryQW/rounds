@@ -4,7 +4,7 @@ How House Rules should feel, and the ideas behind each screen. Specific rules (s
 
 ## Character
 
-A quiet switch. One row at the foot of the session window of Rounds says if House Rules is started, when the next pass runs and what the last one did. It speaks with an alert only when a command fails. The House Rules window holds every list and setting behind one sidebar, as Mail or Reminders do. Its lists (My PRs, Dry Run, Activity) are one dense, Linear-style list view: a state mark, a title, the reason as a chip, a time; colour only where it names who acts.
+A quiet switch. One line at the foot of the session window of Rounds says if House Rules is started and what the last pass did; the head of the Pull Requests window and the Schedule page of Settings say the same, with when the next pass runs. It asks before it starts, because a pass approves and merges real pull requests. After that it speaks with an alert only when a command fails. The Pull Requests window holds every list behind one sidebar, as Mail or Reminders do; the settings are pages of Rounds Settings, and what a service needs is on the page of that service. Its lists (My PRs, Activity) are one dense, Linear-style list view: a state mark, a title, the reason as a chip, a time; colour only where it names who acts.
 
 ## Principles
 
