@@ -7,13 +7,13 @@ Rounds: a native macOS 27 background app that shows the live state of AI coding 
 | Behaviour (data sources, classification, UI); change it in the same commit as the code | `docs/spec.md` |
 | Product words and the standard states | `GLOSSARY.md` |
 | Owner of each module and rule | `docs/architecture.md` |
-| Auto Git (approves and merges PRs; a part of Rounds, off by default) | `docs/auto-git/requirements.md`, with its decisions and design beside it; its words are in `GLOSSARY.md` |
+| House Rules (approves and merges PRs; a part of Rounds, off by default) | `docs/auto-git/requirements.md`, with its decisions and design beside it; its words are in `GLOSSARY.md` |
 
 ## Build and test
 
 - `scripts/test.sh` runs the tests. `scripts/check-docs.sh` and `scripts/check-commits.sh <range>` run the text and commit checks that CI runs.
 - `scripts/bundle.sh --install` builds and installs `Rounds.app`; relaunch with `pkill -x Rounds; open /Applications/Rounds.app`.
-- `bash scripts/check-style.sh` checks the Auto Git views and the shared looks (its default folders: `Sources/AutoGit`, `Sources/RoundsUI`) against `docs/auto-git/design.md`. A look that Rounds and Auto Git both use lives in `RoundsUI`, one time.
+- `bash scripts/check-style.sh` checks the House Rules views and the shared looks (its default folders: `Sources/AutoGit`, `Sources/RoundsUI`) against `docs/auto-git/design.md`. A look that Rounds and House Rules both use lives in `RoundsUI`, one time.
 - Linker "search path ... not found" warnings are harmless.
 
 ## Judgment rules
@@ -30,5 +30,5 @@ Rounds: a native macOS 27 background app that shows the live state of AI coding 
 - Screenshots: the window only (`screencapture -x -o -l <window id>`), never the full screen; delete them after review.
 - Never send keys or move the pointer while the user is active (`HIDIdleTime`).
 - The global shortcut may be empty on purpose (a stored `null`); restore it after a temporary change.
-- Auto Git: never click Start or Run Now (the status row of the session window), and never start a live pass. A live pass approves and merges real PRs; only the user starts it. Check with Dry Run, `Rounds --auto-git-dry-run` or a demo scene.
+- House Rules: never click Start or Run Now (the status row of the session window), and never start a live pass. A live pass approves and merges real PRs; only the user starts it. Check with Dry Run, `Rounds --house-rules-dry-run` or a demo scene.
 - Never touch `~/.claude/settings.json` or `~/.codex/` except through the app's Settings install.

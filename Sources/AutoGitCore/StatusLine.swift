@@ -1,6 +1,6 @@
 import Foundation
 
-/// The status of Auto Git in the session window of Rounds (ATT-3, D42): one line for the state, one for the last pass,
+/// The status of House Rules in the session window of Rounds (ATT-3, D42): one line for the state, one for the last pass,
 /// and a dot in the colour of the state.
 public struct StatusLine: Equatable, Sendable {
     public let title: String

@@ -140,7 +140,7 @@ struct PanelView: View {
     @Bindable var state: PanelState
     let controller: PanelController
     @FocusState private var searchFocused: Bool
-    /// Auto Git (spec 8) is off until the user turns it on. Demo mode reads no setting.
+    /// House Rules (spec 8) is off until the user turns it on. Demo mode reads no setting.
     @AppStorage(AutoGitFeature.enabledKey) private var autoGitStored = false
     private var autoGit: Bool { Demo.isOn ? AutoGitFeature.isEnabled : autoGitStored }
     private static let pullRequestsId = "pull-requests"
@@ -190,7 +190,7 @@ struct PanelView: View {
         // A bar, not an inset: the list gets a hard scroll edge under it, so rows do not show behind the buttons.
         .safeAreaBar(edge: .bottom) {
             VStack(spacing: 0) {
-            // Auto Git's state and commands (spec 5.2, 8): Rounds has no menu bar item.
+            // The state and the commands of House Rules (spec 5.2, 8): Rounds has no menu bar item.
             if autoGit { AutoGitStatusRow { controller.close() }.padding(.horizontal, 8).padding(.top, 8) }
             HStack(alignment: .center, spacing: 8) {
                 // The brand mark: the app icon and name (spec 5.2).
@@ -243,7 +243,7 @@ struct PanelView: View {
     @ViewBuilder private var pullRequestSection: some View {
         let rows = shownPullRequests
         if !rows.isEmpty {
-            sectionHeader(id: Self.pullRequestsId, name: "Pull requests", count: rows.count, help: "Your open pull requests that need you, from Auto Git") {
+            sectionHeader(id: Self.pullRequestsId, name: "Pull requests", count: rows.count, help: "Your open pull requests that need you, from House Rules") {
                 Image(systemName: "arrow.triangle.pull").foregroundStyle(.secondary).frame(width: 16)
             }
             if !state.collapsed.contains(Self.pullRequestsId) { ForEach(rows) { pullRequestRow($0) } }

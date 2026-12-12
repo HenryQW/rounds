@@ -27,14 +27,14 @@ enum Notifier {
         let (title, body) = (notice.title, notice.body)
         Task {
             do {
-                // The user can turn Auto Git off while macOS asks.
+                // The user can turn House Rules off while macOS asks.
                 guard try await center.requestAuthorization(options: [.alert]), AutoGitFeature.isEnabled else { return }
                 let content = UNMutableNotificationContent()
                 content.title = title
                 content.body = body
                 try await center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
             } catch {
-                NSLog("Auto Git cannot post a notification: %@", error.localizedDescription)
+                NSLog("House Rules cannot post a notification: %@", error.localizedDescription)
             }
         }
     }
@@ -46,7 +46,7 @@ enum Notifier {
     }
 }
 
-/// Shows a notice also while Auto Git is in front, and opens My PRs on a click.
+/// Shows a notice also while House Rules is in front, and opens My PRs on a click.
 private final class NoticeClicks: NSObject, UNUserNotificationCenterDelegate, Sendable {
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {

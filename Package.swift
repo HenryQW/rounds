@@ -8,9 +8,9 @@ let package = Package(
     targets: [
         .target(name: "RoundsCore"),
         .executableTarget(name: "rounds-hook", dependencies: ["RoundsCore"]),
-        // The looks that the app and Auto Git share: the style scale, the Settings page and row, the author line.
+        // The looks that the app and House Rules share: the style scale, the Settings page and row, the author line.
         .target(name: "RoundsUI"),
-        // Auto Git (docs/auto-git): its models and rules, then its menu and window. Rounds shows them when the user turns Auto Git on.
+        // House Rules (docs/auto-git): its models and rules, then its menu and window. Rounds shows them when the user turns House Rules on.
         .target(name: "AutoGitCore"),
         .target(name: "AutoGit", dependencies: ["AutoGitCore", "RoundsUI"]),
         .executableTarget(

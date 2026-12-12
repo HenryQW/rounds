@@ -4,8 +4,8 @@ import AutoGitCore
 /// Demo mode, for screenshots and UI checks with no user and no real data. `--demo` shows fixed placeholder data (owner
 /// acme; alice is the user, bob and carol are teammates), runs no `gh`, writes nothing to GitHub, and reads or saves no
 /// real data or settings: the record is a new placeholder file in the temp folder, and config.json is not read.
-/// `--demo-scene <my-prs|dry-run|activity|merged>` opens the Auto Git window on that page after launch; it stays open.
-/// The settings pages are scenes of Rounds Settings: `settings-auto-git`, `settings-auto-approve`, `settings-auto-merge`.
+/// `--demo-scene <my-prs|dry-run|activity|merged>` opens the House Rules window on that page after launch; it stays open.
+/// The settings pages are scenes of Rounds Settings: `settings-house-rules`, `settings-auto-approve`, `settings-auto-merge`.
 /// `--demo-key` lets the demo window take focus, so a check sees the active window's look (the toolbar and title draw
 /// differently while it is key). It takes the focus from the user's app: use it only while the user is idle.
 /// `--demo-active-rows` draws a selected row as in an active window, with no focus change.
@@ -18,8 +18,8 @@ enum Demo {
     static let user = GitHubUser(login: "alice", avatarURL: nil)
 
     private static var scene: String? { argument("--demo-scene") }
-    /// Rounds has its own demo scenes. Auto Git shows in a demo only for one of its pages (a list page, or a page of
-    /// Rounds Settings: `settings-auto-git`, `settings-auto-approve`, `settings-auto-merge`), or for the scene of the
+    /// Rounds has its own demo scenes. House Rules shows in a demo only for one of its pages (a list page, or a page of
+    /// Rounds Settings: `settings-house-rules`, `settings-auto-approve`, `settings-auto-merge`), or for the scene of the
     /// session window with its pull requests (`window-prs`).
     static var showsAutoGit: Bool {
         let settings = scene.map { $0.hasPrefix("settings-") && AutoGitSettingsPage(rawValue: String($0.dropFirst("settings-".count))) != nil }

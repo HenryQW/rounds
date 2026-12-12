@@ -45,7 +45,7 @@ enum Shell {
     }
 }
 
-/// A plain alert. Without the Auto Git window the app has no Dock icon, so it comes to the front first.
+/// A plain alert. Without the House Rules window the app has no Dock icon, so it comes to the front first.
 @MainActor func showAlert(_ title: String, _ message: String) {
     NSApp.activate(ignoringOtherApps: true)
     let alert = NSAlert()
@@ -221,7 +221,7 @@ enum GitHub {
     /// Runs one write (`gh pr review`, `gh pr merge`, `gh run rerun` or `gh pr update-branch`). Returns the error text, or nil.
     static func write(_ gh: String, _ args: [String]) async -> String? {
         if Demo.isOn { return "Demo mode writes nothing to GitHub." }
-        // Every write to GitHub comes here. The user can turn Auto Git off while a pass or a row action runs (GEN-2).
+        // Every write to GitHub comes here. The user can turn House Rules off while a pass or a row action runs (GEN-2).
         guard AutoGitFeature.isEnabled else { return AutoGitFeature.turnedOff }
         do {
             let r = try await Shell.run(gh, args, env: environment)

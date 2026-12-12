@@ -52,7 +52,7 @@ public struct Notice: Equatable, Sendable {
 
     /// The summary of the user's open PRs `before` and `after` a fetch, and of what a pass did; nil when nothing changed.
     /// A change counts when a PR that was open before and is not a draft now has CI that became failing, a merge state that
-    /// became DIRTY, or a review decision that became CHANGES_REQUESTED or APPROVED; a PR that Auto Git merged counts too.
+    /// became DIRTY, or a review decision that became CHANGES_REQUESTED or APPROVED; a PR that House Rules merged counts too.
     /// The title is "Pass failed" with a pass `error`, else "N PRs changed" with a change, else "Pass done" when the
     /// pass did something.
     public static func summary(before: [PullRequest], after: [PullRequest], done: Done? = nil, error: String? = nil) -> Notice? {

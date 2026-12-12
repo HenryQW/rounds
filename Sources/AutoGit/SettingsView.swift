@@ -166,7 +166,7 @@ final class ListEditorModel {
     var error: String?
 }
 
-/// One Auto Git page of Rounds Settings (D50). While Auto Git is off, it is the switch alone, and no model is made.
+/// One House Rules page of Rounds Settings (D50). While House Rules is off, it is the switch alone, and no model is made.
 public struct AutoGitSettings: View {
     private let page: AutoGitSettingsPage
     @AppStorage(AutoGitFeature.enabledKey) private var stored = false
@@ -182,7 +182,7 @@ public struct AutoGitSettings: View {
     }
 }
 
-/// The switch that turns Auto Git on (GEN-2). Demo mode reads and saves no setting.
+/// The switch that turns House Rules on (GEN-2). Demo mode reads and saves no setting.
 struct EnableSection: View {
     @AppStorage(AutoGitFeature.enabledKey) private var stored = false
 
@@ -194,7 +194,7 @@ struct EnableSection: View {
                 // The pull requests that need you come into Last Call, or leave it.
                 AutoGitAttention.noteChange()
             })) {
-                described("Auto Git", "Your PRs that need you show in Last Call. Nothing runs until you click Start there.")
+                described("House Rules", "Your PRs that need you show in Last Call. Nothing runs until you click Start there.")
             }
         }
     }
@@ -219,11 +219,11 @@ struct SettingsView: View {
         self.page = page
     }
 
-    /// One Auto Git page of Rounds Settings (D50). Each change saves at once (SET-5).
+    /// One House Rules page of Rounds Settings (D50). Each change saves at once (SET-5).
     var body: some View {
         VStack(spacing: 0) {
             if let error = model.loadError {
-                // The switch stays: a file that cannot be read must not keep the user from turning Auto Git off.
+                // The switch stays: a file that cannot be read must not keep the user from turning House Rules off.
                 SettingsPageForm(page.title, page.summary) {
                     if page == .autoGit { EnableSection() }
                     Section {
@@ -299,7 +299,7 @@ struct SettingsView: View {
             }
         } footer: {
             // The file that each change writes. Demo mode writes no file, so it shows no path (WIN-4).
-            if !Demo.isOn { Text("The rules of Auto Git are saved in ~/.config/auto-git/config.json.") }
+            if !Demo.isOn { Text("The rules are saved in ~/.config/auto-git/config.json.") }
         }
     }
 

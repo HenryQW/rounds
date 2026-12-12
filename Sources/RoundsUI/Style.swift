@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-// The house scales and the few custom looks that Rounds and Auto Git share (docs/auto-git/design.md: Surfaces; Type,
+// The house scales and the few custom looks that Rounds and House Rules share (docs/auto-git/design.md: Surfaces; Type,
 // symbols and numbers). Use these names, not new numbers. `scripts/check-style.sh` refuses a shadow, a custom font or
 // colour, a heavy weight, tracking and a corner radius that is not in `Radius`.
 

@@ -21,7 +21,7 @@ The name is a round of drinks, one for each session. When nothing needs you, Rou
 - **Tiles:** Last Call (Your Turn), On Tap (Running), Served (Quiet) and Aged (Older). Each tile filters the list.
 - **Live state from hooks:** Needs input, Failed, Working, Background, Ready, Finished, Stopped and Offline, with the tool or question as detail. Working rows show a small glass that fills and empties.
 - **Marks:** Star, Mark as Done and Hide, with Undo.
-- **Auto Git (off by default):** approves teammates' pull requests and merges your own on a timer, with the `gh` CLI. Your pull requests that need you are rows of Last Call, and the pill counts them. Turn it on in Settings, on the Auto Git page. See [Auto Git](https://rounds.henry.wang/auto-git).
+- **House Rules (off by default):** approves teammates' pull requests and merges your own on a timer, with the `gh` CLI. Your pull requests that need you are rows of Last Call, and the pill counts them. Turn it on in Settings, on the House Rules page. See [House Rules](https://rounds.henry.wang/house-rules).
 - **Keyboard first:** a global shortcut, ↑ ↓ and Return, and ⌘1 to ⌘5 for the tiles.
 
 ## Requirements
@@ -68,7 +68,7 @@ See the [architecture map](docs/architecture.md) for module boundaries and state
 
 ## Privacy
 
-Auto Git, when you turn it on, calls `gh` with your own login for your pull requests and for the repositories in its settings; the organization rules below do not apply to it. Rounds reads local session files, the state its hooks and pi extension write, and herdr's local socket. It checks for updates. Ticket lookups and remote alerts need an organization rule and permission for each destination. Unknown or conflicting projects stay local. Linear and GitHub lookups send branch names, pull request links and issue IDs. Telegram and Bark alerts send the session state, title, detail and folder name. **Report a Bug** in Settings opens a GitHub issue page with the versions filled in, and you choose whether to send it.
+House Rules, when you turn it on, calls `gh` with your own login for your pull requests and for the repositories in its settings; the organization rules below do not apply to it. Rounds reads local session files, the state its hooks and pi extension write, and herdr's local socket. It checks for updates. Ticket lookups and remote alerts need an organization rule and permission for each destination. Unknown or conflicting projects stay local. Linear and GitHub lookups send branch names, pull request links and issue IDs. Telegram and Bark alerts send the session state, title, detail and folder name. **Report a Bug** in Settings opens a GitHub issue page with the versions filled in, and you choose whether to send it.
 
 ## License
 

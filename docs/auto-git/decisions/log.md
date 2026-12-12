@@ -405,3 +405,12 @@ Append only. One entry per decision: `D<n>`, date, the question, the options, th
 - Rounds owns the counts and the seen marks, and Auto Git owns the rows (ATT-4). A PR row is not a part of the keyboard selection of the session window yet.
 - Not in this change: sounds and remote messages for a PR (Auto Git still posts its own notice, NTF-1), and one Linear and one GitHub set-up.
 - Check: 409 tests pass. In demo mode the session window is 218 pt taller with `window-prs` (the section, its rows and the status row) than with `window`. Not checked on a screen.
+
+## D52: The name is House Rules
+
+- Question (2026-12-12): Rounds names its top-level things with a word of the bar and keeps the plain word beside it (Last Call, On Tap, Served, Aged, Bouncer). "Auto Git" was the one top-level name outside that pattern, and it names a tool (Git), not what the user gets.
+- Options: 1, House Rules. 2, Mixer. 3, On the House. 4, Pull Requests. Rejected before the list: Tab (the UI word), Shaker (the orange pill draws one), names with Pass (one run, in the glossary).
+- Choice: 1 (Henry picked it). The feature is a set of rules: Auto Approve and Auto Merge read as two rules under it.
+- Renamed: every text the user sees (the Settings section and page, the window, the status row, alerts, the record text "House Rules was turned off"), the docs, the page of the docs site (`/house-rules`), `Rounds --house-rules-dry-run`, the demo scene `settings-house-rules` and `scripts/house-rules-shots.txt`.
+- Kept, so that no setting or record moves: the modules `AutoGit` and `AutoGitCore`, this folder, the user default `autoGitEnabled`, `~/.config/auto-git/config.json`, the record `~/Library/Application Support/Auto Git/auto-git.sqlite` and the log. The entries above this one keep the name they were written with.
+- The section of the session window stays "Pull requests": it lists pull requests.

@@ -1,5 +1,5 @@
 #!/bin/bash
-# For the Auto Git sources. Refuses the looks that docs/auto-git/design.md rules out (Surfaces; Type, symbols and numbers): a custom shadow, a custom font,
+# For the House Rules sources. Refuses the looks that docs/auto-git/design.md rules out (Surfaces; Type, symbols and numbers): a custom shadow, a custom font,
 # a weight other than regular, medium and semibold, a colour that is not a system colour, tracking, and a corner
 # radius that is not in `Radius` (4, 6, 8, 12). It reads Swift files only and changes nothing.
 # A line that must break a rule says why: `// style-ok: <reason>`.
