@@ -152,7 +152,7 @@ struct SettingsView: View {
         .onAppear {
             // A regular app while Settings is open: the menu bar shows Rounds, with a Dock icon (spec 5.4).
             AppWindows.opened("settings")
-            NSApp.activate()
+            if Demo.snapshot == nil { NSApp.activate() }
             model.refreshHookStatus()
             // gh may be installed or signed in since the last check.
             if case .signedIn = TicketStore.shared.githubStatus {} else { TicketStore.shared.checkGitHub() }

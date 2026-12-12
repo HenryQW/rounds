@@ -18,6 +18,15 @@ private final class EmptyDefaults: UserDefaults {
 enum Demo {
     static let isOn = CommandLine.arguments.contains("--demo")
     private static let scene = argument("--demo-scene")
+    /// `--demo-snapshot <file>`: 4 s after launch the app draws its own largest window into this PNG and quits. For a
+    /// check from a terminal that has no Screen Recording permission (the app needs none to draw itself). The scene
+    /// then takes no focus, so it never takes the user's keystrokes; the window has the look of an inactive window.
+    static let snapshot = argument("--demo-snapshot")
+    /// `--demo-size <width>x<height>`: the content size in points of the window that the snapshot draws.
+    private static let snapshotSize: NSSize? = argument("--demo-size").flatMap { text in
+        let parts = text.split(separator: "x").compactMap { Double($0) }
+        return parts.count == 2 ? NSSize(width: parts[0], height: parts[1]) : nil
+    }
     /// Scenes with no session in Your Turn: the running pill, and windows that open on Last Call with the Another round?
     /// banner. window-turn starts so, and after 2 s two sessions need the user, for `scripts/watch-frames.sh` (the banner
     /// goes as the rows come); window-slide does so 0.1 s into the opening slide.
@@ -37,13 +46,17 @@ enum Demo {
         case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
         default: break
         }
+        if let snapshot {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { MainActor.assumeIsolated { prepareSnapshot() } }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4) { MainActor.assumeIsolated { writeSnapshot(snapshot) } }
+        }
         // After the first layout pass, so the window opens at its fitted height.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
             MainActor.assumeIsolated {
                 if let scene, scene.hasPrefix("settings") {
                     // settings-agents opens the Agents page, and so on.
                     SettingsState.shared.page = SettingsPage(rawValue: String(scene.dropFirst("settings-".count))) ?? .general
-                    NSApp.activate(ignoringOtherApps: true)
+                    if snapshot == nil { NSApp.activate(ignoringOtherApps: true) }
                     // The app menu's Settings… item (⌘,), which SwiftUI's Settings scene adds.
                     if let menu = NSApp.mainMenu?.items.first?.submenu, let item = menu.items.firstIndex(where: { $0.keyEquivalent == "," }) {
                         menu.performActionForItem(at: item)
@@ -58,7 +71,7 @@ enum Demo {
                 if scene?.hasPrefix("window") == true {
                     if scene == "window-children" { PanelController.shared.state.expanded = ["demo-parser", "demo-notes"] }
                     if quiet { PanelController.shared.state.filter = .yourTurn }
-                    NSApp.activate(ignoringOtherApps: true)
+                    if snapshot == nil { NSApp.activate(ignoringOtherApps: true) }
                     PanelController.shared.show()
                     // window-why opens Why This State… on the row that needs input; window-why-report shows its report form,
                     // window-why-saved its confirmation (no file is written).
@@ -79,6 +92,84 @@ enum Demo {
                 }
             }
         }
+    }
+
+    /// A sidebar list draws its rows with vibrancy, which only the window server blends: a view that draws itself gets
+    /// empty rows. So the lists of the window take the plain appearance before the snapshot.
+    @MainActor private static func prepareSnapshot() {
+        func tables(_ view: NSView) -> [NSTableView] { (view as? NSTableView).map { [$0] } ?? view.subviews.flatMap(tables) }
+        for window in NSApp.windows where window.isVisible && window.level == .normal {
+            if let snapshotSize { window.setContentSize(snapshotSize) }
+            guard let root = window.contentView?.superview ?? window.contentView else { continue }
+            for table in tables(root) where table.effectiveAppearance.allowsVibrancy {
+                let dark = table.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+                table.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+                table.needsDisplay = true
+            }
+        }
+    }
+
+    /// Draws the largest window at the normal level (the pill is above it) with its title bar, and quits: exit 0 with the
+    /// file written, exit 1 with no window or no file.
+    @MainActor private static func writeSnapshot(_ path: String) {
+        let window = NSApp.windows.filter { $0.isVisible && $0.level == .normal }
+            .max { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }
+        guard let view = window?.contentView?.superview ?? window?.contentView,
+              let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
+            FileHandle.standardError.write(Data("snapshot: no window to draw\n".utf8))
+            exit(1)
+        }
+        view.cacheDisplay(in: view.bounds, to: image)
+        // A list draws its rows in views of their own, which the draw of the window leaves out: draw each row over it,
+        // inside the part of its list that shows (rows scroll under the bars at the head and the foot of a sidebar).
+        if let context = NSGraphicsContext(bitmapImageRep: image) {
+            func rows(_ v: NSView) -> [NSTableRowView] { (v as? NSTableRowView).map { [$0] } ?? v.subviews.flatMap(rows) }
+            func place(_ part: NSView) -> NSRect {
+                var frame = part.convert(part.bounds, to: view)
+                if view.isFlipped { frame.origin.y = view.bounds.height - frame.maxY }
+                return frame
+            }
+            func draw(_ part: NSView) {
+                guard let bitmap = part.bitmapImageRepForCachingDisplay(in: part.bounds) else { return }
+                part.cacheDisplay(in: part.bounds, to: bitmap)
+                bitmap.draw(in: place(part), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: false, hints: nil)
+            }
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = context
+            for row in rows(view) where !row.isHidden {
+                NSGraphicsContext.saveGraphicsState()
+                if let scroll = row.enclosingScrollView {
+                    let insets = scroll.contentInsets
+                    var shown = scroll.bounds
+                    shown.origin.y += scroll.isFlipped ? insets.top : insets.bottom
+                    shown.size.height -= insets.top + insets.bottom
+                    var clip = scroll.convert(shown, to: view)
+                    if view.isFlipped { clip.origin.y = view.bounds.height - clip.maxY }
+                    NSBezierPath(rect: clip).addClip()
+                }
+                if row.isSelected {
+                    // The selection of a list in a window that is not active: a grey fill. The row's own fill needs the
+                    // window server and draws black here.
+                    (window?.effectiveAppearance ?? NSApp.effectiveAppearance).performAsCurrentDrawingAppearance {
+                        NSColor.unemphasizedSelectedContentBackgroundColor.setFill()
+                        NSBezierPath(roundedRect: place(row), xRadius: 6, yRadius: 6).fill()
+                    }
+                    row.subviews.filter { $0 is NSTableCellView }.forEach(draw)
+                } else {
+                    draw(row)
+                }
+                NSGraphicsContext.restoreGraphicsState()
+            }
+            NSGraphicsContext.restoreGraphicsState()
+        }
+        do {
+            guard let png = image.representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }
+            try png.write(to: URL(fileURLWithPath: path))
+        } catch {
+            FileHandle.standardError.write(Data("snapshot: \(error.localizedDescription)\n".utf8))
+            exit(1)
+        }
+        exit(0)
     }
 
     /// The placeholder sessions: every state, a Ready row the user opened (seen), a starred row, a parent with a direct and an isolated child, background

@@ -98,8 +98,13 @@ final class PanelController: NSObject, NSWindowDelegate {
         if !preview {
             // A hover on a non-activating panel gives no focus, and the cooperative NSApp.activate() leaves the other
             // app in front; only this forced form takes the keyboard.
-            NSApp.activate(ignoringOtherApps: true)
-            panel.makeKeyAndOrderFront(nil)
+            // A demo that draws its own snapshot takes no focus.
+            if Demo.snapshot == nil {
+                NSApp.activate(ignoringOtherApps: true)
+                panel.makeKeyAndOrderFront(nil)
+            } else {
+                panel.orderFrontRegardless()
+            }
         }
         keyMonitor = keyMonitor ?? NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, event.window === self.panel else { return event }
