@@ -197,11 +197,13 @@ public struct PRSection: Identifiable, Equatable, Sendable {
     }
 
     /// The sections with only the rows whose title, subtitle, reason or issue key contains the query; sections with no match
-    /// go. An empty query keeps everything.
+    /// go. A section that has no rows before the search stays: its note is its content ("Checking PRs" of a dry run in
+    /// progress). An empty query keeps everything.
     public static func search(_ sections: [PRSection], _ query: String) -> [PRSection] {
         let q = query.trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty else { return sections }
         return sections.compactMap { section in
+            if section.rows.isEmpty && section.folds.isEmpty { return section }
             var s = section
             s.rows = s.rows.filter { $0.matches(q) }
             s.folds = s.folds.compactMap { fold in

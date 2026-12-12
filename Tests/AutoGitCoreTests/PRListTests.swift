@@ -214,6 +214,9 @@ private func pass(_ id: Int64, minute: Double, running: Bool = false, error: Str
     // The reason chip is not in the subtitle, and search still finds it.
     #expect(PRSection.search(sections, "ci failing").first?.rows.count == 2)
     #expect(PRSection.search(sections, "nothing").isEmpty)
+    // A dry run in progress has no rows yet: a search keeps its section, so the user sees that it runs.
+    let checking = PRList.dryRunSection([], id: 7, finished: nil)
+    #expect(PRSection.search([checking] + sections, "pr 3").map(\.id) == [checking.id, found[0].id])
 }
 
 @Test func aWaitingRowShowsEveryReasonTheUrgentFirst() {

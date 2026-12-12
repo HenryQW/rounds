@@ -173,14 +173,21 @@ final class AutoGitModel {
     /// pass does with the current settings. Dry Run First shows the same pass with no writes, and the state stays Stopped.
     /// `opened` runs after the Pull Requests window opened.
     func askToStart(_ openWindow: OpenWindowAction, opened: () -> Void = {}) {
-        let (config, error) = loadConfig()
-        let text = error.map { "\($0)\n\nNo pass runs until House Rules can read this file." } ?? StartPlan.text(config)
-        switch confirm("Start House Rules?", text, button: "Start", second: "Dry Run First") {
-        case .action: start()
-        case .second:
-            runDryRun(openWindow)
-            opened()
-        case .cancel: break
+        while true {
+            let (config, error) = loadConfig()
+            let text = error.map { "\($0)\n\nNo pass runs until House Rules can read this file." } ?? StartPlan.text(config)
+            switch confirm("Start House Rules?", text, button: "Start", second: "Dry Run First") {
+            case .action:
+                // The file can change while the alert shows (an editor, a sync). The first pass reads the settings
+                // again, so the user confirms the settings that it reads: the alert comes again with the new text.
+                if loadConfig() != (config, error) { continue }
+                start()
+            case .second:
+                runDryRun(openWindow)
+                opened()
+            case .cancel: break
+            }
+            return
         }
     }
 
