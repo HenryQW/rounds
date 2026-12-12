@@ -1,39 +1,39 @@
 import AppKit
 import SwiftUI
 
-// The house scales and the few custom looks (DESIGN.md: Surfaces; Type, symbols and numbers). Use these names, not new
-// numbers. `make test` runs Scripts/check-style.sh, which refuses a shadow, a custom font or colour, a heavy weight,
-// tracking and a corner radius that is not in `Radius` (D46). The chip of a state is `ChipView`.
+// The house scales and the few custom looks that Rounds and Auto Git share (docs/auto-git/design.md: Surfaces; Type,
+// symbols and numbers). Use these names, not new numbers. `scripts/check-style.sh` refuses a shadow, a custom font or
+// colour, a heavy weight, tracking and a corner radius that is not in `Radius`.
 
 /// Custom gaps and padding, on a 4 pt base. Inside system controls and forms, keep the system spacing.
-enum Space {
-    static let xxs: CGFloat = 4, xs: CGFloat = 8, sm: CGFloat = 12, md: CGFloat = 16, lg: CGFloat = 24, xl: CGFloat = 32
+public enum Space {
+    public static let xxs: CGFloat = 4, xs: CGFloat = 8, sm: CGFloat = 12, md: CGFloat = 16, lg: CGFloat = 24, xl: CGFloat = 32
 }
 
 /// Corner radii of custom shapes. System controls keep their own. No pill shapes.
-enum Radius {
-    static let chip: CGFloat = 4, row: CGFloat = 6, box: CGFloat = 8, card: CGFloat = 12
+public enum Radius {
+    public static let chip: CGFloat = 4, row: CGFloat = 6, box: CGFloat = 8, card: CGFloat = 12
 }
 
 /// Fills as a part of the primary colour, so they work in both appearances.
-enum Fill {
-    static let lifted = 0.04, hover = 0.08
+public enum Fill {
+    public static let lifted = 0.04, hover = 0.08
 }
 
 extension View {
     /// The grey hover fill of a custom row or button. Hover is never the accent: the accent is the selection.
-    func hoverFill(_ hovered: Bool, radius: CGFloat = Radius.row) -> some View {
+    public func hoverFill(_ hovered: Bool, radius: CGFloat = Radius.row) -> some View {
         background(Color.primary.opacity(hovered ? Fill.hover : 0), in: .rect(cornerRadius: radius))
     }
 
     /// A box one level above the window background: a small step of fill and a hairline, no shadow.
-    func lifted(radius: CGFloat = Radius.box) -> some View {
+    public func lifted(radius: CGFloat = Radius.box) -> some View {
         background(Color.primary.opacity(Fill.lifted), in: .rect(cornerRadius: radius))
             .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder(.separator, lineWidth: 0.5))
     }
 
     /// A section label: small and tracked, because it is taxonomy and not a title.
-    func sectionLabel() -> some View {
+    public func sectionLabel() -> some View {
         font(.caption.weight(.semibold)).tracking(0.4).foregroundStyle(.secondary) // style-ok: the one tracked text
     }
 }
@@ -42,7 +42,7 @@ extension Color {
     /// A system colour for small text on its own 15 % fill: 40 % toward black in the light appearance, 20 % toward
     /// white in the dark one, so it reads at 4.5:1 or more. It starts from the colour of the appearance, so Increase
     /// Contrast works.
-    static func readable(_ base: NSColor) -> Color {
+    public static func readable(_ base: NSColor) -> Color {
         Color(nsColor: NSColor(name: nil) { appearance in
             var resolved = base
             appearance.performAsCurrentDrawingAppearance { resolved = base.usingColorSpace(.sRGB) ?? base }

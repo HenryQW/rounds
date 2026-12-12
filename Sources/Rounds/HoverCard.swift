@@ -1,6 +1,7 @@
 import AppKit
 import Observation
 import RoundsCore
+import RoundsUI
 import SwiftUI
 
 /// The card of a ticket mark or a PR mark (spec 5.2): it shows after 0.6 s on the mark, stays while the pointer is on
@@ -210,7 +211,7 @@ private struct HoverCardView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
-            .background(Color.primary.opacity(card.hoveredItem == ticket.url ? 0.08 : 0), in: .rect(cornerRadius: 6))
+            .hoverFill(card.hoveredItem == ticket.url)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)

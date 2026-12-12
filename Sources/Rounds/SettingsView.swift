@@ -1,5 +1,6 @@
 import AutoGit
 import RoundsCore
+import RoundsUI
 import Observation
 import ServiceManagement
 import SwiftUI
@@ -34,7 +35,15 @@ final class SettingsState {
 /// The Settings pages in the sidebar (spec 5.4), each with a title and one line on what it is for.
 enum SettingsPage: String, CaseIterable, Identifiable {
     case general, pill, filters, agents, organizations, tickets, notifications, history, keys
+    /// The Auto Git pages (spec 8). The Auto Git module owns their names and forms; the raw values are the same.
+    case autoGit = "auto-git", autoApprove = "auto-approve", autoMerge = "auto-merge"
     var id: Self { self }
+
+    /// The pages of Rounds itself, in sidebar order.
+    static let rounds: [SettingsPage] = [.general, .pill, .filters, .agents, .organizations, .tickets, .notifications, .history, .keys]
+    /// The Auto Git section of the sidebar: its first page has the switch, and the others show while Auto Git is on.
+    static func autoGit(on: Bool) -> [SettingsPage] { on ? [.autoGit, .autoApprove, .autoMerge] : [.autoGit] }
+    var autoGitPage: AutoGitSettingsPage? { AutoGitSettingsPage(rawValue: rawValue) }
 
     var title: String {
         switch self {
@@ -47,6 +56,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .notifications: "Notifications"
         case .history: "History"
         case .keys: "Keys"
+        case .autoGit, .autoApprove, .autoMerge: autoGitPage?.title ?? ""
         }
     }
 
@@ -61,6 +71,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .notifications: "bell"
         case .history: "chart.bar"
         case .keys: "keyboard"
+        case .autoGit, .autoApprove, .autoMerge: autoGitPage?.symbol ?? ""
         }
     }
 
@@ -75,6 +86,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .notifications: "Sounds on this Mac, and remote messages when you are away."
         case .history: "When agents waited for you, in the last 90 days."
         case .keys: "Keyboard shortcuts in the session window."
+        case .autoGit, .autoApprove, .autoMerge: autoGitPage?.summary ?? ""
         }
     }
 }
@@ -85,15 +97,23 @@ struct SettingsView: View {
     @Bindable private var drawer = DrawerSettings.shared
     @Bindable private var updater = Updater.shared
     @Bindable private var push = PushStore.shared
-    /// Auto Git, a part of Rounds that is off until the user turns it on (spec 8).
+    /// Auto Git is off until the user turns it on, on its page (spec 8). Read here so that the sidebar follows the switch.
     @AppStorage(AutoGitFeature.enabledKey) private var autoGit = false
 
     /// Settings pages in a sidebar (spec 5.4).
     var body: some View {
         NavigationSplitView {
-            List(SettingsPage.allCases, selection: $state.page) { Label($0.title, systemImage: $0.symbol) }
+            List(selection: $state.page) {
+                ForEach(SettingsPage.rounds) { Label($0.title, systemImage: $0.symbol).tag($0) }
+                // Demo mode reads no setting: Auto Git is on there only for one of its scenes.
+                Section("Auto Git") {
+                    ForEach(SettingsPage.autoGit(on: Demo.isOn ? AutoGitFeature.isEnabled : autoGit)) {
+                        Label($0.title, systemImage: $0.symbol).tag($0)
+                    }
+                }
+            }
                 .safeAreaInset(edge: .top, spacing: 8) { appHeader }
-                .safeAreaInset(edge: .bottom) { VStack(spacing: 0) { checkForUpdates; reportBug; signature } }
+                .safeAreaInset(edge: .bottom) { VStack(spacing: 0) { checkForUpdates; reportBug; Signature() } }
                 .navigationSplitViewColumnWidth(230)
                 .toolbar(removing: .sidebarToggle)
         } detail: {
@@ -111,6 +131,8 @@ struct SettingsView: View {
                     .onAppear { HistoryState.shared.open() }
                     .onDisappear { HistoryState.shared.close() }
             case .keys: page(.keys) { keys }
+            // One branch for the Auto Git pages, so a change of page keeps the view and its undo.
+            case .autoGit, .autoApprove, .autoMerge: AutoGitSettings(page: state.page?.autoGitPage ?? .autoGit)
             }
         }
         // The page title names the page; the window title stays for Mission Control.
@@ -123,9 +145,13 @@ struct SettingsView: View {
         // Cancel or any other close clears a key typed but not saved.
         .sheet(isPresented: $state.linearSheet, onDismiss: { state.linearKey = "" }) { linearSheet }
         .sheet(item: $state.pushSheet, onDismiss: { (state.pushValues, state.pushChecking, state.pushError) = ([:], false, nil) }) { pushSheet($0) }
+        // Auto Approve and Auto Merge leave the sidebar when Auto Git goes off (its switch, or its menu bar item dragged out).
+        .onChange(of: autoGit) { _, on in
+            if !on, state.page == .autoApprove || state.page == .autoMerge { state.page = .autoGit }
+        }
         .onAppear {
             // A regular app while Settings is open: the menu bar shows Rounds, with a Dock icon (spec 5.4).
-            NSApp.setActivationPolicy(.regular)
+            AppWindows.opened("settings")
             NSApp.activate()
             model.refreshHookStatus()
             // gh may be installed or signed in since the last check.
@@ -135,8 +161,7 @@ struct SettingsView: View {
             DispatchQueue.main.async { state.window?.center() }
         }
         .onDisappear {
-            // The Auto Git window, while open, keeps Rounds a regular app.
-            if !AutoGitFeature.windowIsOpen { NSApp.setActivationPolicy(.accessory) }
+            AppWindows.closed("settings")
             state.recorder.stop()
             state.isOpen = false
             // A key typed but not saved does not stay in memory.
@@ -158,20 +183,6 @@ struct SettingsView: View {
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 16)
-    }
-
-    /// The sidebar's foot: the author's picture and line; "Henry" is a link to henry.wang in the site's cobalt
-    /// (Evidence Blue in dark mode, for contrast on a dark sidebar).
-    private var signature: some View {
-        HStack(spacing: 8) {
-            Bundle.main.image(forResource: "henry").map { Image(nsImage: $0).resizable().frame(width: 24, height: 24).clipShape(.circle) }
-            Text("Made with [Henry](https://henry.wang) by AI 🤖.").font(.caption).lineLimit(1).fixedSize()
-                .tint(Color(nsColor: Self.cobalt))
-            Spacer(minLength: 0)
-        }
-        .padding(8)
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(.separator, lineWidth: 0.5))
-        .padding(8)
     }
 
     /// Opens a new GitHub issue with the versions filled in (spec 5.4).
@@ -200,7 +211,7 @@ struct SettingsView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 8).padding(.vertical, 6)
-            .background(Color.primary.opacity(state.hoveredButton == title ? 0.08 : 0), in: .rect(cornerRadius: 6))
+            .hoverFill(state.hoveredButton == title)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -242,28 +253,8 @@ struct SettingsView: View {
         return String(decoding: out.stdout, as: UTF8.self).split(separator: "\n").first.map(String.init) ?? ""
     }
 
-    /// henry.wang's Decisive Cobalt, oklch(0.488 0.217 264.4); in dark mode its Evidence Blue, oklch(0.77 0.116 264.4).
-    private static let cobalt = NSColor(name: nil) { appearance in
-        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-            ? NSColor(srgbRed: 0x8F / 255, green: 0xB3 / 255, blue: 1, alpha: 1)
-            : NSColor(srgbRed: 0x1D / 255, green: 0x4E / 255, blue: 0xD8 / 255, alpha: 1)
-    }
-
     private func page(_ page: SettingsPage, @ViewBuilder _ content: () -> some View) -> some View {
-        Form {
-            // A large title with tight tracking and one line under it, as the page header.
-            Section {} header: {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(page.title).font(.system(size: 20, weight: .semibold)).tracking(-0.4).foregroundStyle(.primary)
-                    Text(page.summary).font(.callout).foregroundStyle(.secondary)
-                }
-            }
-            content()
-        }
-            .formStyle(.grouped)
-            // Labels and values are not text to copy; a grouped Form makes LabeledContent values selectable, and the
-            // selection would stay highlighted after a click elsewhere.
-            .textSelection(.disabled)
+        SettingsPageForm(page.title, page.summary, content: content)
     }
 
     @ViewBuilder private var general: some View {
@@ -295,13 +286,6 @@ struct SettingsView: View {
             .help("Works in any app. With no shortcut, open the window from the pill.")
         } footer: {
             footer(state.error ?? state.recorder.message)
-        }
-        Section {
-            // Demo mode reads and saves no setting.
-            Toggle(isOn: Binding(get: { !Demo.isOn && autoGit }, set: { if !Demo.isOn { autoGit = $0 } })) {
-                described("Auto Git", "Show a menu bar item that approves and merges GitHub PRs on a timer.")
-            }
-            .help("Nothing runs until you click Start in the Auto Git menu. Its settings are in the Auto Git window.")
         }
         Section {
             Toggle(isOn: $updater.automaticChecks) {
@@ -509,7 +493,7 @@ struct SettingsView: View {
                         Button { push.play(name) } label: { Image(systemName: "play.fill") }
                             .buttonStyle(.borderless)
                             .padding(4)
-                            .background(Color.primary.opacity(state.hoveredButton == "play-\(s.rawValue)" ? 0.08 : 0), in: .rect(cornerRadius: 6))
+                            .hoverFill(state.hoveredButton == "play-\(s.rawValue)")
                             .onHover { if $0 { state.hoveredButton = "play-\(s.rawValue)" } else if state.hoveredButton == "play-\(s.rawValue)" { state.hoveredButton = nil } }
                             .help("Play")
                             .disabled(name.isEmpty)
@@ -594,7 +578,7 @@ struct SettingsView: View {
                     .menuStyle(.borderlessButton)
                     .menuIndicator(.hidden)
                     .padding(4)
-                    .background(Color.primary.opacity(state.hoveredButton == title ? 0.08 : 0), in: .rect(cornerRadius: 6))
+                    .hoverFill(state.hoveredButton == title)
                     .onHover { if $0 { state.hoveredButton = title } else if state.hoveredButton == title { state.hoveredButton = nil } }
                     .help("More actions for \(title)")
                     .accessibilityLabel("More actions for \(title)")
@@ -644,7 +628,7 @@ struct SettingsView: View {
             Menu(content: items) { Text(text) }
                 .menuStyle(.borderlessButton)
                 .padding(.horizontal, 4).padding(.vertical, 2)
-                .background(Color.primary.opacity(state.hoveredButton == id ? 0.08 : 0), in: .rect(cornerRadius: 6))
+                .hoverFill(state.hoveredButton == id)
                 .onHover { if $0 { state.hoveredButton = id } else if state.hoveredButton == id { state.hoveredButton = nil } }
         }
     }
@@ -880,21 +864,6 @@ struct SettingsView: View {
         }
         model.refreshHookStatus()
     }
-}
-
-extension View {
-    /// The label column of every Settings tab: one maximum width, so labels and controls read as two columns.
-    func labelColumn() -> some View { frame(maxWidth: 240, alignment: .leading) }
-}
-
-/// A setting's name and, under it in the secondary colour, what it does (spec 5.4). The same maximum width on every row
-/// keeps the labels one column and the controls another.
-@MainActor func described(_ title: String, _ explanation: String) -> some View {
-    VStack(alignment: .leading, spacing: 2) {
-        Text(title)
-        Text(explanation).font(.callout).foregroundStyle(.secondary)
-    }
-    .labelColumn()
 }
 
 /// SwiftUI's Settings window has no resizable style, whatever the scene's resizability; add it, as in a normal window.

@@ -1,22 +1,53 @@
 import AppKit
 import AutoGitCore
 import Observation
+import RoundsUI
 import SwiftUI
 
 // Command Line Tools have no SwiftUI macro plugin: no @State, @Entry or #Preview (ADR 0001).
 // View state lives in @Observable models that the app owns; views bind them with @Bindable.
 
+/// The Auto Git pages of Rounds Settings (spec 5.4, 8). The raw value is the page's name in a `--demo-scene`
+/// (`settings-auto-git`). Auto Git owns their names and their forms; Rounds puts them in its Settings sidebar.
+public enum AutoGitSettingsPage: String, CaseIterable, Sendable {
+    case autoGit = "auto-git", autoApprove = "auto-approve", autoMerge = "auto-merge"
+
+    public var title: String {
+        switch self {
+        case .autoGit: "Auto Git"
+        case .autoApprove: "Auto Approve"
+        case .autoMerge: "Auto Merge"
+        }
+    }
+
+    public var symbol: String {
+        switch self {
+        case .autoGit: "checkmark.seal"
+        case .autoApprove: "checkmark.circle"
+        case .autoMerge: "arrow.triangle.merge"
+        }
+    }
+
+    public var summary: String {
+        switch self {
+        case .autoGit: "Approves and merges GitHub pull requests on a timer."
+        case .autoApprove: "Approves your teammates' PRs that pass the rules."
+        case .autoMerge: "Merges your own PRs when every condition holds."
+        }
+    }
+}
+
 /// Auto Git as a part of Rounds: the calls that Rounds makes. Auto Git is off until the user turns it on in Rounds
 /// Settings; while it is off, it shows nothing, runs no `gh` and makes no model.
 public enum AutoGitFeature {
-    /// The user default of the Rounds setting "Auto Git".
+    /// The user default of the setting "Auto Git".
     public static let enabledKey = "autoGitEnabled"
 
     /// The settings that Quit saves; set when the app model starts.
     @MainActor static weak var settings: SettingsModel?
 
     /// Demo mode reads no setting: Auto Git is on only when the demo asks for one of its scenes.
-    static var isEnabled: Bool { Demo.isOn ? Demo.showsAutoGit : UserDefaults.standard.bool(forKey: enabledKey) }
+    public static var isEnabled: Bool { Demo.isOn ? Demo.showsAutoGit : UserDefaults.standard.bool(forKey: enabledKey) }
 
     /// `Rounds --auto-git-dry-run`: prints one dry pass and exits. Call it before the app starts.
     public static func runCommandLine() { CLI.runIfAsked() }
@@ -24,18 +55,14 @@ public enum AutoGitFeature {
     /// After launch: makes the model, so that passes run with no window open, and opens the demo scene.
     @MainActor public static func start() {
         guard isEnabled else { return }
-        Demo.start(AppModel.shared)
+        Demo.start(AutoGitModel.shared)
     }
 
     /// Quit does not end the editing of a text field, so a typed value that is valid saves here (SET-6).
     @MainActor public static func willTerminate() { settings?.commitDrafts() }
 
-    /// True while the Auto Git window is open. Rounds stays a regular app until its Settings window and this window
-    /// are both closed.
-    @MainActor public internal(set) static var windowIsOpen = false
-
-    /// Rounds sets it: true while the Rounds Settings window is open.
-    @MainActor public static var hostWindowIsOpen: @MainActor () -> Bool = { false }
+    /// Rounds sets it: selects a page of Rounds Settings. The caller then opens the Settings window.
+    @MainActor public static var selectSettingsPage: @MainActor (AutoGitSettingsPage) -> Void = { _ in }
 
     /// The text of an action or a pass that stopped because the user turned Auto Git off.
     static let turnedOff = "Auto Git was turned off"
@@ -85,13 +112,13 @@ final class SharedStore {
 
 /// The scheduler: runs a pass of the approve and merge functions every interval while it is on.
 @MainActor @Observable
-final class AppModel {
+final class AutoGitModel {
     private static let onKey = "schedulerOn"
     /// Made at first use, which is only while Auto Git is on.
-    static let shared = AppModel()
+    static let shared = AutoGitModel()
 
     /// On: passes run every interval. Kept across launches; demo mode neither reads nor saves it.
-    private(set) var isOn = Demo.isOn ? false : UserDefaults.standard.bool(forKey: AppModel.onKey)
+    private(set) var isOn = Demo.isOn ? false : UserDefaults.standard.bool(forKey: AutoGitModel.onKey)
     /// The start of the last live pass; the next pass is due one interval after it.
     private(set) var lastPass: Date?
     private(set) var passRunning = false
@@ -328,17 +355,22 @@ public struct AutoGitScenes: Scene {
 
     public var body: some Scene {
         MenuBarExtra(isInserted: Binding(get: { on }, set: { if !Demo.isOn { stored = $0 } })) {
-            if on { MenuContent(model: AppModel.shared) }
+            if on { MenuContent(model: AutoGitModel.shared) }
         } label: {
-            if on { MenuLabel(model: AppModel.shared) }
+            if on { MenuLabel(model: AutoGitModel.shared) }
         }
-        // Every list and setting is in one window with a sidebar (D15). Settings is a page of it, not a scene.
+        // The lists are in one window with a sidebar (D15). The settings are pages of Rounds Settings (D50).
         Window("Auto Git", id: WindowModel.id) {
-            if on {
-                MainView(model: AppModel.shared, window: AppModel.shared.window)
-            } else {
-                ContentUnavailableView("Auto Git Is Off", systemImage: "seal", description: Text("Turn it on in Rounds Settings, on the General page."))
+            // One container for both states, so the window counts as open (a Dock icon, Command-Tab) in each of them.
+            ZStack {
+                if on {
+                    MainView(model: AutoGitModel.shared, window: AutoGitModel.shared.window)
+                } else {
+                    ContentUnavailableView("Auto Git Is Off", systemImage: "seal", description: Text("Turn it on in Rounds Settings, on the Auto Git page."))
+                }
             }
+            .onAppear { AppWindows.opened(WindowModel.id) }
+            .onDisappear { AppWindows.closed(WindowModel.id) }
         }
         .defaultSize(width: 880, height: 560)
         // Rounds opens no window at launch.
@@ -349,7 +381,7 @@ public struct AutoGitScenes: Scene {
 
 /// The status item shows the image, then the text (MNU-2).
 struct MenuLabel: View {
-    let model: AppModel
+    let model: AutoGitModel
 
     var body: some View {
         HStack {
@@ -385,8 +417,7 @@ struct MenuLabel: View {
     }
 }
 
-/// The View menu's pages: each opens the Auto Git window on its page. Command-comma stays with Rounds Settings; the
-/// Auto Git settings are pages of the Auto Git window.
+/// The View menu's pages: each opens the Auto Git window on its page.
 struct AppCommands: Commands {
     @AppStorage(AutoGitFeature.enabledKey) private var stored = false
     @Environment(\.openWindow) private var openWindow
@@ -394,8 +425,8 @@ struct AppCommands: Commands {
     var body: some Commands {
         CommandGroup(before: .sidebar) {
             if Demo.isOn ? Demo.showsAutoGit : stored {
-                ForEach(Page.lists) { page in
-                    Button(page.title) { AppModel.shared.show(page, openWindow) }.keyboardShortcut(page.key.map { KeyboardShortcut($0) })
+                ForEach(Page.allCases) { page in
+                    Button(page.title) { AutoGitModel.shared.show(page, openWindow) }.keyboardShortcut(page.key.map { KeyboardShortcut($0) })
                 }
                 Divider()
             }
@@ -406,8 +437,9 @@ struct AppCommands: Commands {
 /// The quick switch: the status item, then the commands. Only state has colour: the status dot and the PR marks
 /// (DESIGN.md P4, D42); the account, Activity and Check for Updates are in the window.
 struct MenuContent: View {
-    @Bindable var model: AppModel
+    @Bindable var model: AutoGitModel
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         // A click opens Activity, where the last pass is in full.
@@ -436,8 +468,13 @@ struct MenuContent: View {
             item("My PRs: \(model.prs.menuText)", Page.myPRs.symbol) { model.show(.myPRs, openWindow) }
                 .keyboardShortcut("1")
         }
-        item("Settings…", "gearshape") { model.show(.general, openWindow) }
-            .keyboardShortcut(",")
+        // Rounds Settings on the Auto Git page: one Settings window for the whole app (D50).
+        item("Settings…", "gearshape") {
+            AutoGitFeature.selectSettingsPage(.autoGit)
+            NSApp.activate(ignoringOtherApps: true)
+            openSettings()
+        }
+        .keyboardShortcut(",")
         Divider()
         item("Quit Rounds", "power") { NSApp.terminate(nil) }.keyboardShortcut("q")
     }

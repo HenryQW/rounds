@@ -16,7 +16,7 @@ struct RoundsApp: App {
 
     init() {
         AutoGitFeature.runCommandLine()
-        AutoGitFeature.hostWindowIsOpen = { SettingsState.shared.isOpen }
+        AutoGitFeature.selectSettingsPage = { SettingsState.shared.page = SettingsPage(rawValue: $0.rawValue) }
         // Hover hints (`.help`) show after 0.5 s: the system default (key not set) felt slower than 1 s.
         UserDefaults.standard.register(defaults: ["NSInitialToolTipDelay": 500])
         HotkeyManager.shared.onPress = { PanelController.shared.toggle() }

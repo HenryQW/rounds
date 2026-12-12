@@ -18,22 +18,12 @@ merged-light --demo-scene merged --demo-appearance light
 merged-dark --demo-scene merged --demo-appearance dark
 merged-min --demo-scene merged --demo-appearance light --demo-size 600x456
 merged-tall --demo-scene merged --demo-appearance light --demo-size 880x1200 --demo-open
-general-light --demo-scene general --demo-appearance light
-general-dark --demo-scene general --demo-appearance dark
-general-min --demo-scene general --demo-appearance light --demo-size 600x456
-general-tall --demo-scene general --demo-appearance light --demo-size 880x1200 --demo-open
-auto-approve-light --demo-scene auto-approve --demo-appearance light
-auto-approve-dark --demo-scene auto-approve --demo-appearance dark
-auto-approve-min --demo-scene auto-approve --demo-appearance light --demo-size 600x456
-auto-approve-tall --demo-scene auto-approve --demo-appearance light --demo-size 880x1200 --demo-open
-auto-merge-light --demo-scene auto-merge --demo-appearance light
-auto-merge-dark --demo-scene auto-merge --demo-appearance dark
-auto-merge-min --demo-scene auto-merge --demo-appearance light --demo-size 600x456
-auto-merge-tall --demo-scene auto-merge --demo-appearance light --demo-size 880x1200 --demo-open
-linear-light --demo-scene linear --demo-appearance light
-linear-dark --demo-scene linear --demo-appearance dark
-linear-min --demo-scene linear --demo-appearance light --demo-size 600x456
-linear-tall --demo-scene linear --demo-appearance light --demo-size 880x1200 --demo-open
+settings-auto-git-light --demo-scene settings-auto-git --demo-appearance light
+settings-auto-git-dark --demo-scene settings-auto-git --demo-appearance dark
+settings-auto-approve-light --demo-scene settings-auto-approve --demo-appearance light
+settings-auto-approve-dark --demo-scene settings-auto-approve --demo-appearance dark
+settings-auto-merge-light --demo-scene settings-auto-merge --demo-appearance light
+settings-auto-merge-dark --demo-scene settings-auto-merge --demo-appearance dark
 
 # States with their own look.
 my-prs-details --demo-scene my-prs --demo-appearance light --demo-select 0 --demo-details --demo-size 880x760

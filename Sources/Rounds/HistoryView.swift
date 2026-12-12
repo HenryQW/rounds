@@ -1,6 +1,7 @@
 import Charts
 import Observation
 import RoundsCore
+import RoundsUI
 import SwiftUI
 
 /// The History page's choices, kept across openings, and its data, held only while the page shows (spec 5.4).
@@ -264,7 +265,7 @@ struct HistorySections: View {
                 }
             }
             .padding(4)
-            .background(Color.primary.opacity(row != nil && state.hoveredWait == i ? 0.08 : 0), in: .rect(cornerRadius: 6))
+            .hoverFill(row != nil && state.hoveredWait == i)
             .padding(-4)
             .contentShape(.rect)
         }
