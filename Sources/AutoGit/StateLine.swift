@@ -5,7 +5,7 @@ import SwiftUI
 
 /// The state of House Rules and its one Start or Stop button (D53): the dot, the state word and the detail of
 /// `StatusLine`. Every place that shows the state uses this view, so the words and the colours are the same: the foot
-/// of the session window (ATT-3), the head of the House Rules window and the House Rules page of Settings (WIN-2).
+/// of the session window (ATT-3), the head of the Pull Requests window and the Schedule page of Settings (WIN-2).
 struct AutoGitStateLine: View {
     enum Layout {
         /// One line with the name, for the foot of the session window: "House Rules · Stopped" and the short detail.
@@ -16,7 +16,7 @@ struct AutoGitStateLine: View {
 
     let model: AutoGitModel
     var layout = Layout.block
-    /// Runs after a command of the line opened the House Rules window.
+    /// Runs after a command of the line opened the Pull Requests window.
     var opened: () -> Void = {}
     /// A click on the text of the one line, where it is a button.
     var textAction: (() -> Void)?

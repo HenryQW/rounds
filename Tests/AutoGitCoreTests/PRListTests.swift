@@ -55,7 +55,7 @@ private func pr(_ n: Int, draft: Bool = false, rollup: String? = "SUCCESS", revi
     #expect(PRList.myPRs([], config: c).isEmpty)
 }
 
-@Test func dryRunSaysOnceWhenAFunctionIsOffAndGreysItsMarks() {
+@Test func dryRunSaysOnceWhenARuleIsOffAndGreysItsMarks() {
     var c = ConfigFields()
     c.approve.enabled = false
     c.merge.enabled = true
@@ -69,10 +69,10 @@ private func pr(_ n: Int, draft: Bool = false, rollup: String? = "SUCCESS", revi
         .skip(url: URL(string: "https://github.com/acme/web/pull/6")!, who: "carol", reason: "draft", title: "PR 6"),
     ]
     let sections = PRList.dryRun(plan, config: c, error: nil, at: t0)
-    // A skip is under the function that skipped it (D45).
+    // A skip is under the rule that skipped it (D45).
     #expect(sections.map(\.title) == ["Would merge", "Would approve", "Not approved", "Not merged"])
-    #expect(sections.map(\.note) == [nil, "Auto approve is off", nil, nil])
-    // The note of a function that is off opens its Settings page.
+    #expect(sections.map(\.note) == [nil, "Auto Approve is off", nil, nil])
+    // The note of a rule that is off opens its Settings page.
     #expect(sections.map(\.noteTarget) == [nil, "auto-approve", nil, nil])
     #expect(sections[0].rows[0].mark == .wouldMerge && sections[0].rows[0].subtitle == "o/r #1 · into dev · squash, delete branch")
     #expect(sections[1].rows[0].mark == .wouldApproveOff && sections[1].rows[0].subtitle == "acme/web #5 · bob · no checks")
@@ -83,6 +83,20 @@ private func pr(_ n: Int, draft: Bool = false, rollup: String? = "SUCCESS", revi
     let failed = PRList.dryRun([], config: c, error: "gh: HTTP 502", at: t0)
     #expect(failed.map(\.title) == ["Errors"])
     #expect(failed[0].rows[0].mark == .error && failed[0].rows[0].subtitle == "gh: HTTP 502" && failed[0].rows[0].wraps)
+
+    // Activity shows a dry run as one section (D55): each section is a fold line with its count, and the rows that it
+    // would act on are open. A rule that is off keeps its link. An error is a row.
+    let one = PRList.dryRunSection(sections, id: 7, finished: "Today at 10:00")
+    #expect(one.id == "dry-run 7" && one.title == "Dry run · Today at 10:00" && one.note == nil && one.rows.isEmpty)
+    #expect(one.folds.map(\.label) == ["1 would merge", "1 would approve", "1 not approved", "1 not merged"])
+    #expect(one.folds.map(\.open) == [true, true, false, false])
+    #expect(one.folds.map(\.note) == [nil, "Auto Approve is off", nil, nil] && one.folds[1].noteTarget == "auto-approve")
+    #expect(one.footnote == "Nothing is approved or merged in a dry run. Rules that are off run too.")
+    let running = PRList.dryRunSection([], id: 8, finished: nil)
+    #expect(running.title == "Dry run" && running.note == "Checking PRs")
+    #expect(PRList.dryRunSection([], id: 8, finished: "x").note == "Nothing to do")
+    let stopped = PRList.dryRunSection(failed, id: 9, finished: "x")
+    #expect(stopped.rows.map(\.mark) == [.error] && stopped.folds.isEmpty && stopped.note == nil)
 }
 
 private func summary(_ id: Int64, dryRun: Bool = false, error: String? = nil, counts: [PassSummary.Kind: Int] = [:]) -> PassSummary {
@@ -174,7 +188,7 @@ private func pass(_ id: Int64, minute: Double, running: Bool = false, error: Str
         ("3 unresolved review threads", .needsUser), ("label ready-to-merge missing", .needsUser),
         ("unknown merge method FAST", .needsUser),
         ("CI running", .running), ("Merge state not known yet", .running),
-        ("needs approval", .muted), ("draft", .muted), ("no auto-merge into main", .muted), ("base dev excluded", .muted),
+        ("needs approval", .muted), ("draft", .muted), ("no Auto Merge into main", .muted), ("base dev excluded", .muted),
         ("no checks", .muted), ("blocked by branch protection", .muted), ("merge state HAS_HOOKS", .muted),
         ("CI not green yet", .muted), ("many unresolved review threads", .muted), ("", .muted),
     ]

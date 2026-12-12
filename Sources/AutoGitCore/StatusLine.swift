@@ -1,7 +1,7 @@
 import Foundation
 
 /// The state of House Rules, in the words and the colour of every place that shows it (ATT-3, WIN-2, D53): the
-/// foot of the session window, the head of the House Rules window and the House Rules page of Settings.
+/// foot of the session window, the head of the Pull Requests window and the Schedule page of Settings.
 public struct StatusLine: Equatable, Sendable {
     /// The state word: "Running" or "Stopped", or the gh warning in its place.
     public let state: String

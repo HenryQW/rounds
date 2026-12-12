@@ -4,17 +4,16 @@ import Observation
 import RoundsUI
 import SwiftUI
 
-/// A page of the House Rules window's sidebar. The raw value is the `--demo-scene` name.
+/// A page of the Pull Requests window's sidebar. The raw value is the `--demo-scene` name.
 enum Page: String, CaseIterable, Identifiable {
-    /// In sidebar order; the View menu opens them with Command-1 to Command-4.
-    case myPRs = "my-prs", dryRun = "dry-run", activity, merged
+    /// In sidebar order; the View menu opens them with Command-1 to Command-3. A dry run is a part of Activity (D55).
+    case myPRs = "my-prs", activity, merged
 
     var id: Self { self }
 
     var title: String {
         switch self {
         case .myPRs: "My PRs"
-        case .dryRun: "Dry Run"
         case .activity: "Activity"
         case .merged: "Merged"
         }
@@ -23,9 +22,9 @@ enum Page: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .myPRs: "arrow.triangle.pull"
-        case .dryRun: "eye"
-        case .activity: "clock"
-        case .merged: "chart.bar"
+        // Not `clock` and `chart.bar`: in Rounds those are the Aged tile and the History page of Settings (D55).
+        case .activity: "list.bullet.rectangle"
+        case .merged: "arrow.triangle.merge"
         }
     }
 
@@ -33,14 +32,13 @@ enum Page: String, CaseIterable, Identifiable {
     var key: KeyEquivalent? {
         switch self {
         case .myPRs: "1"
-        case .dryRun: "2"
-        case .activity: "3"
-        case .merged: "4"
+        case .activity: "2"
+        case .merged: "3"
         }
     }
 }
 
-/// The House Rules window's state: its page, and the list state of each list page, kept while the window is closed.
+/// The Pull Requests window's state: its page, and the list state of each list page, kept while the window is closed.
 @MainActor @Observable
 final class WindowModel {
     static let id = "main"
@@ -50,7 +48,6 @@ final class WindowModel {
     /// The sidebar button under the pointer, which then shows the grey hover fill.
     var hovered: String?
     let myPRs = PRListState()
-    let dryRun = PRListState()
     let activity = PRListState()
 }
 
@@ -80,9 +77,10 @@ struct MainView: View {
             Group {
             switch page {
             case .myPRs: MyPRsPage(model: model.prs, list: window.myPRs) { await model.manual($0) }
-            // The note of a function that is off links to its page of Rounds Settings.
-            case .dryRun: DryRunPage(model: model.dryRun, list: window.dryRun) { if let page = AutoGitSettingsPage(rawValue: $0) { showSettings(page) } }
-            case .activity: ActivityPage(model: model.activity, list: window.activity)
+            // In a dry run, the note of a rule that is off links to its page of Rounds Settings.
+            case .activity: ActivityPage(model: model.activity, dryRun: model.dryRun, list: window.activity) {
+                if let page = AutoGitSettingsPage(rawValue: $0) { showSettings(page) }
+            }
             case .merged: MergedPage(model: model.merged)
             }
             }

@@ -16,9 +16,9 @@ public struct RowMark: Equatable, Sendable {
     public static let ciRunning = RowMark(symbol: "circle.dotted", tone: .running, name: "CI running")
     public static let ciNone = RowMark(symbol: "circle", tone: .muted, name: "No checks")
     public static let wouldMerge = RowMark(symbol: "arrow.triangle.merge", tone: .ready, name: "Would merge")
-    public static let wouldMergeOff = RowMark(symbol: "arrow.triangle.merge", tone: .muted, name: "Would merge, function off")
+    public static let wouldMergeOff = RowMark(symbol: "arrow.triangle.merge", tone: .muted, name: "Would merge, rule off")
     public static let wouldApprove = RowMark(symbol: "checkmark", tone: .ready, name: "Would approve")
-    public static let wouldApproveOff = RowMark(symbol: "checkmark", tone: .muted, name: "Would approve, function off")
+    public static let wouldApproveOff = RowMark(symbol: "checkmark", tone: .muted, name: "Would approve, rule off")
     public static let merged = RowMark(symbol: "arrow.triangle.merge", tone: .merged, name: "Merged")
     public static let approved = RowMark(symbol: "checkmark", tone: .ready, name: "Approved")
     public static let closed = RowMark(symbol: "xmark", tone: .muted, name: "Closed")
@@ -94,21 +94,10 @@ public struct Chip: Equatable, Sendable {
 
 /// The time at the end of a row.
 public enum RowTime: Equatable, Sendable {
-    /// Time since a PR changed, for example "5m".
+    /// Time since a PR changed, in the format of a session row of Rounds, for example "25 min ago" (D55).
     case age(Date)
     /// The time of day an action ran.
     case clock(Date)
-
-    /// Compact age: "now", "5m", "4h", "3d". The full date is on GitHub.
-    public static func ageText(_ date: Date, now: Date) -> String {
-        let s = max(0, Int(now.timeIntervalSince(date)))
-        return switch s {
-        case ..<60: "now"
-        case ..<3600: "\(s / 60)m"
-        case ..<86_400: "\(s / 3600)h"
-        default: "\(s / 86_400)d"
-        }
-    }
 }
 
 /// A Linear issue key that opens its issue.
@@ -117,7 +106,7 @@ public struct IssueLink: Equatable, Sendable {
     public let url: URL
 }
 
-/// One row of the shared list (My PRs, Dry Run, Activity). Each page maps its data to it.
+/// One row of the shared list (My PRs, Activity). Each page maps its data to it.
 public struct PRRow: Identifiable, Equatable, Sendable {
     public let id: String
     public var mark: RowMark
@@ -170,13 +159,18 @@ public struct PRSection: Identifiable, Equatable, Sendable {
         public let id: String
         public var label: String
         public var rows: [PRRow]
+        /// Open until the user closes it: the rows that a dry run would act on (D55).
+        public var open = false
+        /// A link at the end of the line ("Auto Approve is off"), and the page that it opens ("auto-approve").
+        public var note: String?
+        public var noteTarget: String?
     }
 
     public let id: String
     public var title: String
     /// The number after the title; nil shows none.
     public var count: Int?
-    /// Grey text at the end of the header: "Auto approve is off", or a pass's counts. VoiceOver reads it.
+    /// Grey text at the end of the header: "Checking PRs", or a pass's counts. VoiceOver reads it.
     public var note: String?
     /// The note as count chips (ACT-1); empty shows the plain note.
     public var badges: [Chip] = []
@@ -186,6 +180,8 @@ public struct PRSection: Identifiable, Equatable, Sendable {
     public var folded = false
     public var rows: [PRRow]
     public var folds: [Fold] = []
+    /// Plain grey text under the rows, on what the section is ("Nothing is approved or merged in a dry run.").
+    public var footnote: String?
 
     public init(id: String, title: String, count: Int? = nil, note: String? = nil, badges: [Chip] = [], noteTarget: String? = nil,
                 folded: Bool = false, rows: [PRRow], folds: [Fold] = []) {
@@ -209,8 +205,9 @@ public struct PRSection: Identifiable, Equatable, Sendable {
             var s = section
             s.rows = s.rows.filter { $0.matches(q) }
             s.folds = s.folds.compactMap { fold in
-                let rows = fold.rows.filter { $0.matches(q) }
-                return rows.isEmpty ? nil : Fold(id: fold.id, label: fold.label, rows: rows)
+                var f = fold
+                f.rows = fold.rows.filter { $0.matches(q) }
+                return f.rows.isEmpty ? nil : f
             }
             if s.count != nil { s.count = s.rows.count }
             return s.rows.isEmpty && s.folds.isEmpty ? nil : s
@@ -252,9 +249,10 @@ public enum PRList {
         myPRs(prs, config: c).first { $0.id == "needs-you" }?.rows ?? []
     }
 
-    /// Dry Run: Would merge, Would approve, Not approved and Not merged (both folded), Errors. A skip says which
-    /// function skipped the PR by its section (D45). A function that is off says so once in its
-    /// section header, as a link to its Settings page, and its marks are grey. `error` stopped the dry run before any action.
+    /// A dry run: Would merge, Would approve, Not approved and Not merged (both folded), Errors. A skip says which
+    /// rule skipped the PR by its section (D45). A rule that is off says so once in its section's note, as a link to
+    /// its Settings page, and its marks are grey. `error` stopped the dry run before any action. Activity shows them
+    /// as one section (`dryRunSection`).
     public static func dryRun(_ plan: [Pass.Action], config c: ConfigFields, error: String?, at: Date) -> [PRSection] {
         var merge: [PRRow] = [], approve: [PRRow] = [], notApproved: [PRRow] = [], notMerged: [PRRow] = []
         for action in plan {
@@ -282,9 +280,9 @@ public enum PRList {
         }
         let errors = error.map { [PRRow(id: "error", mark: .error, title: "Dry run failed", subtitle: $0, wraps: true, time: .clock(at))] } ?? []
         return [
-            PRSection(id: "merge", title: "Would merge", count: merge.count, note: c.merge.enabled ? nil : "Auto merge is off",
+            PRSection(id: "merge", title: "Would merge", count: merge.count, note: c.merge.enabled ? nil : "Auto Merge is off",
                       noteTarget: c.merge.enabled ? nil : "auto-merge", rows: merge),
-            PRSection(id: "approve", title: "Would approve", count: approve.count, note: c.approve.enabled ? nil : "Auto approve is off",
+            PRSection(id: "approve", title: "Would approve", count: approve.count, note: c.approve.enabled ? nil : "Auto Approve is off",
                       noteTarget: c.approve.enabled ? nil : "auto-approve", rows: approve),
             PRSection(id: "not-approved", title: "Not approved", count: notApproved.count, folded: true, rows: notApproved),
             PRSection(id: "not-merged", title: "Not merged", count: notMerged.count, folded: true, rows: notMerged),
@@ -292,8 +290,25 @@ public enum PRList {
         ].filter { !$0.rows.isEmpty }
     }
 
+    /// Activity: a dry run as one section, above the passes (D55). The sections of `dryRun` are its fold lines, each
+    /// with its count ("2 would approve"); Would merge and Would approve are open at first, and a rule that is off keeps
+    /// its link. An error is a row. `id` is the dry run's pass, so a new dry run shows unfolded. `finished` is when it
+    /// ended ("Today at 3:24 PM"); nil while it runs.
+    public static func dryRunSection(_ sections: [PRSection], id: Int64, finished: String?) -> PRSection {
+        let errors = sections.first { $0.id == "errors" }?.rows ?? []
+        let folds = sections.filter { $0.id != "errors" }.map {
+            PRSection.Fold(id: "dry-run \(id) \($0.id)", label: "\($0.rows.count) \($0.title.lowercased())", rows: $0.rows,
+                           open: !$0.folded, note: $0.note, noteTarget: $0.noteTarget)
+        }
+        let note = finished == nil ? "Checking PRs" : errors.isEmpty && folds.isEmpty ? "Nothing to do" : nil
+        var section = PRSection(id: "dry-run \(id)", title: finished.map { "Dry run · \($0)" } ?? "Dry run", note: note,
+                                rows: errors, folds: folds)
+        section.footnote = "Nothing is approved or merged in a dry run. Rules that are off run too."
+        return section
+    }
+
     /// Activity: one section for a pass, titled with `when` and its trigger, with its counts as the note and as count
-    /// chips (ACT-1). Skips go behind a fold line for each function, "Not approved" and "Not merged"; with both, each
+    /// chips (ACT-1). Skips go behind a fold line for each rule, "Not approved" and "Not merged"; with both, each
     /// line has its count, and with one the header's "N skipped" already says it. A pass with nothing but skips is folded. A pass error is one red row. Rows written before
     /// passes stored the PR facts show "repo #number" as the title and the record line as the subtitle. A row shows its
     /// time only when its minute is not the pass's minute, which the header already shows.

@@ -34,8 +34,9 @@ import SwiftUI
 }
 
 /// A pull request that needs the user, as the content of a row of the session window (spec 5.2), on the grid of a
-/// session row: the mark in the dot column, the pull request symbol in the icon column, the title, the repo and number
-/// with the reasons as chips, and the age. Rounds adds the insets, the hover fill and the click.
+/// session row: the mark in the dot column, the pull request symbol in the icon column, then the text and the age. The
+/// mark, the text and the age are the parts of a My PRs row (`RowMarkView`, `PRRowText`, `PRRowTime`), so one pull
+/// request looks the same in both places (D55). Rounds adds the insets, the hover fill and the click.
 public struct PullRequestRowContent: View {
     private let row: PRRow
 
@@ -45,26 +46,14 @@ public struct PullRequestRowContent: View {
         // The mark and the symbol centre on the middle of the title's capitals, as the dot of a session row does.
         let capMiddle = NSFont.preferredFont(forTextStyle: .body).capHeight / 2
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: row.mark.symbol).font(.system(size: 8, weight: .semibold)).foregroundStyle(row.mark.tone.color)
+            RowMarkView(mark: row.mark)
                 .frame(width: 8)
                 .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + capMiddle }
             Image(systemName: "arrow.triangle.pull").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                 .frame(width: 18)
                 .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + capMiddle }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(row.title).fontWeight(.medium).lineLimit(1)
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    // The repo and number stay whole; the reasons fold first.
-                    Text(row.subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1).layoutPriority(1)
-                    if !row.reasons.isEmpty { ReasonChips(chips: row.reasons) }
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            if case .age(let changed)? = row.time {
-                // The time of a session row: the same format and font.
-                Text(min(changed, .now.addingTimeInterval(-1)), format: .relative(presentation: .numeric, unitsStyle: .narrow))
-                    .font(.caption2.monospaced()).foregroundStyle(.secondary).fixedSize()
-            }
+            PRRowText(row: row)
+            if let time = row.time { PRRowTime(time: time).fixedSize() }
         }
         .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
@@ -78,7 +67,7 @@ public struct PullRequestRowContent: View {
 public struct AutoGitStatusRow: View {
     @AppStorage(AutoGitFeature.enabledKey) private var stored = false
     @Environment(\.openWindow) private var openWindow
-    /// Rounds closes its session window when a command opens the House Rules window.
+    /// Rounds closes its session window when a command opens the Pull Requests window.
     private let opened: () -> Void
 
     public init(onOpenWindow opened: @escaping () -> Void = {}) { self.opened = opened }

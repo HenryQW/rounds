@@ -12,18 +12,17 @@ House Rules is off by default. While it is off, it runs nothing.
 1. Install the [GitHub CLI](https://cli.github.com) and sign in with `gh auth login`.
 2. In Rounds Settings, the House Rules section has the Schedule page. Turn on House Rules there. The pages Auto Approve and Auto Merge come into the section, and the foot of the session window shows the state of House Rules: Stopped.
 3. Set the two rules on the Auto Approve and Auto Merge pages. Each rule has its own switch.
-4. Open the session window. In the House Rules line at its foot, open the More menu (the button with three dots) and click Dry Run. The Dry Run page shows what a pass would do, and writes nothing to GitHub.
+4. Open the session window. In the House Rules line at its foot, open the More menu (the button with three dots) and click Dry Run. Activity opens, and its first section shows what a pass would do. A dry run writes nothing to GitHub.
 5. Click Start… in the same line. House Rules says what the first pass does with your rules: the authors whose pull requests it approves, the base branches that it merges into, and the interval. Click Start. A pass runs at once, and then each time the interval ends (10 minutes at first). Dry Run First shows the same pass with no writes, and starts nothing.
 
-Stop turns the timer off, and asks nothing. The state (Running or Stopped) with Start and Stop is also at the top of the House Rules window and on the House Rules page of Settings. To take House Rules away, turn the setting off.
+Stop turns the timer off, and asks nothing. The state (Running or Stopped) with Start and Stop is also at the top of the Pull Requests window and on the Schedule page of Settings. To take House Rules away, turn the setting off.
 
 ## What you see
 
 - **Last Call:** your pull requests that need you (failing CI, conflicts, requested changes) are rows of Last Call, and the pill counts them. A click opens one on GitHub.
-- **The Pull Requests window:** four pages.
+- **The Pull Requests window:** three pages.
   - **My PRs:** your open pull requests, in sections by what they wait for.
-  - **Dry Run:** one pass with no writes.
-  - **Activity:** each pass and each action, with its reason.
+  - **Activity:** each pass and each action, with its reason. A dry run, one pass with no writes, is its first section.
   - **Merged:** your merges by week and by repository.
 
 ## Linear, GitHub and notices

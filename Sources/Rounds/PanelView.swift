@@ -535,8 +535,7 @@ struct SessionRowView: View {
     }
 
     /// The width the time column keeps: a two-digit time in the row's format ("59 min ago").
-    private static let widestTime = Date.now.addingTimeInterval(-59 * 60)
-        .formatted(.relative(presentation: .numeric, unitsStyle: .narrow))
+    private static let widestTime = RowAge.text(.now.addingTimeInterval(-59 * 60))
 
     let row: SessionRow
     let subtitle: String
@@ -600,8 +599,7 @@ struct SessionRowView: View {
                 // One width for every row's time, so the glasses before it line up (spec 5.2). A longer time still fits.
                 ZStack(alignment: .trailing) {
                     Text(Self.widestTime).hidden()
-                    // A hook time can be a few ms ahead of this clock; never show "in 0 sec".
-                    Text(min(row.status.since, .now.addingTimeInterval(-1)), format: .relative(presentation: .numeric, unitsStyle: .narrow))
+                    Text(RowAge.text(row.status.since))
                 }
                 .font(.caption2.monospaced()).foregroundStyle(.secondary)
                 if !row.tickets.isEmpty || !row.pullRequests.isEmpty {

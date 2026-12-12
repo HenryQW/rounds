@@ -228,7 +228,7 @@ struct EnableSection: View {
                 // The pull requests that need you come into Last Call, or leave it.
                 AutoGitAttention.noteChange()
             })) {
-                described("House Rules", "Your PRs that need you show in Last Call. Nothing runs until you click Start at the foot of the session window.")
+                described("House Rules", "Your PRs that need you show in Last Call. Nothing runs until you click Start.")
             }
             // The state with Start or Stop, only while the switch is on: no model is made before (D53).
             if Demo.isOn ? Demo.showsAutoGit : stored { AutoGitStateLine(model: AutoGitModel.shared) }

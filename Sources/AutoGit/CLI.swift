@@ -1,15 +1,15 @@
 import AutoGitCore
 import Foundation
 
-/// `Rounds --house-rules-dry-run`: one pass with no writes, printed to stdout, then exit. Functions that are off run too,
-/// marked "[function off]". For checks from a terminal; the app's Dry Run shows the same lines.
+/// `Rounds --house-rules-dry-run`: one pass with no writes, printed to stdout, then exit. Rules that are off run too,
+/// marked "[rule off]". For checks from a terminal; the app's Dry Run shows the same actions.
 /// It writes nothing to the record: the app is its only writer (ADR 0002).
 enum CLI {
     static func runIfAsked() {
         guard CommandLine.arguments.contains("--house-rules-dry-run") else { return }
         // Off means that no `gh` runs, from the terminal too.
         guard AutoGitFeature.isEnabled else {
-            print("error House Rules is off. Turn it on in Rounds Settings, on the House Rules page.")
+            print("error House Rules is off. Turn it on in Rounds Settings, on the Schedule page.")
             exit(1)
         }
         let done = DispatchSemaphore(value: 0)
@@ -27,7 +27,7 @@ enum CLI {
                 case .skip(_, let who, _, _): who == "merge"
                 }
                 let off = isMerge ? !config.merge.enabled : !config.approve.enabled
-                print("\(stamp) \(action.line(done: false))\(off ? " [function off]" : "")")
+                print("\(stamp) \(action.line(done: false))\(off ? " [rule off]" : "")")
             }
             FileHandle.standardError.write(Data(String(format: "fetch %.2f s\n", Date().timeIntervalSince(started)).utf8))
             done.signal()

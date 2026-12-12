@@ -20,6 +20,19 @@ public enum Fill {
     public static let lifted = 0.04, hover = 0.08
 }
 
+/// The age at the end of a row: one format for a session row and for a pull request in every House Rules list (spec
+/// 5.2, LST-2), so a list that mixes both reads as one list.
+public enum RowAge {
+    /// "25 min ago", "6 hr ago", "1 day ago", in the user's locale. A time can be a few ms ahead of this clock (a hook
+    /// time), so the newest age is 1 second: never "in 0 sec".
+    public static func text(_ date: Date, now: Date = .now, locale: Locale = .autoupdatingCurrent) -> String {
+        var style = Date.AnchoredRelativeFormatStyle(anchor: min(date, now.addingTimeInterval(-1)), presentation: .numeric,
+                                                     unitsStyle: .narrow)
+        style.locale = locale
+        return style.format(now)
+    }
+}
+
 extension View {
     /// The grey hover fill of a custom row or button. Hover is never the accent: the accent is the selection.
     public func hoverFill(_ hovered: Bool, radius: CGFloat = Radius.row) -> some View {

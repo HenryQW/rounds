@@ -12,8 +12,8 @@ final class PRListState {
     var selection: String?
     /// Sections whose fold the user changed from the section's default.
     var toggled: Set<String> = []
-    /// The fold lines ("Not merged") that the user opened, by `PRSection.Fold.id`.
-    var openFolds: Set<String> = []
+    /// The fold lines ("Not merged") whose state the user changed from the line's default, by `PRSection.Fold.id`.
+    var toggledFolds: Set<String> = []
     /// The row, header or fold line under the pointer, which then shows the grey hover fill.
     var hovered: String?
     /// The mark in a row under the pointer; the row keeps its own hover fill.
@@ -25,7 +25,7 @@ final class PRListState {
 
     /// A search shows every match, so nothing is folded while it runs.
     func isFolded(_ s: PRSection) -> Bool { query.isEmpty && s.folded != toggled.contains(s.id) }
-    func isOpen(_ fold: PRSection.Fold) -> Bool { !query.isEmpty || openFolds.contains(fold.id) }
+    func isOpen(_ fold: PRSection.Fold) -> Bool { !query.isEmpty || fold.open != toggledFolds.contains(fold.id) }
 
     /// The rows that show, top to bottom: the arrow keys move through them.
     func visibleRows(_ sections: [PRSection]) -> [PRRow] {
@@ -56,7 +56,7 @@ private struct MetadataWidthKey: PreferenceKey {
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
 
-/// The one list view of My PRs, Dry Run and Activity (D15): the toolbar's title, subtitle and search (the page adds its
+/// The one list view of My PRs and Activity (D15): the toolbar's title, subtitle and search (the page adds its
 /// one primary action), sections that fold, and rows that select (arrow keys), open (Return or double-click), copy
 /// their link (Command-C), open in place (Space, My PRs only, PRS-9) and have a row menu. Edges as in Rounds: 16 pt for the chevron, 40 pt for the section name and
 /// the row mark, 60 pt for the row title; fills start 8 pt from the edge.
@@ -68,9 +68,9 @@ struct PRListView<Empty: View>: View {
     @Bindable var state: PRListState
     private let empty: Empty
     private let commands: (PRRow) -> [RowCommand]
-    /// Opens the page that a section note links to (`PRSection.noteTarget`).
+    /// Opens the page that a note links to (`PRSection.noteTarget`, `PRSection.Fold.noteTarget`).
     private let openNote: ((String) -> Void)?
-    /// The details of an open row, below the row (PRS-9); nil: rows do not open (Dry Run, Activity).
+    /// The details of an open row, below the row (PRS-9); nil: rows do not open (Activity).
     private let details: ((PRRow) -> AnyView)?
     @FocusState private var listFocused: Bool
     @Environment(\.controlActiveState) private var windowState
@@ -177,6 +177,7 @@ struct PRListView<Empty: View>: View {
                 if state.query.isEmpty { foldLine(fold) }
                 if state.isOpen(fold) { ForEach(fold.rows) { item($0) } }
             }
+            if let footnote = s.footnote { self.footnote(footnote) }
         }
     }
 
@@ -194,11 +195,10 @@ struct PRListView<Empty: View>: View {
         }
     }
 
-    /// A header whose note is a link ("Auto approve is off" opens Auto Approve). The link is beside the fold button, not
-    /// in it; when both do not fit one line, the link moves under the title (D20).
-    private func linkHeader(_ s: PRSection, note: String, open: @escaping () -> Void) -> some View {
-        let hoverID = "note " + s.id
-        let link = Button(note, action: open)
+    /// A note that is a link ("Auto Approve is off" opens Auto Approve), beside a fold button and not in it.
+    private func noteLink(_ note: String, id: String, open: @escaping () -> Void) -> some View {
+        let hoverID = "note " + id
+        return Button(note, action: open)
             .buttonStyle(.link)
             .font(.caption)
             .fixedSize()
@@ -208,6 +208,11 @@ struct PRListView<Empty: View>: View {
             }
             .onHover { state.hover(hoverID, $0) }
             .help("Open the Settings page to turn it on")
+    }
+
+    /// A header whose note is a link. When both do not fit one line, the link moves under the title (D20).
+    private func linkHeader(_ s: PRSection, note: String, open: @escaping () -> Void) -> some View {
+        let link = noteLink(note, id: s.id, open: open)
         return ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) {
                 foldButton(s, withNote: false)
@@ -292,11 +297,25 @@ struct PRListView<Empty: View>: View {
         }
     }
 
-    /// One line for the rows behind the fold ("Not merged"); a click shows or hides them.
+    /// One line for the rows behind the fold ("Not merged"), and its note as a link at its end (a dry run's "Auto
+    /// Approve is off").
+    @ViewBuilder
     private func foldLine(_ fold: PRSection.Fold) -> some View {
+        if let note = fold.note, let target = fold.noteTarget, let openNote {
+            HStack(spacing: 8) {
+                foldLineButton(fold)
+                noteLink(note, id: fold.id) { openNote(target) }.padding(.trailing, 8)
+            }
+        } else {
+            foldLineButton(fold)
+        }
+    }
+
+    /// A click shows or hides the rows behind the fold.
+    private func foldLineButton(_ fold: PRSection.Fold) -> some View {
         let open = state.isOpen(fold), hoverID = "fold " + fold.id
         return Button {
-            state.openFolds.formSymmetricDifference([fold.id])
+            state.toggledFolds.formSymmetricDifference([fold.id])
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: "chevron.right").rotationEffect(.degrees(open ? 90 : 0)).frame(width: 12)
@@ -315,6 +334,21 @@ struct PRListView<Empty: View>: View {
         .onHover { state.hover(hoverID, $0) }
         .accessibilityLabel(fold.label)
         .accessibilityValue(open ? "Shown" : "Hidden")
+    }
+
+    /// A section's footnote: plain grey text under its rows, on the grid of a fold line. Only a dry run has one, so the
+    /// symbol is the eye of the Dry Run button.
+    private func footnote(_ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: "eye").frame(width: 12)
+            Text(text)
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .padding(.leading, 32)
+        .padding(.trailing, 8)
+        .padding(.vertical, 3)
+        .accessibilityElement(children: .combine)
     }
 
     /// A row: a click selects it, a double-click opens it. Selection is the accent fill; hover is the grey fill.
@@ -414,8 +448,92 @@ private struct SearchFocus: ViewModifier {
     }
 }
 
-/// Rounds row anatomy: the mark, the title (body, medium) and the subtitle (caption, secondary), then the time (caption2
-/// monospaced) and the grey marks under it. At narrow widths the time and the marks move under the text, in one line.
+/// A row's state mark (LST-2, PRS-2): one symbol, size and colour for a state in every list and in the session window
+/// of Rounds (D55). The caller gives it its column. White in a selected row; the tooltip names the state.
+struct RowMarkView: View {
+    let mark: RowMark
+    @Environment(\.backgroundProminence) private var prominence
+
+    var body: some View {
+        Image(systemName: mark.symbol)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(prominence == .increased ? .white : mark.tone.color)
+            // A symbol wider than the 12 pt column (Skipped) shrinks to fit, so it never pushes into the title.
+            .scaleEffect(Self.fit(mark.symbol))
+            .help(mark.name)
+    }
+
+    /// The scale that fits a mark in 12 pt at its caption size: 1 for every symbol that already fits.
+    private static func fit(_ symbol: String) -> CGFloat {
+        let config = NSImage.SymbolConfiguration(pointSize: NSFont.preferredFont(forTextStyle: .caption1).pointSize, weight: .semibold)
+        let width = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(config)?.size.width ?? 0
+        return width > 12 ? 12 / width : 1
+    }
+}
+
+/// The text of a row, the same code in every list and in the session window of Rounds (D55): the title (body, medium),
+/// then the subtitle (caption, secondary) with the reasons as chips, or with the action that runs.
+struct PRRowText: View {
+    let row: PRRow
+    @Environment(\.backgroundProminence) private var prominence
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(row.title)
+                .fontWeight(.medium)
+                .lineLimit(1)
+                .foregroundStyle(row.dimmed ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
+            if !row.subtitle.isEmpty || !row.reasons.isEmpty || row.progress != nil {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    if !row.subtitle.isEmpty {
+                        Text(row.subtitle)
+                            .font(.caption)
+                            .foregroundStyle(prominence.quiet)
+                            .lineLimit(row.wraps ? 2 : 1)
+                            .fixedSize(horizontal: false, vertical: true)
+                            // The repo and number stay whole; the reasons fold first.
+                            .layoutPriority(1)
+                    }
+                    if let progress = row.progress {
+                        ProgressChip(text: progress)
+                    } else if !row.reasons.isEmpty {
+                        ReasonChips(chips: row.reasons)
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// The time at the end of a row, the same code in every list and in the session window of Rounds (D55): the age of a PR
+/// in the format of a session row ("25 min ago", `RowAge`), or the time of day of an action; caption2, monospaced.
+struct PRRowTime: View {
+    let time: RowTime
+    @Environment(\.backgroundProminence) private var prominence
+
+    var body: some View {
+        Text(text).font(.caption2.monospaced()).foregroundStyle(prominence.quiet)
+    }
+
+    private var text: String {
+        switch time {
+        case .age(let date): RowAge.text(date)
+        case .clock(let date): date.formatted(date: .omitted, time: .shortened)
+        }
+    }
+}
+
+extension BackgroundProminence {
+    /// Secondary text. On the accent fill of a selected row, `.secondary` blends with the blue; white at 85 % stays
+    /// readable (LST-2).
+    var quiet: AnyShapeStyle {
+        self == .increased ? AnyShapeStyle(Color.white.opacity(0.85)) : AnyShapeStyle(.secondary)
+    }
+}
+
+/// Rounds row anatomy: the mark (`RowMarkView`), the title and the subtitle (`PRRowText`), then the time (`PRRowTime`)
+/// and the grey marks under it. At narrow widths the time and the marks move under the text, in one line.
 /// The commands with a symbol show as icon buttons at the end of the text while the pointer is on the row or the row is
 /// selected; the text gives them room, so the time keeps its column.
 struct PRRowView: View {
@@ -424,11 +542,7 @@ struct PRRowView: View {
     var commands: [RowCommand] = []
     @Environment(\.backgroundProminence) private var prominence
 
-    /// Secondary text. On the accent fill of a selected row, `.secondary` blends with the blue; white at 85 % stays
-    /// readable (LST-2).
-    private var quiet: AnyShapeStyle {
-        prominence == .increased ? AnyShapeStyle(Color.white.opacity(0.85)) : AnyShapeStyle(.secondary)
-    }
+    private var quiet: AnyShapeStyle { prominence.quiet }
 
     /// A row whose action runs (NTF-2) shows no buttons.
     private var showsCommands: Bool {
@@ -439,14 +553,9 @@ struct PRRowView: View {
         // The mark centres on the middle of the title's capitals, not on its baseline.
         let capMiddle = NSFont.preferredFont(forTextStyle: .body).capHeight / 2
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: row.mark.symbol)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(prominence == .increased ? .white : row.mark.tone.color)
-                // A symbol wider than the 12 pt column (Skipped) shrinks to fit, so it never pushes into the title.
-                .scaleEffect(Self.fit(row.mark.symbol))
+            RowMarkView(mark: row.mark)
                 .frame(width: 12)
                 .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + capMiddle }
-                .help(row.mark.name)
             ViewThatFits(in: .horizontal) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     text
@@ -468,39 +577,8 @@ struct PRRowView: View {
         }
     }
 
-    /// The scale that fits a mark in 12 pt at its caption size: 1 for every symbol that already fits.
-    private static func fit(_ symbol: String) -> CGFloat {
-        let config = NSImage.SymbolConfiguration(pointSize: NSFont.preferredFont(forTextStyle: .caption1).pointSize, weight: .semibold)
-        let width = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?.withSymbolConfiguration(config)?.size.width ?? 0
-        return width > 12 ? 12 / width : 1
-    }
-
     private var text: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(row.title)
-                .fontWeight(.medium)
-                .lineLimit(1)
-                .foregroundStyle(row.dimmed ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
-            if !row.subtitle.isEmpty || !row.reasons.isEmpty || row.progress != nil {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    if !row.subtitle.isEmpty {
-                        Text(row.subtitle)
-                            .font(.caption)
-                            .foregroundStyle(quiet)
-                            .lineLimit(row.wraps ? 2 : 1)
-                            .fixedSize(horizontal: false, vertical: true)
-                            // The repo and number stay whole; the reasons fold first.
-                            .layoutPriority(1)
-                    }
-                    if let progress = row.progress {
-                        ProgressChip(text: progress)
-                    } else if !row.reasons.isEmpty {
-                        ReasonChips(chips: row.reasons)
-                    }
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        PRRowText(row: row)
         // The text keeps its width when the buttons show (no new line breaks or cuts on hover): it fades out under them.
         .mask {
             GeometryReader { g in
@@ -539,7 +617,7 @@ struct PRRowView: View {
     }
 
     @ViewBuilder private var time: some View {
-        if let time = row.time { Text(Self.text(time)).font(.caption2.monospaced()).foregroundStyle(quiet) }
+        if let time = row.time { PRRowTime(time: time) }
     }
 
     @ViewBuilder private var marks: some View {
@@ -560,13 +638,6 @@ struct PRRowView: View {
             }
             .font(.caption2.monospaced())
             .foregroundStyle(quiet)
-        }
-    }
-
-    private static func text(_ time: RowTime) -> String {
-        switch time {
-        case .age(let date): RowTime.ageText(date, now: Date())
-        case .clock(let date): date.formatted(date: .omitted, time: .shortened)
         }
     }
 }

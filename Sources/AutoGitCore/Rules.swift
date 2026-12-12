@@ -121,7 +121,7 @@ public enum MergeBlock: Equatable, Sendable {
         switch self {
         case .draft: "draft"
         // The setting is Auto Merge > Base branches; "merge bases" read as a git term (D38).
-        case .base(let b): "no auto-merge into \(b)"
+        case .base(let b): "no Auto Merge into \(b)"
         case .ciFailing: "CI failing"
         case .ciRunning: "CI running"
         case .noChecks: "no checks"
