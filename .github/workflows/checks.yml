@@ -22,6 +22,7 @@ jobs:
           sh scripts/check-docs.sh
           sh scripts/tests/check-docs.sh
           sh scripts/tests/check-commits.sh
+          sh scripts/tests/appcast.sh
           bash scripts/tests/check-style.sh
           bash scripts/check-style.sh
       - name: Test Rounds
