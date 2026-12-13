@@ -306,3 +306,4 @@ public func group(_ rows: [SessionRow], query: String, marks: SessionMarks = Ses
     }
     return g
 }
+// filter test
