@@ -73,3 +73,4 @@ House Rules, when you turn it on, calls `gh` with your own login for your pull r
 ## License
 
 [MIT](LICENSE) © 2026 Henry Wang. The Claude, Codex, pi and herdr icons belong to their owners. Rounds shows them only to name each agent.
+
