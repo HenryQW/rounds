@@ -1,7 +1,5 @@
 name: Bouncer plugin checks
 
-# The script tests of the Bouncer plugin, only when the plugin changes. They read no file outside plugins/bouncer.
-on:
   pull_request:
     paths:
       - "plugins/**"
@@ -12,7 +10,7 @@ permissions:
 
 jobs:
   scripts:
-    # shortcut: macOS, because one ledger test uses the BSD form `date -j`; move to ubuntu-latest when that test is portable.
+    # shortcut: macOS, because two ledger tests use the BSD form `date -j`; move to ubuntu-latest when that test is portable.
     runs-on: xcode-27
     steps:
       - uses: actions/checkout@v5
