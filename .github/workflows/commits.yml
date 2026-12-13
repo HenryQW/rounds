@@ -29,3 +29,19 @@ jobs:
           elif [ "$BEFORE" = 0000000000000000000000000000000000000000 ]; then RANGE="$HEAD~1..$HEAD"
           else RANGE="$BEFORE..$HEAD"; fi
           scripts/check-commits.sh "$RANGE"
+
+  text:
+    # The docs, source text and style gates, for each pull request; they need no Swift toolchain.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Check docs, source text and the commit gate
+        run: |
+          sh scripts/check-docs.sh
+          sh scripts/tests/check-docs.sh
+          sh scripts/tests/check-commits.sh
+          bash scripts/tests/check-style.sh
+          bash scripts/check-style.sh
