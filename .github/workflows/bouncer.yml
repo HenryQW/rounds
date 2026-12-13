@@ -1,5 +1,6 @@
 name: Bouncer plugin checks
 
+on:
   pull_request:
     paths:
       - "plugins/**"
@@ -10,7 +11,7 @@ permissions:
 
 jobs:
   scripts:
-    # shortcut: macOS, because two ledger tests use the BSD form `date -j`; move to ubuntu-latest when that test is portable.
+    # shortcut: macOS, because two ledger tests use the BSD form `date -j`; move to ubuntu-latest when those tests are portable.
     runs-on: xcode-27
     steps:
       - uses: actions/checkout@v5
