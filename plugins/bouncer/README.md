@@ -175,3 +175,4 @@ The first four limits are for the Claude desktop app. The limits of the CLI are 
    claude plugin uninstall bouncer@rounds
    claude plugin marketplace remove rounds
    ```
+
