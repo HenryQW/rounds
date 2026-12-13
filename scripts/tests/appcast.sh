@@ -25,4 +25,7 @@ check '
 leading and trailing blank lines
 
 '
-echo "appcast keeps 4 sets of notes exactly in a well-formed feed."
+if "$appcast" 42 1.2.3 https://example.com/a.dmg 'length="7"' "$dir/missing.md" > "$dir/appcast.xml" 2>/dev/null; then
+    echo 'appcast wrote a feed for a missing notes file' >&2; exit 1
+fi
+echo "appcast keeps 4 sets of notes exactly in a well-formed feed, and stops on a missing notes file."
