@@ -27,5 +27,7 @@ jobs:
         run: |
           scripts/check-architecture.sh
           sh scripts/tests/check-architecture.sh
+      - name: Check the update feed
+        run: sh scripts/tests/appcast.sh
       - name: Test Rounds
         run: scripts/test.sh --no-parallel
