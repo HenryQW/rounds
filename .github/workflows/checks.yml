@@ -1,7 +1,17 @@
 name: Pull request checks
 
+# The Swift checks, only when a file that the app, its tests or these scripts read changes. The Bouncer plugin has its
+# own workflow (bouncer.yml), and the docs and style gates run in commits.yml for each pull request.
 on:
   pull_request:
+    paths:
+      - "Sources/**"
+      - "Tests/**"
+      - "Resources/**"
+      - "scripts/**"
+      - "Package.swift"
+      - "Package.resolved"
+      - ".github/workflows/checks.yml"
 
 permissions:
   contents: read
@@ -17,15 +27,5 @@ jobs:
         run: |
           scripts/check-architecture.sh
           sh scripts/tests/check-architecture.sh
-      - name: Check docs, source text and the commit gate
-        run: |
-          sh scripts/check-docs.sh
-          sh scripts/tests/check-docs.sh
-          sh scripts/tests/check-commits.sh
-          sh scripts/tests/appcast.sh
-          bash scripts/tests/check-style.sh
-          bash scripts/check-style.sh
       - name: Test Rounds
         run: scripts/test.sh --no-parallel
-      - name: Test Bouncer scripts
-        run: bash plugins/bouncer/skills/bouncer/scripts/tests/bouncer.sh

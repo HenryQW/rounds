@@ -1,0 +1,21 @@
+name: Bouncer plugin checks
+
+on:
+  pull_request:
+    paths:
+      - "plugins/**"
+      - ".github/workflows/bouncer.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  scripts:
+    # shortcut: macOS, because two ledger tests use the BSD form `date -j`; move to ubuntu-latest when those tests are portable.
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Test Bouncer scripts
+        run: bash plugins/bouncer/skills/bouncer/scripts/tests/bouncer.sh
