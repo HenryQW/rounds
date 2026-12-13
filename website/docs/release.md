@@ -32,7 +32,10 @@ The workflow stops if the tag is not `v` followed by the version in `VERSION`, o
 
 ## Checks
 
-- **Commits** (`.github/workflows/commits.yml`): each commit pushed to `main`, or in a pull request, must have a Conventional Commits subject (`scripts/check-commits.sh`), so the beta notes can group it.
+- **Commits** (`.github/workflows/commits.yml`): each commit pushed to `main`, or in a pull request, must have a Conventional Commits subject (`scripts/check-commits.sh`), so the beta notes can group it. For each pull request, it also runs the docs, source text and style gates (`scripts/check-docs.sh`, `scripts/check-style.sh` and their tests) on Linux.
+- **Pull request checks** (`.github/workflows/checks.yml`): the Swift module boundaries and the Rounds tests. They run only when a pull request changes `Sources/`, `Tests/`, `Resources/`, `scripts/`, `Package.swift`, `Package.resolved` or this workflow.
+- **Bouncer plugin checks** (`.github/workflows/bouncer.yml`): the Bouncer script tests. They run only when a pull request changes `plugins/` or this workflow.
+- A skipped workflow reports no status. `main` has no rule that requires a check by name, so a skipped check does not block a merge.
 - **Tap token** (`.github/workflows/tap-token.yml`): each Monday, it fails when `TAP_TOKEN` does not work or expires within 30 days. GitHub emails the owner about a failed scheduled run. Run it by hand from the Actions tab after you set a new token.
 
 ## Signing
