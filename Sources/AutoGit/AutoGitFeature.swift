@@ -369,16 +369,16 @@ final class AutoGitModel {
 
     /// One sweep of the pending notices. Never in Demo mode, with House Rules off, or with no command.
     private func sendPendingEvents() async {
-        let command = loadConfig().0.events.command
-        guard !Demo.isOn, AutoGitFeature.isEnabled, !command.isEmpty,
+        guard !Demo.isOn, AutoGitFeature.isEnabled, !loadConfig().0.events.command.isEmpty,
               let pending = store.write({ try $0.pendingEvents() }) else { return }
         for e in pending {
             var p = e.payload
             if p.kind == .merged, p.mergeCommitSHA == nil, let gh = GitHub.ghPath() {
                 p.mergeCommitSHA = (try? await GitHub.read(gh, Events.mergeCommitArguments(p))).flatMap(Events.mergeCommit)
             }
-            // The awaits above let a pass, a merge or the switch change what is to send.
-            guard AutoGitFeature.isEnabled else { return }
+            // The awaits above let a pass, a merge, the switch or config.json change what is to send.
+            let command = loadConfig().0.events.command
+            guard AutoGitFeature.isEnabled, !command.isEmpty else { return }
             guard store.write({ try $0.pendingEvents() })?.contains(e) == true else { continue }
             let at = Date()
             if let err = await Events.send(p, command: command, env: GitHub.environment) {
