@@ -107,7 +107,7 @@ private func mine(_ repo: String, _ number: Int, updated: Date, rollup: String? 
 
     #expect(try sql(path, "SELECT started_at, typeof(started_at) FROM passes WHERE id = 1") == ["1796637600|integer"])
     #expect(try sql(path, "SELECT DISTINCT typeof(at) FROM actions") == ["integer"])
-    #expect(try sql(path, "PRAGMA user_version") == ["4"])
+    #expect(try sql(path, "PRAGMA user_version") == ["5"])
     #expect(try sql(path, "PRAGMA auto_vacuum") == ["2"])
     // A second open finds version 3 and runs no migration.
     #expect(try ActionStore(path: path).passes(limit: 10).count == 5)
@@ -116,13 +116,13 @@ private func mine(_ repo: String, _ number: Int, updated: Date, rollup: String? 
 @Test func fileFromANewerAppDoesNotOpen() throws {
     let path = try tempDB()
     defer { try? FileManager.default.removeItem(at: path.deletingLastPathComponent()) }
-    try sql(path, "CREATE TABLE future(x); PRAGMA user_version = 5")
+    try sql(path, "CREATE TABLE future(x); PRAGMA user_version = 6")
 
     let error = try #require(throws: ActionStoreError.self) { try ActionStore(path: path) }
-    #expect(error.message.contains("schema version 5"))
-    #expect(error.message.contains("up to version 4"))
+    #expect(error.message.contains("schema version 6"))
+    #expect(error.message.contains("up to version 5"))
     // The file stays as it was: not migrated, not moved aside.
-    #expect(try sql(path, "PRAGMA user_version") == ["5"])
+    #expect(try sql(path, "PRAGMA user_version") == ["6"])
     #expect(try FileManager.default.contentsOfDirectory(atPath: path.deletingLastPathComponent().path).sorted()
             == ["auto-git.sqlite"])
 }
@@ -143,7 +143,7 @@ private func mine(_ repo: String, _ number: Int, updated: Date, rollup: String? 
     #expect(FileManager.default.fileExists(atPath: moved.path + "-shm"))
     _ = try store.beginPass(source: .app, trigger: .schedule, dryRun: false, at: t0)
     // The new file: version 3, WAL, and incremental auto-vacuum from before its first table.
-    #expect(try sql(path, "PRAGMA user_version") == ["4"])
+    #expect(try sql(path, "PRAGMA user_version") == ["5"])
     #expect(try sql(path, "PRAGMA journal_mode") == ["wal"])
     #expect(try sql(path, "PRAGMA auto_vacuum") == ["2"])
 }
@@ -278,7 +278,7 @@ private func merged(_ repo: String, _ number: Int, daysAgo: Double, title: Strin
         """)
 
     let store = try ActionStore(path: path)
-    #expect(try sql(path, "PRAGMA user_version") == ["4"])
+    #expect(try sql(path, "PRAGMA user_version") == ["5"])
     #expect(try store.passes(limit: 10).map(\.started) == [t0])
     #expect(try store.mergedSpan() == nil)
     #expect(try store.mergedPRs(from: .distantPast, to: .distantFuture).isEmpty)

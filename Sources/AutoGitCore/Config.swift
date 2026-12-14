@@ -43,7 +43,37 @@ public struct ConfigFields: Equatable, Sendable {
     public var linearWorkspace = LinearKeys.defaultWorkspace
     /// When not empty, only keys of these Linear teams count as links.
     public var linearTeamKeys: [String] = []
+    /// The `events` section; Settings does not show it.
+    public var events = EventSettings()
     public init() {}
+}
+
+/// The `events` section: the command that House Rules runs for an event, and who gets each notice. An empty command
+/// turns the events off.
+public struct EventSettings: Equatable, Sendable {
+    /// The program (an absolute path) and its arguments, with placeholders (`Events.arguments`); no shell.
+    public var command: [String] = []
+    public var routes: [EventRoute] = []
+
+    /// The recipient of the first route that matches the PR; nil when no route matches.
+    public func recipient(repo: String, base: String) -> String? {
+        routes.first { $0.matches(repo: repo, base: base) }?.recipient
+    }
+}
+
+/// One route: `repo` is `owner/name` or `owner/*` (each repo of the owner), compared without case. A set `base` must
+/// equal the PR's base.
+public struct EventRoute: Equatable, Sendable {
+    public var repo: String
+    public var base: String?
+    public var recipient: String
+
+    func matches(repo r: String, base b: String) -> Bool {
+        let owner = repo.dropLast(2)
+        let repoMatches = repo.hasSuffix("/*") ? r.lowercased().hasPrefix(owner.lowercased() + "/")
+            : repo.caseInsensitiveCompare(r) == .orderedSame
+        return repoMatches && (base == nil || base == b)
+    }
 }
 
 public enum ConfigError: LocalizedError, Equatable {
@@ -57,6 +87,7 @@ public enum ConfigError: LocalizedError, Equatable {
     case invalidInterval(Int)
     case notANumber(String)
     case duplicate(String)
+    case invalidEvents(String)
 
     public var errorDescription: String? {
         switch self {
@@ -70,6 +101,7 @@ public enum ConfigError: LocalizedError, Equatable {
         case .invalidInterval(let n): "\(n) minutes is not a valid interval. Use 1 to 1440."
         case .notANumber(let s): "\"\(s)\" is not a number of minutes. Use 1 to 1440."
         case .duplicate(let s): "\"\(s)\" is already in the list."
+        case .invalidEvents(let s): "config.json: \(s)"
         }
     }
 }
@@ -134,7 +166,40 @@ public struct ConfigDocument {
         try top("interval_minutes") { f.intervalMinutes = $0 }
         try top("linear_workspace") { f.linearWorkspace = $0 }
         try top("linear_team_keys") { f.linearTeamKeys = $0 }
+        if let e = raw["events"] {
+            guard let d = e as? [String: Any] else { throw ConfigError.wrongType("events") }
+            f.events = try Self.events(d)
+        }
         fields = f
+    }
+
+    /// The `events` section, checked.
+    static func events(_ d: [String: Any]) throws -> EventSettings {
+        let r = Reader(dict: d, prefix: "events.")
+        var e = EventSettings()
+        try r("command") { e.command = $0 }
+        var routes: [[String: Any]] = []
+        try r("routes") { routes = $0 }
+        for (i, dict) in routes.enumerated() {
+            let r = Reader(dict: dict, prefix: "events.routes[\(i)].")
+            var route = EventRoute(repo: "", recipient: "")
+            try r("repo") { route.repo = $0 }
+            try r("base") { (b: String) in route.base = b }
+            try r("recipient") { route.recipient = $0 }
+            let parts = route.repo.split(separator: "/", omittingEmptySubsequences: false)
+            guard parts.count == 2, Validation.isValidLogin(String(parts[0])),
+                  parts[1] == "*" || parts[1].wholeMatch(of: /[A-Za-z0-9._-]+/) != nil else {
+                throw ConfigError.invalidEvents("events.routes[\(i)].repo \"\(route.repo)\" is not owner/name or owner/*.")
+            }
+            guard !route.recipient.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw ConfigError.invalidEvents("events.routes[\(i)].recipient is empty.")
+            }
+            e.routes.append(route)
+        }
+        if let program = e.command.first, !program.hasPrefix("/") {
+            throw ConfigError.invalidEvents("events.command starts with \"\(program)\"; the first item must be the absolute path of a program.")
+        }
+        return e
     }
 
     /// Validates `fields` and returns the JSON to write, sectioned, with every unknown key kept.

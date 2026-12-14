@@ -1,0 +1,190 @@
+import Foundation
+
+/// What happened to one of the user's PRs, for the event command.
+public enum EventKind: String, Codable, Sendable { case merged, blocked, mergeFailed = "merge_failed" }
+
+/// The JSON that the event command gets on stdin. Every key is always there; a value that is not known is null.
+public struct EventPayload: Codable, Equatable, Sendable {
+    public var schemaVersion = Events.schemaVersion
+    public var kind: EventKind
+    public var recipient: String
+    public var repo: String
+    public var number: Int
+    public var title: String
+    public var url: URL
+    public var base: String
+    public var headBranch: String?
+    public var headSHA: String
+    /// Merged only; the sender reads it from GitHub when the merge did not give it.
+    public var mergeCommitSHA: String?
+    /// merge, squash or rebase.
+    public var mergeMethod: String
+    public var author: String?
+    public var approvers: [String]
+    /// The `MergeBlock.text` of the reasons that notify; empty unless blocked.
+    public var reasons: [String]
+    /// merge_failed only: the text of the failed `gh pr merge`.
+    public var error: String?
+    /// A Linear key from the head branch, else from the title.
+    public var ticket: String?
+    /// ISO 8601 UTC.
+    public var at: String
+
+    enum CodingKeys: String, CodingKey {
+        case schemaVersion = "schema_version", kind, recipient, repo, number, title, url, base, headBranch = "head_branch",
+             headSHA = "head_sha", mergeCommitSHA = "merge_commit_sha", mergeMethod = "merge_method", author, approvers,
+             reasons, error, ticket, at
+    }
+
+    /// `encode`, not `encodeIfPresent`: a nil value is a null, so the command finds each key.
+    public func encode(to encoder: any Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(schemaVersion, forKey: .schemaVersion)
+        try c.encode(kind, forKey: .kind)
+        try c.encode(recipient, forKey: .recipient)
+        try c.encode(repo, forKey: .repo)
+        try c.encode(number, forKey: .number)
+        try c.encode(title, forKey: .title)
+        try c.encode(url, forKey: .url)
+        try c.encode(base, forKey: .base)
+        try c.encode(headBranch, forKey: .headBranch)
+        try c.encode(headSHA, forKey: .headSHA)
+        try c.encode(mergeCommitSHA, forKey: .mergeCommitSHA)
+        try c.encode(mergeMethod, forKey: .mergeMethod)
+        try c.encode(author, forKey: .author)
+        try c.encode(approvers, forKey: .approvers)
+        try c.encode(reasons, forKey: .reasons)
+        try c.encode(error, forKey: .error)
+        try c.encode(ticket, forKey: .ticket)
+        try c.encode(at, forKey: .at)
+    }
+
+    /// The bytes on the command's stdin and in the record.
+    func json() throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        return try encoder.encode(self)
+    }
+}
+
+/// A change to the stored notice of one PR (`ActionStore.apply`).
+public enum EventChange: Equatable, Sendable {
+    /// `state` names what the notice tells; the same state again sends nothing.
+    case queue(EventPayload, state: String)
+    case clear(repo: String, number: Int)
+}
+
+/// The event command: House Rules runs it when it merges a PR, when an approved PR is blocked, and when a merge fails,
+/// once for each change of state.
+public enum Events {
+    public static let schemaVersion = 1
+    /// A notice that failed this many times is not sent again.
+    public static let maxTries = 5
+    public static let timeout: Duration = .seconds(30)
+
+    enum Decision: Equatable, Sendable { case notify([MergeBlock]), wait, clear }
+
+    /// What a PR that does not merge tells. A PR that is not for auto merge (not approved, a draft, a base out of the merge
+    /// bases, no required label) clears its notice. Work in progress (CI running, merge state not known yet) waits and
+    /// keeps the stored state. Each other reason notifies.
+    static func decision(_ pr: PullRequest, blocks: [MergeBlock], settings s: MergeSettings) -> Decision {
+        if pr.reviewDecision != "APPROVED" || pr.isDraft || !s.bases.contains(pr.base)
+            || (!s.requireLabel.isEmpty && !pr.labels.contains(s.requireLabel)) { return .clear }
+        let notifying = blocks.filter {
+            switch $0 {
+            case .ciRunning, .mergeState("UNKNOWN"), .draft, .base, .notApproved, .missingLabel: false
+            default: true
+            }
+        }
+        if !notifying.isEmpty { return .notify(notifying) }
+        return blocks.contains { $0 == .ciRunning || $0 == .mergeState("UNKNOWN") } ? .wait : .clear
+    }
+
+    /// A reason in the state: without its count, so 2 unresolved threads and then 1 is the same state.
+    static func key(_ b: MergeBlock) -> String {
+        switch b {
+        case .draft: "draft"
+        case .base: "base"
+        case .ciFailing: "ci_failing"
+        case .ciRunning: "ci_running"
+        case .noChecks: "no_checks"
+        case .notApproved: "not_approved"
+        case .mergeState(let s): "merge_state:\(s)"
+        case .unresolvedThreads: "unresolved_threads"
+        case .missingLabel: "missing_label"
+        case .unknownMethod: "unknown_method"
+        }
+    }
+
+    /// The notices of one pass: each merge (`error` nil) or failed merge, and, with Auto Merge on, each blocked PR of
+    /// `prs`. A PR that no route names gets no notice. With no command, nothing.
+    public static func changes(prs: [PullRequest], merges: [(PullRequest, error: String?)], config c: ConfigFields,
+                               at: Date) -> [EventChange] {
+        guard !c.events.command.isEmpty else { return [] }
+        var out: [EventChange] = []
+        for (pr, error) in merges {
+            guard let p = payload(error == nil ? .merged : .mergeFailed, pr, config: c, reasons: [], error: error, at: at) else { continue }
+            out.append(.queue(p, state: error.map { "merge_failed \(pr.headOid) \($0)" } ?? "merged"))
+        }
+        guard c.merge.enabled else { return out }
+        let merged = Set(merges.map(\.0.url))
+        for pr in prs where !merged.contains(pr.url) {
+            let blocks = MergeRules.blocks(pr, settings: c.merge)
+            guard !blocks.isEmpty else { continue }
+            switch decision(pr, blocks: blocks, settings: c.merge) {
+            case .notify(let reasons):
+                guard let p = payload(.blocked, pr, config: c, reasons: reasons.map(\.text), error: nil, at: at) else { continue }
+                out.append(.queue(p, state: "blocked \(pr.headOid) " + reasons.map(key).joined(separator: ",")))
+            case .clear: out.append(.clear(repo: pr.repo, number: pr.number))
+            case .wait: break
+            }
+        }
+        return out
+    }
+
+    /// The payload of one notice; nil when no route names a recipient.
+    static func payload(_ kind: EventKind, _ pr: PullRequest, config c: ConfigFields, reasons: [String], error: String?,
+                        at: Date) -> EventPayload? {
+        guard let recipient = c.events.recipient(repo: pr.repo, base: pr.base) else { return nil }
+        let ticket = LinearKeys.extract(title: "", branch: pr.headRef, body: "", teamKeys: c.linearTeamKeys).first
+            ?? LinearKeys.extract(title: pr.title, branch: "", body: "", teamKeys: c.linearTeamKeys).first
+        return EventPayload(kind: kind, recipient: recipient, repo: pr.repo, number: pr.number, title: pr.title, url: pr.url,
+                            base: pr.base, headBranch: pr.headRef.isEmpty ? nil : pr.headRef, headSHA: pr.headOid,
+                            mergeCommitSHA: nil, mergeMethod: MergeRules.method(pr, settings: c.merge).lowercased(),
+                            author: pr.author.isEmpty ? nil : pr.author, approvers: pr.approvers, reasons: reasons,
+                            error: error, ticket: ticket, at: at.formatted(Date.ISO8601FormatStyle()))
+    }
+
+    /// The command with `{recipient}`, `{kind}`, `{repo}` and `{number}` replaced, also inside a longer argument. One
+    /// pass, so a value that has a placeholder in it stays as it is.
+    static func arguments(_ command: [String], _ p: EventPayload) -> [String] {
+        let values = ["recipient": p.recipient, "kind": p.kind.rawValue, "repo": p.repo, "number": String(p.number)]
+        return command.map { arg in arg.replacing(/\{(recipient|kind|repo|number)\}/) { m in values[String(m.1)]! } }
+    }
+
+    /// Runs the command with no shell, the payload JSON on stdin. Returns nil on exit 0, else the error text.
+    public static func send(_ p: EventPayload, command: [String], env: [String: String]?,
+                            timeout: Duration = Events.timeout) async -> String? {
+        do {
+            let r = try await Shell.run(command[0], Array(arguments(command, p).dropFirst()), env: env, input: try p.json(),
+                                        timeout: timeout)
+            return r.status == 0 ? nil : "status \(r.status): \(String(r.message.prefix(300)))"
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    /// `gh pr view N -R repo --json mergeCommit`: the merge commit of a merged PR.
+    public static func mergeCommitArguments(_ p: EventPayload) -> [String] {
+        ["pr", "view", String(p.number), "-R", p.repo, "--json", "mergeCommit"]
+    }
+
+    /// The commit in the reply to `mergeCommitArguments`; nil when the reply has none.
+    public static func mergeCommit(_ json: Data) -> String? {
+        struct Reply: Decodable {
+            struct Commit: Decodable { let oid: String }
+            let mergeCommit: Commit?
+        }
+        return (try? JSONDecoder().decode(Reply.self, from: json))?.mergeCommit?.oid
+    }
+}

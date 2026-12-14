@@ -136,6 +136,9 @@ final class AutoGitModel {
     @ObservationIgnored private var lastPassError: String?
     /// True after a log write failed, so its alert shows once and not once a line, until a write works again.
     @ObservationIgnored private var logFailed = false
+    /// One task sends the event notices; a call while it runs sets `sendAgain`, and the task sweeps once more.
+    @ObservationIgnored private var sending = false
+    @ObservationIgnored private var sendAgain = false
     let dryRun: DryRunModel
     let prs: PRsModel
     let activity: ActivityModel
@@ -277,8 +280,10 @@ final class AutoGitModel {
         guard AutoGitFeature.isEnabled else { return AutoGitFeature.turnedOff }
         // Each action goes to the record as soon as it is done, so a crash or quit mid-pass loses none. A failed record
         // write (alerted) stops the pass.
-        return await Pass.perform(Pass.plan(snap, config: config), reviewBody: config.approve.reviewBody,
-                                  write: { await GitHub.write(gh, $0) }) { action, err in
+        var merges: [(PullRequest, error: String?)] = []
+        let stopped = await Pass.perform(Pass.plan(snap, config: config), reviewBody: config.approve.reviewBody,
+                                         write: { await GitHub.write(gh, $0) }) { action, err in
+            if case .merge(let pr, _) = action, err != AutoGitFeature.turnedOff { merges.append((pr, err)) }
             let r = action.record(passID: passID, error: err, at: Date(), dryRun: false)
             change.done.add(action, error: err)
             // Skips stay in the record only: they were most of the log's lines (JOB-6).
@@ -294,6 +299,10 @@ final class AutoGitModel {
             }
             return true
         }
+        let events = Events.changes(prs: snap.prs, merges: merges, config: config, at: Date())
+        store.write { s in for e in events { try s.apply(e, at: Date()) } }
+        sendEvents()
+        return stopped
     }
 
     /// A merge or close that the user asked for in My PRs (PRS-8). It runs as its own pass with trigger `manual`, so it
@@ -320,6 +329,11 @@ final class AutoGitModel {
         store.write { try $0.insert(r) }
         if err == nil, case .merge = action { store.write { try $0.markMerged(repo: pr.repo, number: pr.number, at: Date()) } }
         store.write { try $0.finishPass(passID, at: Date(), error: nil) }
+        if case .merge = action, err != AutoGitFeature.turnedOff {
+            let events = Events.changes(prs: [], merges: [(pr, err)], config: loadConfig().0, at: Date())
+            store.write { s in for e in events { try s.apply(e, at: Date()) } }
+            sendEvents()
+        }
         activity.reloadIfShown()
         if let err {
             showAlert(failure, err)
@@ -330,6 +344,41 @@ final class AutoGitModel {
             var done = Notice.Done()
             done.add(action, error: nil)
             Notifier.post(Notice.summary(before: [], after: [], done: done))
+        }
+    }
+
+    /// Sends the pending event notices in a task of its own, so the caller does not wait for the command.
+    private func sendEvents() {
+        if sending { sendAgain = true; return }
+        sending = true
+        Task {
+            repeat {
+                sendAgain = false
+                await sendPendingEvents()
+            } while sendAgain
+            sending = false
+        }
+    }
+
+    /// One sweep of the pending notices. Never in Demo mode, with House Rules off, or with no command.
+    private func sendPendingEvents() async {
+        let command = loadConfig().0.events.command
+        guard !Demo.isOn, AutoGitFeature.isEnabled, !command.isEmpty,
+              let pending = store.write({ try $0.pendingEvents() }) else { return }
+        for e in pending {
+            var p = e.payload
+            if p.kind == .merged, p.mergeCommitSHA == nil, let gh = GitHub.ghPath() {
+                p.mergeCommitSHA = (try? await GitHub.read(gh, Events.mergeCommitArguments(p))).flatMap(Events.mergeCommit)
+            }
+            let at = Date()
+            if let err = await Events.send(p, command: command, env: GitHub.environment) {
+                let tries = store.write { try $0.eventFailed(e, error: err, at: at) } ?? 0
+                log(at, "error event \(p.kind.rawValue) \(p.url): \(err)"
+                    + (tries >= Events.maxTries ? "; no more tries after \(Events.maxTries)" : ""))
+            } else {
+                store.write { try $0.eventSent(e, at: at) }
+                log(at, "event \(p.kind.rawValue) \(p.url) to \(p.recipient)")
+            }
         }
     }
 

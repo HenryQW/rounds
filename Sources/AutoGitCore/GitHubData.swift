@@ -24,12 +24,18 @@ public struct PullRequest: Identifiable, Equatable, Sendable {
     public var labels: [String]
     /// MERGE, SQUASH or REBASE: the repo's default merge method for the user.
     public var defaultMergeMethod: String
+    /// The head branch, the author's login and the logins whose latest review is an approval, for the event payload.
+    /// The store does not keep them, so a PR read from the store has empty values.
+    public var headRef: String
+    public var author: String
+    public var approvers: [String]
 
     public var ci: CIState { CIState(rollup: rollupState) }
 
     public init(repo: String, number: Int, title: String, url: URL, base: String, isDraft: Bool, updatedAt: Date,
                 reviewDecision: String?, approvals: Int, rollupState: String?, linearKeys: [String], headOid: String,
-                mergeStateStatus: String, unresolvedThreads: Int, labels: [String], defaultMergeMethod: String) {
+                mergeStateStatus: String, unresolvedThreads: Int, labels: [String], defaultMergeMethod: String,
+                headRef: String = "", author: String = "", approvers: [String] = []) {
         self.repo = repo
         self.number = number
         self.title = title
@@ -46,6 +52,9 @@ public struct PullRequest: Identifiable, Equatable, Sendable {
         self.unresolvedThreads = unresolvedThreads
         self.labels = labels
         self.defaultMergeMethod = defaultMergeMethod
+        self.headRef = headRef
+        self.author = author
+        self.approvers = approvers
     }
 }
 
@@ -281,7 +290,10 @@ public enum GitHubData {
         let v = data.viewer
         var known: Bodies = [:], missing: [String] = []
         let prs = v.pullRequests.nodes.filter { $0.repository.isArchived != true }.map { n in
-            let approvers = Set(n.latestReviews.nodes.filter { $0.state == "APPROVED" }.compactMap { $0.author?.login.lowercased() })
+            // Logins compare without case, as GitHub does; the first spelling stays.
+            var seen = Set<String>()
+            let approvers = n.latestReviews.nodes.filter { $0.state == "APPROVED" }.compactMap { $0.author?.login }
+                .filter { seen.insert($0.lowercased()).inserted }.sorted { $0.lowercased() < $1.lowercased() }
             let body = n.body.map { PRBody(edited: n.lastEditedAt, text: $0) }
                 ?? bodies[n.id].flatMap { $0.edited == n.lastEditedAt ? $0 : nil }
             if let body { known[n.id] = body } else { missing.append(n.id) }
@@ -294,7 +306,8 @@ public enum GitHubData {
                                headOid: n.headRefOid, mergeStateStatus: n.mergeStateStatus,
                                unresolvedThreads: n.reviewThreads.unresolved,
                                labels: n.labels.nodes.map(\.name),
-                               defaultMergeMethod: n.repository.viewerDefaultMergeMethod ?? "MERGE")
+                               defaultMergeMethod: n.repository.viewerDefaultMergeMethod ?? "MERGE",
+                               headRef: n.headRefName, author: v.login, approvers: approvers)
         }
         .sorted { $0.updatedAt > $1.updatedAt }
         let candidates = (data.search?.nodes ?? []).compactMap { n -> ApproveCandidate? in

@@ -103,6 +103,15 @@ public struct PREvent: Equatable, Sendable {
     public let new: String?
 }
 
+/// A notice that is not sent yet: a row of `event_states`.
+public struct PendingEvent: Equatable, Sendable {
+    public let repo: String
+    public let number: Int
+    public let state: String
+    public let payload: EventPayload
+    public let tries: Int
+}
+
 public struct ActionStoreError: Error, LocalizedError {
     public let message: String
     /// The SQLite primary result code; nil for an error that SQLite did not report.
@@ -176,6 +185,12 @@ public final class ActionStore {
         // Version 4: no table change. The action kind `close` and the trigger `manual` (PRS-8) are new, so a build
         // that cannot read them stops at the version check (JOB-7) and does not fail on the rows.
         "SELECT 1",
+        // Version 5: one row a PR, the last event notice that it was told or is to be told (the event command).
+        """
+        CREATE TABLE event_states(
+            repo TEXT NOT NULL, number INTEGER NOT NULL, kind TEXT NOT NULL, state TEXT NOT NULL, payload TEXT NOT NULL,
+            tries INTEGER NOT NULL, error TEXT, sent_at INTEGER, at INTEGER NOT NULL, PRIMARY KEY(repo, number));
+        """,
     ]
 
     private let db: OpaquePointer
@@ -487,10 +502,59 @@ public final class ActionStore {
         try JSONDecoder().decode([String].self, from: Data((text ?? "[]").utf8))
     }
 
+    // MARK: Event notices
+
+    /// Queues or clears the notice of one PR. Returns true when it queued a new state. The same state again changes
+    /// nothing. A merged row is final.
+    @discardableResult
+    public func apply(_ change: EventChange, at: Date) throws -> Bool {
+        switch change {
+        case .queue(let p, let state):
+            try run("""
+                INSERT INTO event_states(repo, number, kind, state, payload, tries, at) VALUES(?,?,?,?,?,0,?)
+                ON CONFLICT(repo, number) DO UPDATE SET kind = excluded.kind, state = excluded.state,
+                    payload = excluded.payload, tries = 0, error = NULL, sent_at = NULL, at = excluded.at
+                WHERE event_states.kind != 'merged' AND event_states.state != excluded.state
+                """, [p.repo, p.number, p.kind.rawValue, state, String(decoding: try p.json(), as: UTF8.self), at])
+            return sqlite3_changes(db) > 0
+        case .clear(let repo, let number):
+            try run("DELETE FROM event_states WHERE repo = ? AND number = ? AND kind != 'merged'", [repo, number])
+            return false
+        }
+    }
+
+    /// The notices to send, oldest first: not sent, and fewer than `Events.maxTries` tries.
+    public func pendingEvents() throws -> [PendingEvent] {
+        let s = try Statement(db, """
+            SELECT repo, number, state, payload, tries FROM event_states WHERE sent_at IS NULL AND tries < ? ORDER BY at, rowid
+            """, [Events.maxTries])
+        var out: [PendingEvent] = []
+        while try s.step() {
+            out.append(PendingEvent(repo: s.text(0) ?? "", number: Int(s.int64(1) ?? 0), state: s.text(2) ?? "",
+                                    payload: try JSONDecoder().decode(EventPayload.self, from: Data((s.text(3) ?? "").utf8)),
+                                    tries: Int(s.int64(4) ?? 0)))
+        }
+        return out
+    }
+
+    /// Only the row of the same state: a newer state that replaced it stays pending.
+    public func eventSent(_ e: PendingEvent, at: Date) throws {
+        try run("UPDATE event_states SET sent_at = ? WHERE repo = ? AND number = ? AND state = ?", [at, e.repo, e.number, e.state])
+    }
+
+    /// Counts a failed send and moves the notice after the others. Returns its tries; 0 when a newer state replaced it.
+    public func eventFailed(_ e: PendingEvent, error: String, at: Date) throws -> Int {
+        try Statement(db, """
+            UPDATE event_states SET tries = tries + 1, error = ?, at = ? WHERE repo = ? AND number = ? AND state = ?
+            RETURNING tries
+            """, [error, at, e.repo, e.number, e.state]).first { Int($0.int64(0) ?? 0) } ?? 0
+    }
+
     // MARK: Retention
 
-    /// At app launch: deletes dry-run passes older than 7 days, skips older than 30 days and merged PRs older than
-    /// 400 days (the stored span then starts at that day). Approvals, merges, errors and PR changes stay.
+    /// At app launch: deletes dry-run passes older than 7 days, skips older than 30 days, merged PRs older than
+    /// 400 days (the stored span then starts at that day) and event notices older than 90 days. Approvals, merges,
+    /// errors and PR changes stay.
     public func prune(now: Date) throws {
         try transaction {
             try run("DELETE FROM passes WHERE dry_run = 1 AND started_at < ?", [now.addingTimeInterval(-7 * 86_400)])
@@ -498,6 +562,7 @@ public final class ActionStore {
             let mergedCutoff = now.addingTimeInterval(-400 * 86_400)
             try run("DELETE FROM merged_prs WHERE merged_at < ?", [mergedCutoff])
             try run("UPDATE merged_sync SET since = max(since, ?)", [mergedCutoff])
+            try run("DELETE FROM event_states WHERE at < ?", [now.addingTimeInterval(-90 * 86_400)])
         }
         try Self.exec(db, "PRAGMA incremental_vacuum")
     }
