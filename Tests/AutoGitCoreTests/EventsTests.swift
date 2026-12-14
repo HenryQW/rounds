@@ -72,7 +72,7 @@ private func queued(_ c: EventChange?) -> EventPayload? {
     }
     #expect(decide { $0.unresolvedThreads = 2 } == .notify([.unresolvedThreads(2)]))
     #expect(decide { $0.defaultMergeMethod = "FAST_FORWARD" } == .notify([.unknownMethod("FAST_FORWARD")]))
-    #expect(decide { $0.rollupState = "PENDING"; $0.mergeStateStatus = "DIRTY" } == .notify([.mergeState("DIRTY")]))
+    #expect(decide { $0.rollupState = "PENDING"; $0.mergeStateStatus = "DIRTY" } == .wait)
 }
 
 @Test func changesQueueMergesFailuresAndBlockedPRs() throws {
@@ -169,6 +169,30 @@ private final class Record {
     p.rollupState = "SUCCESS"
     p.mergeStateStatus = "DIRTY"
     #expect(try r.pass([p]) == 0)
+}
+
+@Test func aRerunOfCINextToAnotherReasonSendsOnce() throws {
+    let r = try Record()
+    var p = pr()
+    p.unresolvedThreads = 1
+    var sent = 0
+    for ci in ["FAILURE", "PENDING", "FAILURE"] {
+        p.rollupState = ci
+        sent += try r.pass([p])
+    }
+    #expect(sent == 1)
+}
+
+@Test func aMergeStateThatGitHubComputesAgainSendsOnce() throws {
+    let r = try Record()
+    var p = pr()
+    p.rollupState = "FAILURE"
+    var sent = 0
+    for state in ["DIRTY", "UNKNOWN", "DIRTY"] {
+        p.mergeStateStatus = state
+        sent += try r.pass([p])
+    }
+    #expect(sent == 1)
 }
 
 @Test func blockedThenClearedThenBlockedSendsAgain() throws {
@@ -298,6 +322,24 @@ private final class Record {
     #expect(await Events.send(p, command: ["/usr/bin/false"], env: nil) == "status 1: ")
     #expect(await Events.send(p, command: ["/bin/sleep", "5"], env: nil, timeout: .seconds(1))
             == "sleep did not answer in 1 s and was stopped.")
+}
+
+@Test func theExitDecidesWhenABackgroundChildHoldsTheOutput() async {
+    let start = ContinuousClock.now
+    #expect(await Events.send(payload(), command: ["/bin/sh", "-c", "sleep 10 & echo sent"], env: nil, timeout: .seconds(5)) == nil)
+    #expect(ContinuousClock.now - start < .seconds(4))
+}
+
+@Test func aLargeOutputArrivesWhole() async throws {
+    let r = try await Shell.run("/bin/sh", ["-c", "head -c 3000000 /dev/zero | tr '\\0' a; echo done >&2"])
+    #expect(r.status == 0 && r.out.utf8.count == 3_000_000 && r.err == "done\n")
+}
+
+@Test func aCommandThatIgnoresSIGTERMIsKilled() async {
+    let start = ContinuousClock.now
+    #expect(await Events.send(payload(), command: ["/bin/sh", "-c", "trap '' TERM; sleep 10"], env: nil, timeout: .seconds(1))
+            == "sh did not answer in 1 s and was stopped.")
+    #expect(ContinuousClock.now - start < .seconds(7))
 }
 
 // MARK: 6. Config

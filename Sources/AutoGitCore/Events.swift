@@ -86,18 +86,19 @@ public enum Events {
 
     /// What a PR that does not merge tells. A PR that is not for auto merge (not approved, a draft, a base out of the merge
     /// bases, no required label) clears its notice. Work in progress (CI running, merge state not known yet) waits and
-    /// keeps the stored state. Each other reason notifies.
+    /// keeps the stored state, also next to a reason that notifies, so a rerun of CI is not a new state. Each other
+    /// reason notifies.
     static func decision(_ pr: PullRequest, blocks: [MergeBlock], settings s: MergeSettings) -> Decision {
         if pr.reviewDecision != "APPROVED" || pr.isDraft || !s.bases.contains(pr.base)
             || (!s.requireLabel.isEmpty && !pr.labels.contains(s.requireLabel)) { return .clear }
+        if blocks.contains(where: { $0 == .ciRunning || $0 == .mergeState("UNKNOWN") }) { return .wait }
         let notifying = blocks.filter {
             switch $0 {
-            case .ciRunning, .mergeState("UNKNOWN"), .draft, .base, .notApproved, .missingLabel: false
+            case .draft, .base, .notApproved, .missingLabel: false
             default: true
             }
         }
-        if !notifying.isEmpty { return .notify(notifying) }
-        return blocks.contains { $0 == .ciRunning || $0 == .mergeState("UNKNOWN") } ? .wait : .clear
+        return notifying.isEmpty ? .clear : .notify(notifying)
     }
 
     /// A reason in the state: without its count, so 2 unresolved threads and then 1 is the same state.
