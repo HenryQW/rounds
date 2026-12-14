@@ -3,49 +3,6 @@ import AutoGitCore
 import Foundation
 import Synchronization
 
-enum Shell {
-    /// A call that takes longer is stopped: a network that drops packets can hold gh for a long time, and a pass that
-    /// never ends stops every later pass (JOB-2).
-    static let timeout: Duration = .seconds(120)
-
-    struct Timeout: LocalizedError {
-        let program: String
-        var errorDescription: String? { "\(program) did not answer in \(Shell.timeout.components.seconds) s and was stopped." }
-    }
-
-    /// Runs a program off the main thread and collects its output. A program that runs longer than `timeout` is stopped,
-    /// and the call throws `Timeout`.
-    /// No `waitUntilExit`: on a pool thread with no run loop it can miss the exit and never return (seen 2026-12-07).
-    static func run(_ path: String, _ args: [String], env: [String: String]? = nil) async throws -> CommandResult {
-        let p = Process()
-        p.executableURL = URL(filePath: path)
-        p.arguments = args
-        if let env { p.environment = env }
-        let out = Pipe(), err = Pipe()
-        p.standardOutput = out
-        p.standardError = err
-        // The stream keeps the status when the child exits before the await below.
-        let (exit, exited) = AsyncStream.makeStream(of: Int32.self)
-        p.terminationHandler = { exited.yield($0.terminationStatus); exited.finish() }
-        try p.run()
-        let stopped = Task {
-            guard (try? await Task.sleep(for: timeout)) != nil else { return false }
-            p.terminate()
-            return true
-        }
-        // Read both pipes at the same time: a full pipe would block the child otherwise.
-        let outHandle = out.fileHandleForReading, errHandle = err.fileHandleForReading
-        let outTask = Task.detached { outHandle.readDataToEndOfFile() }
-        let errTask = Task.detached { errHandle.readDataToEndOfFile() }
-        let o = await outTask.value, e = await errTask.value
-        var status: Int32 = -1
-        for await s in exit { status = s }
-        stopped.cancel()
-        if await stopped.value { throw Timeout(program: URL(filePath: path).lastPathComponent) }
-        return CommandResult(status: status, out: String(decoding: o, as: UTF8.self), err: String(decoding: e, as: UTF8.self))
-    }
-}
-
 /// A plain alert. Without the Pull Requests window the app has no Dock icon, so it comes to the front first.
 @MainActor func showAlert(_ title: String, _ message: String) {
     NSApp.activate(ignoringOtherApps: true)

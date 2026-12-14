@@ -70,6 +70,7 @@ private func response(_ prs: [String], search: [String]? = nil) -> Data {
     """
     let pr = try #require(GitHubData.parse(response([mine(1, updated: "2026-12-07T10:00:00Z", reviews: reviews)])).prs.first)
     #expect(pr.approvals == 2)
+    #expect(pr.approvers == ["alice", "dave"] && pr.headRef == "henry/abc-1-fix" && pr.author == "me")
 }
 
 @Test func parsesApproveCandidatesAndSkipsNonPRHits() throws {

@@ -34,3 +34,47 @@ House Rules uses the set-up that Rounds has for each service. While House Rules 
 - **Notifications:** the group Pull requests has the switch Notify about changes.
 
 The settings are in `~/.config/auto-git/config.json`. House Rules uses your `gh` login, and works on your pull requests and the repositories that you name in its settings. The organization rules of Rounds do not apply to it.
+
+## Run a command after an event
+
+House Rules can run a program of yours when it merges one of your pull requests (`merged`), when one of your approved pull requests is blocked (`blocked`), and when a merge fails (`merge_failed`). Use it to send the event to a chat, a mail or an agent. Settings has no row for it: add a section `events` to `config.json`.
+
+```json
+"events": {
+  "command": ["/usr/local/bin/notify-agent", "send", "--to", "{recipient}",
+              "--subject", "{kind}: {repo}#{number}", "--body-file", "-"],
+  "routes": [
+    {"repo": "acme/widgets", "recipient": "widgets-team"}
+  ]
+}
+```
+
+- `command`: the program and its arguments. The first item is an absolute path. House Rules runs the program with no shell. In any argument, it replaces `{recipient}`, `{kind}`, `{repo}` and `{number}`.
+- `routes`: the first route that matches the pull request gives the recipient. `repo` is `owner/name`, or `owner/*` for each repository of the owner. Add `"base": "<branch>"` to match only pull requests into that branch. A pull request with no matching route sends nothing.
+
+The program gets the event as JSON on stdin:
+
+```json
+{
+  "schema_version": 1,
+  "kind": "blocked",
+  "recipient": "widgets-team",
+  "repo": "acme/widgets",
+  "number": 42,
+  "title": "ABC-1234 Add the export button",
+  "url": "https://github.com/acme/widgets/pull/42",
+  "base": "dev",
+  "head_branch": "abc-1234-export-button",
+  "head_sha": "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+  "merge_commit_sha": null,
+  "merge_method": "squash",
+  "author": "alice",
+  "approvers": ["bob"],
+  "reasons": ["CI failing"],
+  "error": null,
+  "ticket": "ABC-1234",
+  "at": "2026-12-14T09:30:00Z"
+}
+```
+
+House Rules sends one event for each change of state of a pull request. A pull request that stays blocked for the same reasons sends nothing more, and CI that is still running sends nothing. A draft, a pull request that Auto Merge does not merge, and a pull request without the required label send nothing. An event is sent when the program exits with status 0. Else House Rules tries it again after the next passes, 5 times at most. A program that runs longer than 30 seconds is stopped. Each try writes a line to `~/Library/Logs/auto-git.log`. A dry run sends nothing.
