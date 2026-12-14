@@ -1,0 +1,322 @@
+import Foundation
+import Testing
+@testable import AutoGitCore
+
+private let t0 = Date(timeIntervalSince1970: 1796637600)  // 2026-12-07T10:00:00Z
+
+/// A new temp folder; the caller removes it.
+private func tempDir() throws -> URL {
+    let dir = FileManager.default.temporaryDirectory.appending(path: "auto-git-events-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    return dir
+}
+
+/// An approved PR into dev that merges; each test changes what it needs.
+private func pr(_ number: Int = 7, repo: String = "acme/widgets") -> PullRequest {
+    PullRequest(repo: repo, number: number, title: "Add a widget", url: URL(string: "https://github.com/\(repo)/pull/\(number)")!,
+                base: "dev", isDraft: false, updatedAt: t0, reviewDecision: "APPROVED", approvals: 1, rollupState: "SUCCESS",
+                linearKeys: [], headOid: "abc123", mergeStateStatus: "CLEAN", unresolvedThreads: 0, labels: [],
+                defaultMergeMethod: "SQUASH", headRef: "dev-user/abc-12-widget", author: "dev-user", approvers: ["reviewer"])
+}
+
+/// The payload of `pr()` merged, as `Events.changes` makes it.
+private func payload(_ kind: EventKind = .merged, recipient: String = "widgets-team") -> EventPayload {
+    EventPayload(kind: kind, recipient: recipient, repo: "acme/widgets", number: 7, title: "Add a widget",
+                 url: URL(string: "https://github.com/acme/widgets/pull/7")!, base: "dev", headBranch: "dev-user/abc-12-widget",
+                 headSHA: "abc123", mergeCommitSHA: nil, mergeMethod: "squash", author: "dev-user", approvers: ["reviewer"],
+                 reasons: [], error: nil, ticket: "ABC-12", at: "2026-12-07T10:00:00Z")
+}
+
+private func config(command: [String] = ["/usr/local/bin/notify-agent"], routes: [EventRoute]? = nil,
+                    merge: Bool = true) -> ConfigFields {
+    var c = ConfigFields()
+    c.merge.enabled = merge
+    c.events = EventSettings(command: command, routes: routes ?? [EventRoute(repo: "acme/*", recipient: "widgets-team")])
+    return c
+}
+
+/// One change as a line: what it queues or clears, and the state.
+private func line(_ c: EventChange) -> String {
+    switch c {
+    case .queue(let p, let state): "\(p.kind.rawValue) \(p.repo)#\(p.number): \(state)"
+    case .clear(let repo, let number): "clear \(repo)#\(number)"
+    }
+}
+
+private func queued(_ c: EventChange?) -> EventPayload? {
+    if case .queue(let p, _)? = c { return p }
+    return nil
+}
+
+// MARK: 1. Event from a rule result
+
+@Test func decisionFollowsTheTableOfBlockReasons() {
+    func decide(_ settings: MergeSettings = MergeSettings(), _ change: (inout PullRequest) -> Void) -> Events.Decision {
+        var p = pr()
+        change(&p)
+        return Events.decision(p, blocks: MergeRules.blocks(p, settings: settings), settings: settings)
+    }
+    #expect(decide { $0.isDraft = true } == .clear)
+    #expect(decide { $0.base = "staging" } == .clear)
+    #expect(decide { $0.reviewDecision = "REVIEW_REQUIRED"; $0.rollupState = "FAILURE" } == .clear)
+    #expect(decide { $0.reviewDecision = "CHANGES_REQUESTED" } == .clear)
+    var label = MergeSettings()
+    label.requireLabel = "automerge"
+    #expect(decide(label) { $0.rollupState = "FAILURE" } == .clear)
+    #expect(decide { $0.rollupState = "PENDING" } == .wait)
+    #expect(decide { $0.mergeStateStatus = "UNKNOWN" } == .wait)
+    #expect(decide { $0.rollupState = "FAILURE" } == .notify([.ciFailing]))
+    #expect(decide { $0.rollupState = nil } == .notify([.noChecks]))
+    for s in ["BEHIND", "DIRTY", "BLOCKED", "UNSTABLE", "HAS_HOOKS"] {
+        #expect(decide { $0.mergeStateStatus = s } == .notify([.mergeState(s)]))
+    }
+    #expect(decide { $0.unresolvedThreads = 2 } == .notify([.unresolvedThreads(2)]))
+    #expect(decide { $0.defaultMergeMethod = "FAST_FORWARD" } == .notify([.unknownMethod("FAST_FORWARD")]))
+    #expect(decide { $0.rollupState = "PENDING"; $0.mergeStateStatus = "DIRTY" } == .notify([.mergeState("DIRTY")]))
+}
+
+@Test func changesQueueMergesFailuresAndBlockedPRs() throws {
+    var failing = pr(8)
+    failing.rollupState = "FAILURE"
+    var running = pr(9)
+    running.rollupState = "PENDING"
+    var unapproved = pr(10)
+    unapproved.reviewDecision = "REVIEW_REQUIRED"
+    var elsewhere = pr(11, repo: "other/tools")
+    elsewhere.rollupState = "FAILURE"
+    let merged = pr(7), failed = pr(12)
+    let prs = [merged, failing, running, unapproved, elsewhere, failed]
+    let merges: [(PullRequest, error: String?)] = [(merged, nil), (failed, "status 1: Pull request is not mergeable")]
+
+    let out = Events.changes(prs: prs, merges: merges, config: config(), at: t0)
+    #expect(out.map(line) == [
+        "merged acme/widgets#7: merged",
+        "merge_failed acme/widgets#12: merge_failed abc123 status 1: Pull request is not mergeable",
+        "blocked acme/widgets#8: blocked abc123 ci_failing",
+        "clear acme/widgets#10",
+    ])
+    let f = try #require(queued(out[1])), b = try #require(queued(out[2]))
+    #expect(queued(out[0]) == payload())
+    #expect(f.error == "status 1: Pull request is not mergeable" && f.reasons.isEmpty && f.mergeCommitSHA == nil)
+    #expect(b.reasons == ["CI failing"] && b.error == nil)
+    let gadgets = config(routes: [EventRoute(repo: "acme/gadgets", recipient: "gadgets-team")])
+    #expect(Events.changes(prs: prs, merges: merges, config: gadgets, at: t0).map(line) == ["clear acme/widgets#10"])
+    #expect(Events.changes(prs: prs, merges: merges, config: config(command: []), at: t0).isEmpty)
+    #expect(Events.changes(prs: prs, merges: merges, config: config(merge: false), at: t0).map(line) == [
+        "merged acme/widgets#7: merged",
+        "merge_failed acme/widgets#12: merge_failed abc123 status 1: Pull request is not mergeable",
+    ])
+}
+
+@Test func payloadTakesTheTicketFromTheBranchThenTheTitle() throws {
+    func merged(_ change: (inout PullRequest) -> Void) throws -> EventPayload {
+        var p = pr()
+        change(&p)
+        return try #require(queued(Events.changes(prs: [], merges: [(p, nil)], config: config(), at: t0).first))
+    }
+    #expect(try merged { $0.title = "XYZ-3 Add a widget" }.ticket == "ABC-12")
+    let stored = try merged { $0.title = "XYZ-3 Add a widget"; $0.headRef = ""; $0.author = ""; $0.approvers = [] }
+    #expect(stored.ticket == "XYZ-3" && stored.headBranch == nil && stored.author == nil && stored.approvers.isEmpty)
+    #expect(try merged { $0.headRef = "" }.ticket == nil)
+}
+
+// MARK: 2. Once per state
+
+/// A record in a temp folder, and a pass: its changes, then a send of each pending notice. `pass` returns the count sent.
+private final class Record {
+    let dir: URL
+    let store: ActionStore
+
+    init() throws {
+        dir = try tempDir()
+        store = try ActionStore(path: dir.appending(path: "auto-git.sqlite"))
+    }
+
+    deinit { try? FileManager.default.removeItem(at: dir) }
+
+    func apply(_ prs: [PullRequest], merges: [(PullRequest, error: String?)] = []) throws {
+        for c in Events.changes(prs: prs, merges: merges, config: config(), at: t0) { try store.apply(c, at: t0) }
+    }
+
+    func pass(_ prs: [PullRequest], merges: [(PullRequest, error: String?)] = []) throws -> Int {
+        try apply(prs, merges: merges)
+        let pending = try store.pendingEvents()
+        for e in pending { try store.eventSent(e, at: t0) }
+        return pending.count
+    }
+}
+
+@Test func theSameStateTwiceSendsOnceAndNewReasonsSendAgain() throws {
+    let r = try Record()
+    var p = pr()
+    p.unresolvedThreads = 2
+    #expect(try r.pass([p]) == 1)
+    #expect(try r.pass([p]) == 0)
+    p.unresolvedThreads = 1
+    #expect(try r.pass([p]) == 0)
+    p.mergeStateStatus = "DIRTY"
+    #expect(try r.pass([p]) == 1)
+}
+
+@Test func workInProgressKeepsTheStoredState() throws {
+    let r = try Record()
+    var p = pr()
+    p.mergeStateStatus = "DIRTY"
+    #expect(try r.pass([p]) == 1)
+    p.rollupState = "PENDING"
+    p.mergeStateStatus = "UNKNOWN"
+    #expect(try r.pass([p]) == 0)
+    p.rollupState = "SUCCESS"
+    p.mergeStateStatus = "DIRTY"
+    #expect(try r.pass([p]) == 0)
+}
+
+@Test func blockedThenClearedThenBlockedSendsAgain() throws {
+    let r = try Record()
+    var p = pr()
+    p.mergeStateStatus = "DIRTY"
+    #expect(try r.pass([p]) == 1)
+    p.reviewDecision = "CHANGES_REQUESTED"
+    #expect(try r.pass([p]) == 0)
+    p.reviewDecision = "APPROVED"
+    #expect(try r.pass([p]) == 1)
+}
+
+@Test func aMergedStateIsFinal() throws {
+    let r = try Record()
+    let merged = pr()
+    #expect(try r.pass([], merges: [(merged, nil)]) == 1)
+    var p = pr()
+    p.mergeStateStatus = "DIRTY"
+    #expect(try r.pass([p]) == 0)
+    p.reviewDecision = "REVIEW_REQUIRED"
+    #expect(try r.pass([p]) == 0)
+    let again = try #require(Events.changes(prs: [], merges: [(merged, nil)], config: config(), at: t0).first)
+    #expect(try !r.store.apply(again, at: t0))
+}
+
+@Test func aLateResultDoesNotMarkANewerState() throws {
+    let r = try Record()
+    var q = pr(8)
+    q.rollupState = "FAILURE"
+    try r.apply([q])
+    let old = try #require(try r.store.pendingEvents().first)
+    q.rollupState = nil
+    try r.apply([q])
+    try r.store.eventSent(old, at: t0)
+    #expect(try r.store.eventFailed(old, error: "late", at: t0) == 0)
+    let newer = try #require(try r.store.pendingEvents().first)
+    #expect(newer.state == "blocked abc123 no_checks" && newer.tries == 0)
+}
+
+@Test func aNoticeThatFailedFiveTimesIsNotPending() throws {
+    let r = try Record()
+    var q = pr(8)
+    q.rollupState = nil
+    try r.apply([q])
+    let e = try #require(try r.store.pendingEvents().first)
+    #expect(try (1...Events.maxTries).map { _ in try r.store.eventFailed(e, error: "status 1: offline", at: t0) } == [1, 2, 3, 4, 5])
+    #expect(try r.store.pendingEvents().isEmpty)
+}
+
+// MARK: 3. Routes
+
+@Test func routesMatchRepoOwnerCaseAndBase() {
+    let e = EventSettings(routes: [
+        EventRoute(repo: "acme/widgets", base: "staging", recipient: "release-team"),
+        EventRoute(repo: "Acme/*", recipient: "widgets-team"),
+        EventRoute(repo: "other/tools", recipient: "tools-team"),
+    ])
+    #expect(e.recipient(repo: "acme/widgets", base: "staging") == "release-team")
+    #expect(e.recipient(repo: "acme/widgets", base: "dev") == "widgets-team")
+    #expect(e.recipient(repo: "ACME/gadgets", base: "dev") == "widgets-team")
+    #expect(e.recipient(repo: "Other/Tools", base: "main") == "tools-team")
+    #expect(e.recipient(repo: "acme-labs/widgets", base: "dev") == nil)
+    #expect(e.recipient(repo: "other/tools-2", base: "dev") == nil)
+    let first = EventSettings(routes: [EventRoute(repo: "acme/*", recipient: "a"), EventRoute(repo: "acme/widgets", recipient: "b")])
+    #expect(first.recipient(repo: "acme/widgets", base: "dev") == "a")
+}
+
+// MARK: 4. Placeholders
+
+@Test func placeholdersAreReplacedInsideAnyArgument() {
+    let command = ["/usr/local/bin/notify-agent", "send", "--to", "{recipient}", "--subject", "{kind}: {repo}#{number}",
+                   "--body-file", "-", "{title}"]
+    #expect(Events.arguments(command, payload(.mergeFailed)) == [
+        "/usr/local/bin/notify-agent", "send", "--to", "widgets-team", "--subject", "merge_failed: acme/widgets#7",
+        "--body-file", "-", "{title}",
+    ])
+    #expect(Events.arguments(["{recipient}"], payload(recipient: "{kind}")) == ["{kind}"])
+}
+
+// MARK: 5. A real child process
+
+@Test func sendGivesTheWholePayloadOnStdinWithNoShell() async throws {
+    let dir = try tempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    var p = payload()
+    p.title = "a \"b\" 'c' $HOME `d` \n e"
+    #expect(await Events.send(p, command: ["/usr/bin/tee", dir.path + "/{kind}-{number}.json"], env: nil) == nil)
+    let data = try Data(contentsOf: dir.appending(path: "merged-7.json"))
+    #expect(try JSONDecoder().decode(EventPayload.self, from: data) == p)
+    #expect(String(decoding: data, as: UTF8.self).contains(#""merge_commit_sha":null"#))
+    #expect(await Events.send(p, command: ["/bin/sh", "-c", "echo no such recipient >&2; exit 3"], env: nil)
+            == "status 3: no such recipient")
+    // A child that exits without reading stdin.
+    #expect(await Events.send(p, command: ["/usr/bin/false"], env: nil) == "status 1: ")
+    #expect(await Events.send(p, command: ["/bin/sleep", "5"], env: nil, timeout: .seconds(1))
+            == "sleep did not answer in 1 s and was stopped.")
+}
+
+// MARK: 6. Config
+
+@Test func configReadsTheEventsSectionAndASaveKeepsIt() throws {
+    let text = """
+    {"events": {"command": ["/usr/local/bin/notify-agent", "send", "--to", "{recipient}",
+                            "--subject", "{kind}: {repo}#{number}", "--body-file", "-"],
+                "routes": [{"repo": "acme/widgets", "base": "staging", "recipient": "release-team"},
+                           {"repo": "acme/*", "recipient": "widgets-team"}]},
+     "interval_minutes": 5}
+    """
+    let doc = try ConfigDocument(data: Data(text.utf8))
+    let events = EventSettings(
+        command: ["/usr/local/bin/notify-agent", "send", "--to", "{recipient}", "--subject", "{kind}: {repo}#{number}",
+                  "--body-file", "-"],
+        routes: [EventRoute(repo: "acme/widgets", base: "staging", recipient: "release-team"),
+                 EventRoute(repo: "acme/*", recipient: "widgets-team")])
+    #expect(doc.fields.events == events)
+    #expect(ConfigFields().events == EventSettings())
+    var fields = doc.fields
+    fields.intervalMinutes = 15
+    let saved = try doc.encoded(with: fields)
+    let before = try #require(try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
+    let after = try #require(try JSONSerialization.jsonObject(with: saved) as? [String: Any])
+    #expect(NSDictionary(dictionary: try #require(after["events"] as? [String: Any]))
+        .isEqual(to: try #require(before["events"] as? [String: Any])))
+    #expect(try ConfigDocument(data: saved).fields.events == events)
+}
+
+@Test func invalidEventsAreErrors() {
+    let cases: [(String, ConfigError)] = [
+        (#"{"events": []}"#, .wrongType("events")),
+        (#"{"events": {"command": "/usr/local/bin/notify-agent"}}"#, .wrongType("events.command")),
+        (#"{"events": {"command": ["/usr/local/bin/notify-agent", 1]}}"#, .wrongType("events.command")),
+        (#"{"events": {"routes": {}}}"#, .wrongType("events.routes")),
+        (#"{"events": {"routes": [{"repo": 1, "recipient": "x"}]}}"#, .wrongType("events.routes[0].repo")),
+        (#"{"events": {"routes": [{"repo": "acme/widgets", "base": 1, "recipient": "x"}]}}"#, .wrongType("events.routes[0].base")),
+        (#"{"events": {"command": ["notify-agent", "send"]}}"#,
+         .invalidEvents(#"events.command starts with "notify-agent"; the first item must be the absolute path of a program."#)),
+        (#"{"events": {"routes": [{"repo": "acme/*", "recipient": "x"}, {"repo": "acme", "recipient": "x"}]}}"#,
+         .invalidEvents(#"events.routes[1].repo "acme" is not owner/name or owner/*."#)),
+        (#"{"events": {"routes": [{"repo": "*/widgets", "recipient": "x"}]}}"#,
+         .invalidEvents(#"events.routes[0].repo "*/widgets" is not owner/name or owner/*."#)),
+        (#"{"events": {"routes": [{"repo": "acme/widgets/x", "recipient": "x"}]}}"#,
+         .invalidEvents(#"events.routes[0].repo "acme/widgets/x" is not owner/name or owner/*."#)),
+        (#"{"events": {"routes": [{"repo": "acme/widgets", "recipient": " "}]}}"#,
+         .invalidEvents("events.routes[0].recipient is empty.")),
+        (#"{"events": {"routes": [{"repo": "acme/widgets"}]}}"#, .invalidEvents("events.routes[0].recipient is empty.")),
+    ]
+    for (text, error) in cases {
+        #expect(throws: error) { try ConfigDocument(data: Data(text.utf8)) }
+    }
+}

@@ -109,7 +109,7 @@ private func mine(_ repo: String, _ number: Int, updated: Date, rollup: String? 
     #expect(try sql(path, "SELECT DISTINCT typeof(at) FROM actions") == ["integer"])
     #expect(try sql(path, "PRAGMA user_version") == ["5"])
     #expect(try sql(path, "PRAGMA auto_vacuum") == ["2"])
-    // A second open finds version 3 and runs no migration.
+    // A second open finds the last version and runs no migration.
     #expect(try ActionStore(path: path).passes(limit: 10).count == 5)
 }
 
@@ -142,7 +142,7 @@ private func mine(_ repo: String, _ number: Int, updated: Date, rollup: String? 
     #expect(FileManager.default.fileExists(atPath: moved.path + "-wal"))
     #expect(FileManager.default.fileExists(atPath: moved.path + "-shm"))
     _ = try store.beginPass(source: .app, trigger: .schedule, dryRun: false, at: t0)
-    // The new file: version 3, WAL, and incremental auto-vacuum from before its first table.
+    // The new file: the last version, WAL, and incremental auto-vacuum from before its first table.
     #expect(try sql(path, "PRAGMA user_version") == ["5"])
     #expect(try sql(path, "PRAGMA journal_mode") == ["wal"])
     #expect(try sql(path, "PRAGMA auto_vacuum") == ["2"])
