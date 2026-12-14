@@ -305,6 +305,7 @@ final class AutoGitModel {
         }
         // A PR that merged had no block, so it gets no blocked event here.
         queueEvents(Events.changes(prs: snap.prs, merges: [], config: config, at: Date()))
+        store.write { try $0.clearBlockedEvents(open: snap.prs) }
         return stopped
     }
 

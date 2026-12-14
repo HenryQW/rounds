@@ -504,7 +504,7 @@ public final class ActionStore {
 
     // MARK: Event notices
 
-    /// Queues or clears the notice of one PR. Returns true when it queued a new state. The same state again changes
+    /// Queues the notice of one PR, or clears its blocked notice. Returns true when it queued a new state. The same state again changes
     /// nothing. A merged row is final.
     @discardableResult
     public func apply(_ change: EventChange, at: Date) throws -> Bool {
@@ -518,8 +518,23 @@ public final class ActionStore {
                 """, [p.repo, p.number, p.kind.rawValue, state, String(decoding: try p.json(), as: UTF8.self), at])
             return sqlite3_changes(db) > 0
         case .clear(let repo, let number):
-            try run("DELETE FROM event_states WHERE repo = ? AND number = ? AND kind != 'merged'", [repo, number])
+            try run("DELETE FROM event_states WHERE repo = ? AND number = ? AND kind = 'blocked'", [repo, number])
             return false
+        }
+    }
+
+    /// After a fetch: deletes the blocked notice of each PR that is no longer open (closed, or merged elsewhere), so no
+    /// command runs for it.
+    public func clearBlockedEvents(open prs: [PullRequest]) throws {
+        let open = Set(prs.map { PRKey(repo: $0.repo, number: $0.number) })
+        let s = try Statement(db, "SELECT repo, number FROM event_states WHERE kind = 'blocked'")
+        var gone: [PRKey] = []
+        while try s.step() {
+            let key = PRKey(repo: s.text(0) ?? "", number: Int(s.int64(1) ?? 0))
+            if !open.contains(key) { gone.append(key) }
+        }
+        try transaction {
+            for k in gone { try run("DELETE FROM event_states WHERE repo = ? AND number = ? AND kind = 'blocked'", [k.repo, k.number]) }
         }
     }
 

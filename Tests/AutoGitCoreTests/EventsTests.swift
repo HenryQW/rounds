@@ -195,6 +195,25 @@ private final class Record {
     #expect(try !r.store.apply(again, at: t0))
 }
 
+@Test func aClearKeepsAFailedMergeNotice() throws {
+    let r = try Record()
+    try r.apply([], merges: [(pr(), "status 1: not mergeable")])
+    var p = pr()
+    p.reviewDecision = "REVIEW_REQUIRED"
+    p.mergeStateStatus = "DIRTY"
+    #expect(try r.pass([p]) == 1)
+}
+
+@Test func aPRThatIsNoLongerOpenLosesItsBlockedNotice() throws {
+    let r = try Record()
+    var p = pr()
+    p.mergeStateStatus = "DIRTY"
+    try r.apply([p])
+    try r.apply([], merges: [(pr(9), "status 1: not mergeable")])
+    try r.store.clearBlockedEvents(open: [])
+    #expect(try r.store.pendingEvents().map(\.payload.kind) == [.mergeFailed])
+}
+
 @Test func aLateResultDoesNotMarkANewerState() throws {
     let r = try Record()
     var q = pr(8)
