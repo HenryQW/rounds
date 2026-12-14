@@ -214,6 +214,19 @@ private final class Record {
     #expect(try r.store.pendingEvents().map(\.payload.kind) == [.mergeFailed])
 }
 
+@Test func aLateResultDoesNotMarkTheSameStateQueuedAgain() throws {
+    let r = try Record()
+    var p = pr()
+    p.mergeStateStatus = "DIRTY"
+    try r.apply([p])
+    let old = try #require(try r.store.pendingEvents().first)
+    try r.store.apply(.clear(repo: p.repo, number: p.number), at: t0)
+    for c in Events.changes(prs: [p], merges: [], config: config(), at: t0) { try r.store.apply(c, at: t0 + 60) }
+    try r.store.eventSent(old, at: t0)
+    #expect(try r.store.eventFailed(old, error: "late", at: t0) == 0)
+    #expect(try r.store.pendingEvents().map(\.state) == [old.state])
+}
+
 @Test func aLateResultDoesNotMarkANewerState() throws {
     let r = try Record()
     var q = pr(8)

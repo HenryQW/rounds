@@ -110,6 +110,8 @@ public struct PendingEvent: Equatable, Sendable {
     public let state: String
     public let payload: EventPayload
     public let tries: Int
+    /// When the row was queued or last tried: with `state`, it tells this row from a later queue of the same state.
+    public let at: Date
 }
 
 public struct ActionStoreError: Error, LocalizedError {
@@ -541,28 +543,29 @@ public final class ActionStore {
     /// The notices to send, oldest first: not sent, and fewer than `Events.maxTries` tries.
     public func pendingEvents() throws -> [PendingEvent] {
         let s = try Statement(db, """
-            SELECT repo, number, state, payload, tries FROM event_states WHERE sent_at IS NULL AND tries < ? ORDER BY at, rowid
+            SELECT repo, number, state, payload, tries, at FROM event_states WHERE sent_at IS NULL AND tries < ? ORDER BY at, rowid
             """, [Events.maxTries])
         var out: [PendingEvent] = []
         while try s.step() {
             out.append(PendingEvent(repo: s.text(0) ?? "", number: Int(s.int64(1) ?? 0), state: s.text(2) ?? "",
                                     payload: try JSONDecoder().decode(EventPayload.self, from: Data((s.text(3) ?? "").utf8)),
-                                    tries: Int(s.int64(4) ?? 0)))
+                                    tries: Int(s.int64(4) ?? 0), at: s.date(5) ?? .distantPast))
         }
         return out
     }
 
-    /// Only the row of the same state: a newer state that replaced it stays pending.
+    /// Only the same row: a newer row that replaced it, also one of the same state, stays pending.
     public func eventSent(_ e: PendingEvent, at: Date) throws {
-        try run("UPDATE event_states SET sent_at = ? WHERE repo = ? AND number = ? AND state = ?", [at, e.repo, e.number, e.state])
+        try run("UPDATE event_states SET sent_at = ? WHERE repo = ? AND number = ? AND state = ? AND at = ?",
+                [at, e.repo, e.number, e.state, e.at])
     }
 
     /// Counts a failed send and moves the notice after the others. Returns its tries; 0 when a newer state replaced it.
     public func eventFailed(_ e: PendingEvent, error: String, at: Date) throws -> Int {
         try Statement(db, """
-            UPDATE event_states SET tries = tries + 1, error = ?, at = ? WHERE repo = ? AND number = ? AND state = ?
+            UPDATE event_states SET tries = tries + 1, error = ?, at = ? WHERE repo = ? AND number = ? AND state = ? AND at = ?
             RETURNING tries
-            """, [error, at, e.repo, e.number, e.state]).first { Int($0.int64(0) ?? 0) } ?? 0
+            """, [error, at, e.repo, e.number, e.state, e.at]).first { Int($0.int64(0) ?? 0) } ?? 0
     }
 
     // MARK: Retention
