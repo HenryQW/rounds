@@ -109,6 +109,7 @@ public enum MergeBlock: Equatable, Sendable {
     case mergeState(String)
     case unresolvedThreads(Int)
     case missingLabel(String)
+    case missingBaseLabel(label: String, base: String)
     case unknownMethod(String)
 
     /// Several reasons as one text for the log and the record (`ActionInfo.reason`); `Chip.reasons` splits it again.
@@ -131,6 +132,7 @@ public enum MergeBlock: Equatable, Sendable {
              "UNSTABLE": "a check is not green", "UNKNOWN": "merge state not known yet"][s] ?? "merge state \(s)"
         case .unresolvedThreads(let n): "\(n) unresolved review thread\(n == 1 ? "" : "s")"
         case .missingLabel(let l): "label \(l) missing"
+        case .missingBaseLabel(let l, let b): "label \(l) missing for \(b)"
         case .unknownMethod(let m): "unknown merge method \(m)"
         }
     }
@@ -141,7 +143,8 @@ public enum MergeRules {
     /// user must act on first comes first (MRG-3): a failure, then the user's move, then work in progress, then
     /// waiting on others (the colours of LST-4); with the same colour, this order: base in the merge bases; CI green;
     /// review decision APPROVED; merge state CLEAN; no unresolved review thread; the required label, when one is set;
-    /// a known merge method. The order changes only the reasons, never whether the PR merges.
+    /// the label that the base needs, when one is set and is not the required label; a known merge method. The order
+    /// changes only the reasons, never whether the PR merges.
     public static func blocks(_ pr: PullRequest, settings s: MergeSettings) -> [MergeBlock] {
         if pr.isDraft { return [.draft] }
         var all: [MergeBlock] = []
@@ -151,6 +154,8 @@ public enum MergeRules {
         if pr.mergeStateStatus != "CLEAN" { all.append(.mergeState(pr.mergeStateStatus)) }
         if pr.unresolvedThreads > 0 { all.append(.unresolvedThreads(pr.unresolvedThreads)) }
         if !s.requireLabel.isEmpty && !pr.labels.contains(s.requireLabel) { all.append(.missingLabel(s.requireLabel)) }
+        if s.bases.contains(pr.base), let label = s.requireLabelByBase[pr.base], label != s.requireLabel,
+           !pr.labels.contains(label) { all.append(.missingBaseLabel(label: label, base: pr.base)) }
         if methodFlag(pr, settings: s) == nil { all.append(.unknownMethod(method(pr, settings: s))) }
         // GitHub's BLOCKED and UNSTABLE sum up the review and check rules; next to another reason they say it twice.
         if all.count > 1 { all.removeAll { [.mergeState("BLOCKED"), .mergeState("UNSTABLE")].contains($0) } }

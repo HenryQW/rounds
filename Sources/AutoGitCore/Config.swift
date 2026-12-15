@@ -25,6 +25,8 @@ public struct MergeSettings: Equatable, Sendable {
     public var bases = ["dev", "develop"]
     public var allowWithoutChecks = false
     public var requireLabel = ""
+    /// Base to the label that a PR into it needs, besides `requireLabel`.
+    public var requireLabelByBase: [String: String] = [:]
     /// Repo (owner/name) to merge, squash or rebase. Repos not listed use the repo's default method.
     public var method: [String: String] = [:]
     public var deleteBranch = false
@@ -88,6 +90,8 @@ public enum ConfigError: LocalizedError, Equatable {
     case notANumber(String)
     case duplicate(String)
     case invalidEvents(String)
+    case invalidBaseLabel(String)
+    case baseLabelWithoutBase(String)
 
     public var errorDescription: String? {
         switch self {
@@ -102,6 +106,8 @@ public enum ConfigError: LocalizedError, Equatable {
         case .notANumber(let s): "\"\(s)\" is not a number of minutes. Use 1 to 1440."
         case .duplicate(let s): "\"\(s)\" is already in the list."
         case .invalidEvents(let s): "config.json: \(s)"
+        case .invalidBaseLabel(let s): "config.json: \(s)"
+        case .baseLabelWithoutBase(let b): "Clear the label of \(b) first."
         }
     }
 }
@@ -162,6 +168,14 @@ public struct ConfigDocument {
             try r("require_label") { f.merge.requireLabel = $0 }
             try r("method") { f.merge.method = $0 }
             try r("delete_branch") { f.merge.deleteBranch = $0 }
+            var byBase: [String: String] = [:]
+            try r("require_label_by_base") { byBase = $0 }
+            f.merge.requireLabelByBase = try Self.labelsByBase(byBase)
+            do {
+                try Validation.checkLabelsByBase(f.merge)
+            } catch ConfigError.baseLabelWithoutBase(let base) {
+                throw ConfigError.invalidBaseLabel("merge.require_label_by_base[\"\(base)\"] is not one of merge.bases.")
+            }
         }
         try top("interval_minutes") { f.intervalMinutes = $0 }
         try top("linear_workspace") { f.linearWorkspace = $0 }
@@ -171,6 +185,19 @@ public struct ConfigDocument {
             f.events = try Self.events(d)
         }
         fields = f
+    }
+
+    static func labelsByBase(_ d: [String: String]) throws -> [String: String] {
+        var out: [String: String] = [:]
+        for (base, label) in d.sorted(by: { $0.key < $1.key }) {
+            let b = base.trimmingCharacters(in: .whitespacesAndNewlines)
+            let l = label.trimmingCharacters(in: .whitespacesAndNewlines)
+            let key = "merge.require_label_by_base[\"\(base)\"]"
+            guard Validation.isValidBranch(b) else { throw ConfigError.invalidBaseLabel("\(key) has \"\(base)\", which is not a valid branch name.") }
+            guard !l.isEmpty else { throw ConfigError.invalidBaseLabel("\(key) is empty.") }
+            out[b] = l
+        }
+        return out
     }
 
     /// The `events` section, checked.
@@ -224,6 +251,7 @@ public struct ConfigDocument {
         merge["bases"] = f.merge.bases
         merge["allow_without_checks"] = f.merge.allowWithoutChecks
         merge["require_label"] = f.merge.requireLabel
+        merge["require_label_by_base"] = f.merge.requireLabelByBase.isEmpty ? nil : f.merge.requireLabelByBase
         merge["method"] = f.merge.method
         merge["delete_branch"] = f.merge.deleteBranch
         out["merge"] = merge
@@ -319,6 +347,22 @@ public enum Validation {
         return list + [s]
     }
 
+    /// A key that is not a merge base would drop the rule without a word, so a typo or another case could merge
+    /// into that base with no label.
+    public static func checkLabelsByBase(_ m: MergeSettings) throws {
+        if let base = m.requireLabelByBase.keys.sorted().first(where: { !m.bases.contains($0) }) {
+            throw ConfigError.baseLabelWithoutBase(base)
+        }
+    }
+
+    /// The labels after the user types `input` as the label of `base`: trimmed; empty removes the base.
+    public static func set(label input: String, forBase base: String, in map: [String: String]) -> [String: String] {
+        var m = map
+        let label = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        m[base] = label.isEmpty ? nil : label
+        return m
+    }
+
     /// Trims and checks every list again, because config.json can hold values that the app did not add.
     public static func validate(_ fields: ConfigFields) throws -> ConfigFields {
         var f = fields
@@ -329,6 +373,8 @@ public enum Validation {
         f.approve.skipPaths = try f.approve.skipPaths.reduce([]) { try add(path: $1, to: $0) }
         f.merge.bases = try f.merge.bases.reduce([]) { try add(branch: $1, to: $0) }
         f.merge.requireLabel = f.merge.requireLabel.trimmingCharacters(in: .whitespacesAndNewlines)
+        f.merge.requireLabelByBase = try ConfigDocument.labelsByBase(f.merge.requireLabelByBase)
+        try checkLabelsByBase(f.merge)
         f.linearTeamKeys = try f.linearTeamKeys.reduce([]) { try add(teamKey: $1, to: $0) }
         f.linearWorkspace = f.linearWorkspace.trimmingCharacters(in: .whitespacesAndNewlines)
         guard f.linearWorkspace.isEmpty || f.linearWorkspace.wholeMatch(of: /[a-z0-9][a-z0-9-]*/) != nil else { throw ConfigError.invalidWorkspace(f.linearWorkspace) }

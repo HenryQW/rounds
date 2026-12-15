@@ -35,6 +35,17 @@ House Rules uses the set-up that Rounds has for each service. While House Rules 
 
 The settings are in `~/.config/auto-git/config.json`. House Rules uses your `gh` login, and works on your pull requests and the repositories that you name in its settings. The organization rules of Rounds do not apply to it.
 
+To merge into one base branch only after a label is on the pull request, type the label in the Label column of the Base branches table, in the row of that branch, in the Auto Merge page of Settings. An empty field means no label. Settings writes it to the `merge` section of `config.json` as `require_label_by_base`:
+
+```json
+"merge": {
+  "bases": ["dev", "staging"],
+  "require_label_by_base": {"staging": "merge-now"}
+}
+```
+
+The base must also be in Base branches, with the same case. A key that is not one of the base branches is an error, and House Rules runs no pass until you fix it. Settings does not remove a base that has a label: clear the label first. The note under Base branches names the bases that merge without you and the label that each other base needs. A pull request into `staging` waits with the reason "label merge-now missing for staging" until it has the label. A pull request into `dev` merges without it. With the Required label setting set too (the label of every pull request), a pull request into `staging` needs both labels.
+
 ## Run a command after an event
 
 House Rules can run a program of yours when it merges one of your pull requests (`merged`), when one of your approved pull requests is blocked (`blocked`), and when a merge fails (`merge_failed`). Use it to send the event to a chat, a mail or an agent. Settings has no row for it: add a section `events` to `config.json`.
@@ -77,4 +88,4 @@ The program gets the event as JSON on stdin:
 }
 ```
 
-House Rules sends one event for each change of state of a pull request. A pull request that stays blocked for the same reasons sends nothing more, and CI that is still running sends nothing. A draft, a pull request that Auto Merge does not merge, and a pull request without the required label send nothing. An event is sent when the program exits with status 0. Else House Rules tries it again after the next passes, 5 times at most. A program that runs longer than 30 seconds is stopped. Each try writes a line to `~/Library/Logs/auto-git.log`. A dry run sends nothing.
+House Rules sends one event for each change of state of a pull request. A pull request that stays blocked for the same reasons sends nothing more, and CI that is still running sends nothing. A draft, a pull request that Auto Merge does not merge, and a pull request without the required label send nothing. A pull request that waits only for the label of its base (`require_label_by_base`) sends nothing, and that label is never one of the `reasons`. An event is sent when the program exits with status 0. Else House Rules tries it again after the next passes, 5 times at most. A program that runs longer than 30 seconds is stopped. Each try writes a line to `~/Library/Logs/auto-git.log`. A dry run sends nothing.

@@ -108,6 +108,35 @@ func mergeablePR() -> PullRequest {
     #expect(MergeRules.blocks(pr, settings: s).first == .unknownMethod("FAST_FORWARD"))
 }
 
+@Test func baseLabelBlocksOnlyItsBase() {
+    var s = MergeSettings()
+    s.bases = ["dev", "staging"]
+    s.requireLabelByBase = ["staging": "merge-now"]
+    var staging = mergeablePR(); staging.base = "staging"
+    let missing = MergeBlock.missingBaseLabel(label: "merge-now", base: "staging")
+    #expect(MergeRules.blocks(staging, settings: s) == [missing])
+    #expect(missing.text == "label merge-now missing for staging")
+    #expect(RowMark.Tone(reason: missing.text) == .needsUser)
+    staging.labels.append("merge-now")
+    #expect(MergeRules.blocks(staging, settings: s).isEmpty)
+    var dev = mergeablePR(); dev.labels = []
+    #expect(MergeRules.blocks(dev, settings: s).isEmpty)
+}
+
+@Test func globalAndBaseLabelsAreBothRequired() {
+    var s = MergeSettings()
+    s.bases = ["staging"]
+    s.requireLabel = "automerge"
+    s.requireLabelByBase = ["staging": "merge-now"]
+    var pr = mergeablePR(); pr.base = "staging"; pr.labels = []
+    #expect(MergeRules.blocks(pr, settings: s) == [.missingLabel("automerge"), .missingBaseLabel(label: "merge-now", base: "staging")])
+    pr.labels = ["merge-now"]
+    #expect(MergeRules.blocks(pr, settings: s) == [.missingLabel("automerge")])
+    s.requireLabelByBase = ["staging": "automerge"]
+    pr.labels = []
+    #expect(MergeRules.blocks(pr, settings: s) == [.missingLabel("automerge")])
+}
+
 @Test func mergeSettingsRelaxOnlyWhatTheyName() {
     var s = MergeSettings()
     s.allowWithoutChecks = true
