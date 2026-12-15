@@ -231,7 +231,7 @@ One run of the rules that are on: one GitHub query, then the approvals and merge
 _Avoid_: job, run
 
 **Rule**:
-Auto Approve or Auto Merge, the two rules of House Rules; each has its own section in config.json and its own Settings page, with an enabled switch. The two names have capitals and no hyphen in every text the user sees.
+Auto Approve or Auto Merge, the two rules of House Rules; each has its own section in the rules (the Rounds setting `houseRules`) and its own Settings page, with an enabled switch. The two names have capitals and no hyphen in every text the user sees.
 _Avoid_: function (the code comments and the older decisions use it), auto-merge, Auto approve
 
 **Started / Stopped**:

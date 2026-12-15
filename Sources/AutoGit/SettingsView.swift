@@ -14,10 +14,11 @@ enum TextSetting: Hashable {
 final class SettingsModel {
     /// The settings as saved: each change saves at once (SET-5). Demo mode starts from its placeholder settings.
     private(set) var fields = Demo.isOn ? Demo.config : ConfigFields()
-    @ObservationIgnored let configURL: URL
+    @ObservationIgnored let defaults: UserDefaults
+    @ObservationIgnored let importURL: URL
     private var doc: ConfigDocument?
-    /// The bytes of config.json at the last load or save, to see a change made on disk since then.
-    @ObservationIgnored private var written: Data?
+    /// The stored rules at the last load or save, to see a change made outside the app since then.
+    @ObservationIgnored private var written: NSDictionary?
     var loadError: String?
     /// The text of a field that the user edits and that is not saved yet; nil shows the saved value.
     var drafts: [TextSetting: String] = [:]
@@ -33,18 +34,21 @@ final class SettingsModel {
     let teams = ListEditorModel()
     let mergeBases = ListEditorModel()
 
-    init(configURL: URL = Paths.config) {
-        self.configURL = configURL
+    init(defaults: UserDefaults = .standard, importing importURL: URL = Paths.importedConfig) {
+        self.defaults = defaults
+        self.importURL = importURL
     }
 
-    /// Reads config.json again, so a change on disk shows when the window opens. A change on disk clears Undo: an undo
-    /// would write over it. Demo mode reads no file.
+    private var stored: NSDictionary? { defaults.object(forKey: ConfigDocument.defaultsKey) as? NSDictionary }
+
+    /// Reads the settings again, so a change made outside the app shows when the window opens. Such a change clears
+    /// Undo: an undo would write over it. Demo mode reads nothing.
     func load() {
         guard !Demo.isOn else { return }
         do {
-            let d = try ConfigDocument.load(from: configURL)
+            let d = try ConfigDocument.load(from: defaults, importing: importURL)
             doc = d
-            written = try? Data(contentsOf: configURL)
+            written = stored
             if d.fields != fields {
                 undoManager?.removeAllActions(withTarget: self)
                 fields = d.fields
@@ -52,7 +56,7 @@ final class SettingsModel {
             loadError = nil
         } catch {
             doc = nil
-            loadError = "Cannot read \(configURL.path): \(error.localizedDescription)"
+            loadError = error.localizedDescription
         }
     }
 
@@ -74,28 +78,24 @@ final class SettingsModel {
         try save { $0[keyPath: path] = value }
     }
 
-    /// `change` runs on the fields after a reload, so a change made on disk since the last load or save stays: the new
-    /// value goes on top of it.
+    /// `change` runs on the fields after a reload, so a change made outside the app since the last load or save stays:
+    /// the new value goes on top of it.
     func save(_ change: (inout ConfigFields) -> Void) throws {
-        _ = diskChanged()
+        _ = changedOutside()
         var f = fields
         change(&f)
         try save(f)
     }
 
-    /// Validates `new`, writes it to config.json (atomic, sectioned, unknown keys kept; demo mode writes no file) and
-    /// registers its undo. A value that is not valid throws and changes nothing.
+    /// Validates `new`, writes it to the settings (sectioned, unknown keys kept; demo mode writes nothing) and registers
+    /// its undo. A value that is not valid throws and changes nothing.
     func save(_ new: ConfigFields) throws {
         let valid = try Validation.validate(new)
         guard valid != fields else { return }
         if !Demo.isOn {
             guard let doc else { return }
-            let data = try doc.encoded(with: valid)
-            // The first save of a new install makes the folder.
-            try FileManager.default.createDirectory(at: configURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try data.write(to: configURL, options: .atomic)
-            self.doc = try ConfigDocument(data: data)
-            written = data
+            self.doc = try doc.save(valid, to: defaults)
+            written = stored
         }
         let old = fields
         fields = valid
@@ -103,21 +103,21 @@ final class SettingsModel {
         undoManager?.registerUndo(withTarget: self) { $0.restore(old) }
     }
 
-    /// True when config.json changed on disk since the last load or save. The fields then take the file, and Undo
-    /// clears: its snapshots are older than the file and would write over the change (SET-5).
-    private func diskChanged() -> Bool {
-        guard !Demo.isOn, (try? Data(contentsOf: configURL)) != written else { return false }
+    /// True when the settings changed outside the app since the last load or save. The fields then take the new value,
+    /// and Undo clears: its snapshots are older and would write over the change (SET-5).
+    private func changedOutside() -> Bool {
+        guard !Demo.isOn, stored != written else { return false }
         load()
         undoManager?.removeAllActions(withTarget: self)
         return true
     }
 
     /// Undo and Redo: saves `old` again and drops the drafts, so each field shows the value that it saves. After a
-    /// change on disk it writes nothing.
+    /// change made outside the app it writes nothing.
     private func restore(_ old: ConfigFields) {
         drafts = [:]
         fieldErrors = [:]
-        guard !diskChanged() else { return }
+        guard !changedOutside() else { return }
         do {
             try save(old)
         } catch {
@@ -364,8 +364,8 @@ struct SettingsView: View {
             }
             fieldError(.interval)
         } footer: {
-            // The file that each change writes. Demo mode writes no file, so it shows no path (WIN-4).
-            if !Demo.isOn { Text("The rules are saved in ~/.config/auto-git/config.json.") }
+            // Where each change goes. Demo mode writes nothing, so it shows no place (WIN-4).
+            if !Demo.isOn { Text("The rules are saved in the Rounds settings, under the key houseRules.") }
         }
     }
 

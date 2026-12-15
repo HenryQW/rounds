@@ -3,7 +3,7 @@ import AutoGitCore
 
 /// Demo mode, for screenshots and UI checks with no user and no real data. `--demo` shows fixed placeholder data (owner
 /// acme; alice is the user, bob and carol are teammates), runs no `gh`, writes nothing to GitHub, and reads or saves no
-/// real data or settings: the record is a new placeholder file in the temp folder, and config.json is not read.
+/// real data or settings: the record is a new placeholder file in the temp folder, and the settings are not read.
 /// `--demo-scene <my-prs|activity|merged>` opens the Pull Requests window on that page after launch; it stays open.
 /// `--demo-scene dry-run` opens Activity and runs a dry run, which is its first section.
 /// The settings pages are scenes of Rounds Settings: `settings-house-rules`, `settings-auto-approve`, `settings-auto-merge`.

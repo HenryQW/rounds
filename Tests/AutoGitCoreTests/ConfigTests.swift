@@ -23,11 +23,21 @@ private let sectioned = """
  "interval_minutes": 5, "future_key": true}
 """
 
-private func tempFile(_ text: String) throws -> URL {
-    let url = FileManager.default.temporaryDirectory.appending(path: "config-\(UUID()).json")
-    try Data(text.utf8).write(to: url)
-    return url
+/// Runs `body` with a defaults suite of its own and a config.json path in the temp folder, so a test never touches the
+/// app's settings or the user's file. `text` is the file to import; nil makes no file.
+private func withSettings(file text: String? = nil, _ body: (UserDefaults, URL) throws -> Void) throws {
+    let name = "rounds-test-\(UUID())"
+    let defaults = try #require(UserDefaults(suiteName: name))
+    let file = FileManager.default.temporaryDirectory.appending(path: "\(name).json")
+    defer {
+        defaults.removePersistentDomain(forName: name)
+        try? FileManager.default.removeItem(at: file)
+    }
+    if let text { try Data(text.utf8).write(to: file) }
+    try body(defaults, file)
 }
+
+private func stored(_ defaults: UserDefaults) -> [String: Any]? { defaults.dictionary(forKey: "houseRules") }
 
 @Test func flatFileReadsAsApproveSectionWithDefaults() throws {
     let f = try ConfigDocument(data: Data(flat.utf8)).fields
@@ -40,12 +50,10 @@ private func tempFile(_ text: String) throws -> URL {
     #expect(f.intervalMinutes == 10)
 }
 
-@Test func migrationKeepsValuesAndUnknownKeys() throws {
-    let url = try tempFile(flat)
-    defer { try? FileManager.default.removeItem(at: url) }
-    let doc = try ConfigDocument.load(from: url)
-    try doc.save(doc.fields, to: url)
-    let raw = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+@Test func migrationKeepsValuesAndUnknownKeys() throws { try withSettings(file: flat) { defaults, file in
+    let doc = try ConfigDocument.load(from: defaults, importing: file)
+    try doc.save(doc.fields, to: defaults)
+    let raw = try #require(stored(defaults))
     #expect(raw["authors"] == nil && raw["skip_drafts"] == nil)
     #expect((raw["future_key"] as? [String: Any])?["a"] as? [Int] == [1, 2])
     let approve = try #require(raw["approve"] as? [String: Any])
@@ -54,25 +62,23 @@ private func tempFile(_ text: String) throws -> URL {
     #expect(approve["review_body"] as? String == "")
     #expect(approve["skip_keywords"] as? [String] == [])
     #expect(approve["skip_paths"] as? [String] == [])
-    let back = try ConfigDocument.load(from: url)
+    let back = try ConfigDocument.load(from: defaults, importing: file)
     #expect(!back.isFlat)
     #expect(back.fields == doc.fields)
-}
+} }
 
-@Test func sectionedFileKeepsKeysInsideSections() throws {
-    let url = try tempFile(sectioned)
-    defer { try? FileManager.default.removeItem(at: url) }
-    let doc = try ConfigDocument.load(from: url)
+@Test func sectionedFileKeepsKeysInsideSections() throws { try withSettings(file: sectioned) { defaults, file in
+    let doc = try ConfigDocument.load(from: defaults, importing: file)
     #expect(!doc.fields.approve.enabled && doc.fields.merge.enabled && doc.fields.intervalMinutes == 5)
     #expect(doc.fields.merge.method == ["o/r": "squash"])
     var f = doc.fields
     f.merge.bases.append("develop")
-    try doc.save(f, to: url)
-    let raw = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+    try doc.save(f, to: defaults)
+    let raw = try #require(stored(defaults))
     #expect((raw["approve"] as? [String: Any])?["extra_in_section"] as? Int == 7)
     #expect(raw["future_key"] as? Bool == true)
-    #expect(try ConfigDocument.load(from: url).fields.merge.bases == ["dev", "develop"])
-}
+    #expect(try ConfigDocument.load(from: defaults, importing: file).fields.merge.bases == ["dev", "develop"])
+} }
 
 @Test func wrongTypesAreErrors() {
     #expect(throws: ConfigError.wrongType("authors")) { try ConfigDocument(data: Data(#"{"authors": "alice"}"#.utf8)) }
@@ -84,20 +90,19 @@ private func tempFile(_ text: String) throws -> URL {
     let text = #"{"merge": {"bases": ["dev", "staging"], "require_label_by_base": {" staging ": " merge-now "}}}"#
     let doc = try ConfigDocument(data: Data(text.utf8))
     #expect(doc.fields.merge.requireLabelByBase == ["staging": "merge-now"])
-    let raw = try #require(JSONSerialization.jsonObject(with: doc.encoded(with: doc.fields)) as? [String: Any])
+    let raw = try doc.dictionary(with: doc.fields)
     #expect((raw["merge"] as? [String: Any])?["require_label_by_base"] as? [String: String] == ["staging": "merge-now"])
 }
 
 @Test func settingsSetsAndClearsTheLabelOfABase() throws {
     let doc = try ConfigDocument(data: Data(#"{"merge": {"bases": ["dev", "staging"], "keep": 1}}"#.utf8))
     func saved(_ f: ConfigFields) throws -> [String: Any]? {
-        let raw = try JSONSerialization.jsonObject(with: doc.encoded(with: f)) as? [String: Any]
-        return raw?["merge"] as? [String: Any]
+        try doc.dictionary(with: f)["merge"] as? [String: Any]
     }
     var f = doc.fields
     f.merge.requireLabelByBase = Validation.set(label: " merge-now ", forBase: "staging", in: f.merge.requireLabelByBase)
     #expect(try saved(f)?["require_label_by_base"] as? [String: String] == ["staging": "merge-now"])
-    #expect(try ConfigDocument(data: doc.encoded(with: f)).fields.merge.requireLabelByBase == ["staging": "merge-now"])
+    #expect(try ConfigDocument(dictionary: doc.dictionary(with: f)).fields.merge.requireLabelByBase == ["staging": "merge-now"])
     f.merge.requireLabelByBase = Validation.set(label: " ", forBase: "staging", in: f.merge.requireLabelByBase)
     let cleared = try saved(f)
     #expect(cleared?["require_label_by_base"] == nil)
@@ -115,7 +120,7 @@ private func tempFile(_ text: String) throws -> URL {
         try load(#"{"bad name": "merge-now"}"#)
     }
     #expect(ConfigError.invalidBaseLabel(#"merge.require_label_by_base["staging"] is empty."#).errorDescription
-        == #"config.json: merge.require_label_by_base["staging"] is empty."#)
+        == #"merge.require_label_by_base["staging"] is empty."#)
 }
 
 @Test func labelsByBaseNeedAMergeBase() throws {
@@ -123,30 +128,29 @@ private func tempFile(_ text: String) throws -> URL {
     #expect(throws: unknown) {
         try ConfigDocument(data: Data(#"{"merge": {"bases": ["staging"], "require_label_by_base": {"Staging": "merge-now"}}}"#.utf8))
     }
-    let url = try tempFile(#"{"merge": {"bases": ["dev", "staging"], "require_label_by_base": {"staging": "merge-now"}}}"#)
-    defer { try? FileManager.default.removeItem(at: url) }
-    let before = try Data(contentsOf: url)
-    var f = try ConfigDocument.load(from: url).fields
-    f.merge.bases = ["dev"]
-    #expect(ConfigError.baseLabelWithoutBase("staging").errorDescription == "Clear the label of staging first.")
-    #expect(throws: ConfigError.baseLabelWithoutBase("staging")) {
-        try ConfigDocument.load(from: url).save(f, to: url)
+    let file = #"{"merge": {"bases": ["dev", "staging"], "require_label_by_base": {"staging": "merge-now"}}}"#
+    try withSettings(file: file) { defaults, file in
+        let doc = try ConfigDocument.load(from: defaults, importing: file)
+        let before = try #require(stored(defaults)) as NSDictionary
+        var f = doc.fields
+        f.merge.bases = ["dev"]
+        #expect(ConfigError.baseLabelWithoutBase("staging").errorDescription == "Clear the label of staging first.")
+        #expect(throws: ConfigError.baseLabelWithoutBase("staging")) { try doc.save(f, to: defaults) }
+        #expect(stored(defaults) as NSDictionary? == before)
     }
-    #expect(try Data(contentsOf: url) == before)
 }
 
-@Test func saveRefusesInvalidListAndLeavesFile() throws {
-    let url = try tempFile(flat)
-    defer { try? FileManager.default.removeItem(at: url) }
-    let doc = try ConfigDocument.load(from: url)
+@Test func saveRefusesInvalidListAndLeavesTheSettings() throws { try withSettings(file: flat) { defaults, file in
+    let doc = try ConfigDocument.load(from: defaults, importing: file)
+    let before = try #require(stored(defaults)) as NSDictionary
     var f = doc.fields
     f.approve.authors.append("ALICE-X")
-    #expect(throws: ConfigError.duplicate("ALICE-X")) { try doc.save(f, to: url) }
+    #expect(throws: ConfigError.duplicate("ALICE-X")) { try doc.save(f, to: defaults) }
     f = doc.fields
     f.intervalMinutes = 0
-    #expect(throws: ConfigError.invalidInterval(0)) { try doc.save(f, to: url) }
-    #expect(try Data(contentsOf: url) == Data(flat.utf8))
-}
+    #expect(throws: ConfigError.invalidInterval(0)) { try doc.save(f, to: defaults) }
+    #expect(stored(defaults) as NSDictionary? == before)
+} }
 
 @Test func loginRules() throws {
     for ok in ["a", "a1-b2", "A-b-C", String(repeating: "x", count: 39)] { #expect(Validation.isValidLogin(ok), "\(ok)") }
@@ -186,7 +190,8 @@ private func tempFile(_ text: String) throws -> URL {
     #expect(MergeSettings().bases.allSatisfy { !MergeSettings.protectedBases.contains($0) })
 }
 
-@Test func missingFileReadsAsDefaults() throws {
-    let url = FileManager.default.temporaryDirectory.appending(path: "\(UUID())/config.json")
-    #expect(try ConfigDocument.load(from: url).fields == ConfigFields())
-}
+@Test func noFileAndNoSettingsReadAsDefaultsAndWriteNothing() throws { try withSettings { defaults, file in
+    let doc = try ConfigDocument.load(from: defaults, importing: file)
+    #expect(doc.fields == ConfigFields())
+    #expect(defaults.object(forKey: "houseRules") == nil)
+} }

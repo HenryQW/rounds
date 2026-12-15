@@ -33,9 +33,26 @@ House Rules uses the set-up that Rounds has for each service. While House Rules 
 - **Tickets, GitHub:** the GitHub row shows the `gh` sign-in. A `gh` problem has the same words there and in House Rules: "gh not found" or "gh not signed in".
 - **Notifications:** the group Pull requests has the switch Notify about changes.
 
-The settings are in `~/.config/auto-git/config.json`. House Rules uses your `gh` login, and works on your pull requests and the repositories that you name in its settings. The organization rules of Rounds do not apply to it.
+House Rules uses your `gh` login, and works on your pull requests and the repositories that you name in its settings. The organization rules of Rounds do not apply to it.
 
-To merge into one base branch only after a label is on the pull request, type the label in the Label column of the Base branches table, in the row of that branch, in the Auto Merge page of Settings. An empty field means no label. Settings writes it to the `merge` section of `config.json` as `require_label_by_base`:
+## Where the rules are
+
+Rounds keeps the rules in its own settings, key `houseRules` in the domain `com.henryqw.rounds`. The value has the same sections as the JSON file of Auto Git (`approve`, `merge` and `events`). If you used Auto Git, Rounds imports `~/.config/auto-git/config.json` one time, when its settings have no rules. After that, Rounds does not read the file again, and it does not delete it. If the file is not valid, Settings shows `Cannot read <path>: <reason>` and Rounds imports nothing. A JSON `null` value also makes the file not valid, because a settings value cannot be empty.
+
+You can change the rules without Settings. Read them into a JSON file, edit the file, then write it back. Rounds reads the rules at each check, so a change applies with no restart:
+
+```sh
+# Read the rules as JSON
+defaults export com.henryqw.rounds - | plutil -extract houseRules json -o - -
+# Write the rules from a JSON file (this replaces all the rules)
+defaults write com.henryqw.rounds houseRules "$(plutil -convert xml1 -o - rules.json)"
+```
+
+Do not use `defaults import com.henryqw.rounds`: it replaces every Rounds setting, not only the rules. A change in Settings saves to the same key.
+
+## A label for one base branch
+
+To merge into one base branch only after a label is on the pull request, type the label in the Label column of the Base branches table, in the row of that branch, in the Auto Merge page of Settings. An empty field means no label. Settings writes it to the `merge` section of the rules as `require_label_by_base`:
 
 ```json
 "merge": {
@@ -48,7 +65,7 @@ The base must also be in Base branches, with the same case. A key that is not on
 
 ## Run a command after an event
 
-House Rules can run a program of yours when it merges one of your pull requests (`merged`), when one of your approved pull requests is blocked (`blocked`), and when a merge fails (`merge_failed`). Use it to send the event to a chat, a mail or an agent. Settings has no row for it: add a section `events` to `config.json`.
+House Rules can run a program of yours when it merges one of your pull requests (`merged`), when one of your approved pull requests is blocked (`blocked`), and when a merge fails (`merge_failed`). Use it to send the event to a chat, a mail or an agent. Settings has no row for it: add a section `events` to the rules (see [Where the rules are](#where-the-rules-are)).
 
 ```json
 "events": {
