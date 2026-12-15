@@ -25,7 +25,7 @@ public struct MergeSettings: Equatable, Sendable {
     public var bases = ["dev", "develop"]
     public var allowWithoutChecks = false
     public var requireLabel = ""
-    /// Base to the label that a PR into it needs, besides `requireLabel`. Only config.json sets it.
+    /// Base to the label that a PR into it needs, besides `requireLabel`.
     public var requireLabelByBase: [String: String] = [:]
     /// Repo (owner/name) to merge, squash or rebase. Repos not listed use the repo's default method.
     public var method: [String: String] = [:]
@@ -245,6 +245,7 @@ public struct ConfigDocument {
         merge["bases"] = f.merge.bases
         merge["allow_without_checks"] = f.merge.allowWithoutChecks
         merge["require_label"] = f.merge.requireLabel
+        merge["require_label_by_base"] = f.merge.requireLabelByBase.isEmpty ? nil : f.merge.requireLabelByBase
         merge["method"] = f.merge.method
         merge["delete_branch"] = f.merge.deleteBranch
         out["merge"] = merge
@@ -344,8 +345,16 @@ public enum Validation {
     /// into that base with no label.
     public static func checkLabelsByBase(_ m: MergeSettings) throws {
         if let base = m.requireLabelByBase.keys.sorted().first(where: { !m.bases.contains($0) }) {
-            throw ConfigError.invalidBaseLabel("merge.require_label_by_base[\"\(base)\"] is not one of merge.bases. Add the base or remove the key.")
+            throw ConfigError.invalidBaseLabel("merge.require_label_by_base[\"\(base)\"] is not one of merge.bases. Clear the label of \(base) or add the base.")
         }
+    }
+
+    /// The labels after the user types `input` as the label of `base`: trimmed; empty removes the base.
+    public static func set(label input: String, forBase base: String, in map: [String: String]) -> [String: String] {
+        var m = map
+        let label = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        m[base] = label.isEmpty ? nil : label
+        return m
     }
 
     /// Trims and checks every list again, because config.json can hold values that the app did not add.
@@ -358,6 +367,7 @@ public enum Validation {
         f.approve.skipPaths = try f.approve.skipPaths.reduce([]) { try add(path: $1, to: $0) }
         f.merge.bases = try f.merge.bases.reduce([]) { try add(branch: $1, to: $0) }
         f.merge.requireLabel = f.merge.requireLabel.trimmingCharacters(in: .whitespacesAndNewlines)
+        f.merge.requireLabelByBase = try ConfigDocument.labelsByBase(f.merge.requireLabelByBase)
         try checkLabelsByBase(f.merge)
         f.linearTeamKeys = try f.linearTeamKeys.reduce([]) { try add(teamKey: $1, to: $0) }
         f.linearWorkspace = f.linearWorkspace.trimmingCharacters(in: .whitespacesAndNewlines)

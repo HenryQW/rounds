@@ -7,6 +7,7 @@ import SwiftUI
 /// A setting that the user types. It saves when the user presses Return or the field loses focus, not on each key.
 enum TextSetting: Hashable {
     case interval, reviewBody, requireLabel, workspace
+    case baseLabel(String)
 }
 
 @MainActor @Observable
@@ -122,6 +123,7 @@ final class SettingsModel {
             case .interval: String(self.fields.intervalMinutes)
             case .reviewBody: self.fields.approve.reviewBody
             case .requireLabel: self.fields.merge.requireLabel
+            case .baseLabel(let base): self.fields.merge.requireLabelByBase[base] ?? ""
             case .workspace: self.fields.linearWorkspace
             }
         }, set: { self.drafts[s] = $0 })
@@ -135,6 +137,8 @@ final class SettingsModel {
             case .interval: try save(\.intervalMinutes, Validation.interval(text))
             case .reviewBody: try save(\.approve.reviewBody, text)
             case .requireLabel: try save(\.merge.requireLabel, text)
+            case .baseLabel(let base):
+                try save(\.merge.requireLabelByBase, Validation.set(label: text, forBase: base, in: fields.merge.requireLabelByBase))
             case .workspace: try save(\.linearWorkspace, text)
             }
             discardDraft(s)
@@ -418,7 +422,7 @@ struct SettingsView: View {
             LabeledContent {
                 committing(TextField("Required label", text: model.text(.requireLabel), prompt: Text("None")).settingField(), .requireLabel)
             } label: {
-                described("Required label", "Merge only PRs with this label.")
+                described("Required label", "Merge only PRs with this label. A label of a base adds to it.")
             }
             fieldError(.requireLabel)
             Toggle(isOn: model.binding(\.merge.deleteBranch)) {
@@ -432,6 +436,19 @@ struct SettingsView: View {
                    warning: Self.mergeBasesNote(model.fields.merge.bases),
                    warningIsRisk: model.fields.merge.bases.contains(where: MergeSettings.protectedBases.contains))
             .dimmed(off)
+        if !model.fields.merge.bases.isEmpty {
+            Section {
+                ForEach(model.fields.merge.bases, id: \.self) { base in
+                    LabeledContent {
+                        committing(TextField("Label for \(base)", text: model.text(.baseLabel(base)), prompt: Text("None")).settingField(), .baseLabel(base))
+                    } label: {
+                        described("Label for \(base)", "Merge into \(base) only with this label.")
+                    }
+                    fieldError(.baseLabel(base))
+                }
+            }
+            .dimmed(off)
+        }
     }
 
     /// The Linear group of the Tickets page (SET-9). The workspace of a connected Linear key is the workspace of the
