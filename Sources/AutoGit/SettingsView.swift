@@ -132,7 +132,7 @@ final class SettingsModel {
             case .interval: String(self.fields.intervalMinutes)
             case .reviewBody: self.fields.approve.reviewBody
             case .requireLabel: self.fields.merge.requireLabel
-            case .baseLabel(let base): self.fields.merge.requireLabelByBase[base] ?? ""
+            case .baseLabel(let base): self.fields.merge.label(for: base) ?? ""
             case .workspace: self.fields.linearWorkspace
             }
         }, set: { self.drafts[s] = $0 })
@@ -146,8 +146,7 @@ final class SettingsModel {
             case .interval: try save(\.intervalMinutes, Validation.interval(text))
             case .reviewBody: try save(\.approve.reviewBody, text)
             case .requireLabel: try save(\.merge.requireLabel, text)
-            case .baseLabel(let base):
-                try save { $0.merge.requireLabelByBase = Validation.set(label: text, forBase: base, in: $0.merge.requireLabelByBase) }
+            case .baseLabel(let base): try save { $0.merge.setLabel(text, for: base) }
             case .workspace: try save(\.linearWorkspace, text)
             }
             discardDraft(s)
@@ -254,8 +253,8 @@ struct SettingsView: View {
     /// not merge without the user, so the note gives its label instead.
     static func mergeBasesNote(_ m: MergeSettings) -> String {
         guard !m.bases.isEmpty else { return "Auto Merge merges nothing until you add a base branch." }
-        let open = m.bases.filter { m.requireLabelByBase[$0] == nil }
-        let labelled = m.bases.compactMap { b in m.requireLabelByBase[b].map { "\(b) needs the label \($0)." } }
+        let open = m.branches.filter(\.label.isEmpty).map(\.base)
+        let labelled = m.branches.filter { !$0.label.isEmpty }.map { "\($0.base) needs the label \($0.label)." }
         let head = open.isEmpty ? [] : ["Auto Merge merges PRs into \(ListFormatter.localizedString(byJoining: open)) without you."]
         return (head + labelled).joined(separator: " ")
     }
@@ -445,7 +444,7 @@ struct SettingsView: View {
                    placeholder: "Branch name", items: model.fields.merge.bases, model: model.mergeBases,
                    add: Validation.add(branch:to:), save: { try model.save(\.merge.bases, $0) },
                    warning: Self.mergeBasesNote(model.fields.merge),
-                   warningIsRisk: model.fields.merge.bases.contains { MergeSettings.protectedBases.contains($0) && model.fields.merge.requireLabelByBase[$0] == nil },
+                   warningIsRisk: model.fields.merge.branches.contains { MergeSettings.protectedBases.contains($0.base) && $0.label.isEmpty },
                    columns: ListEditor.Columns(item: "Branch", detail: "Label") { base in
                        AnyView(committing(TextField("Label for \(base)", text: model.text(.baseLabel(base)), prompt: Text("No label").foregroundStyle(.tertiary))
                            .labelsHidden().textFieldStyle(.plain), .baseLabel(base)))
