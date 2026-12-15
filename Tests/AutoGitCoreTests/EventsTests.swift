@@ -77,8 +77,7 @@ private func queued(_ c: EventChange?) -> EventPayload? {
 
 @Test func baseLabelNeverNotifies() {
     var c = config()
-    c.merge.bases = ["dev", "staging"]
-    c.merge.requireLabelByBase = ["staging": "merge-now"]
+    c.merge.branches = [MergeBranch(base: "dev"), MergeBranch(base: "staging", label: "merge-now")]
     var staging = pr(); staging.base = "staging"
     #expect(Events.changes(prs: [staging], merges: [], config: c, at: t0).map(line) == ["clear acme/widgets#7"])
     staging.mergeStateStatus = "DIRTY"

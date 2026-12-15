@@ -1,4 +1,7 @@
 import Foundation
+import os
+
+private let configLog = Logger(subsystem: "com.henryqw.rounds", category: "house-rules")
 
 /// The approve function: approve teammates' PRs that pass the rules.
 public struct ApproveSettings: Equatable, Sendable {
@@ -17,20 +20,46 @@ public struct ApproveSettings: Equatable, Sendable {
     public init() {}
 }
 
+/// One base branch that Auto Merge merges into, and the label that a PR into it needs besides `requireLabel`.
+public struct MergeBranch: Equatable, Sendable {
+    public var base: String
+    /// Empty: no label.
+    public var label: String
+    public init(base: String, label: String = "") {
+        self.base = base
+        self.label = label
+    }
+}
+
 /// The merge function: merge the user's own PRs when every condition holds.
 public struct MergeSettings: Equatable, Sendable {
     /// Off by default: the user turns it on in Settings.
     public var enabled = false
     /// Merges into staging and production branches still need the user, so they are never a default.
-    public var bases = ["dev", "develop"]
+    public var branches = [MergeBranch(base: "dev"), MergeBranch(base: "develop")]
     public var allowWithoutChecks = false
     public var requireLabel = ""
-    /// Base to the label that a PR into it needs, besides `requireLabel`.
-    public var requireLabelByBase: [String: String] = [:]
     /// Repo (owner/name) to merge, squash or rebase. Repos not listed use the repo's default method.
     public var method: [String: String] = [:]
     public var deleteBranch = false
     public init() {}
+
+    /// The bases in list order. A set keeps the label of each base that stays and drops a removed base with its label.
+    public var bases: [String] {
+        get { branches.map(\.base) }
+        set { branches = newValue.map { MergeBranch(base: $0, label: label(for: $0) ?? "") } }
+    }
+
+    /// The label that a PR into `base` needs; nil when it needs none.
+    public func label(for base: String) -> String? {
+        branches.first { $0.base == base }.map(\.label).flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    /// The label that the user types for `base`, trimmed; empty clears it.
+    public mutating func setLabel(_ input: String, for base: String) {
+        guard let i = branches.firstIndex(where: { $0.base == base }) else { return }
+        branches[i].label = input.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 
     /// Bases that need a warning in Settings.
     public static let protectedBases: Set<String> = ["staging", "master", "main", "production"]
@@ -90,8 +119,6 @@ public enum ConfigError: LocalizedError, Equatable {
     case notANumber(String)
     case duplicate(String)
     case invalidEvents(String)
-    case invalidBaseLabel(String)
-    case baseLabelWithoutBase(String)
     case notPropertyList
     /// The source (a file path or the settings) and the reason.
     case cannotRead(String, String)
@@ -109,8 +136,6 @@ public enum ConfigError: LocalizedError, Equatable {
         case .notANumber(let s): "\"\(s)\" is not a number of minutes. Use 1 to 1440."
         case .duplicate(let s): "\"\(s)\" is already in the list."
         case .invalidEvents(let s): s
-        case .invalidBaseLabel(let s): s
-        case .baseLabelWithoutBase(let b): "Clear the label of \(b) first."
         case .notPropertyList: "It has a value that the settings cannot store, such as null."
         case .cannotRead(let source, let reason): "Cannot read \(source): \(reason)"
         }
@@ -135,6 +160,8 @@ private struct Reader {
 public struct ConfigDocument {
     public private(set) var raw: [String: Any]
     public private(set) var fields: ConfigFields
+    /// True when `migrated(_:)` changed the merge bases of the stored value; `load` then stores `raw` one time.
+    public let migrated: Bool
 
     static let approveKeys = ["authors", "owners", "skip_drafts", "require_ci_green", "approve_without_checks",
                               "exclude_bases", "skip_keywords", "skip_paths", "review_body"]
@@ -151,8 +178,11 @@ public struct ConfigDocument {
         try self.init(dictionary: raw)
     }
 
-    public init(dictionary raw: [String: Any]) throws {
+    public init(dictionary stored: [String: Any]) throws {
+        let new = try Self.migrated(stored)
+        let raw = new ?? stored
         self.raw = raw
+        migrated = new != nil
         var f = ConfigFields()
         let top = Reader(dict: raw, prefix: "")
         let approveDict: [String: Any]
@@ -177,19 +207,11 @@ public struct ConfigDocument {
             guard let d = m as? [String: Any] else { throw ConfigError.wrongType("merge") }
             let r = Reader(dict: d, prefix: "merge.")
             try r("enabled") { f.merge.enabled = $0 }
-            try r("bases") { f.merge.bases = $0 }
+            if let b = try Self.branches(r) { f.merge.branches = b }
             try r("allow_without_checks") { f.merge.allowWithoutChecks = $0 }
             try r("require_label") { f.merge.requireLabel = $0 }
             try r("method") { f.merge.method = $0 }
             try r("delete_branch") { f.merge.deleteBranch = $0 }
-            var byBase: [String: String] = [:]
-            try r("require_label_by_base") { byBase = $0 }
-            f.merge.requireLabelByBase = try Self.labelsByBase(byBase)
-            do {
-                try Validation.checkLabelsByBase(f.merge)
-            } catch ConfigError.baseLabelWithoutBase(let base) {
-                throw ConfigError.invalidBaseLabel("merge.require_label_by_base[\"\(base)\"] is not one of merge.bases.")
-            }
         }
         try top("interval_minutes") { f.intervalMinutes = $0 }
         try top("linear_workspace") { f.linearWorkspace = $0 }
@@ -201,17 +223,73 @@ public struct ConfigDocument {
         fields = f
     }
 
-    static func labelsByBase(_ d: [String: String]) throws -> [String: String] {
-        var out: [String: String] = [:]
-        for (base, label) in d.sorted(by: { $0.key < $1.key }) {
-            let b = base.trimmingCharacters(in: .whitespacesAndNewlines)
-            let l = label.trimmingCharacters(in: .whitespacesAndNewlines)
-            let key = "merge.require_label_by_base[\"\(base)\"]"
-            guard Validation.isValidBranch(b) else { throw ConfigError.invalidBaseLabel("\(key) has \"\(base)\", which is not a valid branch name.") }
-            guard !l.isEmpty else { throw ConfigError.invalidBaseLabel("\(key) is empty.") }
-            out[b] = l
+    /// The settings with the merge bases in their strictest form, or nil when they are already in it. The old
+    /// `merge.bases` and `merge.require_label_by_base` (D57) go into `merge.branches` (D59). Bases compare trimmed and
+    /// without case, and the entries of one base become one: a label on any of them is required, and two labels make
+    /// the base merge nothing. A label of a base that is not merged is dropped. Each drop logs a warning. It does not
+    /// validate, so settings that loaded before still load, and it never fails a pass for a rule it can make stricter.
+    static func migrated(_ raw: [String: Any]) throws -> [String: Any]? {
+        guard let merge = raw["merge"] as? [String: Any],
+              merge["branches"] != nil || merge["bases"] != nil || merge["require_label_by_base"] != nil else { return nil }
+        let r = Reader(dict: merge, prefix: "merge.")
+        var entries: [MergeBranch] = MergeSettings().branches
+        if let b = try branches(r) {
+            entries = b
+        } else {
+            try r("bases") { (bases: [String]) in entries = bases.map { MergeBranch(base: $0) } }
         }
-        return out
+        var byBase: [String: String] = [:]
+        try r("require_label_by_base") { byBase = $0 }
+        func trim(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
+        var keys: [String] = []
+        var names: [String: String] = [:]
+        var labels: [String: Set<String>] = [:]
+        for e in entries where !trim(e.base).isEmpty {
+            let key = trim(e.base).lowercased()
+            if names[key] == nil { keys.append(key); names[key] = trim(e.base) }
+            if !trim(e.label).isEmpty { labels[key, default: []].insert(trim(e.label)) }
+        }
+        for (base, label) in byBase.sorted(by: { $0.key < $1.key }) where !trim(label).isEmpty {
+            let key = trim(base).lowercased()
+            if names[key] != nil {
+                labels[key, default: []].insert(trim(label))
+            } else {
+                configLog.warning("House Rules dropped the label \(label, privacy: .public) of \(base, privacy: .public): Auto Merge does not merge into that base.")
+            }
+        }
+        let branches = keys.compactMap { key -> MergeBranch? in
+            let l = (labels[key] ?? []).sorted()
+            guard l.count < 2 else {
+                configLog.warning("House Rules does not merge into \(names[key]!, privacy: .public): it has the labels \(l.joined(separator: ", "), privacy: .public), and only one can be required.")
+                return nil
+            }
+            return MergeBranch(base: names[key]!, label: l.first ?? "")
+        }
+        var out = merge
+        out["bases"] = nil
+        out["require_label_by_base"] = nil
+        out["branches"] = branches.map(Self.dictionary)
+        guard !(out as NSDictionary).isEqual(to: merge) else { return nil }
+        var all = raw
+        all["merge"] = out
+        return all
+    }
+
+    /// `merge.branches` as stored, nil when absent.
+    fileprivate static func branches(_ r: Reader) throws -> [MergeBranch]? {
+        var list: [[String: Any]]?
+        try r("branches") { list = $0 }
+        return try list?.enumerated().map { i, d in
+            let r = Reader(dict: d, prefix: "merge.branches[\(i)].")
+            var b = MergeBranch(base: "")
+            try r("base") { b.base = $0 }
+            try r("label") { b.label = $0 }
+            return b
+        }
+    }
+
+    static func dictionary(_ b: MergeBranch) -> [String: String] {
+        b.label.isEmpty ? ["base": b.base] : ["base": b.base, "label": b.label]
     }
 
     /// The `events` section, checked.
@@ -262,10 +340,9 @@ public struct ConfigDocument {
         out["approve"] = approve
         var merge = (raw["merge"] as? [String: Any]) ?? [:]
         merge["enabled"] = f.merge.enabled
-        merge["bases"] = f.merge.bases
+        merge["branches"] = f.merge.branches.map(Self.dictionary)
         merge["allow_without_checks"] = f.merge.allowWithoutChecks
         merge["require_label"] = f.merge.requireLabel
-        merge["require_label_by_base"] = f.merge.requireLabelByBase.isEmpty ? nil : f.merge.requireLabelByBase
         merge["method"] = f.merge.method
         merge["delete_branch"] = f.merge.deleteBranch
         out["merge"] = merge
@@ -281,7 +358,9 @@ public struct ConfigDocument {
         if let value = defaults.object(forKey: defaultsKey) {
             do {
                 guard let d = value as? [String: Any] else { throw ConfigError.wrongType(defaultsKey) }
-                return try ConfigDocument(dictionary: d)
+                let doc = try ConfigDocument(dictionary: d)
+                if doc.migrated { defaults.set(doc.raw, forKey: defaultsKey) }
+                return doc
             } catch {
                 throw ConfigError.cannotRead("the House Rules settings", error.localizedDescription)
             }
@@ -380,22 +459,6 @@ public enum Validation {
         return list + [s]
     }
 
-    /// A key that is not a merge base would drop the rule without a word, so a typo or another case could merge
-    /// into that base with no label.
-    public static func checkLabelsByBase(_ m: MergeSettings) throws {
-        if let base = m.requireLabelByBase.keys.sorted().first(where: { !m.bases.contains($0) }) {
-            throw ConfigError.baseLabelWithoutBase(base)
-        }
-    }
-
-    /// The labels after the user types `input` as the label of `base`: trimmed; empty removes the base.
-    public static func set(label input: String, forBase base: String, in map: [String: String]) -> [String: String] {
-        var m = map
-        let label = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        m[base] = label.isEmpty ? nil : label
-        return m
-    }
-
     /// Trims and checks every list again, because the settings can hold values that the app did not add.
     public static func validate(_ fields: ConfigFields) throws -> ConfigFields {
         var f = fields
@@ -404,10 +467,9 @@ public enum Validation {
         f.approve.excludeBases = try f.approve.excludeBases.reduce([]) { try add(branch: $1, to: $0) }
         f.approve.skipKeywords = try f.approve.skipKeywords.reduce([]) { try add(keyword: $1, to: $0) }
         f.approve.skipPaths = try f.approve.skipPaths.reduce([]) { try add(path: $1, to: $0) }
-        f.merge.bases = try f.merge.bases.reduce([]) { try add(branch: $1, to: $0) }
+        let bases = try f.merge.bases.reduce([]) { try add(branch: $1, to: $0) }
+        f.merge.branches = zip(bases, f.merge.branches).map { MergeBranch(base: $0, label: $1.label.trimmingCharacters(in: .whitespacesAndNewlines)) }
         f.merge.requireLabel = f.merge.requireLabel.trimmingCharacters(in: .whitespacesAndNewlines)
-        f.merge.requireLabelByBase = try ConfigDocument.labelsByBase(f.merge.requireLabelByBase)
-        try checkLabelsByBase(f.merge)
         f.linearTeamKeys = try f.linearTeamKeys.reduce([]) { try add(teamKey: $1, to: $0) }
         f.linearWorkspace = f.linearWorkspace.trimmingCharacters(in: .whitespacesAndNewlines)
         guard f.linearWorkspace.isEmpty || f.linearWorkspace.wholeMatch(of: /[a-z0-9][a-z0-9-]*/) != nil else { throw ConfigError.invalidWorkspace(f.linearWorkspace) }

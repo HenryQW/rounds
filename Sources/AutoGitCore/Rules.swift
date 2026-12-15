@@ -154,7 +154,7 @@ public enum MergeRules {
         if pr.mergeStateStatus != "CLEAN" { all.append(.mergeState(pr.mergeStateStatus)) }
         if pr.unresolvedThreads > 0 { all.append(.unresolvedThreads(pr.unresolvedThreads)) }
         if !s.requireLabel.isEmpty && !pr.labels.contains(s.requireLabel) { all.append(.missingLabel(s.requireLabel)) }
-        if s.bases.contains(pr.base), let label = s.requireLabelByBase[pr.base], label != s.requireLabel,
+        if let label = s.label(for: pr.base), label != s.requireLabel,
            !pr.labels.contains(label) { all.append(.missingBaseLabel(label: label, base: pr.base)) }
         if methodFlag(pr, settings: s) == nil { all.append(.unknownMethod(method(pr, settings: s))) }
         // GitHub's BLOCKED and UNSTABLE sum up the review and check rules; next to another reason they say it twice.

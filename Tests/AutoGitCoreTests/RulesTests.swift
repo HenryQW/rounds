@@ -110,8 +110,7 @@ func mergeablePR() -> PullRequest {
 
 @Test func baseLabelBlocksOnlyItsBase() {
     var s = MergeSettings()
-    s.bases = ["dev", "staging"]
-    s.requireLabelByBase = ["staging": "merge-now"]
+    s.branches = [MergeBranch(base: "dev"), MergeBranch(base: "staging", label: "merge-now")]
     var staging = mergeablePR(); staging.base = "staging"
     let missing = MergeBlock.missingBaseLabel(label: "merge-now", base: "staging")
     #expect(MergeRules.blocks(staging, settings: s) == [missing])
@@ -125,16 +124,39 @@ func mergeablePR() -> PullRequest {
 
 @Test func globalAndBaseLabelsAreBothRequired() {
     var s = MergeSettings()
-    s.bases = ["staging"]
+    s.branches = [MergeBranch(base: "staging", label: "merge-now")]
     s.requireLabel = "automerge"
-    s.requireLabelByBase = ["staging": "merge-now"]
     var pr = mergeablePR(); pr.base = "staging"; pr.labels = []
     #expect(MergeRules.blocks(pr, settings: s) == [.missingLabel("automerge"), .missingBaseLabel(label: "merge-now", base: "staging")])
     pr.labels = ["merge-now"]
     #expect(MergeRules.blocks(pr, settings: s) == [.missingLabel("automerge")])
-    s.requireLabelByBase = ["staging": "automerge"]
+    s.setLabel("automerge", for: "staging")
     pr.labels = []
     #expect(MergeRules.blocks(pr, settings: s) == [.missingLabel("automerge")])
+}
+
+@Test func aLabelOfTheOldShapeAllowsNoNewMerge() throws {
+    func settings(_ merge: String) throws -> MergeSettings { try ConfigDocument(data: Data(#"{"merge": \#(merge)}"#.utf8)).fields.merge }
+    var staging = mergeablePR(); staging.base = "staging"
+    let orphan = try settings(#"{"bases": ["dev"], "require_label_by_base": {"staging": "merge-now"}}"#)
+    #expect(MergeRules.blocks(staging, settings: orphan) == [.base("staging")])
+    let otherCase = try settings(#"{"bases": ["dev", "staging"], "require_label_by_base": {"Staging": "merge-now"}}"#)
+    #expect(MergeRules.blocks(staging, settings: otherCase) == [.missingBaseLabel(label: "merge-now", base: "staging")])
+    staging.labels = ["merge-now"]
+    #expect(MergeRules.blocks(staging, settings: otherCase).isEmpty)
+}
+
+@Test func handWrittenBranchesNeverMergeWithALooserRule() throws {
+    func settings(_ merge: String) throws -> MergeSettings { try ConfigDocument(data: Data(#"{"merge": \#(merge)}"#.utf8)).fields.merge }
+    var staging = mergeablePR(); staging.base = "staging"
+    for merge in [#"{"branches": [{"base": "staging"}, {"base": "staging", "label": "merge-now"}]}"#,
+                  #"{"branches": [{"base": "staging"}], "require_label_by_base": {"staging": "merge-now"}}"#,
+                  #"{"branches": [{"base": "staging"}, {"base": "Staging"}], "require_label_by_base": {"STAGING": "merge-now"}}"#] {
+        #expect(try MergeRules.blocks(staging, settings: settings(merge)) == [.missingBaseLabel(label: "merge-now", base: "staging")])
+    }
+    let twoLabels = try settings(#"{"branches": [{"base": "staging", "label": "a"}, {"base": "staging", "label": "b"}]}"#)
+    staging.labels = ["a", "b"]
+    #expect(MergeRules.blocks(staging, settings: twoLabels) == [.base("staging")])
 }
 
 @Test func mergeSettingsRelaxOnlyWhatTheyName() {

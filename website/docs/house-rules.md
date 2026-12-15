@@ -53,16 +53,20 @@ Do not use `defaults import com.henryqw.rounds`: it replaces every Rounds settin
 
 ## A label for one base branch
 
-To merge into one base branch only after a label is on the pull request, type the label in the Label column of the Base branches table, in the row of that branch, in the Auto Merge page of Settings. An empty field means no label. Settings writes it to the `merge` section of the rules as `require_label_by_base`:
+To merge into one base branch only after a label is on the pull request, type the label in the Label column of the Base branches table, in the row of that branch, in the Auto Merge page of Settings. An empty field means no label. Settings writes the base branches to the `merge` section of the rules as `branches`, one entry for each branch in the order of the table, with `label` only when the branch has one:
 
 ```json
 "merge": {
-  "bases": ["dev", "staging"],
-  "require_label_by_base": {"staging": "merge-now"}
+  "branches": [
+    {"base": "dev"},
+    {"base": "staging", "label": "merge-now"}
+  ]
 }
 ```
 
-The base must also be in Base branches, with the same case. A key that is not one of the base branches is an error, and House Rules runs no pass until you fix it. Settings does not remove a base that has a label: clear the label first. The note under Base branches names the bases that merge without you and the label that each other base needs. A pull request into `staging` waits with the reason "label merge-now missing for staging" until it has the label. A pull request into `dev` merges without it. With the Required label setting set too (the label of every pull request), a pull request into `staging` needs both labels.
+Each label is in the entry of its branch, so a label for a branch that Auto Merge does not merge into cannot exist. When you remove a branch from Base branches, its label goes too: if you add the branch again, it has no label. The note under Base branches names the bases that merge without you and the label that each other base needs. A pull request into `staging` waits with the reason "label merge-now missing for staging" until it has the label. A pull request into `dev` merges without it. With the Required label setting set too (the label of every pull request), a pull request into `staging` needs both labels.
+
+Older versions kept the same rules as `bases` and `require_label_by_base`. Rounds changes rules in that form to `branches` when it reads them, and saves the result one time. When Rounds reads the rules, it also makes them as strict as they say, and saves the result one time. Base names compare trimmed and without case, so `staging` and `Staging` are one base, and their entries become one entry. If one of the entries has a label, the base needs that label. A base with two different labels does not merge. A label whose base is not a base branch goes, because Auto Merge does not merge into that base. An empty label means no label. Each removal writes a warning to the system log (subsystem `com.henryqw.rounds`, category `house-rules`). A pass does not fail because of these rules.
 
 ## Run a command after an event
 
@@ -106,4 +110,4 @@ The program gets the event as JSON on stdin:
 }
 ```
 
-House Rules sends one event for each change of state of a pull request. A pull request that stays blocked for the same reasons sends nothing more, and CI that is still running sends nothing. A draft, a pull request that Auto Merge does not merge, and a pull request without the required label send nothing. A pull request that waits only for the label of its base (`require_label_by_base`) sends nothing, and that label is never one of the `reasons`. An event is sent when the program exits with status 0. Else House Rules tries it again after the next passes, 5 times at most. A program that runs longer than 30 seconds is stopped. Each try writes a line to `~/Library/Logs/auto-git.log`. A dry run sends nothing.
+House Rules sends one event for each change of state of a pull request. A pull request that stays blocked for the same reasons sends nothing more, and CI that is still running sends nothing. A draft, a pull request that Auto Merge does not merge, and a pull request without the required label send nothing. A pull request that waits only for the label of its base (`label` in `branches`) sends nothing, and that label is never one of the `reasons`. An event is sent when the program exits with status 0. Else House Rules tries it again after the next passes, 5 times at most. A program that runs longer than 30 seconds is stopped. Each try writes a line to `~/Library/Logs/auto-git.log`. A dry run sends nothing.

@@ -90,61 +90,101 @@ private func stored(_ defaults: UserDefaults) -> [String: Any]? { defaults.dicti
 @Test func wrongTypesAreErrors() {
     #expect(throws: ConfigError.wrongType("authors")) { try ConfigDocument(data: Data(#"{"authors": "alice"}"#.utf8)) }
     #expect(throws: ConfigError.wrongType("merge.bases")) { try ConfigDocument(data: Data(#"{"merge": {"bases": "dev"}}"#.utf8)) }
+    #expect(throws: ConfigError.wrongType("merge.require_label_by_base")) {
+        try ConfigDocument(data: Data(#"{"merge": {"require_label_by_base": ["staging"]}}"#.utf8))
+    }
+    #expect(throws: ConfigError.wrongType("merge.branches")) { try ConfigDocument(data: Data(#"{"merge": {"branches": ["dev"]}}"#.utf8)) }
+    #expect(throws: ConfigError.wrongType("merge.branches[1].label")) {
+        try ConfigDocument(data: Data(#"{"merge": {"branches": [{"base": "dev"}, {"base": "staging", "label": 1}]}}"#.utf8))
+    }
     #expect(throws: ConfigError.notAnObject) { try ConfigDocument(data: Data("[1]".utf8)) }
 }
 
-@Test func labelsByBaseLoadTrimmedAndSurviveASave() throws {
-    let text = #"{"merge": {"bases": ["dev", "staging"], "require_label_by_base": {" staging ": " merge-now "}}}"#
-    let doc = try ConfigDocument(data: Data(text.utf8))
-    #expect(doc.fields.merge.requireLabelByBase == ["staging": "merge-now"])
-    let raw = try doc.dictionary(with: doc.fields)
-    #expect((raw["merge"] as? [String: Any])?["require_label_by_base"] as? [String: String] == ["staging": "merge-now"])
+private func branches(_ pairs: (String, String)...) -> [MergeBranch] { pairs.map { MergeBranch(base: $0.0, label: $0.1) } }
+
+private let mergeSectionsToNormalize: [(oldMerge: String, expected: [MergeBranch])] = [
+    (#"{"bases": ["dev", "develop"]}"#, branches(("dev", ""), ("develop", ""))),
+    (#"{"bases": ["dev", "develop", "staging"], "require_label_by_base": {"staging": "merge-now"}}"#,
+     branches(("dev", ""), ("develop", ""), ("staging", "merge-now"))),
+    (#"{"require_label_by_base": {"develop": "go"}}"#, branches(("dev", ""), ("develop", "go"))),
+    (#"{"bases": ["staging"], "require_label_by_base": {" staging ": " merge-now "}}"#, branches(("staging", "merge-now"))),
+    (#"{"bases": [" staging "], "require_label_by_base": {"staging": "merge-now"}}"#, branches(("staging", "merge-now"))),
+    (#"{"bases": ["dev"], "require_label_by_base": {"staging": "merge-now"}}"#, branches(("dev", ""))),
+    (#"{"bases": ["dev", "staging"], "require_label_by_base": {"Staging": "merge-now"}}"#, branches(("dev", ""), ("staging", "merge-now"))),
+    (#"{"bases": ["staging"], "require_label_by_base": {"staging": "a", "Staging": "b"}}"#, []),
+    (#"{"branches": [{"base": "main"}], "bases": ["dev"], "require_label_by_base": {"dev": "x"}}"#, branches(("main", ""))),
+    (#"{"branches": [{"base": "staging"}, {"base": "staging", "label": "merge-now"}]}"#, branches(("staging", "merge-now"))),
+    (#"{"branches": [{"base": "dev"}, {"base": "staging"}], "require_label_by_base": {"staging": "merge-now"}}"#,
+     branches(("dev", ""), ("staging", "merge-now"))),
+    (#"{"branches": [{"base": "staging"}, {"base": "Staging"}], "require_label_by_base": {"STAGING": "merge-now"}}"#,
+     branches(("staging", "merge-now"))),
+    (#"{"branches": [{"base": "dev"}, {"base": "staging", "label": "a"}, {"base": "Staging", "label": "b"}]}"#, branches(("dev", ""))),
+    (#"{"branches": [{"base": " dev ", "label": "  "}]}"#, branches(("dev", ""))),
+]
+
+private func checkMigrated(_ doc: ConfigDocument, _ expected: [MergeBranch], stored defaults: UserDefaults) throws {
+    #expect(doc.fields.merge.branches == expected)
+    let merge = try #require(stored(defaults)?["merge"] as? [String: Any])
+    #expect(merge["bases"] == nil && merge["require_label_by_base"] == nil && merge["keep"] as? Int == 1)
+    #expect(merge["branches"] as? [[String: String]] == expected.map { $0.label.isEmpty ? ["base": $0.base] : ["base": $0.base, "label": $0.label] })
 }
 
-@Test func settingsSetsAndClearsTheLabelOfABase() throws {
-    let doc = try ConfigDocument(data: Data(#"{"merge": {"bases": ["dev", "staging"], "keep": 1}}"#.utf8))
-    func saved(_ f: ConfigFields) throws -> [String: Any]? {
-        try doc.dictionary(with: f)["merge"] as? [String: Any]
+@Test(arguments: mergeSectionsToNormalize)
+func aMergeSectionTakesItsStrictestFormAndIsStoredOneTime(merge: String, expected: [MergeBranch]) throws {
+    let text = #"{"merge": "# + String(merge.dropLast()) + #", "keep": 1}}"#
+    try withSettings { defaults, file in
+        defaults.set(try JSONSerialization.jsonObject(with: Data(text.utf8)), forKey: "houseRules")
+        let doc = try ConfigDocument.load(from: defaults, importing: file)
+        #expect(doc.migrated)
+        try checkMigrated(doc, expected, stored: defaults)
+        let again = try ConfigDocument.load(from: defaults, importing: file)
+        #expect(!again.migrated && again.fields == doc.fields)
     }
+    try withSettings(file: text) { defaults, file in
+        try checkMigrated(ConfigDocument.load(from: defaults, importing: file), expected, stored: defaults)
+    }
+}
+
+@Test func branchesSurviveASaveAndALoad() throws { try withSettings { defaults, file in
+    var f = ConfigFields()
+    f.merge.branches = branches(("dev", ""), ("staging", "merge-now"))
+    try ConfigDocument(dictionary: [:]).save(f, to: defaults)
+    let merge = try #require(stored(defaults)?["merge"] as? [String: Any])
+    #expect(merge["branches"] as? [[String: String]] == [["base": "dev"], ["base": "staging", "label": "merge-now"]])
+    #expect(merge["bases"] == nil && merge["require_label_by_base"] == nil)
+    let back = try ConfigDocument.load(from: defaults, importing: file)
+    #expect(!back.migrated && back.fields.merge.branches == f.merge.branches)
+} }
+
+@Test func settingsSetsAndClearsTheLabelOfABase() throws {
+    let doc = try ConfigDocument(data: Data(#"{"merge": {"branches": [{"base": "dev"}, {"base": "staging"}], "keep": 1}}"#.utf8))
     var f = doc.fields
-    f.merge.requireLabelByBase = Validation.set(label: " merge-now ", forBase: "staging", in: f.merge.requireLabelByBase)
-    #expect(try saved(f)?["require_label_by_base"] as? [String: String] == ["staging": "merge-now"])
-    #expect(try ConfigDocument(dictionary: doc.dictionary(with: f)).fields.merge.requireLabelByBase == ["staging": "merge-now"])
-    f.merge.requireLabelByBase = Validation.set(label: " ", forBase: "staging", in: f.merge.requireLabelByBase)
-    let cleared = try saved(f)
-    #expect(cleared?["require_label_by_base"] == nil)
+    f.merge.setLabel(" merge-now ", for: "staging")
+    #expect(f.merge.label(for: "staging") == "merge-now" && f.merge.label(for: "dev") == nil)
+    #expect(try ConfigDocument(dictionary: doc.dictionary(with: f)).fields.merge.branches == branches(("dev", ""), ("staging", "merge-now")))
+    f.merge.setLabel(" ", for: "staging")
+    let cleared = try doc.dictionary(with: f)["merge"] as? [String: Any]
+    #expect(cleared?["branches"] as? [[String: String]] == [["base": "dev"], ["base": "staging"]])
     #expect(cleared?["keep"] as? Int == 1)
 }
 
-@Test func labelsByBaseRejectBadValues() {
-    func load(_ map: String) throws { _ = try ConfigDocument(data: Data(#"{"merge": {"require_label_by_base": \#(map)}}"#.utf8)) }
-    #expect(throws: ConfigError.wrongType("merge.require_label_by_base")) { try load(#"["staging"]"#) }
-    #expect(throws: ConfigError.wrongType("merge.require_label_by_base")) { try load(#"{"staging": 1}"#) }
-    #expect(throws: ConfigError.invalidBaseLabel(#"merge.require_label_by_base["staging"] is empty."#)) {
-        try load(#"{"staging": "  "}"#)
-    }
-    #expect(throws: ConfigError.invalidBaseLabel(#"merge.require_label_by_base["bad name"] has "bad name", which is not a valid branch name."#)) {
-        try load(#"{"bad name": "merge-now"}"#)
-    }
-    #expect(ConfigError.invalidBaseLabel(#"merge.require_label_by_base["staging"] is empty."#).errorDescription
-        == #"merge.require_label_by_base["staging"] is empty."#)
+@Test func aBaseListChangeKeepsTheLabelsOfTheBasesThatStay() throws {
+    var m = MergeSettings()
+    m.branches = branches(("dev", ""), ("staging", "merge-now"), ("main", "ship"))
+    m.bases = ["main", "release", "staging"]
+    #expect(m.branches == branches(("main", "ship"), ("release", ""), ("staging", "merge-now")))
+    m.bases = ["main"]
+    #expect(m.label(for: "staging") == nil)
 }
 
-@Test func labelsByBaseNeedAMergeBase() throws {
-    let unknown = ConfigError.invalidBaseLabel(#"merge.require_label_by_base["Staging"] is not one of merge.bases."#)
-    #expect(throws: unknown) {
-        try ConfigDocument(data: Data(#"{"merge": {"bases": ["staging"], "require_label_by_base": {"Staging": "merge-now"}}}"#.utf8))
-    }
-    let file = #"{"merge": {"bases": ["dev", "staging"], "require_label_by_base": {"staging": "merge-now"}}}"#
-    try withSettings(file: file) { defaults, file in
-        let doc = try ConfigDocument.load(from: defaults, importing: file)
-        let before = try #require(stored(defaults)) as NSDictionary
-        var f = doc.fields
-        f.merge.bases = ["dev"]
-        #expect(ConfigError.baseLabelWithoutBase("staging").errorDescription == "Clear the label of staging first.")
-        #expect(throws: ConfigError.baseLabelWithoutBase("staging")) { try doc.save(f, to: defaults) }
-        #expect(stored(defaults) as NSDictionary? == before)
-    }
+@Test func validationTrimsTheBranchesAndRefusesABadBase() throws {
+    var f = ConfigFields()
+    f.merge.branches = branches((" staging ", " merge-now "))
+    #expect(try Validation.validate(f).merge.branches == branches(("staging", "merge-now")))
+    f.merge.branches = branches(("dev", ""), ("dev", "x"))
+    #expect(throws: ConfigError.duplicate("dev")) { try Validation.validate(f) }
+    f.merge.branches = branches(("bad name", ""))
+    #expect(throws: ConfigError.invalidBranch("bad name")) { try Validation.validate(f) }
 }
 
 @Test func saveRefusesInvalidListAndLeavesTheSettings() throws { try withSettings(file: flat) { defaults, file in

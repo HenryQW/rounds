@@ -21,28 +21,27 @@ private func remove(_ s: (defaults: UserDefaults, file: URL, name: String)) {
     let s = try testSettings()
     defer { remove(s) }
     let (defaults, file) = (s.defaults, s.file)
-    defaults.set(["merge": ["bases": ["dev", "staging"]]], forKey: "houseRules")
+    defaults.set(["merge": ["branches": [["base": "dev"], ["base": "staging"]]]], forKey: "houseRules")
     let model = SettingsModel(defaults: defaults, importing: file)
     model.load()
-    defaults.set(["merge": ["bases": ["dev", "staging"], "require_label_by_base": ["staging": "merge-now"]]], forKey: "houseRules")
+    defaults.set(["merge": ["branches": [["base": "dev"], ["base": "staging", "label": "merge-now"]]]], forKey: "houseRules")
     func type(_ text: String, for base: String) {
         model.text(.baseLabel(base)).wrappedValue = text
         model.commit(.baseLabel(base))
     }
     type("ship-it", for: "dev")
     #expect(model.fieldErrors.isEmpty)
-    func saved() throws -> [String: String] {
-        try ConfigDocument.load(from: defaults, importing: file).fields.merge.requireLabelByBase
+    func saved() throws -> [MergeBranch] {
+        try ConfigDocument.load(from: defaults, importing: file).fields.merge.branches
     }
-    #expect(try saved() == ["dev": "ship-it", "staging": "merge-now"])
+    #expect(try saved() == [MergeBranch(base: "dev", label: "ship-it"), MergeBranch(base: "staging", label: "merge-now")])
     type(" ", for: "staging")
-    #expect(try saved() == ["dev": "ship-it"])
+    #expect(try saved() == [MergeBranch(base: "dev", label: "ship-it"), MergeBranch(base: "staging")])
 }
 
 @MainActor @Test func theBasesNoteNamesTheLabelOfEachBase() {
     var m = MergeSettings()
-    m.bases = ["dev", "develop", "staging"]
-    m.requireLabelByBase = ["staging": "merge-now"]
+    m.branches = [MergeBranch(base: "dev"), MergeBranch(base: "develop"), MergeBranch(base: "staging", label: "merge-now")]
     #expect(SettingsView.mergeBasesNote(m) == "Auto Merge merges PRs into dev and develop without you. staging needs the label merge-now.")
     m.bases = ["staging"]
     #expect(SettingsView.mergeBasesNote(m) == "staging needs the label merge-now.")
