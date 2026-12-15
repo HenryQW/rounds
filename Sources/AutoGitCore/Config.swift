@@ -169,6 +169,7 @@ public struct ConfigDocument {
             var byBase: [String: String] = [:]
             try r("require_label_by_base") { byBase = $0 }
             f.merge.requireLabelByBase = try Self.labelsByBase(byBase)
+            try Validation.checkLabelsByBase(f.merge)
         }
         try top("interval_minutes") { f.intervalMinutes = $0 }
         try top("linear_workspace") { f.linearWorkspace = $0 }
@@ -339,6 +340,14 @@ public enum Validation {
         return list + [s]
     }
 
+    /// A key that is not a merge base would drop the rule without a word, so a typo or another case could merge
+    /// into that base with no label.
+    public static func checkLabelsByBase(_ m: MergeSettings) throws {
+        if let base = m.requireLabelByBase.keys.sorted().first(where: { !m.bases.contains($0) }) {
+            throw ConfigError.invalidBaseLabel("merge.require_label_by_base[\"\(base)\"] is not one of merge.bases. Add the base or remove the key.")
+        }
+    }
+
     /// Trims and checks every list again, because config.json can hold values that the app did not add.
     public static func validate(_ fields: ConfigFields) throws -> ConfigFields {
         var f = fields
@@ -349,6 +358,7 @@ public enum Validation {
         f.approve.skipPaths = try f.approve.skipPaths.reduce([]) { try add(path: $1, to: $0) }
         f.merge.bases = try f.merge.bases.reduce([]) { try add(branch: $1, to: $0) }
         f.merge.requireLabel = f.merge.requireLabel.trimmingCharacters(in: .whitespacesAndNewlines)
+        try checkLabelsByBase(f.merge)
         f.linearTeamKeys = try f.linearTeamKeys.reduce([]) { try add(teamKey: $1, to: $0) }
         f.linearWorkspace = f.linearWorkspace.trimmingCharacters(in: .whitespacesAndNewlines)
         guard f.linearWorkspace.isEmpty || f.linearWorkspace.wholeMatch(of: /[a-z0-9][a-z0-9-]*/) != nil else { throw ConfigError.invalidWorkspace(f.linearWorkspace) }

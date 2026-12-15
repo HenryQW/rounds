@@ -102,6 +102,22 @@ private func tempFile(_ text: String) throws -> URL {
         == #"config.json: merge.require_label_by_base["staging"] is empty."#)
 }
 
+@Test func labelsByBaseNeedAMergeBase() throws {
+    let unknown = ConfigError.invalidBaseLabel(#"merge.require_label_by_base["Staging"] is not one of merge.bases. Add the base or remove the key."#)
+    #expect(throws: unknown) {
+        try ConfigDocument(data: Data(#"{"merge": {"bases": ["staging"], "require_label_by_base": {"Staging": "merge-now"}}}"#.utf8))
+    }
+    let url = try tempFile(#"{"merge": {"bases": ["dev", "staging"], "require_label_by_base": {"staging": "merge-now"}}}"#)
+    defer { try? FileManager.default.removeItem(at: url) }
+    let before = try Data(contentsOf: url)
+    var f = try ConfigDocument.load(from: url).fields
+    f.merge.bases = ["dev"]
+    #expect(throws: ConfigError.invalidBaseLabel(#"merge.require_label_by_base["staging"] is not one of merge.bases. Add the base or remove the key."#)) {
+        try ConfigDocument.load(from: url).save(f, to: url)
+    }
+    #expect(try Data(contentsOf: url) == before)
+}
+
 @Test func saveRefusesInvalidListAndLeavesFile() throws {
     let url = try tempFile(flat)
     defer { try? FileManager.default.removeItem(at: url) }

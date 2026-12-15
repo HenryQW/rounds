@@ -44,7 +44,7 @@ To merge into one base branch only after a label is on the pull request, add `re
 }
 ```
 
-The base must also be in Base branches. A pull request into `staging` waits with the reason "label merge-now missing for staging" until it has the label. A pull request into `dev` merges without it. With the Required label setting set too, a pull request into `staging` needs both labels.
+The base must also be in Base branches, with the same case. A key that is not one of the base branches is an error, and House Rules runs no pass until you fix it. Settings does not remove a base that `require_label_by_base` names: remove the key first. A pull request into `staging` waits with the reason "label merge-now missing for staging" until it has the label. A pull request into `dev` merges without it. With the Required label setting set too, a pull request into `staging` needs both labels.
 
 ## Run a command after an event
 

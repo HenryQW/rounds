@@ -474,5 +474,5 @@ Append only. One entry per decision: `D<n>`, date, the question, the options, th
 - Choice: 1. One base needs at most one label, and an object says that in its shape: a base cannot have two entries. Option 3 cannot give two bases two labels.
 - With `require_label` set too, a PR into that base needs both labels. When the two are the same label, the reason shows once.
 - Events (EVT-5): a missing label of the base is an expected wait, so it is never a reason of `blocked` and never in the stored state. It does not clear the stored state as the global label does: a PR into `staging` is in scope for Auto Merge, so a conflict on it still sends `blocked`, and the label added later sends nothing new.
-- The rule applies only to a base in `merge.bases`; for another base the reason "no Auto Merge into <base>" already says why.
+- A key must be exactly one of `merge.bases`, at load and at each save (the owner decided, 2026-12-15). Without the check, a typo or another case (`Staging`) dropped the rule with no error, and `staging` merged without the label. Settings refuses to remove a base that the key names, with the error under Base branches, so it never writes a file that does not load.
 - Not done: a Settings row (set in `config.json` only; a save from Settings keeps the key).
