@@ -102,15 +102,13 @@ private func stored(_ defaults: UserDefaults) -> [String: Any]? { defaults.dicti
 
 private func branches(_ pairs: (String, String)...) -> [MergeBranch] { pairs.map { MergeBranch(base: $0.0, label: $0.1) } }
 
-/// The `merge` section of a value in the old shape (D57), and the branches that it maps to (D59).
-private let oldShapes: [(String, [MergeBranch])] = [
+private let oldMergeSections: [(oldMerge: String, expected: [MergeBranch])] = [
     (#"{"bases": ["dev", "develop"]}"#, branches(("dev", ""), ("develop", ""))),
     (#"{"bases": ["dev", "develop", "staging"], "require_label_by_base": {"staging": "merge-now"}}"#,
      branches(("dev", ""), ("develop", ""), ("staging", "merge-now"))),
     (#"{"require_label_by_base": {"develop": "go"}}"#, branches(("dev", ""), ("develop", "go"))),
     (#"{"bases": ["staging"], "require_label_by_base": {" staging ": " merge-now "}}"#, branches(("staging", "merge-now"))),
     (#"{"bases": [" staging "], "require_label_by_base": {"staging": "merge-now"}}"#, branches(("staging", "merge-now"))),
-    // A label of a base that is not merged changes no merge, so it goes; another case of a merged base keeps it.
     (#"{"bases": ["dev"], "require_label_by_base": {"staging": "merge-now"}}"#, branches(("dev", ""))),
     (#"{"bases": ["dev", "staging"], "require_label_by_base": {"Staging": "merge-now"}}"#, branches(("dev", ""), ("staging", "merge-now"))),
     (#"{"bases": ["staging"], "require_label_by_base": {"staging": "a", "Staging": "b"}}"#, branches(("staging", "a"))),
@@ -124,7 +122,7 @@ private func checkMigrated(_ doc: ConfigDocument, _ expected: [MergeBranch], sto
     #expect(merge["branches"] as? [[String: String]] == expected.map { $0.label.isEmpty ? ["base": $0.base] : ["base": $0.base, "label": $0.label] })
 }
 
-@Test(arguments: oldShapes)
+@Test(arguments: oldMergeSections)
 func theOldShapeMapsToBranchesAndIsStoredOneTime(merge: String, expected: [MergeBranch]) throws {
     let text = #"{"merge": "# + String(merge.dropLast()) + #", "keep": 1}}"#
     try withSettings { defaults, file in
