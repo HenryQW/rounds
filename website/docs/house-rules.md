@@ -35,7 +35,7 @@ House Rules uses the set-up that Rounds has for each service. While House Rules 
 
 The settings are in `~/.config/auto-git/config.json`. House Rules uses your `gh` login, and works on your pull requests and the repositories that you name in its settings. The organization rules of Rounds do not apply to it.
 
-To merge into one base branch only after a label is on the pull request, type the label in the row "Label for <base>" of the group "Labels for base branches", under Base branches, in the Auto Merge page of Settings. An empty field means no label. Settings writes it to the `merge` section of `config.json` as `require_label_by_base`:
+To merge into one base branch only after a label is on the pull request, type the label in the Label column of the Base branches table, in the row of that branch, in the Auto Merge page of Settings. An empty field means no label. Settings writes it to the `merge` section of `config.json` as `require_label_by_base`:
 
 ```json
 "merge": {

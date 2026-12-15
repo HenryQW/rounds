@@ -443,26 +443,17 @@ struct SettingsView: View {
             }
         }
         .dimmed(off)
-        ListEditor(title: "Base branches", help: "Merge only PRs into these branches.",
+        ListEditor(title: "Base branches", help: "Merge only PRs into these branches. A branch with a label merges only PRs with that label.",
                    placeholder: "Branch name", items: model.fields.merge.bases, model: model.mergeBases,
                    add: Validation.add(branch:to:), save: { try model.save(\.merge.bases, $0) },
                    warning: Self.mergeBasesNote(model.fields.merge),
-                   warningIsRisk: model.fields.merge.bases.contains { MergeSettings.protectedBases.contains($0) && model.fields.merge.requireLabelByBase[$0] == nil })
+                   warningIsRisk: model.fields.merge.bases.contains { MergeSettings.protectedBases.contains($0) && model.fields.merge.requireLabelByBase[$0] == nil },
+                   columns: ListEditor.Columns(item: "Branch", detail: "Label") { base in
+                       AnyView(committing(TextField("Label for \(base)", text: model.text(.baseLabel(base)), prompt: Text("No label").foregroundStyle(.tertiary))
+                           .labelsHidden().textFieldStyle(.plain), .baseLabel(base)))
+                   },
+                   errors: model.fields.merge.bases.compactMap { model.fieldErrors[.baseLabel($0)] })
             .dimmed(off)
-        if !model.fields.merge.bases.isEmpty {
-            Section {
-                described("Labels for base branches", "A PR into a base with a label merges only when it has that label. Empty: no label.", column: false)
-                ForEach(model.fields.merge.bases, id: \.self) { base in
-                    LabeledContent {
-                        committing(TextField("Label for \(base)", text: model.text(.baseLabel(base)), prompt: Text("None")).settingField(), .baseLabel(base))
-                    } label: {
-                        described("Label for \(base)", "Merge into \(base) only with this label.")
-                    }
-                    fieldError(.baseLabel(base))
-                }
-            }
-            .dimmed(off)
-        }
     }
 
     /// The Linear group of the Tickets page (SET-9). The workspace of a connected Linear key is the workspace of the
@@ -513,19 +504,43 @@ struct ListEditor: View {
     var warningIsRisk = true
     /// The header of the group, for a list that is the first section of its group.
     var header: AnyView? = nil
+    /// A second column that edits a value of each item, in a table with column headers.
+    var columns: Columns? = nil
+    /// Why a value of the second column was not saved.
+    var errors: [String] = []
+
+    struct Columns {
+        let item: String
+        let detail: String
+        let cell: (String) -> AnyView
+    }
+
+    private struct Row: Identifiable {
+        let id: String
+    }
 
     /// The list is as tall as its rows, from 1 (the empty state) to 6; more rows scroll (SET-4).
     private static let rowHeight: CGFloat = 24
-    private var listHeight: CGFloat { CGFloat(min(max(items.count, 1), 6)) * Self.rowHeight }
+    private var listHeight: CGFloat { CGFloat(min(max(items.count, 1), 6)) * Self.rowHeight + (columns == nil ? 0 : Self.rowHeight + 4) }
 
     var body: some View {
         Section {
             // No control beside it, so the explanation takes the full width.
             described(title, help, column: false)
-            List(items, id: \.self, selection: $model.selection) { Text($0) }
-                .listStyle(.bordered(alternatesRowBackgrounds: true))
-                .environment(\.defaultMinListRowHeight, Self.rowHeight)
-                .frame(height: listHeight)
+            Group {
+                if let columns {
+                    Table(items.map(Row.init), selection: $model.selection) {
+                        TableColumn(columns.item) { Text($0.id) }
+                        TableColumn(columns.detail) { columns.cell($0.id) }
+                    }
+                    .tableStyle(.bordered(alternatesRowBackgrounds: true))
+                } else {
+                    List(items, id: \.self, selection: $model.selection) { Text($0) }
+                        .listStyle(.bordered(alternatesRowBackgrounds: true))
+                        .environment(\.defaultMinListRowHeight, Self.rowHeight)
+                }
+            }
+            .frame(height: listHeight)
                 // An empty list says so (DESIGN.md P7).
                 .overlay { if items.isEmpty { Text("No \(title.lowercased())").foregroundStyle(.secondary) } }
                 .onDeleteCommand(perform: remove)
@@ -556,6 +571,7 @@ struct ListEditor: View {
                 .font(.callout)
             }
             if let error = model.error { InvalidValueLine(text: error) }
+            ForEach(errors, id: \.self) { InvalidValueLine(text: $0) }
         } header: {
             if let header { header }
         }
