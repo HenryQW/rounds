@@ -376,12 +376,11 @@ private final class Record {
     #expect(ConfigFields().events == EventSettings())
     var fields = doc.fields
     fields.intervalMinutes = 15
-    let saved = try doc.encoded(with: fields)
+    let saved = try doc.dictionary(with: fields)
     let before = try #require(try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
-    let after = try #require(try JSONSerialization.jsonObject(with: saved) as? [String: Any])
-    #expect(NSDictionary(dictionary: try #require(after["events"] as? [String: Any]))
+    #expect(NSDictionary(dictionary: try #require(saved["events"] as? [String: Any]))
         .isEqual(to: try #require(before["events"] as? [String: Any])))
-    #expect(try ConfigDocument(data: saved).fields.events == events)
+    #expect(try ConfigDocument(dictionary: saved).fields.events == events)
 }
 
 @Test func invalidEventsAreErrors() {

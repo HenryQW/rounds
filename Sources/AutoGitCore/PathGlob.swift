@@ -12,7 +12,6 @@ public struct PathGlob: Sendable {
 
     public init(_ pattern: String) {
         self.pattern = pattern
-        // Here, not only in Settings: config.json can hold a pattern that Settings never cleaned.
         var p = pattern.trimmingCharacters(in: .whitespaces)
         let rooted = p.hasPrefix("./") || p.hasPrefix("/")
         while p.hasPrefix("./") || p.hasPrefix("/") { p.removeFirst(p.hasPrefix("./") ? 2 : 1) }

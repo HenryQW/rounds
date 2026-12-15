@@ -36,7 +36,7 @@ public struct MergeSettings: Equatable, Sendable {
     public static let protectedBases: Set<String> = ["staging", "master", "main", "production"]
 }
 
-/// Everything the app reads from config.json.
+/// Everything the app reads from the House Rules settings.
 public struct ConfigFields: Equatable, Sendable {
     public var approve = ApproveSettings()
     public var merge = MergeSettings()
@@ -92,11 +92,14 @@ public enum ConfigError: LocalizedError, Equatable {
     case invalidEvents(String)
     case invalidBaseLabel(String)
     case baseLabelWithoutBase(String)
+    case notPropertyList
+    /// The source (a file path or the settings) and the reason.
+    case cannotRead(String, String)
 
     public var errorDescription: String? {
         switch self {
         case .notAnObject: "config.json does not contain a JSON object."
-        case .wrongType(let key): "config.json: the value of \"\(key)\" has the wrong type."
+        case .wrongType(let key): "The value of \"\(key)\" has the wrong type."
         case .empty: "Type a value first."
         case .invalidLogin(let s): "\"\(s)\" is not a valid GitHub login. Use letters, digits and single hyphens, at most 39 characters, with no hyphen at the start or end."
         case .invalidBranch(let s): "\"\(s)\" is not a valid branch name."
@@ -105,9 +108,11 @@ public enum ConfigError: LocalizedError, Equatable {
         case .invalidInterval(let n): "\(n) minutes is not a valid interval. Use 1 to 1440."
         case .notANumber(let s): "\"\(s)\" is not a number of minutes. Use 1 to 1440."
         case .duplicate(let s): "\"\(s)\" is already in the list."
-        case .invalidEvents(let s): "config.json: \(s)"
-        case .invalidBaseLabel(let s): "config.json: \(s)"
+        case .invalidEvents(let s): s
+        case .invalidBaseLabel(let s): s
         case .baseLabelWithoutBase(let b): "Clear the label of \(b) first."
+        case .notPropertyList: "It has a value that the settings cannot store, such as null."
+        case .cannotRead(let source, let reason): "Cannot read \(source): \(reason)"
         }
     }
 }
@@ -124,8 +129,8 @@ private struct Reader {
     }
 }
 
-/// config.json as read from disk. Keeps keys the app does not know, so a save does not remove them.
-/// A flat file (the keys of the approve function at the top level, the old format) reads as the approve section;
+/// The rules as read from the settings. Keeps keys the app does not know, so a save does not remove them.
+/// A flat dictionary (the keys of the approve function at the top level, the old format) reads as the approve section;
 /// a save writes the sectioned format.
 public struct ConfigDocument {
     public private(set) var raw: [String: Any]
@@ -134,10 +139,19 @@ public struct ConfigDocument {
     static let approveKeys = ["authors", "owners", "skip_drafts", "require_ci_green", "approve_without_checks",
                               "exclude_bases", "skip_keywords", "skip_paths", "review_body"]
 
+    /// The defaults key that holds the rules: a dictionary with the keys of the old config.json.
+    public static let defaultsKey = "houseRules"
+    /// Set when the import ran or found no file, so a later delete of `houseRules` gives empty rules, not the old file.
+    public static let importedKey = "houseRulesImported"
+
     public var isFlat: Bool { raw["approve"] == nil }
 
     public init(data: Data) throws {
         guard let raw = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw ConfigError.notAnObject }
+        try self.init(dictionary: raw)
+    }
+
+    public init(dictionary raw: [String: Any]) throws {
         self.raw = raw
         var f = ConfigFields()
         let top = Reader(dict: raw, prefix: "")
@@ -229,8 +243,8 @@ public struct ConfigDocument {
         return e
     }
 
-    /// Validates `fields` and returns the JSON to write, sectioned, with every unknown key kept.
-    public func encoded(with fields: ConfigFields) throws -> Data {
+    /// Validates `fields` and returns the dictionary to store, sectioned, with every unknown key kept.
+    public func dictionary(with fields: ConfigFields) throws -> [String: Any] {
         let f = try Validation.validate(fields)
         var out = raw
         var approve = (raw["approve"] as? [String: Any]) ?? [:]
@@ -258,23 +272,42 @@ public struct ConfigDocument {
         out["interval_minutes"] = f.intervalMinutes
         out["linear_workspace"] = f.linearWorkspace
         out["linear_team_keys"] = f.linearTeamKeys
-        var data = try JSONSerialization.data(withJSONObject: out, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
-        data.append(0x0A)
-        return data
+        return out
     }
 
-    /// A missing file reads as the defaults, so a new install works before its first save.
-    public static func load(from url: URL) throws -> ConfigDocument {
-        do {
-            return try ConfigDocument(data: Data(contentsOf: url))
-        } catch CocoaError.fileReadNoSuchFile {
-            return try ConfigDocument(data: Data("{}".utf8))
+    /// Reads the rules from `defaults`. With no value there, it imports `file` one time, as is. A missing file reads as
+    /// the defaults, so a new install works before its first save. A file that cannot be read is not marked as imported.
+    public static func load(from defaults: UserDefaults, importing file: URL) throws -> ConfigDocument {
+        if let value = defaults.object(forKey: defaultsKey) {
+            do {
+                guard let d = value as? [String: Any] else { throw ConfigError.wrongType(defaultsKey) }
+                return try ConfigDocument(dictionary: d)
+            } catch {
+                throw ConfigError.cannotRead("the House Rules settings", error.localizedDescription)
+            }
         }
+        if defaults.bool(forKey: importedKey) { return try ConfigDocument(dictionary: [:]) }
+        var doc: ConfigDocument
+        do {
+            doc = try ConfigDocument(data: Data(contentsOf: file))
+            // UserDefaults.set stops the app on a value that is not a property list, such as a JSON null.
+            guard PropertyListSerialization.propertyList(doc.raw, isValidFor: .binary) else { throw ConfigError.notPropertyList }
+        } catch CocoaError.fileReadNoSuchFile {
+            doc = try ConfigDocument(dictionary: [:])
+        } catch {
+            throw ConfigError.cannotRead(file.path, error.localizedDescription)
+        }
+        defaults.set(doc.raw, forKey: defaultsKey)
+        defaults.set(true, forKey: importedKey)
+        return doc
     }
 
-    /// Writes to a temporary file and renames it over the old one, so a reader never sees half a file.
-    public func save(_ fields: ConfigFields, to url: URL) throws {
-        try encoded(with: fields).write(to: url, options: .atomic)
+    /// Validates `fields`, writes them to `defaults` and returns the document as saved.
+    @discardableResult
+    public func save(_ fields: ConfigFields, to defaults: UserDefaults) throws -> ConfigDocument {
+        let d = try dictionary(with: fields)
+        defaults.set(d, forKey: Self.defaultsKey)
+        return try ConfigDocument(dictionary: d)
     }
 }
 
@@ -363,7 +396,7 @@ public enum Validation {
         return m
     }
 
-    /// Trims and checks every list again, because config.json can hold values that the app did not add.
+    /// Trims and checks every list again, because the settings can hold values that the app did not add.
     public static func validate(_ fields: ConfigFields) throws -> ConfigFields {
         var f = fields
         f.approve.authors = try f.approve.authors.reduce([]) { try add(login: $1, to: $0) }

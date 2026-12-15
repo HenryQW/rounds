@@ -34,7 +34,7 @@ enum Confirmation { case action, second, cancel }
 
 enum Paths {
     static let home = FileManager.default.homeDirectoryForCurrentUser
-    static let config = home.appending(path: ".config/auto-git/config.json")
+    static let oldConfigFileToImport = home.appending(path: ".config/auto-git/config.json")
     static let log = home.appending(path: "Library/Logs/auto-git.log")
     /// Demo mode uses a placeholder record in the temp folder, never the user's.
     static let store = Demo.isOn ? Demo.store : FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -222,15 +222,16 @@ extension AutoGitFeature {
     }
 }
 
-/// Reads config.json; nil and an error text when it cannot. Demo mode reads no file. The lists and the passes read the
+/// Reads the rules from the settings; the defaults and an error text when it cannot. Demo mode reads nothing. Each call
+/// reads again, so a change made outside the app takes effect at the next tick. The lists and the passes read the
 /// rules here, so the workspace of the Linear key that is connected in Rounds is the workspace of their links (SET-9).
 func loadConfig() -> (ConfigFields, String?) {
     if Demo.isOn { return (Demo.config, nil) }
     do {
-        var fields = try ConfigDocument.load(from: Paths.config).fields
+        var fields = try ConfigDocument.load(from: .standard, importing: Paths.oldConfigFileToImport).fields
         fields.linearWorkspace = LinearKeys.workspace(connected: AutoGitFeature.linearWorkspace, saved: fields.linearWorkspace)
         return (fields, nil)
     } catch {
-        return (ConfigFields(), "Cannot read \(Paths.config.path): \(error.localizedDescription)")
+        return (ConfigFields(), error.localizedDescription)
     }
 }

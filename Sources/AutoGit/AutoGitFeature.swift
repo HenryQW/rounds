@@ -178,11 +178,9 @@ final class AutoGitModel {
     func askToStart(_ openWindow: OpenWindowAction, opened: () -> Void = {}) {
         while true {
             let (config, error) = loadConfig()
-            let text = error.map { "\($0)\n\nNo pass runs until House Rules can read this file." } ?? StartPlan.text(config)
+            let text = error.map { "\($0)\n\nNo pass runs until House Rules can read its settings." } ?? StartPlan.text(config)
             switch confirm("Start House Rules?", text, button: "Start", second: "Dry Run First") {
             case .action:
-                // The file can change while the alert shows (an editor, a sync). The first pass reads the settings
-                // again, so the user confirms the settings that it reads: the alert comes again with the new text.
                 if loadConfig() != (config, error) { continue }
                 start()
             case .second:
@@ -376,7 +374,7 @@ final class AutoGitModel {
             if p.kind == .merged, p.mergeCommitSHA == nil, let gh = GitHub.ghPath() {
                 p.mergeCommitSHA = (try? await GitHub.read(gh, Events.mergeCommitArguments(p))).flatMap(Events.mergeCommit)
             }
-            // The awaits above let a pass, a merge, the switch or config.json change what is to send.
+            // The awaits above let a pass, a merge, the switch or the settings change what is to send.
             let command = loadConfig().0.events.command
             guard AutoGitFeature.isEnabled, !command.isEmpty else { return }
             guard store.write({ try $0.pendingEvents() })?.contains(e) == true else { continue }
