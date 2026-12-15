@@ -255,7 +255,7 @@ The page that lists the passes in the record and their actions, with the dry run
 _Avoid_: history, log
 
 **Ready to merge**:
-Every merge condition holds: not a draft, base in the merge bases, CI green, review decision APPROVED, merge state CLEAN, no unresolved review thread, the required label if one is set.
+Every merge condition holds: not a draft, base in the merge bases, CI green, review decision APPROVED, merge state CLEAN, no unresolved review thread, the required label if one is set, the label of the base if `merge.require_label_by_base` gives one.
 
 **Notice**:
 The one summary notification of a fetch or a pass ("2 PRs changed"), NTF-1.

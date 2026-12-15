@@ -25,6 +25,8 @@ public struct MergeSettings: Equatable, Sendable {
     public var bases = ["dev", "develop"]
     public var allowWithoutChecks = false
     public var requireLabel = ""
+    /// Base to the label that a PR into it needs, besides `requireLabel`. Only config.json sets it.
+    public var requireLabelByBase: [String: String] = [:]
     /// Repo (owner/name) to merge, squash or rebase. Repos not listed use the repo's default method.
     public var method: [String: String] = [:]
     public var deleteBranch = false
@@ -88,6 +90,7 @@ public enum ConfigError: LocalizedError, Equatable {
     case notANumber(String)
     case duplicate(String)
     case invalidEvents(String)
+    case invalidBaseLabel(String)
 
     public var errorDescription: String? {
         switch self {
@@ -102,6 +105,7 @@ public enum ConfigError: LocalizedError, Equatable {
         case .notANumber(let s): "\"\(s)\" is not a number of minutes. Use 1 to 1440."
         case .duplicate(let s): "\"\(s)\" is already in the list."
         case .invalidEvents(let s): "config.json: \(s)"
+        case .invalidBaseLabel(let s): "config.json: \(s)"
         }
     }
 }
@@ -162,6 +166,9 @@ public struct ConfigDocument {
             try r("require_label") { f.merge.requireLabel = $0 }
             try r("method") { f.merge.method = $0 }
             try r("delete_branch") { f.merge.deleteBranch = $0 }
+            var byBase: [String: String] = [:]
+            try r("require_label_by_base") { byBase = $0 }
+            f.merge.requireLabelByBase = try Self.labelsByBase(byBase)
         }
         try top("interval_minutes") { f.intervalMinutes = $0 }
         try top("linear_workspace") { f.linearWorkspace = $0 }
@@ -171,6 +178,19 @@ public struct ConfigDocument {
             f.events = try Self.events(d)
         }
         fields = f
+    }
+
+    static func labelsByBase(_ d: [String: String]) throws -> [String: String] {
+        var out: [String: String] = [:]
+        for (base, label) in d.sorted(by: { $0.key < $1.key }) {
+            let b = base.trimmingCharacters(in: .whitespacesAndNewlines)
+            let l = label.trimmingCharacters(in: .whitespacesAndNewlines)
+            let key = "merge.require_label_by_base[\"\(base)\"]"
+            guard Validation.isValidBranch(b) else { throw ConfigError.invalidBaseLabel("\(key) has \"\(base)\", which is not a valid branch name.") }
+            guard !l.isEmpty else { throw ConfigError.invalidBaseLabel("\(key) is empty.") }
+            out[b] = l
+        }
+        return out
     }
 
     /// The `events` section, checked.

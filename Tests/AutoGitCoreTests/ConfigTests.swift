@@ -80,6 +80,28 @@ private func tempFile(_ text: String) throws -> URL {
     #expect(throws: ConfigError.notAnObject) { try ConfigDocument(data: Data("[1]".utf8)) }
 }
 
+@Test func labelsByBaseLoadTrimmedAndSurviveASave() throws {
+    let text = #"{"merge": {"bases": ["dev", "staging"], "require_label_by_base": {" staging ": " merge-now "}}}"#
+    let doc = try ConfigDocument(data: Data(text.utf8))
+    #expect(doc.fields.merge.requireLabelByBase == ["staging": "merge-now"])
+    let raw = try #require(JSONSerialization.jsonObject(with: doc.encoded(with: doc.fields)) as? [String: Any])
+    #expect((raw["merge"] as? [String: Any])?["require_label_by_base"] as? [String: String] == [" staging ": " merge-now "])
+}
+
+@Test func labelsByBaseRejectBadValues() {
+    func load(_ map: String) throws { _ = try ConfigDocument(data: Data(#"{"merge": {"require_label_by_base": \#(map)}}"#.utf8)) }
+    #expect(throws: ConfigError.wrongType("merge.require_label_by_base")) { try load(#"["staging"]"#) }
+    #expect(throws: ConfigError.wrongType("merge.require_label_by_base")) { try load(#"{"staging": 1}"#) }
+    #expect(throws: ConfigError.invalidBaseLabel(#"merge.require_label_by_base["staging"] is empty."#)) {
+        try load(#"{"staging": "  "}"#)
+    }
+    #expect(throws: ConfigError.invalidBaseLabel(#"merge.require_label_by_base["bad name"] has "bad name", which is not a valid branch name."#)) {
+        try load(#"{"bad name": "merge-now"}"#)
+    }
+    #expect(ConfigError.invalidBaseLabel(#"merge.require_label_by_base["staging"] is empty."#).errorDescription
+        == #"config.json: merge.require_label_by_base["staging"] is empty."#)
+}
+
 @Test func saveRefusesInvalidListAndLeavesFile() throws {
     let url = try tempFile(flat)
     defer { try? FileManager.default.removeItem(at: url) }

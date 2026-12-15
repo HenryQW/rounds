@@ -60,7 +60,7 @@ extension RowMark.Tone {
         case "changes requested", "behind base": self = .needsUser
         case _ where words.count == 2 && Int(words[0]) != nil
             && ["unresolved review thread", "unresolved review threads"].contains(words[1]): self = .needsUser
-        case _ where r.hasPrefix("label ") && r.hasSuffix(" missing"): self = .needsUser
+        case _ where r.hasPrefix("label ") && (r.hasSuffix(" missing") || r.contains(" missing for ")): self = .needsUser
         case _ where r.hasPrefix("unknown merge method "): self = .needsUser
         case "ci running", "merge state not known yet": self = .running
         default: self = .muted

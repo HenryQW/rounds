@@ -466,3 +466,13 @@ Append only. One entry per decision: `D<n>`, date, the question, the options, th
 - The reasons that do not send (EVT-5): draft (the author keeps it a draft on purpose), a base that Auto Merge does not merge into and not approved (the PR is not in scope), a missing required label (the label is the user's choice to auto merge a PR, so no label means "not for Auto Merge"), CI running and a merge state not known yet (GitHub is not done; the stored state stays, so a block that comes back after a rerun is not sent again).
 - Not done: Settings rows for the command (it is set in `config.json` only), an event for Auto Approve, and a title placeholder.
 - Check: `Tests/AutoGitCoreTests/EventsTests.swift` covers the event of each reason, the once-per-state rule in the record, the routes, the placeholders, a real program that gets the payload on stdin and one that fails, and the config. Not checked: a live pass.
+
+## D57: A required label for one base branch
+
+- Question (2026-12-15): the user wants Auto Merge to merge into `staging` only after an agent adds the label `merge-now` (after the user's yes), while `dev` and `develop` merge on approval alone. `merge.require_label` applies to each base.
+- Options: 1, an object `merge.require_label_by_base` from a base to a label. 2, a list of `{base, label}` objects, as `events.routes`. 3, a base list next to `require_label`, so one label for some bases.
+- Choice: 1. One base needs at most one label, and an object says that in its shape: a base cannot have two entries. Option 3 cannot give two bases two labels.
+- With `require_label` set too, a PR into that base needs both labels. When the two are the same label, the reason shows once.
+- Events (EVT-5): a missing label of the base is an expected wait, so it is never a reason of `blocked` and never in the stored state. It does not clear the stored state as the global label does: a PR into `staging` is in scope for Auto Merge, so a conflict on it still sends `blocked`, and the label added later sends nothing new.
+- The rule applies only to a base in `merge.bases`; for another base the reason "no Auto Merge into <base>" already says why.
+- Not done: a Settings row (set in `config.json` only; a save from Settings keeps the key).

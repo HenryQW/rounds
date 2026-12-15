@@ -75,6 +75,20 @@ private func queued(_ c: EventChange?) -> EventPayload? {
     #expect(decide { $0.rollupState = "PENDING"; $0.mergeStateStatus = "DIRTY" } == .wait)
 }
 
+@Test func baseLabelNeverNotifies() {
+    var c = config()
+    c.merge.bases = ["dev", "staging"]
+    c.merge.requireLabelByBase = ["staging": "merge-now"]
+    var staging = pr(); staging.base = "staging"
+    #expect(Events.changes(prs: [staging], merges: [], config: c, at: t0).map(line) == ["clear acme/widgets#7"])
+    staging.mergeStateStatus = "DIRTY"
+    let without = Events.changes(prs: [staging], merges: [], config: c, at: t0)
+    #expect(without.map(line) == ["blocked acme/widgets#7: blocked abc123 merge_state:DIRTY"])
+    #expect(queued(without.first)?.reasons == ["merge conflicts"])
+    staging.labels = ["merge-now"]
+    #expect(Events.changes(prs: [staging], merges: [], config: c, at: t0).map(line) == without.map(line))
+}
+
 @Test func changesQueueMergesFailuresAndBlockedPRs() throws {
     var failing = pr(8)
     failing.rollupState = "FAILURE"
