@@ -17,8 +17,7 @@ final class SettingsModel {
     @ObservationIgnored let defaults: UserDefaults
     @ObservationIgnored let importURL: URL
     private var doc: ConfigDocument?
-    /// The stored rules at the last load or save, to see a change made outside the app since then.
-    @ObservationIgnored private var written: NSDictionary?
+    @ObservationIgnored private var storedAtLastLoadOrSave: NSDictionary?
     var loadError: String?
     /// The text of a field that the user edits and that is not saved yet; nil shows the saved value.
     var drafts: [TextSetting: String] = [:]
@@ -34,7 +33,7 @@ final class SettingsModel {
     let teams = ListEditorModel()
     let mergeBases = ListEditorModel()
 
-    init(defaults: UserDefaults = .standard, importing importURL: URL = Paths.importedConfig) {
+    init(defaults: UserDefaults = .standard, importing importURL: URL = Paths.oldConfigFileToImport) {
         self.defaults = defaults
         self.importURL = importURL
     }
@@ -48,7 +47,7 @@ final class SettingsModel {
         do {
             let d = try ConfigDocument.load(from: defaults, importing: importURL)
             doc = d
-            written = stored
+            storedAtLastLoadOrSave = stored
             if d.fields != fields {
                 undoManager?.removeAllActions(withTarget: self)
                 fields = d.fields
@@ -95,7 +94,7 @@ final class SettingsModel {
         if !Demo.isOn {
             guard let doc else { return }
             self.doc = try doc.save(valid, to: defaults)
-            written = stored
+            storedAtLastLoadOrSave = stored
         }
         let old = fields
         fields = valid
@@ -106,7 +105,7 @@ final class SettingsModel {
     /// True when the settings changed outside the app since the last load or save. The fields then take the new value,
     /// and Undo clears: its snapshots are older and would write over the change (SET-5).
     private func changedOutside() -> Bool {
-        guard !Demo.isOn, stored != written else { return false }
+        guard !Demo.isOn, stored != storedAtLastLoadOrSave else { return false }
         load()
         undoManager?.removeAllActions(withTarget: self)
         return true
@@ -364,7 +363,6 @@ struct SettingsView: View {
             }
             fieldError(.interval)
         } footer: {
-            // Where each change goes. Demo mode writes nothing, so it shows no place (WIN-4).
             if !Demo.isOn { Text("The rules are saved in the Rounds settings, under the key houseRules.") }
         }
     }

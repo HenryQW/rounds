@@ -17,7 +17,6 @@ private func remove(_ s: (defaults: UserDefaults, file: URL, name: String)) {
     try? FileManager.default.removeItem(at: s.file.deletingLastPathComponent())
 }
 
-/// A label typed in Settings goes on top of a change that another tool made to the settings since the page loaded.
 @MainActor @Test func aBaseLabelKeepsTheLabelsAddedOutside() throws {
     let s = try testSettings()
     defer { remove(s) }

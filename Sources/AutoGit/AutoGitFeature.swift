@@ -181,8 +181,6 @@ final class AutoGitModel {
             let text = error.map { "\($0)\n\nNo pass runs until House Rules can read its settings." } ?? StartPlan.text(config)
             switch confirm("Start House Rules?", text, button: "Start", second: "Dry Run First") {
             case .action:
-                // The file can change while the alert shows (an editor, a sync). The first pass reads the settings
-                // again, so the user confirms the settings that it reads: the alert comes again with the new text.
                 if loadConfig() != (config, error) { continue }
                 start()
             case .second:

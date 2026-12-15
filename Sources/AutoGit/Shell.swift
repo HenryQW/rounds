@@ -34,8 +34,7 @@ enum Confirmation { case action, second, cancel }
 
 enum Paths {
     static let home = FileManager.default.homeDirectoryForCurrentUser
-    /// The old rules file: read only to import it, when the settings have no rules yet.
-    static let importedConfig = home.appending(path: ".config/auto-git/config.json")
+    static let oldConfigFileToImport = home.appending(path: ".config/auto-git/config.json")
     static let log = home.appending(path: "Library/Logs/auto-git.log")
     /// Demo mode uses a placeholder record in the temp folder, never the user's.
     static let store = Demo.isOn ? Demo.store : FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -229,7 +228,7 @@ extension AutoGitFeature {
 func loadConfig() -> (ConfigFields, String?) {
     if Demo.isOn { return (Demo.config, nil) }
     do {
-        var fields = try ConfigDocument.load(from: .standard, importing: Paths.importedConfig).fields
+        var fields = try ConfigDocument.load(from: .standard, importing: Paths.oldConfigFileToImport).fields
         fields.linearWorkspace = LinearKeys.workspace(connected: AutoGitFeature.linearWorkspace, saved: fields.linearWorkspace)
         return (fields, nil)
     } catch {

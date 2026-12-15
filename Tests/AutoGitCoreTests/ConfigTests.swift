@@ -37,7 +37,6 @@ private func remove(_ s: (defaults: UserDefaults, file: URL, name: String)) {
     try? FileManager.default.removeItem(at: s.file.deletingLastPathComponent())
 }
 
-/// Runs `body` with `testSettings()`. `text` is the file to import; nil makes no file.
 private func withSettings(file text: String? = nil, _ body: (UserDefaults, URL) throws -> Void) throws {
     let s = try testSettings()
     defer { remove(s) }
@@ -236,7 +235,6 @@ func aFileThatCannotBeReadImportsNothing(text: String) throws { try withSettings
     #expect(stored(defaults)?["authors"] == nil)
 } }
 
-/// `defaults write` from another process shows at the next load, with no restart.
 @Test func aDefaultsWriteFromOutsideTakesEffect() throws {
     let s = try testSettings()
     defer { remove(s) }
