@@ -23,18 +23,26 @@ private let sectioned = """
  "interval_minutes": 5, "future_key": true}
 """
 
-/// Runs `body` with a defaults suite of its own and a config.json path in the temp folder, so a test never touches the
-/// app's settings or the user's file. `text` is the file to import; nil makes no file.
+/// A defaults suite and a config.json path in a temp folder of its own, so a test never touches the app's settings, the
+/// user's file or ~/Library/Preferences. The suite name is the path of its plist, which the system writes late.
+private func testSettings() throws -> (defaults: UserDefaults, file: URL, name: String) {
+    let folder = FileManager.default.temporaryDirectory.appending(path: "rounds-test-\(UUID())")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let name = folder.appending(path: "settings").path
+    return (try #require(UserDefaults(suiteName: name)), folder.appending(path: "config.json"), name)
+}
+
+private func remove(_ s: (defaults: UserDefaults, file: URL, name: String)) {
+    s.defaults.removePersistentDomain(forName: s.name)
+    try? FileManager.default.removeItem(at: s.file.deletingLastPathComponent())
+}
+
+/// Runs `body` with `testSettings()`. `text` is the file to import; nil makes no file.
 private func withSettings(file text: String? = nil, _ body: (UserDefaults, URL) throws -> Void) throws {
-    let name = "rounds-test-\(UUID())"
-    let defaults = try #require(UserDefaults(suiteName: name))
-    let file = FileManager.default.temporaryDirectory.appending(path: "\(name).json")
-    defer {
-        defaults.removePersistentDomain(forName: name)
-        try? FileManager.default.removeItem(at: file)
-    }
-    if let text { try Data(text.utf8).write(to: file) }
-    try body(defaults, file)
+    let s = try testSettings()
+    defer { remove(s) }
+    if let text { try Data(text.utf8).write(to: s.file) }
+    try body(s.defaults, s.file)
 }
 
 private func stored(_ defaults: UserDefaults) -> [String: Any]? { defaults.dictionary(forKey: "houseRules") }
@@ -195,3 +203,50 @@ private func stored(_ defaults: UserDefaults) -> [String: Any]? { defaults.dicti
     #expect(doc.fields == ConfigFields())
     #expect(defaults.object(forKey: "houseRules") == nil)
 } }
+
+@Test func aFileImportsOneTimeAsIs() throws { try withSettings(file: flat) { defaults, file in
+    let authors = ["alice-x", "BobX", "carol-x", "dave-x"]
+    let doc = try ConfigDocument.load(from: defaults, importing: file)
+    #expect(doc.fields.approve.authors == authors)
+    #expect(stored(defaults)?["authors"] as? [String] == authors)
+    try Data(#"{"authors": ["eve"]}"#.utf8).write(to: file)
+    #expect(try ConfigDocument.load(from: defaults, importing: file).fields.approve.authors == authors)
+} }
+
+@Test(arguments: [#"{"authors": "#, #"{"authors": "alice"}"#, #"{"future_key": {"a": [1, null]}}"#])
+func aFileThatCannotBeReadImportsNothing(text: String) throws { try withSettings(file: text) { defaults, file in
+    let error = #expect(throws: ConfigError.self) { try ConfigDocument.load(from: defaults, importing: file) }
+    #expect(error?.errorDescription?.hasPrefix("Cannot read \(file.path): ") == true)
+    #expect(defaults.object(forKey: "houseRules") == nil)
+} }
+
+@Test func aNullNamesTheReason() throws { try withSettings(file: #"{"future_key": null}"#) { defaults, file in
+    let error = #expect(throws: ConfigError.self) { try ConfigDocument.load(from: defaults, importing: file) }
+    #expect(error?.errorDescription == "Cannot read \(file.path): It has a value that the settings cannot store, such as null.")
+} }
+
+@Test func aBadValueInTheSettingsIsAnErrorAndTheFileIsNotRead() throws { try withSettings(file: flat) { defaults, file in
+    defaults.set("not rules", forKey: "houseRules")
+    let error = #expect(throws: ConfigError.self) { try ConfigDocument.load(from: defaults, importing: file) }
+    #expect(error?.errorDescription == #"Cannot read the House Rules settings: The value of "houseRules" has the wrong type."#)
+    defaults.set(["merge": ["bases": "dev"]], forKey: "houseRules")
+    #expect(throws: ConfigError.cannotRead("the House Rules settings", #"The value of "merge.bases" has the wrong type."#)) {
+        try ConfigDocument.load(from: defaults, importing: file)
+    }
+    #expect(stored(defaults)?["authors"] == nil)
+} }
+
+/// `defaults write` from another process shows at the next load, with no restart.
+@Test func aDefaultsWriteFromOutsideTakesEffect() throws {
+    let s = try testSettings()
+    defer { remove(s) }
+    try ConfigDocument(dictionary: [:]).save(ConfigFields(), to: s.defaults)
+    #expect(try ConfigDocument.load(from: s.defaults, importing: s.file).fields.intervalMinutes == 10)
+    let write = Process()
+    write.executableURL = URL(filePath: "/usr/bin/defaults")
+    write.arguments = ["write", s.name, "houseRules", "<dict><key>interval_minutes</key><integer>7</integer></dict>"]
+    try write.run()
+    write.waitUntilExit()
+    try #require(write.terminationStatus == 0)
+    #expect(try ConfigDocument.load(from: s.defaults, importing: s.file).fields.intervalMinutes == 7)
+}
