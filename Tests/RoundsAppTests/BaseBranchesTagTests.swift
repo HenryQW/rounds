@@ -9,6 +9,37 @@ import Testing
     #expect(TagColor(name: "develop") == .yellow)
     #expect(TagColor(name: "staging") == .red)
     #expect(TagColor(name: "merge-now") == .green)
+    #expect(Set(["main", "dev", "develop", "staging", "production"].map(TagColor.init(name:))).count == 5)
+}
+
+/// WCAG contrast of two sRGB colours; a colour with alpha is put over `over` first.
+private func contrast(_ a: NSColor, _ b: NSColor, over: NSColor? = nil) -> Double {
+    func srgb(_ c: NSColor, over base: [Double] = [1, 1, 1]) -> [Double] {
+        let c = c.usingColorSpace(.sRGB)!
+        return [c.redComponent, c.greenComponent, c.blueComponent].enumerated()
+            .map { Double($1) * c.alphaComponent + base[$0] * (1 - c.alphaComponent) }
+    }
+    let base = over.map { srgb($0) } ?? [1, 1, 1]
+    func lum(_ c: NSColor) -> Double {
+        zip(srgb(c, over: base).map { $0 <= 0.04045 ? $0 / 12.92 : pow(($0 + 0.055) / 1.055, 2.4) }, [0.2126, 0.7152, 0.0722]).map(*).reduce(0, +)
+    }
+    let l = [lum(a), lum(b)].sorted()
+    return (l[1] + 0.05) / (l[0] + 0.05)
+}
+
+@MainActor @Test func tagColoursAreReadableOnTheirRows() {
+    for name in [NSAppearance.Name.aqua, .darkAqua] {
+        NSAppearance(named: name)!.performAsCurrentDrawingAppearance {
+            for tag in TagColor.allCases {
+                let symbol = NSColor(tag.symbol).usingColorSpace(.sRGB)!
+                for row in NSColor.alternatingContentBackgroundColors {
+                    #expect(contrast(symbol, row, over: .controlBackgroundColor) >= 3, "\(name.rawValue) \(tag) symbol")
+                }
+                let fill = NSColor.controlBackgroundColor.usingColorSpace(.sRGB)!.blended(withFraction: 0.15, of: tag.nsColor.usingColorSpace(.sRGB)!)!
+                #expect(contrast(NSColor.labelColor, fill, over: fill) >= 4.5, "\(name.rawValue) \(tag) pill text")
+            }
+        }
+    }
 }
 
 @MainActor @Test(.enabled(if: ProcessInfo.processInfo.environment["ROUNDS_RENDER_DIR"] != nil))
@@ -34,9 +65,9 @@ func renderBaseBranches() throws {
         BaseLabelCell(label: "merge-now", editing: false) { TextField("Label", text: .constant("merge-now")).labelsHidden().textFieldStyle(.plain) }
             .frame(maxWidth: .infinity, alignment: .leading)
     }
-    .padding(.horizontal, 8).frame(height: 24).background(Color.accentColor, in: .rect(cornerRadius: 6))
+    .padding(.horizontal, 8).frame(height: 24).background(Color(nsColor: .selectedContentBackgroundColor), in: .rect(cornerRadius: 6))
     .environment(\.backgroundProminence, .increased)
-    for (name, dark, selected) in [("light", false, false), ("dark", true, false), ("selected", false, true)] {
+    for (name, dark, selected) in [("light", false, false), ("dark", true, false), ("selected", false, true), ("selected-dark", true, true)] {
         let content = Form {
             editor(selected: selected)
             if selected { Section { accentRow } }

@@ -1,3 +1,4 @@
+import RoundsUI
 import SwiftUI
 
 /// The Finder tag colours. A name gets the same colour on each launch.
@@ -9,17 +10,20 @@ enum TagColor: Int, CaseIterable {
         self.init(rawValue: name.unicodeScalars.reduce(0) { $0 + Int($1.value) } % Self.allCases.count)!
     }
 
-    var color: Color {
+    var nsColor: NSColor {
         switch self {
-        case .red: .red
-        case .orange: .orange
-        case .yellow: .yellow
-        case .green: .green
-        case .blue: .blue
-        case .purple: .purple
-        case .gray: .gray
+        case .red: .systemRed
+        case .orange: .systemOrange
+        case .yellow: .systemYellow
+        case .green: .systemGreen
+        case .blue: .systemBlue
+        case .purple: .systemPurple
+        case .gray: .systemGray
         }
     }
+
+    /// The colour of a branch symbol: the plain system yellow is 1.3:1 on a light row, this one 3:1 or more.
+    var symbol: Color { Color.readable(nsColor, light: 0.55) }
 }
 
 /// A base branch in the Base branches table: the branch symbol in the tag colour of the branch, then its name.
@@ -32,7 +36,7 @@ struct BranchCell: View {
             Text(name)
         } icon: {
             Image(systemName: "arrow.triangle.branch")
-                .foregroundStyle(prominence == .increased ? AnyShapeStyle(.white) : AnyShapeStyle(TagColor(name: name).color))
+                .foregroundStyle(prominence == .increased ? AnyShapeStyle(.white) : AnyShapeStyle(TagColor(name: name).symbol))
         }
     }
 }
@@ -43,26 +47,24 @@ struct BaseLabelCell<Field: View>: View {
     let label: String
     let editing: Bool
     @ViewBuilder let field: Field
-    @Environment(\.backgroundProminence) private var prominence
 
     var body: some View {
-        let pill = !label.isEmpty && !editing, selected = prominence == .increased, tag = TagColor(name: label)
+        let pill = !label.isEmpty && !editing, tag = TagColor(name: label).nsColor
         field
             .foregroundStyle(pill ? AnyShapeStyle(.clear) : AnyShapeStyle(.foreground))
             .overlay(alignment: .leading) {
                 if pill {
+                    // Opaque, with the label colour and not the white of a selected row: white text on some accent
+                    // colours (orange, yellow, green) is under 4.5:1.
                     HStack(spacing: 4) {
-                        Circle()
-                            .fill(tag.color)
-                            // Finder rings the dot on a selected row, so a blue dot shows on the blue accent.
-                            .overlay { if selected { Circle().strokeBorder(.white, lineWidth: 1) } }
-                            .frame(width: 8, height: 8)
+                        Circle().fill(Color(nsColor: tag)).frame(width: 8, height: 8)
                         Text(label).lineLimit(1)
                     }
-                    .foregroundStyle(selected ? AnyShapeStyle(.white) : AnyShapeStyle(.foreground))
+                    .foregroundStyle(Color(nsColor: .labelColor))
                     .padding(.horizontal, 6)
                     .padding(.vertical, 1)
-                    .background(selected ? Color.white.opacity(0.2) : tag.color.opacity(0.15), in: Capsule())
+                    .background(Color(nsColor: tag).opacity(0.15), in: Capsule())
+                    .background(Color(nsColor: .controlBackgroundColor), in: Capsule())
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
                 }
