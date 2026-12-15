@@ -14,6 +14,7 @@ enum TextSetting: Hashable {
 final class SettingsModel {
     /// The settings as saved: each change saves at once (SET-5). Demo mode starts from its placeholder settings.
     private(set) var fields = Demo.isOn ? Demo.config : ConfigFields()
+    @ObservationIgnored let configURL: URL
     private var doc: ConfigDocument?
     /// The bytes of config.json at the last load or save, to see a change made on disk since then.
     @ObservationIgnored private var written: Data?
@@ -32,14 +33,18 @@ final class SettingsModel {
     let teams = ListEditorModel()
     let mergeBases = ListEditorModel()
 
+    init(configURL: URL = Paths.config) {
+        self.configURL = configURL
+    }
+
     /// Reads config.json again, so a change on disk shows when the window opens. A change on disk clears Undo: an undo
     /// would write over it. Demo mode reads no file.
     func load() {
         guard !Demo.isOn else { return }
         do {
-            let d = try ConfigDocument.load(from: Paths.config)
+            let d = try ConfigDocument.load(from: configURL)
             doc = d
-            written = try? Data(contentsOf: Paths.config)
+            written = try? Data(contentsOf: configURL)
             if d.fields != fields {
                 undoManager?.removeAllActions(withTarget: self)
                 fields = d.fields
@@ -47,7 +52,7 @@ final class SettingsModel {
             loadError = nil
         } catch {
             doc = nil
-            loadError = "Cannot read \(Paths.config.path): \(error.localizedDescription)"
+            loadError = "Cannot read \(configURL.path): \(error.localizedDescription)"
         }
     }
 
@@ -66,10 +71,15 @@ final class SettingsModel {
     }
 
     func save<T>(_ path: WritableKeyPath<ConfigFields, T>, _ value: T) throws {
-        // A change made on disk since the last load or save stays: the new value goes on top of it.
+        try save { $0[keyPath: path] = value }
+    }
+
+    /// `change` runs on the fields after a reload, so a change made on disk since the last load or save stays: the new
+    /// value goes on top of it.
+    func save(_ change: (inout ConfigFields) -> Void) throws {
         _ = diskChanged()
         var f = fields
-        f[keyPath: path] = value
+        change(&f)
         try save(f)
     }
 
@@ -82,8 +92,8 @@ final class SettingsModel {
             guard let doc else { return }
             let data = try doc.encoded(with: valid)
             // The first save of a new install makes the folder.
-            try FileManager.default.createDirectory(at: Paths.config.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try data.write(to: Paths.config, options: .atomic)
+            try FileManager.default.createDirectory(at: configURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try data.write(to: configURL, options: .atomic)
             self.doc = try ConfigDocument(data: data)
             written = data
         }
@@ -96,7 +106,7 @@ final class SettingsModel {
     /// True when config.json changed on disk since the last load or save. The fields then take the file, and Undo
     /// clears: its snapshots are older than the file and would write over the change (SET-5).
     private func diskChanged() -> Bool {
-        guard !Demo.isOn, (try? Data(contentsOf: Paths.config)) != written else { return false }
+        guard !Demo.isOn, (try? Data(contentsOf: configURL)) != written else { return false }
         load()
         undoManager?.removeAllActions(withTarget: self)
         return true
@@ -138,7 +148,7 @@ final class SettingsModel {
             case .reviewBody: try save(\.approve.reviewBody, text)
             case .requireLabel: try save(\.merge.requireLabel, text)
             case .baseLabel(let base):
-                try save(\.merge.requireLabelByBase, Validation.set(label: text, forBase: base, in: fields.merge.requireLabelByBase))
+                try save { $0.merge.requireLabelByBase = Validation.set(label: text, forBase: base, in: $0.merge.requireLabelByBase) }
             case .workspace: try save(\.linearWorkspace, text)
             }
             discardDraft(s)
@@ -241,11 +251,14 @@ struct EnableSection: View {
 }
 
 struct SettingsView: View {
-    /// Names every base branch, so the note never claims a branch that is not in the list.
-    static func mergeBasesNote(_ bases: [String]) -> String {
-        guard !bases.isEmpty else { return "Auto Merge merges nothing until you add a base branch." }
-        let list = ListFormatter.localizedString(byJoining: bases)
-        return "Auto Merge merges PRs into \(list) without you."
+    /// Names every base branch, so the note never claims a branch that is not in the list; a base with a label does
+    /// not merge without the user, so the note gives its label instead.
+    static func mergeBasesNote(_ m: MergeSettings) -> String {
+        guard !m.bases.isEmpty else { return "Auto Merge merges nothing until you add a base branch." }
+        let open = m.bases.filter { m.requireLabelByBase[$0] == nil }
+        let labelled = m.bases.compactMap { b in m.requireLabelByBase[b].map { "\(b) needs the label \($0)." } }
+        let head = open.isEmpty ? [] : ["Auto Merge merges PRs into \(ListFormatter.localizedString(byJoining: open)) without you."]
+        return (head + labelled).joined(separator: " ")
     }
 
     /// What the view shows: one page of the House Rules section, or the Linear group of the Tickets page (SET-9).
@@ -422,7 +435,7 @@ struct SettingsView: View {
             LabeledContent {
                 committing(TextField("Required label", text: model.text(.requireLabel), prompt: Text("None")).settingField(), .requireLabel)
             } label: {
-                described("Required label", "Merge only PRs with this label. A label of a base adds to it.")
+                described("Required label", "Merge only PRs with this label. A label for a base below is needed too.")
             }
             fieldError(.requireLabel)
             Toggle(isOn: model.binding(\.merge.deleteBranch)) {
@@ -433,11 +446,12 @@ struct SettingsView: View {
         ListEditor(title: "Base branches", help: "Merge only PRs into these branches.",
                    placeholder: "Branch name", items: model.fields.merge.bases, model: model.mergeBases,
                    add: Validation.add(branch:to:), save: { try model.save(\.merge.bases, $0) },
-                   warning: Self.mergeBasesNote(model.fields.merge.bases),
-                   warningIsRisk: model.fields.merge.bases.contains(where: MergeSettings.protectedBases.contains))
+                   warning: Self.mergeBasesNote(model.fields.merge),
+                   warningIsRisk: model.fields.merge.bases.contains { MergeSettings.protectedBases.contains($0) && model.fields.merge.requireLabelByBase[$0] == nil })
             .dimmed(off)
         if !model.fields.merge.bases.isEmpty {
             Section {
+                described("Labels for base branches", "A PR into a base with a label merges only when it has that label. Empty: no label.", column: false)
                 ForEach(model.fields.merge.bases, id: \.self) { base in
                     LabeledContent {
                         committing(TextField("Label for \(base)", text: model.text(.baseLabel(base)), prompt: Text("None")).settingField(), .baseLabel(base))

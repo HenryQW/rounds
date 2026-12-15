@@ -119,7 +119,7 @@ private func tempFile(_ text: String) throws -> URL {
 }
 
 @Test func labelsByBaseNeedAMergeBase() throws {
-    let unknown = ConfigError.invalidBaseLabel(#"merge.require_label_by_base["Staging"] is not one of merge.bases. Clear the label of Staging or add the base."#)
+    let unknown = ConfigError.invalidBaseLabel(#"merge.require_label_by_base["Staging"] is not one of merge.bases."#)
     #expect(throws: unknown) {
         try ConfigDocument(data: Data(#"{"merge": {"bases": ["staging"], "require_label_by_base": {"Staging": "merge-now"}}}"#.utf8))
     }
@@ -128,7 +128,8 @@ private func tempFile(_ text: String) throws -> URL {
     let before = try Data(contentsOf: url)
     var f = try ConfigDocument.load(from: url).fields
     f.merge.bases = ["dev"]
-    #expect(throws: ConfigError.invalidBaseLabel(#"merge.require_label_by_base["staging"] is not one of merge.bases. Clear the label of staging or add the base."#)) {
+    #expect(ConfigError.baseLabelWithoutBase("staging").errorDescription == "Clear the label of staging first.")
+    #expect(throws: ConfigError.baseLabelWithoutBase("staging")) {
         try ConfigDocument.load(from: url).save(f, to: url)
     }
     #expect(try Data(contentsOf: url) == before)

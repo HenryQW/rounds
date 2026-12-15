@@ -91,6 +91,7 @@ public enum ConfigError: LocalizedError, Equatable {
     case duplicate(String)
     case invalidEvents(String)
     case invalidBaseLabel(String)
+    case baseLabelWithoutBase(String)
 
     public var errorDescription: String? {
         switch self {
@@ -106,6 +107,7 @@ public enum ConfigError: LocalizedError, Equatable {
         case .duplicate(let s): "\"\(s)\" is already in the list."
         case .invalidEvents(let s): "config.json: \(s)"
         case .invalidBaseLabel(let s): "config.json: \(s)"
+        case .baseLabelWithoutBase(let b): "Clear the label of \(b) first."
         }
     }
 }
@@ -169,7 +171,11 @@ public struct ConfigDocument {
             var byBase: [String: String] = [:]
             try r("require_label_by_base") { byBase = $0 }
             f.merge.requireLabelByBase = try Self.labelsByBase(byBase)
-            try Validation.checkLabelsByBase(f.merge)
+            do {
+                try Validation.checkLabelsByBase(f.merge)
+            } catch ConfigError.baseLabelWithoutBase(let base) {
+                throw ConfigError.invalidBaseLabel("merge.require_label_by_base[\"\(base)\"] is not one of merge.bases.")
+            }
         }
         try top("interval_minutes") { f.intervalMinutes = $0 }
         try top("linear_workspace") { f.linearWorkspace = $0 }
@@ -345,7 +351,7 @@ public enum Validation {
     /// into that base with no label.
     public static func checkLabelsByBase(_ m: MergeSettings) throws {
         if let base = m.requireLabelByBase.keys.sorted().first(where: { !m.bases.contains($0) }) {
-            throw ConfigError.invalidBaseLabel("merge.require_label_by_base[\"\(base)\"] is not one of merge.bases. Clear the label of \(base) or add the base.")
+            throw ConfigError.baseLabelWithoutBase(base)
         }
     }
 
