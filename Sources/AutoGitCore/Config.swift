@@ -141,6 +141,8 @@ public struct ConfigDocument {
 
     /// The defaults key that holds the rules: a dictionary with the keys of the old config.json.
     public static let defaultsKey = "houseRules"
+    /// Set when the import ran or found no file, so a later delete of `houseRules` gives empty rules, not the old file.
+    public static let importedKey = "houseRulesImported"
 
     public var isFlat: Bool { raw["approve"] == nil }
 
@@ -274,7 +276,7 @@ public struct ConfigDocument {
     }
 
     /// Reads the rules from `defaults`. With no value there, it imports `file` one time, as is. A missing file reads as
-    /// the defaults and writes nothing, so a new install works before its first save.
+    /// the defaults, so a new install works before its first save. A file that cannot be read is not marked as imported.
     public static func load(from defaults: UserDefaults, importing file: URL) throws -> ConfigDocument {
         if let value = defaults.object(forKey: defaultsKey) {
             do {
@@ -284,17 +286,19 @@ public struct ConfigDocument {
                 throw ConfigError.cannotRead("the House Rules settings", error.localizedDescription)
             }
         }
-        let doc: ConfigDocument
+        if defaults.bool(forKey: importedKey) { return try ConfigDocument(dictionary: [:]) }
+        var doc: ConfigDocument
         do {
             doc = try ConfigDocument(data: Data(contentsOf: file))
             // UserDefaults.set stops the app on a value that is not a property list, such as a JSON null.
             guard PropertyListSerialization.propertyList(doc.raw, isValidFor: .binary) else { throw ConfigError.notPropertyList }
         } catch CocoaError.fileReadNoSuchFile {
-            return try ConfigDocument(dictionary: [:])
+            doc = try ConfigDocument(dictionary: [:])
         } catch {
             throw ConfigError.cannotRead(file.path, error.localizedDescription)
         }
         defaults.set(doc.raw, forKey: defaultsKey)
+        defaults.set(true, forKey: importedKey)
         return doc
     }
 

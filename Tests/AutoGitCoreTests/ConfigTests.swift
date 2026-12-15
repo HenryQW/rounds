@@ -197,10 +197,19 @@ private func stored(_ defaults: UserDefaults) -> [String: Any]? { defaults.dicti
     #expect(MergeSettings().bases.allSatisfy { !MergeSettings.protectedBases.contains($0) })
 }
 
-@Test func noFileAndNoSettingsReadAsDefaultsAndWriteNothing() throws { try withSettings { defaults, file in
+@Test func noFileAndNoSettingsReadAsDefaultsAndAFileMadeLaterIsNotImported() throws { try withSettings { defaults, file in
     let doc = try ConfigDocument.load(from: defaults, importing: file)
     #expect(doc.fields == ConfigFields())
-    #expect(defaults.object(forKey: "houseRules") == nil)
+    try Data(flat.utf8).write(to: file)
+    defaults.removeObject(forKey: "houseRules")
+    #expect(try ConfigDocument.load(from: defaults, importing: file).fields == ConfigFields())
+} }
+
+@Test func aDeleteOfTheRulesAfterTheImportGivesEmptyRules() throws { try withSettings(file: flat) { defaults, file in
+    let imported = try ConfigDocument.load(from: defaults, importing: file)
+    #expect(imported.fields != ConfigFields())
+    defaults.removeObject(forKey: "houseRules")
+    #expect(try ConfigDocument.load(from: defaults, importing: file).fields == ConfigFields())
 } }
 
 @Test func aFileImportsOneTimeAsIs() throws { try withSettings(file: flat) { defaults, file in
@@ -217,6 +226,7 @@ func aFileThatCannotBeReadImportsNothing(text: String) throws { try withSettings
     let error = #expect(throws: ConfigError.self) { try ConfigDocument.load(from: defaults, importing: file) }
     #expect(error?.errorDescription?.hasPrefix("Cannot read \(file.path): ") == true)
     #expect(defaults.object(forKey: "houseRules") == nil)
+    #expect(defaults.object(forKey: "houseRulesImported") == nil)
 } }
 
 @Test func aNullNamesTheReason() throws { try withSettings(file: #"{"future_key": null}"#) { defaults, file in

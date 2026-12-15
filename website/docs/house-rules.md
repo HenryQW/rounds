@@ -37,15 +37,16 @@ House Rules uses your `gh` login, and works on your pull requests and the reposi
 
 ## Where the rules are
 
-Rounds keeps the rules in its own settings, key `houseRules` in the domain `com.henryqw.rounds`. The value has the same sections as the JSON file of Auto Git (`approve`, `merge` and `events`). If you used Auto Git, Rounds imports `~/.config/auto-git/config.json` one time, when its settings have no rules. After that, Rounds does not read the file again, and it does not delete it. If the file is not valid, Settings shows `Cannot read <path>: <reason>` and Rounds imports nothing. A JSON `null` value also makes the file not valid, because a settings value cannot be empty.
+Rounds keeps the rules in its own settings, key `houseRules` in the domain `com.henryqw.rounds`. The value has the same sections as the JSON file of Auto Git (`approve`, `merge` and `events`). If you used Auto Git, Rounds imports `~/.config/auto-git/config.json` one time, when its settings have no rules. After that, Rounds does not read the file again, and it does not delete it. The key `houseRulesImported` records the import, so if you delete `houseRules`, the rules are empty and the file is not imported again. A delete of the whole `com.henryqw.rounds` domain also deletes that key: then Rounds imports the file again. If the file is not valid, Settings shows `Cannot read <path>: <reason>` and Rounds imports nothing. A JSON `null` value also makes the file not valid, because a settings value cannot be empty.
 
 You can change the rules without Settings. Read them into a JSON file, edit the file, then write it back. Rounds reads the rules at each check, so a change applies with no restart:
 
 ```sh
 # Read the rules as JSON
 defaults export com.henryqw.rounds - | plutil -extract houseRules json -o - -
-# Write the rules from a JSON file (this replaces all the rules)
-defaults write com.henryqw.rounds houseRules "$(plutil -convert xml1 -o - rules.json)"
+# Write the rules from a JSON file (this replaces all the rules).
+# If plutil cannot convert the file (bad syntax, a null value), it writes nothing.
+rules=$(plutil -convert xml1 -o - rules.json) && defaults write com.henryqw.rounds houseRules "$rules"
 ```
 
 Do not use `defaults import com.henryqw.rounds`: it replaces every Rounds setting, not only the rules. A change in Settings saves to the same key.
