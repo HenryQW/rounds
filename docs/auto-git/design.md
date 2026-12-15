@@ -17,6 +17,7 @@ A quiet switch. One line at the foot of the session window of Rounds says if Hou
    - Small coloured text uses the role colour made darker in the light appearance, so it stays readable; marks use the plain system colour.
    - Interaction: the system accent marks the selection; hover is a grey fill (primary at 8 %). The two never look alike.
    - Actions (menu items, buttons) have no colour.
+   - Identity (D60): a base branch and its label in Settings show one of the Finder tag colours (red, orange, yellow, green, blue, purple, grey), from the name, so one name has one colour at each launch. It names the thing, not a state, and it goes only with the branch symbol or the tag dot.
    Colour is never the only cue; a shape or text goes with it.
 5. **Overview first, details on demand.** The main view gives the shape at a glance; a selection shows details; a double-click goes one level deeper.
 6. **Stable.** The window never resizes itself, controls do not jump, numbers keep their column.
@@ -32,7 +33,7 @@ A quiet switch. One line at the foot of the session window of Rounds says if Hou
 - Hierarchy by lift, not by shadow. A window has at most three levels: the window background, a lifted box, and a hover fill. A box that groups content is one small step of the primary colour (4 %) with a separator hairline (`lifted()`); hover is the primary colour at 8 % (`hoverFill`). The system draws the shadows of what floats (popovers, menus, sheets); the app draws none.
 - No pure black and no pure white surface. System backgrounds only: they carry the tint of the appearance.
 - One spacing scale on a 4 pt base: 4, 8, 12, 16, 24, 32 (`Space`), with 8 pt for most insets and gaps. System default spacing inside controls.
-- One radius scale for custom shapes: 4 for a chip, 6 for a row or a hover fill, 8 for a box, 12 for a card (`Radius`). No pill shapes; a segmented control is the tab.
+- One radius scale for custom shapes: 4 for a chip, 6 for a row or a hover fill, 8 for a box, 12 for a card (`Radius`). No pill shapes, except the tag of a label (D60), which looks like a Finder tag; a segmented control is the tab.
 - A list row is dense: a state mark, the title, the subtitle, state as chips (`ChipView`), and the time at the trailing edge. The sizes are in LST-2.
 - Density is compact and aligned. No boxes for decoration. Content comes first, and the toolbar and the sidebar stay quiet.
 

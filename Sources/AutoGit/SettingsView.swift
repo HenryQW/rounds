@@ -446,8 +446,10 @@ struct SettingsView: View {
                    warning: Self.mergeBasesNote(model.fields.merge),
                    warningIsRisk: model.fields.merge.branches.contains { MergeSettings.protectedBases.contains($0.base) && $0.label.isEmpty },
                    columns: ListEditor.Columns(item: "Branch", detail: "Label") { base in
-                       AnyView(committing(TextField("Label for \(base)", text: model.text(.baseLabel(base)), prompt: Text("No label").foregroundStyle(.tertiary))
-                           .labelsHidden().textFieldStyle(.plain), .baseLabel(base)))
+                       AnyView(BaseLabelCell(label: model.text(.baseLabel(base)).wrappedValue, editing: focus == .baseLabel(base)) {
+                           committing(TextField("Label for \(base)", text: model.text(.baseLabel(base)), prompt: Text("No label").foregroundStyle(.tertiary))
+                               .labelsHidden().textFieldStyle(.plain), .baseLabel(base))
+                       })
                    },
                    errors: model.fields.merge.bases.compactMap { model.fieldErrors[.baseLabel($0)] })
             .dimmed(off)
@@ -527,7 +529,7 @@ struct ListEditor: View {
             Group {
                 if let columns {
                     Table(items.map(Row.init), selection: $model.selection) {
-                        TableColumn(columns.item) { Text($0.id) }
+                        TableColumn(columns.item) { BranchCell(name: $0.id) }
                         TableColumn(columns.detail) { columns.cell($0.id) }
                     }
                     .tableStyle(.bordered(alternatesRowBackgrounds: true))
