@@ -109,6 +109,7 @@ private let oldShapes: [(String, [MergeBranch])] = [
      branches(("dev", ""), ("develop", ""), ("staging", "merge-now"))),
     (#"{"require_label_by_base": {"develop": "go"}}"#, branches(("dev", ""), ("develop", "go"))),
     (#"{"bases": ["staging"], "require_label_by_base": {" staging ": " merge-now "}}"#, branches(("staging", "merge-now"))),
+    (#"{"bases": [" staging "], "require_label_by_base": {"staging": "merge-now"}}"#, branches(("staging", "merge-now"))),
     // A label of a base that is not merged changes no merge, so it goes; another case of a merged base keeps it.
     (#"{"bases": ["dev"], "require_label_by_base": {"staging": "merge-now"}}"#, branches(("dev", ""))),
     (#"{"bases": ["dev", "staging"], "require_label_by_base": {"Staging": "merge-now"}}"#, branches(("dev", ""), ("staging", "merge-now"))),

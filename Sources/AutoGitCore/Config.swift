@@ -246,7 +246,7 @@ public struct ConfigDocument {
             var byBase: [String: String] = [:]
             try r("bases") { bases = $0 }
             try r("require_label_by_base") { byBase = $0 }
-            var branches = bases.map { MergeBranch(base: $0) }
+            var branches = bases.map { MergeBranch(base: $0.trimmingCharacters(in: .whitespacesAndNewlines)) }
             let labels = byBase.map { ($0.key.trimmingCharacters(in: .whitespacesAndNewlines), $0.value.trimmingCharacters(in: .whitespacesAndNewlines)) }
                 .filter { !$0.1.isEmpty }.sorted { $0 < $1 }
             var orphans: [(String, String)] = []
