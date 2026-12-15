@@ -160,7 +160,7 @@ private struct Reader {
 public struct ConfigDocument {
     public private(set) var raw: [String: Any]
     public private(set) var fields: ConfigFields
-    /// True when `raw` is an older shape mapped to the current one (`migrated(_:)`); `load` then stores it one time.
+    /// True when `migrated(_:)` changed the merge bases of the stored value; `load` then stores `raw` one time.
     public let migrated: Bool
 
     static let approveKeys = ["authors", "owners", "skip_drafts", "require_ci_green", "approve_without_checks",
@@ -207,17 +207,7 @@ public struct ConfigDocument {
             guard let d = m as? [String: Any] else { throw ConfigError.wrongType("merge") }
             let r = Reader(dict: d, prefix: "merge.")
             try r("enabled") { f.merge.enabled = $0 }
-            var branches: [[String: Any]]?
-            try r("branches") { branches = $0 }
-            if let branches {
-                f.merge.branches = try branches.enumerated().map { i, d in
-                    let r = Reader(dict: d, prefix: "merge.branches[\(i)].")
-                    var b = MergeBranch(base: "")
-                    try r("base") { b.base = $0 }
-                    try r("label") { b.label = $0 }
-                    return b
-                }
-            }
+            if let b = try Self.branches(r) { f.merge.branches = b }
             try r("allow_without_checks") { f.merge.allowWithoutChecks = $0 }
             try r("require_label") { f.merge.requireLabel = $0 }
             try r("method") { f.merge.method = $0 }
@@ -233,40 +223,69 @@ public struct ConfigDocument {
         fields = f
     }
 
-    /// The settings with `merge.bases` and `merge.require_label_by_base` (D57) mapped to `merge.branches` (D59); nil
-    /// when they have neither. It allows no merge that the old rules did not: a label whose base differs only in case
-    /// goes to that base when it has no label, and any other label whose base is not merged is dropped with a warning.
-    /// It does not validate, so settings that loaded before still load.
+    /// The settings with the merge bases in their strictest form, or nil when they are already in it. The old
+    /// `merge.bases` and `merge.require_label_by_base` (D57) go into `merge.branches` (D59). Bases compare trimmed and
+    /// without case, and the entries of one base become one: a label on any of them is required, and two labels make
+    /// the base merge nothing. A label of a base that is not merged is dropped. Each drop logs a warning. It does not
+    /// validate, so settings that loaded before still load, and it never fails a pass for a rule it can make stricter.
     static func migrated(_ raw: [String: Any]) throws -> [String: Any]? {
-        guard var merge = raw["merge"] as? [String: Any], merge["bases"] != nil || merge["require_label_by_base"] != nil
-        else { return nil }
-        if merge["branches"] == nil {
-            let r = Reader(dict: merge, prefix: "merge.")
-            var bases = MergeSettings().bases
-            var byBase: [String: String] = [:]
-            try r("bases") { bases = $0 }
-            try r("require_label_by_base") { byBase = $0 }
-            var branches = bases.map { MergeBranch(base: $0.trimmingCharacters(in: .whitespacesAndNewlines)) }
-            let labels = byBase.map { ($0.key.trimmingCharacters(in: .whitespacesAndNewlines), $0.value.trimmingCharacters(in: .whitespacesAndNewlines)) }
-                .filter { !$0.1.isEmpty }.sorted { $0 < $1 }
-            var orphans: [(String, String)] = []
-            for (base, label) in labels {
-                if let i = branches.firstIndex(where: { $0.base == base }) { branches[i].label = label } else { orphans.append((base, label)) }
-            }
-            for (base, label) in orphans {
-                if let i = branches.firstIndex(where: { $0.label.isEmpty && $0.base.caseInsensitiveCompare(base) == .orderedSame }) {
-                    branches[i].label = label
-                } else {
-                    configLog.warning("House Rules dropped the label \(label, privacy: .public) of \(base, privacy: .public): Auto Merge does not merge into that base.")
-                }
-            }
-            merge["branches"] = branches.map(Self.dictionary)
+        guard let merge = raw["merge"] as? [String: Any],
+              merge["branches"] != nil || merge["bases"] != nil || merge["require_label_by_base"] != nil else { return nil }
+        let r = Reader(dict: merge, prefix: "merge.")
+        var entries: [MergeBranch] = MergeSettings().branches
+        if let b = try branches(r) {
+            entries = b
+        } else {
+            try r("bases") { (bases: [String]) in entries = bases.map { MergeBranch(base: $0) } }
         }
-        merge["bases"] = nil
-        merge["require_label_by_base"] = nil
-        var out = raw
-        out["merge"] = merge
-        return out
+        var byBase: [String: String] = [:]
+        try r("require_label_by_base") { byBase = $0 }
+        func trim(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
+        var keys: [String] = []
+        var names: [String: String] = [:]
+        var labels: [String: Set<String>] = [:]
+        for e in entries where !trim(e.base).isEmpty {
+            let key = trim(e.base).lowercased()
+            if names[key] == nil { keys.append(key); names[key] = trim(e.base) }
+            if !trim(e.label).isEmpty { labels[key, default: []].insert(trim(e.label)) }
+        }
+        for (base, label) in byBase.sorted(by: { $0.key < $1.key }) where !trim(label).isEmpty {
+            let key = trim(base).lowercased()
+            if names[key] != nil {
+                labels[key, default: []].insert(trim(label))
+            } else {
+                configLog.warning("House Rules dropped the label \(label, privacy: .public) of \(base, privacy: .public): Auto Merge does not merge into that base.")
+            }
+        }
+        let branches = keys.compactMap { key -> MergeBranch? in
+            let l = (labels[key] ?? []).sorted()
+            guard l.count < 2 else {
+                configLog.warning("House Rules does not merge into \(names[key]!, privacy: .public): it has the labels \(l.joined(separator: ", "), privacy: .public), and only one can be required.")
+                return nil
+            }
+            return MergeBranch(base: names[key]!, label: l.first ?? "")
+        }
+        var out = merge
+        out["bases"] = nil
+        out["require_label_by_base"] = nil
+        out["branches"] = branches.map(Self.dictionary)
+        guard !(out as NSDictionary).isEqual(to: merge) else { return nil }
+        var all = raw
+        all["merge"] = out
+        return all
+    }
+
+    /// `merge.branches` as stored, nil when absent.
+    fileprivate static func branches(_ r: Reader) throws -> [MergeBranch]? {
+        var list: [[String: Any]]?
+        try r("branches") { list = $0 }
+        return try list?.enumerated().map { i, d in
+            let r = Reader(dict: d, prefix: "merge.branches[\(i)].")
+            var b = MergeBranch(base: "")
+            try r("base") { b.base = $0 }
+            try r("label") { b.label = $0 }
+            return b
+        }
     }
 
     static func dictionary(_ b: MergeBranch) -> [String: String] {

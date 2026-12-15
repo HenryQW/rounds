@@ -102,7 +102,7 @@ private func stored(_ defaults: UserDefaults) -> [String: Any]? { defaults.dicti
 
 private func branches(_ pairs: (String, String)...) -> [MergeBranch] { pairs.map { MergeBranch(base: $0.0, label: $0.1) } }
 
-private let oldMergeSections: [(oldMerge: String, expected: [MergeBranch])] = [
+private let mergeSectionsToNormalize: [(oldMerge: String, expected: [MergeBranch])] = [
     (#"{"bases": ["dev", "develop"]}"#, branches(("dev", ""), ("develop", ""))),
     (#"{"bases": ["dev", "develop", "staging"], "require_label_by_base": {"staging": "merge-now"}}"#,
      branches(("dev", ""), ("develop", ""), ("staging", "merge-now"))),
@@ -111,8 +111,15 @@ private let oldMergeSections: [(oldMerge: String, expected: [MergeBranch])] = [
     (#"{"bases": [" staging "], "require_label_by_base": {"staging": "merge-now"}}"#, branches(("staging", "merge-now"))),
     (#"{"bases": ["dev"], "require_label_by_base": {"staging": "merge-now"}}"#, branches(("dev", ""))),
     (#"{"bases": ["dev", "staging"], "require_label_by_base": {"Staging": "merge-now"}}"#, branches(("dev", ""), ("staging", "merge-now"))),
-    (#"{"bases": ["staging"], "require_label_by_base": {"staging": "a", "Staging": "b"}}"#, branches(("staging", "a"))),
+    (#"{"bases": ["staging"], "require_label_by_base": {"staging": "a", "Staging": "b"}}"#, []),
     (#"{"branches": [{"base": "main"}], "bases": ["dev"], "require_label_by_base": {"dev": "x"}}"#, branches(("main", ""))),
+    (#"{"branches": [{"base": "staging"}, {"base": "staging", "label": "merge-now"}]}"#, branches(("staging", "merge-now"))),
+    (#"{"branches": [{"base": "dev"}, {"base": "staging"}], "require_label_by_base": {"staging": "merge-now"}}"#,
+     branches(("dev", ""), ("staging", "merge-now"))),
+    (#"{"branches": [{"base": "staging"}, {"base": "Staging"}], "require_label_by_base": {"STAGING": "merge-now"}}"#,
+     branches(("staging", "merge-now"))),
+    (#"{"branches": [{"base": "dev"}, {"base": "staging", "label": "a"}, {"base": "Staging", "label": "b"}]}"#, branches(("dev", ""))),
+    (#"{"branches": [{"base": " dev ", "label": "  "}]}"#, branches(("dev", ""))),
 ]
 
 private func checkMigrated(_ doc: ConfigDocument, _ expected: [MergeBranch], stored defaults: UserDefaults) throws {
@@ -122,8 +129,8 @@ private func checkMigrated(_ doc: ConfigDocument, _ expected: [MergeBranch], sto
     #expect(merge["branches"] as? [[String: String]] == expected.map { $0.label.isEmpty ? ["base": $0.base] : ["base": $0.base, "label": $0.label] })
 }
 
-@Test(arguments: oldMergeSections)
-func theOldShapeMapsToBranchesAndIsStoredOneTime(merge: String, expected: [MergeBranch]) throws {
+@Test(arguments: mergeSectionsToNormalize)
+func aMergeSectionTakesItsStrictestFormAndIsStoredOneTime(merge: String, expected: [MergeBranch]) throws {
     let text = #"{"merge": "# + String(merge.dropLast()) + #", "keep": 1}}"#
     try withSettings { defaults, file in
         defaults.set(try JSONSerialization.jsonObject(with: Data(text.utf8)), forKey: "houseRules")

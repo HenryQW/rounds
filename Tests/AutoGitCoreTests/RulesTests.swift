@@ -146,6 +146,19 @@ func mergeablePR() -> PullRequest {
     #expect(MergeRules.blocks(staging, settings: otherCase).isEmpty)
 }
 
+@Test func handWrittenBranchesNeverMergeWithALooserRule() throws {
+    func settings(_ merge: String) throws -> MergeSettings { try ConfigDocument(data: Data(#"{"merge": \#(merge)}"#.utf8)).fields.merge }
+    var staging = mergeablePR(); staging.base = "staging"
+    for merge in [#"{"branches": [{"base": "staging"}, {"base": "staging", "label": "merge-now"}]}"#,
+                  #"{"branches": [{"base": "staging"}], "require_label_by_base": {"staging": "merge-now"}}"#,
+                  #"{"branches": [{"base": "staging"}, {"base": "Staging"}], "require_label_by_base": {"STAGING": "merge-now"}}"#] {
+        #expect(try MergeRules.blocks(staging, settings: settings(merge)) == [.missingBaseLabel(label: "merge-now", base: "staging")])
+    }
+    let twoLabels = try settings(#"{"branches": [{"base": "staging", "label": "a"}, {"base": "staging", "label": "b"}]}"#)
+    staging.labels = ["a", "b"]
+    #expect(MergeRules.blocks(staging, settings: twoLabels) == [.base("staging")])
+}
+
 @Test func mergeSettingsRelaxOnlyWhatTheyName() {
     var s = MergeSettings()
     s.allowWithoutChecks = true
