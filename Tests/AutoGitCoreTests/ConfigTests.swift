@@ -156,6 +156,12 @@ func aMergeSectionTakesItsStrictestFormAndIsStoredOneTime(merge: String, expecte
     #expect(!back.migrated && back.fields.merge.branches == f.merge.branches)
 } }
 
+@Test func aMalformedStagingPauseFailsToLoad() {
+    #expect(throws: ConfigError.wrongType("merge.staging_paused")) {
+        try ConfigDocument(dictionary: ["merge": ["staging_paused": "paused"]])
+    }
+}
+
 @Test func settingsSetsAndClearsTheLabelOfABase() throws {
     let doc = try ConfigDocument(data: Data(#"{"merge": {"branches": [{"base": "dev"}, {"base": "staging"}], "keep": 1}}"#.utf8))
     var f = doc.fields

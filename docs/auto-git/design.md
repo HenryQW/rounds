@@ -47,6 +47,7 @@ A quiet switch. One line at the foot of the session window of Rounds says if Hou
 
 ## Mac citizen
 
+- Auto Merge uses a native button beside the plain staging status. A paused reason in My PRs and Activity uses the grey waiting tone.
 - Menus: the standard App, File, Edit, View, Window and Help menus that apply. Settings is in the App menu with ⌘,. For workspace apps, route both to the sidebar Settings page after History or the bottom-left gear. Menu items enable and disable with the selection.
 - Standard shortcuts work (⌘N, ⌘O, ⌘F, ⌘C, ⌘V, ⌘Z) where they apply. Undo and redo work where the user edits.
 - Text uses system text components, so selection, Services and the context menu work.

@@ -39,6 +39,7 @@ public struct MergeSettings: Equatable, Sendable {
     public var enabled = false
     /// Merges into staging and production branches still need the user, so they are never a default.
     public var branches = [MergeBranch(base: "dev"), MergeBranch(base: "develop")]
+    public var stagingPaused = false
     public var allowWithoutChecks = false
     public var requireLabel = ""
     /// Repo (owner/name) to merge, squash or rebase. Repos not listed use the repo's default method.
@@ -63,8 +64,12 @@ public struct MergeSettings: Equatable, Sendable {
         branches[i].label = input.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    public static let stagingBase = "staging"
+
+    public var isStagingPaused: Bool { stagingPaused && bases.contains(Self.stagingBase) }
+
     /// Bases that need a warning in Settings.
-    public static let protectedBases: Set<String> = ["staging", "master", "main", "production"]
+    public static let protectedBases: Set<String> = [stagingBase, "master", "main", "production"]
 }
 
 /// Everything the app reads from the House Rules settings.
@@ -244,6 +249,7 @@ public struct ConfigDocument {
             let r = Reader(dict: d, prefix: "merge.")
             try r("enabled") { f.merge.enabled = $0 }
             if let b = try Self.branches(r) { f.merge.branches = b }
+            try r("staging_paused") { f.merge.stagingPaused = $0 }
             try r("allow_without_checks") { f.merge.allowWithoutChecks = $0 }
             try r("require_label") { f.merge.requireLabel = $0 }
             try r("method") { f.merge.method = $0 }
@@ -389,6 +395,7 @@ public struct ConfigDocument {
         var merge = (raw["merge"] as? [String: Any]) ?? [:]
         merge["enabled"] = f.merge.enabled
         merge["branches"] = f.merge.branches.map(Self.dictionary)
+        merge["staging_paused"] = f.merge.stagingPaused
         merge["allow_without_checks"] = f.merge.allowWithoutChecks
         merge["require_label"] = f.merge.requireLabel
         merge["method"] = f.merge.method

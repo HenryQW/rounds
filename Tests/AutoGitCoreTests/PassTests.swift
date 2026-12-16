@@ -2,9 +2,9 @@ import Foundation
 import Testing
 @testable import AutoGitCore
 
-private func candidate(_ n: Int, draft: Bool = false) -> ApproveCandidate {
+private func candidate(_ n: Int, draft: Bool = false, base: String = "dev") -> ApproveCandidate {
     ApproveCandidate(number: n, url: URL(string: "https://github.com/o/r/pull/\(n)")!, repo: "o/r", author: "alice",
-                     isDraft: draft, base: "dev", rollupState: "SUCCESS")
+                     isDraft: draft, base: base, rollupState: "SUCCESS")
 }
 
 private func snapshot() -> GitHubData.Snapshot {
@@ -65,7 +65,7 @@ private func config(approve: Bool = true, merge: Bool = false) -> ConfigFields {
     #expect(Pass.approveArguments(pr, body: "LGTM") == approve + ["-f", "body=LGTM"])
 }
 
-@Test func performWritesEachActionThenStopsWhenItsRecordFails() async {
+@MainActor @Test func performWritesEachActionThenStopsWhenItsRecordFails() async {
     let skip = Pass.Action.skip(url: URL(string: "https://github.com/o/r/pull/3")!, who: "alice", reason: "draft", title: "")
     let plan: [Pass.Action] = [skip, .approve(candidate(1)), .approve(candidate(2))]
     var writes: [[String]] = []
@@ -173,4 +173,94 @@ private func sent(_ pr: ApproveCandidate) -> [String: EventNotice] {
         }) { _, e in errors.append(e); return true }
         #expect(writes == 1 && errors == [nil, why, why])
     }
+}
+
+@Test(arguments: ["", "merge-now"])
+func pauseBlocksStagingInThePlanAndDisplaysWhy(label: String) throws {
+    var staging = mergeablePR()
+    staging.base = "staging"
+    staging.labels = label.isEmpty ? [] : [label]
+    var dev = mergeablePR()
+    dev.number = 8
+    dev.url = URL(string: "https://github.com/o/r/pull/8")!
+    let snap = GitHubData.Snapshot(user: GitHubUser(login: "me", avatarURL: nil), prs: [staging, dev],
+                                   approveCandidates: [candidate(1, base: "staging")])
+    var c = config(merge: true)
+    c.merge.branches.append(MergeBranch(base: "staging", label: label))
+    let active = Pass.plan(snap, config: c)
+    #expect(active.map { $0.line(done: false) } == [
+        "would approve https://github.com/o/r/pull/1 (alice)",
+        "would merge \(staging.url) (merge)",
+        "would merge \(dev.url) (merge)",
+    ])
+
+    c.merge.stagingPaused = true
+    let paused = Pass.plan(snap, config: c)
+    #expect(paused == [active[0], .skip(url: staging.url, who: "merge", reason: "staging automatic merges paused", title: staging.title), active[2]])
+    let dryRun = PRList.dryRun(Pass.plan(snap, config: c, includeOff: true), config: c, error: nil, at: Date())
+    let skipped = try #require(dryRun.flatMap(\.rows).first { $0.url == staging.url })
+    #expect(skipped.reasons.map(\.text) == ["Staging automatic merges paused"])
+    let waiting = try #require(PRList.myPRs(snap.prs, config: c).first { $0.id == "waiting" })
+    #expect(waiting.rows.first?.reasons == skipped.reasons)
+
+    c.merge.stagingPaused = false
+    #expect(Pass.plan(snap, config: c) == active)
+    if !label.isEmpty {
+        staging.labels = []
+        #expect(MergeRules.blocks(staging, settings: c.merge) == [.missingBaseLabel(label: label, base: "staging")])
+    }
+}
+
+@Test func pauseMatchesOnlyTheConfiguredStagingBranch() {
+    var settings = MergeSettings()
+    settings.bases = ["Staging", "release/staging"]
+    settings.stagingPaused = true
+    var pr = mergeablePR()
+    pr.base = "staging"
+    #expect(MergeRules.blocks(pr, settings: settings) == [.base("staging")])
+    pr.base = "Staging"
+    #expect(MergeRules.blocks(pr, settings: settings).isEmpty)
+    pr.base = "release/staging"
+    #expect(MergeRules.blocks(pr, settings: settings).isEmpty)
+}
+
+@MainActor @Test(arguments: [true, false])
+func stagingIsCheckedAgainBeforeEachWrite(canRead: Bool) async throws {
+    var first = mergeablePR()
+    first.base = "staging"
+    var second = first
+    second.number = 8
+    second.url = URL(string: "https://github.com/o/r/pull/8")!
+    var dev = second
+    dev.number = 9
+    dev.url = URL(string: "https://github.com/o/r/pull/9")!
+    dev.base = "dev"
+    let approval = candidate(1)
+    let snap = GitHubData.Snapshot(user: GitHubUser(login: "me", avatarURL: nil), prs: [first, second, dev], approveCandidates: [approval])
+    var c = config(merge: true)
+    c.merge.bases.append("staging")
+    let plan = Pass.plan(snap, config: c)
+    try #require(plan.count == 4)
+    var current: (ConfigFields, String?) = (c, nil)
+    var writes: [[String]] = []
+    var lines: [String] = []
+    let stopped = await Pass.perform(plan, reviewBody: "", settings: { current }, write: { args in
+        writes.append(args)
+        if args.starts(with: ["pr", "merge", "7"]) {
+            if canRead { current.0.merge.stagingPaused = true } else { current.1 = "Cannot read the settings" }
+        }
+        return nil
+    }) { action, error in
+        #expect(error == nil)
+        lines.append(action.line(done: true))
+        return true
+    }
+    let reason = canRead ? "staging automatic merges paused" : "cannot read current Auto Merge settings"
+    #expect(stopped == nil)
+    #expect(writes == [
+        Pass.approveArguments(approval, body: ""),
+        ["pr", "merge", "7", "-R", first.repo, "--squash", "--match-head-commit", first.headOid],
+        ["pr", "merge", "9", "-R", dev.repo, "--squash", "--match-head-commit", dev.headOid],
+    ])
+    #expect(lines == [plan[0].line(done: true), plan[1].line(done: true), "skip \(second.url) (merge): \(reason)", plan[3].line(done: true)])
 }

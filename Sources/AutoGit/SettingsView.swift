@@ -25,6 +25,7 @@ final class SettingsModel {
     var fieldErrors: [TextSetting: String] = [:]
     /// The window's undo manager: Undo and Redo step through the saved changes. The view sets it.
     @ObservationIgnored weak var undoManager: UndoManager?
+    @ObservationIgnored var onStagingPauseChange: (MergeSettings) -> Void = { _ in }
     let authors = ListEditorModel()
     let owners = ListEditorModel()
     let bases = ListEditorModel()
@@ -100,6 +101,7 @@ final class SettingsModel {
         fields = valid
         // An undo saves the fields before the change; the undo of that undo is the redo.
         undoManager?.registerUndo(withTarget: self) { $0.restore(old) }
+        if old.merge.stagingPaused != valid.merge.stagingPaused { onStagingPauseChange(valid.merge) }
     }
 
     /// True when the settings changed outside the app since the last load or save. The fields then take the new value,
@@ -249,12 +251,17 @@ struct EnableSection: View {
 }
 
 struct SettingsView: View {
-    /// Names every base branch, so the note never claims a branch that is not in the list; a base with a label does
-    /// not merge without the user, so the note gives its label instead.
-    static func mergeBasesNote(_ m: MergeSettings) -> String {
+    private static func activeMergeBranches(_ m: MergeSettings) -> [MergeBranch] {
+        guard m.isStagingPaused else { return m.branches }
+        return m.branches.filter { $0.base != MergeSettings.stagingBase }
+    }
+
+    static func mergeBasesNote(_ m: MergeSettings) -> String? {
         guard !m.bases.isEmpty else { return "Auto Merge merges nothing until you add a base branch." }
-        let open = m.branches.filter(\.label.isEmpty).map(\.base)
-        let labelled = m.branches.filter { !$0.label.isEmpty }.map { "\($0.base) needs the label \($0.label)." }
+        let active = activeMergeBranches(m)
+        guard !active.isEmpty else { return nil }
+        let open = active.filter(\.label.isEmpty).map(\.base)
+        let labelled = active.filter { !$0.label.isEmpty }.map { "\($0.base) needs the label \($0.label)." }
         let head = open.isEmpty ? [] : ["Auto Merge merges PRs into \(ListFormatter.localizedString(byJoining: open)) without you."]
         return (head + labelled).joined(separator: " ")
     }
@@ -431,12 +438,27 @@ struct SettingsView: View {
     private static let offNote = "Off: the settings below have no effect."
 
     @ViewBuilder private var merge: some View {
-        let off = !model.fields.merge.enabled
+        let settings = model.fields.merge
+        let off = !settings.enabled
         Section {
             Toggle(isOn: model.binding(\.merge.enabled)) {
                 described("Merge my PRs", off ? Self.offNote : "Merges the PRs in Ready to merge.")
             }
             .help("Merge when not a draft, CI is green, approvals are met, the merge state is clean and no review thread on the current code is open.")
+            if settings.bases.contains(MergeSettings.stagingBase) {
+                let paused = settings.stagingPaused
+                LabeledContent {
+                    HStack(spacing: 8) {
+                        Text(paused ? "Paused" : "Active").foregroundStyle(.secondary)
+                        Button(paused ? "Resume Staging" : "Pause Staging") {
+                            model.change(\.merge.stagingPaused, !paused)
+                        }
+                    }
+                } label: {
+                    described("Staging automatic merges", "Applies only to the staging base branch.")
+                }
+                .dimmed(off)
+            }
         }
         Section {
             Toggle(isOn: model.binding(\.merge.allowWithoutChecks)) {
@@ -456,8 +478,8 @@ struct SettingsView: View {
         ListEditor(title: "Base branches", help: "Merge only PRs into these branches. A branch with a label merges only PRs with that label.",
                    placeholder: "Branch name", items: model.fields.merge.bases, model: model.mergeBases,
                    add: Validation.add(branch:to:), save: { try model.save(\.merge.bases, $0) },
-                   warning: Self.mergeBasesNote(model.fields.merge),
-                   warningIsRisk: model.fields.merge.branches.contains { MergeSettings.protectedBases.contains($0.base) && $0.label.isEmpty },
+                   warning: Self.mergeBasesNote(settings),
+                   warningIsRisk: Self.activeMergeBranches(settings).contains { MergeSettings.protectedBases.contains($0.base) && $0.label.isEmpty },
                    columns: ListEditor.Columns(item: "Branch", detail: "Label") { base in
                        AnyView(BaseLabelCell(label: model.text(.baseLabel(base)).wrappedValue, editing: focus == .baseLabel(base)) {
                            committing(TextField("Label for \(base)", text: model.text(.baseLabel(base)), prompt: Text("No label").foregroundStyle(.tertiary))

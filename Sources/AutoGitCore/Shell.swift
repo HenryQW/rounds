@@ -12,13 +12,13 @@ public enum Shell {
         public var errorDescription: String? { "\(program) did not answer in \(seconds) s and was stopped." }
     }
 
-    /// Runs a program off the main thread and collects its output. A program that runs longer than `timeout` gets SIGTERM,
+    /// Starts a child process and collects its output. A program that runs longer than `timeout` gets SIGTERM,
     /// SIGKILL 2 s later, and the call throws `Timeout`. The result counts from the exit: output that a background child
     /// still holds open is not waited for past a short time. `input` is the child's stdin, from a temp file: a child that exits without reading
     /// a file cannot raise SIGPIPE in the app, as with a pipe.
     /// No `waitUntilExit`: on a pool thread with no run loop it can miss the exit and never return (seen 2026-12-07).
     public static func run(_ path: String, _ args: [String], env: [String: String]? = nil, input: Data? = nil,
-                           timeout: Duration = Shell.timeout) async throws -> CommandResult {
+                           timeout: Duration = Shell.timeout, isolation: isolated (any Actor)? = nil) async throws -> CommandResult {
         let p = Process()
         p.executableURL = URL(filePath: path)
         p.arguments = args

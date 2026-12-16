@@ -114,6 +114,7 @@ public enum Events {
         switch b {
         case .draft: "draft"
         case .base: "base"
+        case .stagingPaused: "staging_paused"
         case .ciFailing: "ci_failing"
         case .ciRunning: "ci_running"
         case .noChecks: "no_checks"
@@ -139,7 +140,7 @@ public enum Events {
         guard c.merge.enabled else { return out }
         let merged = Set(merges.map(\.0.url))
         for pr in prs where !merged.contains(pr.url) {
-            let blocks = MergeRules.blocks(pr, settings: c.merge)
+            let blocks = MergeRules.blocks(pr, settings: c.merge).filter { $0 != .stagingPaused }
             guard !blocks.isEmpty else { continue }
             switch decision(pr, blocks: blocks, settings: c.merge) {
             case .notify(let reasons):

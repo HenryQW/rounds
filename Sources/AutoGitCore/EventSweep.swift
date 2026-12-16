@@ -104,7 +104,7 @@ extension Pass {
     /// Returns the error that stopped the pass, or nil.
     @MainActor public static func run(_ snap: GitHubData.Snapshot, config c: ConfigFields, store: any RecordStore,
                                       settings: () -> (ConfigFields, String?), off: () -> String?, sending: () -> String?,
-                                      write: ([String]) async -> String?, record: (Action, String?) async -> Bool) async -> String? {
+                                      write: @MainActor ([String]) async -> String?, record: (Action, String?) async -> Bool) async -> String? {
         guard let plan = store.write({ try $0.plan(snap, config: c) }) else { return "Cannot read the record" }
         let stopped = await perform(plan, reviewBody: c.approve.reviewBody, settings: settings, write: write) { action, error in
             if case .review(let pr, let reviewer, let reasons) = action {

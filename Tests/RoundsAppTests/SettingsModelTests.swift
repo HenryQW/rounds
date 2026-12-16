@@ -73,3 +73,27 @@ private func remove(_ s: (defaults: UserDefaults, file: URL, name: String)) {
     try model.save(\.intervalMinutes, 15)
     #expect(defaults.object(forKey: "houseRules") == nil)
 }
+
+@MainActor @Test func stagingPauseSurvivesMigrationAndUnrelatedSettingsChanges() throws {
+    let s = try testSettings()
+    defer { remove(s) }
+    let (defaults, file) = (s.defaults, s.file)
+    defaults.set(["merge": ["enabled": true, "bases": ["dev", "staging"], "require_label": "ready",
+                            "require_label_by_base": ["staging": "merge-now"]]], forKey: "houseRules")
+    let model = SettingsModel(defaults: defaults, importing: file)
+    model.load()
+    #expect(model.loadError == nil)
+    #expect(!model.fields.merge.stagingPaused)
+    model.binding(\.merge.stagingPaused).wrappedValue = true
+    try model.save(\.intervalMinutes, 15)
+
+    let reopened = SettingsModel(defaults: defaults, importing: file)
+    reopened.load()
+    let merge = reopened.fields.merge
+    #expect(merge.enabled && merge.stagingPaused)
+    #expect(merge.branches == [MergeBranch(base: "dev"), MergeBranch(base: "staging", label: "merge-now")])
+    #expect(merge.requireLabel == "ready")
+    #expect(reopened.fields.intervalMinutes == 15)
+    reopened.binding(\.merge.stagingPaused).wrappedValue = false
+    #expect(try !ConfigDocument.load(from: defaults, importing: file).fields.merge.stagingPaused)
+}

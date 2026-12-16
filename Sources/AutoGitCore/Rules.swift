@@ -114,6 +114,7 @@ public enum ApproveRules {
 public enum MergeBlock: Equatable, Sendable {
     case draft
     case base(String)
+    case stagingPaused
     case ciFailing
     case ciRunning
     case noChecks
@@ -135,6 +136,7 @@ public enum MergeBlock: Equatable, Sendable {
         case .draft: "draft"
         // The setting is Auto Merge > Base branches; "merge bases" read as a git term (D38).
         case .base(let b): "no Auto Merge into \(b)"
+        case .stagingPaused: "staging automatic merges paused"
         case .ciFailing: "CI failing"
         case .ciRunning: "CI running"
         case .noChecks: "no checks"
@@ -171,6 +173,7 @@ public enum MergeRules {
         if methodFlag(pr, settings: s) == nil { all.append(.unknownMethod(method(pr, settings: s))) }
         // GitHub's BLOCKED and UNSTABLE sum up the review and check rules; next to another reason they say it twice.
         if all.count > 1 { all.removeAll { [.mergeState("BLOCKED"), .mergeState("UNSTABLE")].contains($0) } }
+        if pr.base == MergeSettings.stagingBase && s.isStagingPaused { all.insert(.stagingPaused, at: 0) }
         // Sorted by rank, with the list order kept within a rank.
         return all.enumerated().sorted { (urgency($0.element), $0.offset) < (urgency($1.element), $1.offset) }.map(\.element)
     }

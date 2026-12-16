@@ -566,3 +566,8 @@ Append only. One entry per decision: `D<n>`, date, the question, the options, th
 - Question (2026-12-17): Henry (Item 180) could not read the reasons of a PR row without a hover on "+2".
 - Choice: the chips follow the subtitle when the subtitle and all chips fit on one line. Else the subtitle keeps its line and the chips wrap onto the lines under it, each in full (MRG-3, LST-4). This replaces the "+N" fold of D30. A chip wider than the row is cut, and its tooltip has the full text. The change is in `PRRowText`, so My PRs, Activity and the session window of Rounds change together (D55). The wrap uses the `Flow` layout of the details panel (PRS-9).
 - Rejected: one line of text with the reasons joined by " · " (it cuts the later reasons again); a setting (the user cannot make a better choice than the wrap).
+
+## D67: Pause automatic staging merges
+
+- The owner chose the staging-only Pause and Resume row in Item 158. Keep staging configured and retain both optional label rules. The saved pause applies until Resume Staging.
+- Recheck the saved settings before each automatic write into `staging` (MRG-5). The command may finish if Rounds has already launched its process.
