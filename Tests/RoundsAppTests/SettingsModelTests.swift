@@ -1,4 +1,5 @@
 import AutoGitCore
+import CoreFoundation
 import Foundation
 import Testing
 @testable import AutoGit
@@ -105,13 +106,24 @@ private func remove(_ s: (defaults: UserDefaults, file: URL, name: String)) {
         {"approve":{"enabled":false,"authors":["Alice","alice"],"extra":7},
          "merge":{"enabled":true,"bases":["dev","staging"],"require_label":"ready",
                   "require_label_by_base":{"staging":"merge-now"},"extra":"keep"},
-         "future":{"value":42}}
+         "future":{"value":1}}
         """
     try Data(legacy.utf8).write(to: s.file)
     let model = SettingsModel(defaults: s.defaults, importing: s.file)
     model.load()
     try #require(model.loadError == nil)
-    let original = try #require(s.defaults.dictionary(forKey: ConfigDocument.defaultsKey))
+    let key = ConfigDocument.defaultsKey
+    var external = try #require(s.defaults.dictionary(forKey: key))
+    external["future"] = ["value": true]
+    s.defaults.removeObject(forKey: key)
+    s.defaults.set(external, forKey: key)
+
+    func futureType(_ raw: [String: Any]) throws -> CFTypeID {
+        let value = try #require((raw["future"] as? [String: Any])?["value"] as? NSNumber)
+        return CFGetTypeID(value)
+    }
+    let storedExternal = try #require(s.defaults.dictionary(forKey: key))
+    #expect(try futureType(storedExternal) == CFBooleanGetTypeID())
 
     let undo = UndoManager()
     undo.groupsByEvent = false
@@ -125,12 +137,13 @@ private func remove(_ s: (defaults: UserDefaults, file: URL, name: String)) {
     }
 
     func checkSavedPause(_ paused: Bool) throws {
-        var expected = original
+        var expected = external
         var merge = try #require(expected["merge"] as? [String: Any])
         merge["staging_paused"] = paused
         expected["merge"] = merge
         let saved = try ConfigDocument.load(from: s.defaults, importing: s.file)
         #expect((saved.raw as NSDictionary).isEqual(to: expected))
+        #expect(try futureType(saved.raw) == CFBooleanGetTypeID())
         #expect(saved.fields.merge.label(for: "staging") == "merge-now")
         #expect(saved.fields.merge.requireLabel == "ready")
         #expect(model.fields.merge.stagingPaused == paused)
@@ -150,6 +163,16 @@ private func remove(_ s: (defaults: UserDefaults, file: URL, name: String)) {
         }
     }
     try checkSavedPause(true)
+
+    var latest = try #require(s.defaults.dictionary(forKey: key))
+    latest["future"] = ["value": 1]
+    s.defaults.removeObject(forKey: key)
+    s.defaults.set(latest, forKey: key)
+    undo.undo()
+    let saved = try ConfigDocument.load(from: s.defaults, importing: s.file)
+    #expect(!undo.canRedo)
+    #expect(saved.fields.merge.stagingPaused)
+    #expect(try futureType(saved.raw) == CFNumberGetTypeID())
 }
 
 @MainActor @Test func undoKeepsAnUnreadablePauseWrittenOutsideSettings() throws {

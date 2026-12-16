@@ -266,7 +266,7 @@ public struct ConfigDocument {
         fields = f
     }
 
-    package static func stagingPause(in merge: [String: Any]) throws -> Bool {
+    private static func stagingPause(in merge: [String: Any]) throws -> Bool {
         guard let value = merge["staging_paused"] else { return false }
         guard let flag = value as? NSNumber, CFGetTypeID(flag) == CFBooleanGetTypeID() else {
             throw ConfigError.wrongType("merge.staging_paused")

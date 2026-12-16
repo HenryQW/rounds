@@ -1,4 +1,5 @@
 import AppKit
+import CoreFoundation
 import Observation
 import AutoGitCore
 import RoundsUI
@@ -17,7 +18,7 @@ final class SettingsModel {
     @ObservationIgnored let defaults: UserDefaults
     @ObservationIgnored let importURL: URL
     private var doc: ConfigDocument?
-    @ObservationIgnored private var storedAtLastLoadOrSave: NSDictionary?
+    @ObservationIgnored private var storedAtLastLoadOrSave: Any?
     var loadError: String?
     /// The text of a field that the user edits and that is not saved yet; nil shows the saved value.
     var drafts: [TextSetting: String] = [:]
@@ -39,7 +40,7 @@ final class SettingsModel {
         self.importURL = importURL
     }
 
-    private var stored: NSDictionary? { defaults.object(forKey: ConfigDocument.defaultsKey) as? NSDictionary }
+    private var stored: Any? { defaults.object(forKey: ConfigDocument.defaultsKey) }
 
     /// Reads the settings again, so a change made outside the app shows when the window opens. Such a change clears
     /// Undo: an undo would write over it. Demo mode reads nothing.
@@ -110,14 +111,32 @@ final class SettingsModel {
     /// and Undo clears: its snapshots are older and would write over the change (SET-5).
     private func changedOutside() -> Bool {
         guard !Demo.isOn else { return false }
-        let current = stored
-        let merge = current?["merge"] as? [String: Any] ?? [:]
-        // Dictionary equality equates numeric zero and one with Boolean false and true.
-        let invalidPause = (try? ConfigDocument.stagingPause(in: merge)) == nil
-        guard current != storedAtLastLoadOrSave || invalidPause else { return false }
+        guard !Self.samePropertyList(stored, storedAtLastLoadOrSave) else { return false }
         load()
         undoManager?.removeAllActions(withTarget: self)
         return true
+    }
+
+    /// Property-list values can compare equal in Foundation even when their stored types differ.
+    private static func samePropertyList(_ lhs: Any?, _ rhs: Any?) -> Bool {
+        guard let lhs, let rhs else { return lhs == nil && rhs == nil }
+        let left = lhs as CFTypeRef
+        let right = rhs as CFTypeRef
+        let type = CFGetTypeID(left)
+        guard type == CFGetTypeID(right) else { return false }
+
+        if let left = lhs as? NSDictionary, let right = rhs as? NSDictionary {
+            return left.count == right.count && left.allKeys.allSatisfy { key in
+                samePropertyList(left.object(forKey: key), right.object(forKey: key))
+            }
+        }
+        if let left = lhs as? [Any], let right = rhs as? [Any] {
+            return left.count == right.count && zip(left, right).allSatisfy { samePropertyList($0.0, $0.1) }
+        }
+        if type == CFNumberGetTypeID(), let left = lhs as? NSNumber, let right = rhs as? NSNumber {
+            guard CFNumberIsFloatType(left as CFNumber) == CFNumberIsFloatType(right as CFNumber) else { return false }
+        }
+        return CFEqual(left, right)
     }
 
     /// Undo and Redo: saves `old` again and drops the drafts, so each field shows the value that it saves. After a
