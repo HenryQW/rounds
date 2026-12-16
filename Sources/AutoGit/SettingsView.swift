@@ -542,7 +542,9 @@ struct ListEditor: View {
             Group {
                 if let columns {
                     Table(items.map(Row.init), selection: $model.selection) {
-                        TableColumn(columns.item) { BranchCell(name: $0.id) }
+                        TableColumn(columns.item) {
+                            BranchCell(name: $0.id, selected: model.selection.contains($0.id))
+                        }
                         TableColumn(columns.detail) { columns.cell($0.id) }
                     }
                     .tableStyle(.bordered(alternatesRowBackgrounds: true))

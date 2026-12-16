@@ -22,23 +22,32 @@ enum TagColor: Int, CaseIterable {
         }
     }
 
-    /// The colour of a branch symbol: the plain system yellow is 1.3:1 on a light row, this one 3:1 or more.
-    var symbol: Color { Color.readable(nsColor, light: 0.55) }
+    var branchText: Color { Color.readable(nsColor, light: 0.62, dark: 0.42) }
 }
 
-/// A base branch in the Base branches table: the branch symbol in the tag colour of the branch, then its name.
 struct BranchCell: View {
     let name: String
+    let selected: Bool
     @Environment(\.backgroundProminence) private var prominence
 
     var body: some View {
-        Label {
-            Text(name)
-        } icon: {
-            Image(systemName: "arrow.triangle.branch")
-                .foregroundStyle(prominence == .increased ? AnyShapeStyle(.white) : AnyShapeStyle(TagColor(name: name).symbol))
-        }
+        Text(name).foregroundStyle(
+            prominence == .increased ? Self.emphasizedText
+                : selected ? Color(nsColor: .labelColor) : TagColor(name: name).branchText
+        )
     }
+
+    static let emphasizedText = Color(nsColor: NSColor(name: nil) { appearance in
+        var foreground = NSColor.alternateSelectedControlTextColor
+        appearance.performAsCurrentDrawingAppearance {
+            guard let fill = NSColor.selectedContentBackgroundColor.usingColorSpace(.sRGB) else { return }
+            let rgb = [fill.redComponent, fill.greenComponent, fill.blueComponent]
+            let linear = rgb.map { $0 <= 0.04045 ? $0 / 12.92 : pow(($0 + 0.055) / 1.055, 2.4) }
+            let luminance = 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+            if 1.05 / (luminance + 0.05) < 4.5 { foreground = .black }
+        }
+        return foreground
+    })
 }
 
 /// The label of a base branch: its field, and over the field a tag pill while the label is not edited. The field stays
