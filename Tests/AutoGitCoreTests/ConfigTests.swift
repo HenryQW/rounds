@@ -156,10 +156,46 @@ func aMergeSectionTakesItsStrictestFormAndIsStoredOneTime(merge: String, expecte
     #expect(!back.migrated && back.fields.merge.branches == f.merge.branches)
 } }
 
-@Test func aMalformedStagingPauseFailsToLoad() {
+@Test(arguments: ["0", "1", "0.0", #""paused""#, "null"])
+func aMalformedStagingPauseFailsToLoad(value: String) {
     #expect(throws: ConfigError.wrongType("merge.staging_paused")) {
-        try ConfigDocument(dictionary: ["merge": ["staging_paused": "paused"]])
+        try ConfigDocument(data: Data("{\"merge\":{\"staging_paused\":\(value)}}".utf8))
     }
+}
+
+@MainActor @Test(arguments: ["0", "false", "true"])
+func aStoredStagingPauseControlsTheNextWrite(value: String) async throws {
+    let s = try testSettings()
+    defer { remove(s) }
+    var active = ConfigFields()
+    active.merge.enabled = true
+    active.merge.bases = ["staging"]
+    var pr = mergeablePR()
+    pr.base = "staging"
+    let snap = GitHubData.Snapshot(user: GitHubUser(login: "me", avatarURL: nil), prs: [pr], approveCandidates: [])
+    let plan = Pass.plan(snap, config: active)
+    let data = Data(#"{"merge":{"enabled":true,"branches":[{"base":"staging"}],"staging_paused":\#(value)}}"#.utf8)
+    s.defaults.set(try JSONSerialization.jsonObject(with: data), forKey: ConfigDocument.defaultsKey)
+    var writes = 0
+    var recorded: [String] = []
+    let stopped = await Pass.perform(plan, reviewBody: "", currentMergeSettings: {
+        (try? ConfigDocument.load(from: s.defaults, importing: s.file))?.fields.merge
+    }, write: { _ in
+        writes += 1
+        return nil
+    }) { action, error in
+        #expect(error == nil)
+        recorded.append(action.line(done: true))
+        return true
+    }
+    #expect(stopped == nil)
+    #expect(writes == (value == "false" ? 1 : 0))
+    let line = switch value {
+    case "false": "merged \(pr.url) (merge)"
+    case "true": "skip \(pr.url) (merge): staging automatic merges paused"
+    default: "skip \(pr.url) (merge): cannot read current Auto Merge settings"
+    }
+    #expect(recorded == [line])
 }
 
 @Test func settingsSetsAndClearsTheLabelOfABase() throws {

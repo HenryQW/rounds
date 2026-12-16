@@ -97,3 +97,88 @@ private func remove(_ s: (defaults: UserDefaults, file: URL, name: String)) {
     reopened.binding(\.merge.stagingPaused).wrappedValue = false
     #expect(try !ConfigDocument.load(from: defaults, importing: file).fields.merge.stagingPaused)
 }
+
+@MainActor @Test func aStagingPauseChangesOnlyItsKeyInLoadableLegacySettings() throws {
+    let s = try testSettings()
+    defer { remove(s) }
+    let legacy = """
+        {"approve":{"enabled":false,"authors":["Alice","alice"],"extra":7},
+         "merge":{"enabled":true,"bases":["dev","staging"],"require_label":"ready",
+                  "require_label_by_base":{"staging":"merge-now"},"extra":"keep"},
+         "future":{"value":42}}
+        """
+    try Data(legacy.utf8).write(to: s.file)
+    let model = SettingsModel(defaults: s.defaults, importing: s.file)
+    model.load()
+    try #require(model.loadError == nil)
+    let original = try #require(s.defaults.dictionary(forKey: ConfigDocument.defaultsKey))
+
+    let undo = UndoManager()
+    undo.groupsByEvent = false
+    model.undoManager = undo
+    var shown: [Bool] = []
+    model.onStagingPauseChange = { shown.append($0.stagingPaused) }
+    undo.beginUndoGrouping()
+    do {
+        defer { undo.endUndoGrouping() }
+        try model.save(\.merge.stagingPaused, true)
+    }
+
+    func checkSavedPause(_ paused: Bool) throws {
+        var expected = original
+        var merge = try #require(expected["merge"] as? [String: Any])
+        merge["staging_paused"] = paused
+        expected["merge"] = merge
+        let saved = try ConfigDocument.load(from: s.defaults, importing: s.file)
+        #expect((saved.raw as NSDictionary).isEqual(to: expected))
+        #expect(saved.fields.merge.label(for: "staging") == "merge-now")
+        #expect(saved.fields.merge.requireLabel == "ready")
+        #expect(model.fields.merge.stagingPaused == paused)
+    }
+    try checkSavedPause(true)
+    undo.undo()
+    try checkSavedPause(false)
+    undo.redo()
+    try checkSavedPause(true)
+    #expect(shown == [true, false, true])
+
+    #expect(throws: ConfigError.duplicate("alice")) { try model.save(\.intervalMinutes, 15) }
+    #expect(throws: ConfigError.duplicate("alice")) {
+        try model.save {
+            $0.intervalMinutes = 15
+            $0.merge.stagingPaused = false
+        }
+    }
+    try checkSavedPause(true)
+}
+
+@MainActor @Test func undoKeepsAnUnreadablePauseWrittenOutsideSettings() throws {
+    let s = try testSettings()
+    defer { remove(s) }
+    let key = ConfigDocument.defaultsKey
+    s.defaults.set(["merge": ["enabled": true, "branches": [["base": "staging"]]]], forKey: key)
+    let model = SettingsModel(defaults: s.defaults, importing: s.file)
+    model.load()
+    let undo = UndoManager()
+    undo.groupsByEvent = false
+    model.undoManager = undo
+    undo.beginUndoGrouping()
+    do {
+        defer { undo.endUndoGrouping() }
+        try model.save(\.merge.stagingPaused, true)
+    }
+
+    var external = try #require(s.defaults.dictionary(forKey: key))
+    var merge = try #require(external["merge"] as? [String: Any])
+    merge["staging_paused"] = 1
+    external["merge"] = merge
+    s.defaults.removeObject(forKey: key)
+    s.defaults.set(external, forKey: key)
+    #expect(throws: ConfigError.self) { try ConfigDocument.load(from: s.defaults, importing: s.file) }
+    undo.undo()
+
+    #expect(!undo.canRedo)
+    #expect(model.loadError != nil)
+    #expect(model.fields.merge.stagingPaused)
+    #expect(throws: ConfigError.self) { try ConfigDocument.load(from: s.defaults, importing: s.file) }
+}

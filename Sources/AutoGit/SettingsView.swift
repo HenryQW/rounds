@@ -87,14 +87,16 @@ final class SettingsModel {
         try save(f)
     }
 
-    /// Validates `new`, writes it to the settings (sectioned, unknown keys kept; demo mode writes nothing) and registers
-    /// its undo. A value that is not valid throws and changes nothing.
     func save(_ new: ConfigFields) throws {
-        let valid = try Validation.validate(new)
+        let paused = new.merge.stagingPaused
+        var pauseOnly = fields
+        pauseOnly.merge.stagingPaused = paused
+        let changesOnlyStagingPause = paused != fields.merge.stagingPaused && new == pauseOnly
+        let valid = changesOnlyStagingPause ? new : try Validation.validate(new)
         guard valid != fields else { return }
         if !Demo.isOn {
             guard let doc else { return }
-            self.doc = try doc.save(valid, to: defaults)
+            self.doc = try changesOnlyStagingPause ? doc.saveStagingPause(paused, to: defaults) : doc.save(valid, to: defaults)
             storedAtLastLoadOrSave = stored
         }
         let old = fields
@@ -107,7 +109,12 @@ final class SettingsModel {
     /// True when the settings changed outside the app since the last load or save. The fields then take the new value,
     /// and Undo clears: its snapshots are older and would write over the change (SET-5).
     private func changedOutside() -> Bool {
-        guard !Demo.isOn, stored != storedAtLastLoadOrSave else { return false }
+        guard !Demo.isOn else { return false }
+        let current = stored
+        let merge = current?["merge"] as? [String: Any] ?? [:]
+        // Dictionary equality equates numeric zero and one with Boolean false and true.
+        let invalidPause = (try? ConfigDocument.stagingPause(in: merge)) == nil
+        guard current != storedAtLastLoadOrSave || invalidPause else { return false }
         load()
         undoManager?.removeAllActions(withTarget: self)
         return true
