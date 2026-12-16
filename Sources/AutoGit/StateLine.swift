@@ -37,7 +37,7 @@ struct AutoGitStateLine: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                button
+                button.fixedSize()
             }
         case .block:
             VStack(alignment: .leading, spacing: 2) {
