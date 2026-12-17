@@ -83,6 +83,9 @@ enum Demo {
             mine("acme/infra", 77, "Bump the Terraform provider to 5.2 and move every module to the new state backend", ago(180),
                  review: "REVIEW_REQUIRED", mergeState: "BLOCKED", approvals: 1),
             mine("acme/web", 876, "Cache feature flags per request", ago(360), mergeState: "BEHIND", approvals: 2),
+            // Its reasons wrap under the subtitle in a narrow row (D66).
+            mine("acme/billing", 412, "Split invoice totals by tax region", ago(50), base: "staging", rollup: "FAILURE",
+                 review: "CHANGES_REQUESTED", mergeState: "DIRTY"),
             mine("acme/api", 1240, "Try a new search index", ago(7200), draft: true, rollup: nil, review: "REVIEW_REQUIRED",
                  keys: ["ABC-21"]),
         ]
