@@ -22,7 +22,7 @@ import Testing
     let (s, cleanup) = try settings([:])
     defer { cleanup() }
     let model = WorkflowModel(store: SharedStore())
-    let draft = RouteDraft(index: nil, route: nil)
+    let draft = RouteDraft(route: nil)
     draft.owner = " acme "
     draft.recipient = "bot:Builder"
     draft.kinds = [.blocked, .merged]
@@ -30,7 +30,7 @@ import Testing
     #expect(draft.error == nil)
     #expect(s.fields.events == EventSettings(command: Orca.command,
                                              routes: [EventRoute(repo: "acme/*", recipient: "bot:Builder", events: [.merged, .blocked])]))
-    let again = RouteDraft(index: nil, route: nil)
+    let again = RouteDraft(route: nil)
     again.owner = "ACME"
     again.recipient = "bot:Other"
     model.save(again, settings: s)
@@ -46,7 +46,7 @@ import Testing
                                                 "routes": [["repo": "acme/api", "base": "dev", "recipient": "bot:A"]]]])
     defer { cleanup() }
     let model = WorkflowModel(store: SharedStore())
-    let draft = RouteDraft(index: 0, route: s.fields.events.routes[0])
+    let draft = RouteDraft(route: s.fields.events.routes[0])
     #expect(draft.fixed?.name == "acme/api, base dev")
     draft.kinds = [.mergeFailed]
     model.save(draft, settings: s)
@@ -59,7 +59,7 @@ import Testing
     let (s, cleanup) = try settings(rules)
     defer { cleanup() }
     let model = WorkflowModel(store: SharedStore())
-    let draft = RouteDraft(index: 0, route: s.fields.events.routes[0])
+    let draft = RouteDraft(route: s.fields.events.routes[0])
     draft.kinds = [.merged]
     // Another writer adds a route after Settings loaded.
     s.defaults.set(["events": ["routes": [["repo": "acme/*", "recipient": "bot:A"], ["repo": "other/*", "recipient": "bot:B"]]]],
@@ -74,11 +74,16 @@ import Testing
     let (s, cleanup) = try settings(["events": ["routes": [["repo": "acme/*", "recipient": "bot:A"]]]])
     defer { cleanup() }
     let model = WorkflowModel(store: SharedStore())
-    let draft = RouteDraft(index: 0, route: s.fields.events.routes[0])
+    let draft = RouteDraft(route: s.fields.events.routes[0])
     s.defaults.set(["events": ["routes": [] as [Any]]], forKey: "houseRules")
     model.save(draft, settings: s)
     #expect(draft.error == "This route changed outside Rounds. Close the sheet and open Edit again.")
     #expect(s.fields.events.routes.isEmpty)
+    // A second Save finds the route by value, so it neither crashes nor changes another route.
+    s.defaults.set(["events": ["routes": [["repo": "other/*", "recipient": "bot:B"]]]], forKey: "houseRules")
+    model.save(draft, settings: s)
+    #expect(draft.error == "This route changed outside Rounds. Close the sheet and open Edit again.")
+    #expect(s.fields.events.routes == [EventRoute(repo: "other/*", recipient: "bot:B")])
 }
 
 /// With `ROUNDS_RENDER_DIR` set: the Orca bots section in its four states, light and dark, for a look at the layout.

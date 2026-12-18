@@ -108,7 +108,7 @@ final class WorkflowModel {
     /// The bot list loads while the sheet shows.
     func edit(_ index: Int?, routes: [EventRoute]) {
         let route = index.map { routes[$0] }
-        draft = RouteDraft(index: index, route: route)
+        draft = RouteDraft(route: route)
         bots = nil
         Task {
             let program = Self.orcaProgram(loadConfig().0.events.command) ?? Orca.program
@@ -122,7 +122,7 @@ final class WorkflowModel {
     /// outside the app stays. A new bot sends the notices of the route that are not sent.
     func save(_ d: RouteDraft, settings: SettingsModel) {
         do {
-            let old = d.index.map { settings.fields.events.routes[$0] }
+            let old = d.original
             var route = old ?? EventRoute(repo: "", recipient: "")
             if route.isOwner || old == nil {
                 let owner = d.owner.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -159,8 +159,8 @@ final class WorkflowModel {
 /// The values of the Add Owner or Edit sheet.
 @MainActor @Observable
 final class RouteDraft: Identifiable {
-    /// nil: a new owner.
-    let index: Int?
+    /// The route as it was when the sheet opened; nil: a new owner. Save finds it by value, never by its old index.
+    let original: EventRoute?
     /// The route as it is, for Edit of a route with a full repo or a base: its name shows and its keys stay.
     let fixed: EventRoute?
     var owner: String
@@ -168,8 +168,8 @@ final class RouteDraft: Identifiable {
     var kinds: Set<EventKind>
     var error: String?
 
-    init(index: Int?, route: EventRoute?) {
-        self.index = index
+    init(route: EventRoute?) {
+        original = route
         fixed = route?.isOwner == false ? route : nil
         owner = route.map { String($0.repo.split(separator: "/").first ?? "") } ?? ""
         recipient = route?.recipient ?? ""
@@ -333,7 +333,7 @@ private struct RouteSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Space.md) {
             VStack(alignment: .leading, spacing: Space.xxs) {
-                Text(draft.index == nil ? "Add Owner" : "Edit Owner").font(.headline)
+                Text(draft.original == nil ? "Add Owner" : "Edit Owner").font(.headline)
                 Text("House Rules sends a notice to the bot when it merges, blocks or cannot merge a PR of this owner.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
@@ -373,7 +373,7 @@ private struct RouteSheet: View {
             HStack {
                 Spacer()
                 Button("Cancel", role: .cancel) { model.draft = nil }.keyboardShortcut(.cancelAction)
-                Button(draft.index == nil ? "Add" : "Save") { model.save(draft, settings: settings) }
+                Button(draft.original == nil ? "Add" : "Save") { model.save(draft, settings: settings) }
                     .keyboardShortcut(.defaultAction)
                     .disabled(!draft.canSave)
             }
