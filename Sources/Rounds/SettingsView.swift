@@ -104,17 +104,22 @@ struct SettingsView: View {
     /// Settings pages in a sidebar (spec 5.4).
     var body: some View {
         NavigationSplitView {
-            List(selection: $state.page) {
-                ForEach(SettingsPage.rounds) { Label($0.title, systemImage: $0.symbol).tag($0) }
-                // Demo mode reads no setting: House Rules is on there only for one of its scenes.
-                Section("House Rules") {
-                    ForEach(SettingsPage.autoGit(on: Demo.isOn ? AutoGitFeature.isEnabled : autoGit)) {
-                        Label($0.title, systemImage: $0.symbol).tag($0)
+            // A stack, not safe-area insets: the list draws its rows under a transparent inset, so a long list ran under the footer.
+            VStack(spacing: 0) {
+                appHeader.padding(.bottom, 8)
+                List(selection: $state.page) {
+                    ForEach(SettingsPage.rounds) { Label($0.title, systemImage: $0.symbol).tag($0) }
+                    // Demo mode reads no setting: House Rules is on there only for one of its scenes.
+                    Section("House Rules") {
+                        ForEach(SettingsPage.autoGit(on: Demo.isOn ? AutoGitFeature.isEnabled : autoGit)) {
+                            Label($0.title, systemImage: $0.symbol).tag($0)
+                        }
                     }
                 }
+                checkForUpdates
+                reportBug
+                Signature()
             }
-                .safeAreaInset(edge: .top, spacing: 8) { appHeader }
-                .safeAreaInset(edge: .bottom) { VStack(spacing: 0) { checkForUpdates; reportBug; Signature() } }
                 .navigationSplitViewColumnWidth(230)
                 .toolbar(removing: .sidebarToggle)
         } detail: {
@@ -877,7 +882,7 @@ struct SettingsView: View {
 }
 
 /// SwiftUI's Settings window has no resizable style, whatever the scene's resizability; add it, as in a normal window.
-/// It first opens at 640 x 560 (room for the sidebar), then keeps the size the user gives it; it opens at the centre of
+/// It first opens at 640 x 660 (room for every sidebar row), then keeps the size the user gives it; it opens at the centre of
 /// the screen. The frame name is new with the sidebar, so a frame saved for the narrow tab window does not come back.
 private struct ResizableWindow: NSViewRepresentable {
     final class View: NSView {
@@ -886,7 +891,7 @@ private struct ResizableWindow: NSViewRepresentable {
             window.styleMask.insert(.resizable)
             // Demo mode neither reads nor saves the frame.
             if Demo.isOn || !window.setFrameUsingName("RoundsSettingsSidebar") {
-                window.setContentSize(NSSize(width: 640, height: 560))
+                window.setContentSize(NSSize(width: 640, height: 660))
                 window.center()
             }
             if !Demo.isOn { window.setFrameAutosaveName("RoundsSettingsSidebar") }
