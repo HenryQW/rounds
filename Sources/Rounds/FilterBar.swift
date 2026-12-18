@@ -20,7 +20,7 @@ struct FilterBar: View {
         let unit = hours % 24 == 0 ? (age == 1 ? "day" : "days") : (age == 1 ? "hour" : "hours")
         VStack(spacing: 8) {
             HStack(spacing: 8) {
-                tile(.yourTurn, "Last Call", "Your Turn", "waits, and results you have not opened", "exclamationmark.circle.fill", .orange, count(.yourTurn) + model.pullRequests.count, key: 2)
+                tile(.yourTurn, "Last Call", "Your Turn", "waits, and results you have not opened", "exclamationmark.circle.fill", .orange, count(.yourTurn) + model.pullRequests.count + model.failedNotices.count, key: 2)
                     .contextMenu { Button("Mark All as Seen") { model.markAllSeen() } }
                 tile(.running, "On Tap", "Running", "sessions at work", "spigot.fill", .blue, count(.running), key: 3)
                 tile(.quiet, "Served", "Quiet", "opened results, stopped or offline sessions", "checkmark.circle.fill", .green, count(.quiet), key: 4)

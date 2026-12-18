@@ -1,7 +1,14 @@
 import Foundation
 
 /// What happened to one of the user's PRs, for the event command.
-public enum EventKind: String, Codable, Sendable { case merged, blocked, mergeFailed = "merge_failed" }
+public enum EventKind: String, Codable, Sendable {
+    case merged, blocked, mergeFailed = "merge_failed"
+    /// Send Test in Settings only: never in a route's `events` and never in the record.
+    case test
+
+    /// The kinds that a route can send, in the order that Settings shows them.
+    public static let routable: [EventKind] = [.merged, .blocked, .mergeFailed]
+}
 
 /// The JSON that the event command gets on stdin. Every key is always there; a value that is not known is null.
 public struct EventPayload: Codable, Equatable, Sendable {
@@ -147,7 +154,7 @@ public enum Events {
     /// The payload of one notice; nil when no route names a recipient.
     static func payload(_ kind: EventKind, _ pr: PullRequest, config c: ConfigFields, reasons: [String], error: String?,
                         at: Date) -> EventPayload? {
-        guard let recipient = c.events.recipient(repo: pr.repo, base: pr.base) else { return nil }
+        guard let recipient = c.events.recipient(repo: pr.repo, base: pr.base, kind: kind) else { return nil }
         let ticket = LinearKeys.extract(title: "", branch: pr.headRef, body: "", teamKeys: c.linearTeamKeys).first
             ?? LinearKeys.extract(title: pr.title, branch: "", body: "", teamKeys: c.linearTeamKeys).first
         return EventPayload(kind: kind, recipient: recipient, repo: pr.repo, number: pr.number, title: pr.title, url: pr.url,
@@ -164,12 +171,19 @@ public enum Events {
         return command.map { arg in arg.replacing(/\{(recipient|kind|repo|number)\}/) { m in values[String(m.1)]! } }
     }
 
-    /// Runs the command with no shell, the payload JSON on stdin. Returns nil on exit 0, else the error text.
+    /// `env` (the app's environment when nil) with no `ORCA_*` variable. An app that an agent terminal started has
+    /// that terminal's Orca session in them, and Orca refuses a send from inside an agent session (`consumer_fenced`).
+    public static func environment(_ env: [String: String]?) -> [String: String] {
+        (env ?? ProcessInfo.processInfo.environment).filter { !$0.key.hasPrefix("ORCA_") }
+    }
+
+    /// Runs the command with no shell, the payload JSON on stdin, in `environment(env)`. Returns nil on exit 0, else the
+    /// error text.
     public static func send(_ p: EventPayload, command: [String], env: [String: String]?,
                             timeout: Duration = Events.timeout) async -> String? {
         do {
-            let r = try await Shell.run(command[0], Array(arguments(command, p).dropFirst()), env: env, input: try p.json(),
-                                        timeout: timeout)
+            let r = try await Shell.run(command[0], Array(arguments(command, p).dropFirst()), env: environment(env),
+                                        input: try p.json(), timeout: timeout)
             return r.status == 0 ? nil : "status \(r.status): \(String(r.message.prefix(300)))"
         } catch {
             return error.localizedDescription

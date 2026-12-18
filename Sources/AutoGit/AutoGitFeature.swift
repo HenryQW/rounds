@@ -12,13 +12,14 @@ import SwiftUI
 /// "House Rules" names the feature and the sidebar section only: the first page is Schedule (D54). Its raw value stays,
 /// so no scene and no saved value moves.
 public enum AutoGitSettingsPage: String, CaseIterable, Sendable {
-    case autoGit = "house-rules", autoApprove = "auto-approve", autoMerge = "auto-merge"
+    case autoGit = "house-rules", autoApprove = "auto-approve", autoMerge = "auto-merge", workflow
 
     public var title: String {
         switch self {
         case .autoGit: "Schedule"
         case .autoApprove: "Auto Approve"
         case .autoMerge: "Auto Merge"
+        case .workflow: "Workflow"
         }
     }
 
@@ -27,6 +28,7 @@ public enum AutoGitSettingsPage: String, CaseIterable, Sendable {
         case .autoGit: "timer"
         case .autoApprove: "checkmark.circle"
         case .autoMerge: "arrow.triangle.merge"
+        case .workflow: "paperplane"
         }
     }
 
@@ -35,6 +37,7 @@ public enum AutoGitSettingsPage: String, CaseIterable, Sendable {
         case .autoGit: "House Rules approves and merges GitHub pull requests on a timer."
         case .autoApprove: "Approves your teammates' PRs that pass the rules."
         case .autoMerge: "Merges your own PRs when every condition holds."
+        case .workflow: "Tells your Orca bots what House Rules did with your PRs."
         }
     }
 }
@@ -143,6 +146,7 @@ final class AutoGitModel {
     let prs: PRsModel
     let activity: ActivityModel
     let merged: MergedModel
+    let workflow: WorkflowModel
     let settings = SettingsModel()
     let window = WindowModel()
 
@@ -153,12 +157,16 @@ final class AutoGitModel {
         dryRun = DryRunModel(store: store, activity: activity)
         prs = PRsModel(store: store)
         merged = MergedModel(store: store)
+        workflow = WorkflowModel(store: store)
         do {
             lastPass = try store.get().lastLivePassStart()
         } catch {
             summaryError = error.localizedDescription
         }
         refreshSummary()
+        workflow.sendEvents = { [weak self] in self?.sendEvents() }
+        // The failed notices of Last Call show from launch.
+        workflow.reload()
         Task { while true { await tick(); try? await Task.sleep(for: .seconds(30)) } }
         // After sleep the 30 s tick may be late; check at once whether a pass or a refresh is overdue.
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
@@ -362,29 +370,41 @@ final class AutoGitModel {
                 await sendPendingEvents()
             } while sendAgain
             sending = false
+            workflow.reload()
         }
     }
 
-    /// One sweep of the pending notices. Never in Demo mode, with House Rules off, or with no command.
+    /// One sweep of the pending notices. Never in Demo mode, with House Rules off, or with no command. With Orca's
+    /// program as the command and Orca not running, every notice waits and uses no try (EVT-7).
     private func sendPendingEvents() async {
-        guard !Demo.isOn, AutoGitFeature.isEnabled, !loadConfig().0.events.command.isEmpty,
-              let pending = store.write({ try $0.pendingEvents() }) else { return }
+        let command = loadConfig().0.events.command
+        guard !Demo.isOn, AutoGitFeature.isEnabled, !command.isEmpty else { return }
+        if Orca.isOrca(command) {
+            let orca = await Orca.state(program: command[0], env: GitHub.environment)
+            workflow.orca = orca
+            guard orca == .running else { return }
+        }
+        guard let pending = store.write({ try $0.pendingEvents() }) else { return }
         for e in pending {
             var p = e.payload
+            // The route at send time: a new bot, or a route turned off, applies to the notices not sent yet.
+            guard loadConfig().0.events.recipient(repo: p.repo, base: p.base, kind: p.kind) != nil else { continue }
             if p.kind == .merged, p.mergeCommitSHA == nil, let gh = GitHub.ghPath() {
                 p.mergeCommitSHA = (try? await GitHub.read(gh, Events.mergeCommitArguments(p))).flatMap(Events.mergeCommit)
             }
             // The awaits above let a pass, a merge, the switch or the settings change what is to send.
-            let command = loadConfig().0.events.command
-            guard AutoGitFeature.isEnabled, !command.isEmpty else { return }
+            let events = loadConfig().0.events
+            guard AutoGitFeature.isEnabled, !events.command.isEmpty else { return }
+            guard let recipient = events.recipient(repo: p.repo, base: p.base, kind: p.kind) else { continue }
+            p.recipient = recipient
             guard store.write({ try $0.pendingEvents() })?.contains(e) == true else { continue }
             let at = Date()
-            if let err = await Events.send(p, command: command, env: GitHub.environment) {
-                let tries = store.write { try $0.eventFailed(e, error: err, at: at) } ?? 0
+            if let err = await Events.send(p, command: events.command, env: GitHub.environment) {
+                let tries = store.write { try $0.eventFailed(e, payload: p, error: err, at: at) } ?? 0
                 log(at, "error event \(p.kind.rawValue) \(p.url): \(err)"
                     + (tries >= Events.maxTries ? "; no more tries after \(Events.maxTries)" : ""))
             } else {
-                store.write { try $0.eventSent(e, at: at) }
+                store.write { try $0.eventSent(e, payload: p, at: at) }
                 log(at, "event \(p.kind.rawValue) \(p.url) to \(p.recipient)")
             }
         }

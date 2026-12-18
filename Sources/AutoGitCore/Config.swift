@@ -74,7 +74,7 @@ public struct ConfigFields: Equatable, Sendable {
     public var linearWorkspace = LinearKeys.defaultWorkspace
     /// When not empty, only keys of these Linear teams count as links.
     public var linearTeamKeys: [String] = []
-    /// The `events` section; Settings does not show it.
+    /// The `events` section; the Workflow page of Settings edits its routes.
     public var events = EventSettings()
     public init() {}
 }
@@ -86,9 +86,21 @@ public struct EventSettings: Equatable, Sendable {
     public var command: [String] = []
     public var routes: [EventRoute] = []
 
-    /// The recipient of the first route that matches the PR; nil when no route matches.
-    public func recipient(repo: String, base: String) -> String? {
-        routes.first { $0.matches(repo: repo, base: base) }?.recipient
+    public init(command: [String] = [], routes: [EventRoute] = []) {
+        self.command = command
+        self.routes = routes
+    }
+
+    /// The first route that matches the PR, on or off; nil when no route matches.
+    public func route(repo: String, base: String) -> EventRoute? {
+        routes.first { $0.matches(repo: repo, base: base) }
+    }
+
+    /// The recipient of a notice of `kind`: that of the first route that matches the PR, when the route is on and sends
+    /// `kind`. An off route takes the PR too, so no later route gets it.
+    public func recipient(repo: String, base: String, kind: EventKind) -> String? {
+        guard let r = route(repo: repo, base: base), r.enabled, r.events.contains(kind) else { return nil }
+        return r.recipient
     }
 }
 
@@ -98,6 +110,18 @@ public struct EventRoute: Equatable, Sendable {
     public var repo: String
     public var base: String?
     public var recipient: String
+    /// Off: no notice for the PRs that the route matches.
+    public var enabled = true
+    public var events = EventKind.routable
+
+    public init(repo: String, base: String? = nil, recipient: String, enabled: Bool = true,
+                events: [EventKind] = EventKind.routable) {
+        self.repo = repo
+        self.base = base
+        self.recipient = recipient
+        self.enabled = enabled
+        self.events = events
+    }
 
     func matches(repo r: String, base b: String) -> Bool {
         let owner = repo.dropLast(2)
@@ -305,6 +329,17 @@ public struct ConfigDocument {
             try r("repo") { route.repo = $0 }
             try r("base") { (b: String) in route.base = b }
             try r("recipient") { route.recipient = $0 }
+            try r("enabled") { route.enabled = $0 }
+            var kinds: [String]?
+            try r("events") { kinds = $0 }
+            if let kinds {
+                route.events = try kinds.map { k in
+                    guard let kind = EventKind(rawValue: k), EventKind.routable.contains(kind) else {
+                        throw ConfigError.invalidEvents("events.routes[\(i)].events has \"\(k)\"; use merged, blocked or merge_failed.")
+                    }
+                    return kind
+                }
+            }
             let parts = route.repo.split(separator: "/", omittingEmptySubsequences: false)
             guard parts.count == 2, Validation.isValidLogin(String(parts[0])),
                   parts[1] == "*" || parts[1].wholeMatch(of: /[A-Za-z0-9._-]+/) != nil else {
@@ -349,7 +384,19 @@ public struct ConfigDocument {
         out["interval_minutes"] = f.intervalMinutes
         out["linear_workspace"] = f.linearWorkspace
         out["linear_team_keys"] = f.linearTeamKeys
+        var events = (raw["events"] as? [String: Any]) ?? [:]
+        events["command"] = f.events.command.isEmpty ? nil : f.events.command
+        events["routes"] = f.events.routes.isEmpty ? nil : f.events.routes.map(Self.dictionary)
+        // The check of a read, so a save never writes events that do not load.
+        _ = try Self.events(events)
+        out["events"] = events.isEmpty ? nil : events
         return out
+    }
+
+    static func dictionary(_ r: EventRoute) -> [String: Any] {
+        var d: [String: Any] = ["repo": r.repo, "recipient": r.recipient, "enabled": r.enabled, "events": r.events.map(\.rawValue)]
+        d["base"] = r.base
+        return d
     }
 
     /// Reads the rules from `defaults`. With no value there, it imports `file` one time, as is. A missing file reads as

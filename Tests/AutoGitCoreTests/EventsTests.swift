@@ -288,6 +288,21 @@ private final class Record {
     #expect(try r.store.pendingEvents().isEmpty)
 }
 
+@Test func aTryStoresThePayloadThatItSent() throws {
+    let r = try Record()
+    var q = pr(8)
+    q.rollupState = nil
+    try r.apply([q])
+    let e = try #require(try r.store.pendingEvents().first)
+    var p = e.payload
+    p.recipient = "bot:New"
+    _ = try r.store.eventFailed(e, payload: p, error: "status 1: offline", at: t0)
+    #expect(try r.store.pendingEvents().first?.payload.recipient == "bot:New")
+    let again = try #require(try r.store.pendingEvents().first)
+    _ = try r.store.eventFailed(again, error: "status 1: offline", at: t0 + 1)
+    #expect(try r.store.pendingEvents().first?.payload.recipient == "bot:New")
+}
+
 // MARK: 3. Routes
 
 @Test func routesMatchRepoOwnerCaseAndBase() {
@@ -296,14 +311,75 @@ private final class Record {
         EventRoute(repo: "Acme/*", recipient: "widgets-team"),
         EventRoute(repo: "other/tools", recipient: "tools-team"),
     ])
-    #expect(e.recipient(repo: "acme/widgets", base: "staging") == "release-team")
-    #expect(e.recipient(repo: "acme/widgets", base: "dev") == "widgets-team")
-    #expect(e.recipient(repo: "ACME/gadgets", base: "dev") == "widgets-team")
-    #expect(e.recipient(repo: "Other/Tools", base: "main") == "tools-team")
-    #expect(e.recipient(repo: "acme-labs/widgets", base: "dev") == nil)
-    #expect(e.recipient(repo: "other/tools-2", base: "dev") == nil)
+    #expect(e.recipient(repo: "acme/widgets", base: "staging", kind: .merged) == "release-team")
+    #expect(e.recipient(repo: "acme/widgets", base: "dev", kind: .merged) == "widgets-team")
+    #expect(e.recipient(repo: "ACME/gadgets", base: "dev", kind: .merged) == "widgets-team")
+    #expect(e.recipient(repo: "Other/Tools", base: "main", kind: .merged) == "tools-team")
+    #expect(e.recipient(repo: "acme-labs/widgets", base: "dev", kind: .merged) == nil)
+    #expect(e.recipient(repo: "other/tools-2", base: "dev", kind: .merged) == nil)
     let first = EventSettings(routes: [EventRoute(repo: "acme/*", recipient: "a"), EventRoute(repo: "acme/widgets", recipient: "b")])
-    #expect(first.recipient(repo: "acme/widgets", base: "dev") == "a")
+    #expect(first.recipient(repo: "acme/widgets", base: "dev", kind: .merged) == "a")
+}
+
+@Test func anOffRouteOrAKindItDoesNotSendGivesNoNotice() {
+    let fallback = EventRoute(repo: "acme/widgets", recipient: "fallback")
+    var dirty = pr()
+    dirty.mergeStateStatus = "DIRTY"
+    func changes(_ route: EventRoute) -> [String] {
+        Events.changes(prs: [dirty], merges: [(pr(8), nil)], config: config(routes: [route, fallback]), at: t0).map(line)
+    }
+    #expect(changes(EventRoute(repo: "acme/*", recipient: "a")) == ["merged acme/widgets#8: merged", "blocked acme/widgets#7: blocked abc123 merge_state:DIRTY"])
+    // Off: no notice, and the later route does not take the PR.
+    #expect(changes(EventRoute(repo: "acme/*", recipient: "a", enabled: false)) == [])
+    #expect(changes(EventRoute(repo: "acme/*", recipient: "a", events: [.blocked])) == ["blocked acme/widgets#7: blocked abc123 merge_state:DIRTY"])
+}
+
+// MARK: 3b. Orca
+
+@Test func theEventProgramRunsWithNoOrcaVariables() async {
+    #expect(Events.environment(["ORCA_AGENT_SESSION_ID": "7a6c", "ORCA_X": "1", "PATH": "/bin", "MY_ORCA_X": "2"])
+            == ["PATH": "/bin", "MY_ORCA_X": "2"])
+    #expect(await Events.send(payload(), command: ["/bin/sh", "-c", #"test -z "$ORCA_AGENT_SESSION_ID""#],
+                              env: ["ORCA_AGENT_SESSION_ID": "7a6c", "PATH": "/bin"]) == nil)
+}
+
+@Test func orcaStatusRunsOnlyWithTheAppAndTheRuntime() {
+    func running(_ json: String) -> Bool { Orca.isRunning(status: Data(json.utf8)) }
+    #expect(running(#"{"ok":true,"result":{"app":{"running":true,"pid":1},"runtime":{"reachable":true}}}"#))
+    #expect(!running(#"{"ok":true,"result":{"app":{"running":false},"runtime":{"reachable":true}}}"#))
+    #expect(!running(#"{"ok":true,"result":{"app":{"running":true},"runtime":{"reachable":false}}}"#))
+    #expect(!running(#"{"ok":false,"error":"no runtime"}"#))
+    #expect(!running("not json"))
+    #expect(Orca.isOrca([Orca.program, "orchestration", "send"]))
+    #expect(!Orca.isOrca(["/usr/local/bin/notify-agent"]) && !Orca.isOrca([]))
+}
+
+@Test func orcaStateFromAFakeProgram() async throws {
+    let dir = try tempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    func program(_ body: String) throws -> String {
+        let path = dir.appending(path: "orca-\(UUID().uuidString)").path
+        try "#!/bin/sh\n\(body)\n".write(toFile: path, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path)
+        return path
+    }
+    #expect(await Orca.state(program: try program(#"echo '{"result":{"app":{"running":true},"runtime":{"reachable":true}}}'"#), env: nil) == .running)
+    #expect(await Orca.state(program: try program(#"echo '{"result":{"app":{"running":false}}}'"#), env: nil) == .notRunning)
+    #expect(await Orca.state(program: try program("exit 1"), env: nil) == .notRunning)
+    #expect(await Orca.state(program: dir.appending(path: "missing").path, env: nil) == .notInstalled)
+}
+
+@Test func pruneKeepsANoticeThatWaits() throws {
+    let r = try Record()
+    try r.apply([], merges: [(pr(1), nil), (pr(2), nil), (pr(3), nil)])
+    let pending = try r.store.pendingEvents()
+    try r.store.eventSent(pending[1], at: t0)
+    for _ in 1...Events.maxTries { _ = try r.store.eventFailed(pending[2], error: "status 1: offline", at: t0) }
+    try r.store.prune(now: t0 + 100 * 86_400)
+    #expect(try r.store.pendingEvents().map(\.number) == [1])
+    try r.store.eventSent(pending[0], at: t0)
+    try r.store.prune(now: t0 + 100 * 86_400)
+    #expect(try r.store.eventFailed(pending[0], error: "late", at: t0) == 0)
 }
 
 // MARK: 4. Placeholders
@@ -376,10 +452,101 @@ private final class Record {
     var fields = doc.fields
     fields.intervalMinutes = 15
     let saved = try doc.dictionary(with: fields)
-    let before = try #require(try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
-    #expect(NSDictionary(dictionary: try #require(saved["events"] as? [String: Any]))
-        .isEqual(to: try #require(before["events"] as? [String: Any])))
     #expect(try ConfigDocument(dictionary: saved).fields.events == events)
+}
+
+@Test func aSaveWritesTheRoutesAndKeepsUnknownKeysOfTheSection() throws {
+    let doc = try ConfigDocument(dictionary: ["events": ["routes": [["repo": "acme/*", "recipient": "bot:A"]], "note": "mine"]])
+    var fields = doc.fields
+    fields.events.command = Orca.command
+    fields.events.routes.append(EventRoute(repo: "acme-labs/*", recipient: "bot:B", enabled: false, events: [.merged]))
+    let saved = try #require(try doc.dictionary(with: fields)["events"] as? [String: Any])
+    #expect(saved["note"] as? String == "mine")
+    #expect(saved["command"] as? [String] == Orca.command)
+    let routes = try #require(saved["routes"] as? [[String: Any]])
+    #expect(NSArray(array: routes).isEqual(to: [
+        ["repo": "acme/*", "recipient": "bot:A", "enabled": true, "events": ["merged", "blocked", "merge_failed"]],
+        ["repo": "acme-labs/*", "recipient": "bot:B", "enabled": false, "events": ["merged"]],
+    ]))
+    #expect(try ConfigDocument(dictionary: ["events": saved]).fields.events == fields.events)
+    fields.events.routes[0].recipient = " "
+    #expect(throws: ConfigError.invalidEvents("events.routes[0].recipient is empty.")) { try doc.dictionary(with: fields) }
+}
+
+// MARK: 7. The Workflow page
+
+@Test func orcaBotListIsReadDefensively() {
+    let json = #"{"ok":true,"result":{"bots":[{"name":"Tiga","specialty":"The agent that manages other agents.","x":1},{"name":"Emma"},{"specialty":"no name"}]}}"#
+    #expect(Orca.bots(Data(json.utf8)) == [Orca.Bot(name: "Tiga", specialty: "The agent that manages other agents."),
+                                           Orca.Bot(name: "Emma", specialty: "")])
+    #expect(Orca.bots(Data(#"{"ok":false}"#.utf8)).isEmpty)
+    #expect(Orca.bots(Data("nope".utf8)).isEmpty)
+    #expect(Orca.Bot(name: "Tiga", specialty: "").recipient == "bot:Tiga")
+}
+
+@Test func eachRouteShowsTheStatusOfItsNotices() throws {
+    let r = try Record()
+    let routes = [EventRoute(repo: "acme/widgets", base: "staging", recipient: "bot:Release"), EventRoute(repo: "acme/*", recipient: "bot:A"),
+                  EventRoute(repo: "other/*", recipient: "bot:B", enabled: false)]
+    func status(_ i: Int, orcaWaits: Bool = false, test: RouteStatus? = nil) throws -> RouteStatus {
+        Events.status(of: i, routes: routes, notices: try r.store.eventNotices(), orcaWaits: orcaWaits, test: test)
+    }
+    #expect(try status(1) == .none)
+    #expect(try status(2) == .off(owner: "other"))
+    try r.apply([], merges: [(pr(1), nil), (pr(2), nil)])
+    var staging = pr(3)
+    staging.base = "staging"
+    try r.apply([], merges: [(staging, nil)])
+    #expect(try status(1, orcaWaits: true) == .waiting(count: 2))
+    let pending = try r.store.pendingEvents()
+    try r.store.eventSent(pending[0], at: t0 + 60)
+    #expect(try status(1) == .sent(at: t0 + 60, kind: .merged, ref: "acme/widgets#1"))
+    _ = try r.store.eventFailed(pending[1], error: "status 1: There is no bot named A.\nmore", at: t0 + 120)
+    let failed = try status(1)
+    #expect(failed == .failed(at: t0 + 120, kind: .merged, ref: "acme/widgets#2", error: "status 1: There is no bot named A.\nmore", tries: 1))
+    #expect(failed.text { _ in "" } == "Not sent: merged acme/widgets#2. status 1: There is no bot named A. Try 1 of 5.")
+    // The PR into staging is the first route's.
+    #expect(try status(0, orcaWaits: true) == .waiting(count: 1))
+    #expect(try status(1, test: .test(at: t0 + 180, error: nil)) == .test(at: t0 + 180, error: nil))
+    #expect(try status(1, test: .test(at: t0, error: nil)) == failed)
+    try r.store.resetTries(Events.notices(of: 1, routes: routes, try r.store.eventNotices()))
+    #expect(try r.store.pendingEvents().map(\.number) == [3, 2])
+    #expect(try status(1) == .sent(at: t0 + 60, kind: .merged, ref: "acme/widgets#1"))
+    // A send after a failure of another PR is the newer status.
+    _ = try r.store.eventFailed(try #require(try r.store.pendingEvents().first { $0.number == 2 }), error: "status 1: down", at: t0 + 240)
+    try r.store.eventSent(try #require(try r.store.pendingEvents().first { $0.number == 3 }), at: t0 + 300)
+    #expect(try status(0) == .sent(at: t0 + 300, kind: .merged, ref: "acme/widgets#3"))
+    #expect(try status(1) == .failed(at: t0 + 240, kind: .merged, ref: "acme/widgets#2", error: "status 1: down", tries: 1))
+}
+
+@Test func statusLinesSayWhatTheRowShows() {
+    let when: (Date) -> String = { _ in "today 13:20" }
+    #expect(RouteStatus.off(owner: "HenryQW").text(when: when) == "Off: no notices for HenryQW.")
+    #expect(RouteStatus.waiting(count: 1).text(when: when) == "Waiting for Orca: 1 notice. They send when Orca opens.")
+    #expect(RouteStatus.sent(at: t0, kind: .mergeFailed, ref: "acme/api#4").text(when: when) == "Sent today 13:20: merge failed acme/api#4")
+    #expect(RouteStatus.failed(at: t0, kind: .blocked, ref: "acme/api#4", error: "no bot", tries: 5).text(when: when)
+            == "Not sent: blocked acme/api#4. no bot. Try 5 of 5, no more tries.")
+    #expect(RouteStatus.test(at: t0, error: "status 2: refused\nmore").text(when: when) == "Test not sent: status 2: refused.")
+    #expect(RouteStatus.none.text(when: when) == nil)
+    #expect(EventRoute(repo: "acme/widgets", base: "dev", recipient: "x").name == "acme/widgets, base dev")
+}
+
+@Test func aTestNoticeHasKindTestAndTheRouteRecipient() throws {
+    let p = EventPayload.test(EventRoute(repo: "acme/*", recipient: "bot:A"), at: t0)
+    let json = try #require(try JSONSerialization.jsonObject(with: try p.json()) as? [String: Any])
+    #expect(json["kind"] as? String == "test" && json["recipient"] as? String == "bot:A" && json["repo"] as? String == "acme/*")
+    #expect(Events.arguments(Orca.command, p).contains("Rounds test: acme/*#0"))
+}
+
+@Test func anOldRouteReadsAsOnWithEveryKind() throws {
+    let doc = try ConfigDocument(dictionary: ["events": ["routes": [
+        ["repo": "SleekFlow/*", "recipient": "bot:SleekFlow"],
+        ["repo": "HenryQW/*", "recipient": "bot:Carrot", "enabled": false, "events": ["merged"]],
+    ]]])
+    #expect(doc.fields.events.routes == [
+        EventRoute(repo: "SleekFlow/*", recipient: "bot:SleekFlow", enabled: true, events: [.merged, .blocked, .mergeFailed]),
+        EventRoute(repo: "HenryQW/*", recipient: "bot:Carrot", enabled: false, events: [.merged]),
+    ])
 }
 
 @Test func invalidEventsAreErrors() {
@@ -401,8 +568,38 @@ private final class Record {
         (#"{"events": {"routes": [{"repo": "acme/widgets", "recipient": " "}]}}"#,
          .invalidEvents("events.routes[0].recipient is empty.")),
         (#"{"events": {"routes": [{"repo": "acme/widgets"}]}}"#, .invalidEvents("events.routes[0].recipient is empty.")),
+        (#"{"events": {"routes": [{"repo": "acme/*", "recipient": "x", "enabled": "yes"}]}}"#, .wrongType("events.routes[0].enabled")),
+        (#"{"events": {"routes": [{"repo": "acme/*", "recipient": "x", "events": ["merged", "test"]}]}}"#,
+         .invalidEvents(#"events.routes[0].events has "test"; use merged, blocked or merge_failed."#)),
     ]
     for (text, error) in cases {
         #expect(throws: error) { try ConfigDocument(data: Data(text.utf8)) }
     }
+}
+
+// MARK: 8. Last Call
+
+@Test func lastCallHasTheNoticesWithNoMoreTriesLessTheDismissedOnes() throws {
+    let r = try Record()
+    try r.apply([], merges: [(pr(1), nil), (pr(2), nil), (pr(3), nil)])
+    func fail(_ number: Int, _ times: Int, error: String = "status 1: no bot named A\nmore", at: Date) throws {
+        for _ in 1...times {
+            _ = try r.store.eventFailed(try #require(try r.store.pendingEvents().first { $0.number == number }), error: error, at: at)
+        }
+    }
+    try fail(1, Events.maxTries - 1, at: t0)
+    try fail(2, Events.maxTries, at: t0 + 60)
+    try fail(3, Events.maxTries, error: "status 1: no bot named A", at: t0 + 120)
+    var all = try r.store.eventNotices()
+    #expect(Events.failed(all, dismissed: []).map(\.number) == [3, 2])
+    let second = try #require(all.first { $0.number == 2 })
+    #expect(second.lastCallTitle == "Bot not told: acme/widgets#2 merged")
+    #expect(second.lastCallDetail == "widgets-team: status 1: no bot named A. 5 of 5 tries.")
+    let dismissed: Set = [second.id, "gone/repo#9 merged"]
+    #expect(Events.failed(all, dismissed: dismissed).map(\.number) == [3])
+    #expect(Events.keptDismissals(dismissed, notices: all) == [second.id])
+    try r.store.resetTries([second])
+    all = try r.store.eventNotices()
+    #expect(Events.keptDismissals(dismissed, notices: all).isEmpty)
+    #expect(Events.failed(all, dismissed: dismissed).map(\.number) == [3])
 }
