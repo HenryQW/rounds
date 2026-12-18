@@ -196,7 +196,10 @@ extension View {
     /// On the page, not on its section: a Form lays a section's modifiers on each row.
     func workflowPage(_ model: WorkflowModel, settings: SettingsModel) -> some View {
         sheet(item: Bindable(model).draft) { RouteSheet(draft: $0, model: model, settings: settings) }
-            .onAppear { model.appeared() }
+            .onAppear {
+                model.appeared()
+                if Demo.editsRoute, model.draft == nil { model.edit(0, routes: settings.fields.events.routes) }
+            }
             .onDisappear { model.disappeared() }
     }
 }
@@ -348,11 +351,20 @@ private struct RouteSheet: View {
                     described("GitHub owner", "Each repo of this owner.")
                 }
                 LabeledContent {
-                    Picker("Bot", selection: $draft.recipient) {
-                        ForEach(choices, id: \.recipient) { Text($0.text).tag($0.recipient) }
+                    // The menu shows names only; the purpose of a bot can be a paragraph, so it wraps under the picker.
+                    VStack(alignment: .trailing, spacing: Space.xxs) {
+                        Picker("Bot", selection: $draft.recipient) {
+                            ForEach(choices, id: \.recipient) { Text($0.text).tag($0.recipient) }
+                        }
+                        .labelsHidden()
+                        .fixedSize()
+                        .disabled(choices.isEmpty)
+                        if let purpose = model.bots?.first(where: { $0.recipient == draft.recipient })?.specialty, !purpose.isEmpty {
+                            Text(purpose).font(.callout).foregroundStyle(.secondary)
+                                .multilineTextAlignment(.trailing).lineLimit(2)
+                                .help(purpose)
+                        }
                     }
-                    .labelsHidden()
-                    .disabled(choices.isEmpty)
                 } label: {
                     described("Bot", model.bots == nil ? "Reading the bots of Orca…" : "The Orca bot that gets the notices.")
                 }
@@ -384,9 +396,7 @@ private struct RouteSheet: View {
 
     /// The route's recipient stays in the list when Orca does not list it, so Edit never loses it.
     private var choices: [(recipient: String, text: String)] {
-        let bots = (model.bots ?? []).map { bot in
-            (bot.recipient, bot.specialty.isEmpty ? bot.name : "\(bot.name): \(bot.specialty.split(whereSeparator: \.isNewline).first ?? "")")
-        }
+        let bots = (model.bots ?? []).map { ($0.recipient, $0.name) }
         guard !draft.recipient.isEmpty, !bots.contains(where: { $0.0 == draft.recipient }) else { return bots }
         return [(draft.recipient, draft.recipient)] + bots
     }

@@ -29,6 +29,8 @@ settings-workflow-dark --demo-scene settings-workflow --demo-appearance dark
 settings-workflow-error --demo-scene settings-workflow --demo-workflow error --demo-appearance light
 settings-workflow-orca-off --demo-scene settings-workflow --demo-workflow orca-off --demo-appearance light
 settings-workflow-empty --demo-scene settings-workflow --demo-workflow empty --demo-appearance light
+settings-workflow-edit --demo-scene settings-workflow --demo-edit --demo-appearance light
+settings-workflow-edit-dark --demo-scene settings-workflow --demo-edit --demo-appearance dark
 # The House Rules rows of two Rounds pages, which show only while it is on (SET-9, NTF-1).
 settings-tickets-on --demo-scene settings-tickets --demo-house-rules --demo-appearance light
 settings-notifications-on --demo-scene settings-notifications --demo-house-rules --demo-appearance light
