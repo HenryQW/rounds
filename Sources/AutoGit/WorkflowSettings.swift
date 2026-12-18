@@ -117,32 +117,36 @@ final class WorkflowModel {
         }
     }
 
-    /// Add writes `<owner>/*` and, with no command yet, Orca's command. A new bot sends the notices of the route that are
-    /// not sent.
+    /// Add writes `<owner>/*` and, with no command yet, Orca's command; Edit keeps an empty command, which turns the
+    /// events off. The change applies to the routes after the reload of `settings.save`, found by value, so a change made
+    /// outside the app stays. A new bot sends the notices of the route that are not sent.
     func save(_ d: RouteDraft, settings: SettingsModel) {
         do {
-            var routes = settings.fields.events.routes
-            var route = d.index.map { routes[$0] } ?? EventRoute(repo: "", recipient: "")
-            if route.isOwner || d.index == nil {
+            let old = d.index.map { settings.fields.events.routes[$0] }
+            var route = old ?? EventRoute(repo: "", recipient: "")
+            if route.isOwner || old == nil {
                 let owner = d.owner.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !owner.isEmpty else { throw ConfigError.empty }
                 guard Validation.isValidLogin(owner) else { throw ConfigError.invalidLogin(owner) }
                 route.repo = owner + "/*"
             }
-            let taken = routes.indices.contains {
-                $0 != d.index && routes[$0].repo.caseInsensitiveCompare(route.repo) == .orderedSame && routes[$0].base == route.base
-            }
-            guard !taken else { throw ConfigError.duplicate(route.name) }
-            let newBot = d.index != nil && route.recipient != d.recipient
             route.recipient = d.recipient
             route.events = EventKind.routable.filter(d.kinds.contains)
-            if let i = d.index { routes[i] = route } else { routes.append(route) }
+            var taken = false
             try settings.save { f in
-                f.events.routes = routes
-                if f.events.command.isEmpty { f.events.command = Orca.command }
+                let j = old.flatMap { f.events.routes.firstIndex(of: $0) }
+                taken = f.events.routes.indices.contains {
+                    $0 != j && f.events.routes[$0].repo.caseInsensitiveCompare(route.repo) == .orderedSame
+                        && f.events.routes[$0].base == route.base
+                }
+                guard !taken else { return }
+                if let j { f.events.routes[j] = route } else { f.events.routes.append(route) }
+                if old == nil, f.events.command.isEmpty { f.events.command = Orca.command }
             }
+            guard !taken else { throw ConfigError.duplicate(route.name) }
             draft = nil
-            if newBot, let i = d.index { sendAgain(i, routes: routes) }
+            let routes = settings.fields.events.routes
+            if let old, old.recipient != route.recipient, let i = routes.firstIndex(of: route) { sendAgain(i, routes: routes) }
         } catch {
             d.error = error.localizedDescription
         }

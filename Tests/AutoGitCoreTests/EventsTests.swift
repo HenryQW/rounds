@@ -288,6 +288,21 @@ private final class Record {
     #expect(try r.store.pendingEvents().isEmpty)
 }
 
+@Test func aTryStoresThePayloadThatItSent() throws {
+    let r = try Record()
+    var q = pr(8)
+    q.rollupState = nil
+    try r.apply([q])
+    let e = try #require(try r.store.pendingEvents().first)
+    var p = e.payload
+    p.recipient = "bot:New"
+    _ = try r.store.eventFailed(e, payload: p, error: "status 1: offline", at: t0)
+    #expect(try r.store.eventNotices().first?.payload.recipient == "bot:New")
+    let again = try #require(try r.store.pendingEvents().first)
+    _ = try r.store.eventFailed(again, error: "status 1: offline", at: t0 + 1)
+    #expect(try r.store.eventNotices().first?.payload.recipient == "bot:New")
+}
+
 // MARK: 3. Routes
 
 @Test func routesMatchRepoOwnerCaseAndBase() {

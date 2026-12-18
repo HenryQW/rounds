@@ -575,17 +575,19 @@ public final class ActionStore {
     }
 
     /// Only the same row: a newer row that replaced it, also one of the same state, stays pending.
-    public func eventSent(_ e: EventNotice, at: Date) throws {
-        try run("UPDATE event_states SET sent_at = ? WHERE repo = ? AND number = ? AND state = ? AND at = ?",
-                [at, e.repo, e.number, e.state, e.at])
+    /// `payload` is the one that the try sent, with the recipient of the route at that time; nil keeps the stored one.
+    public func eventSent(_ e: EventNotice, payload: EventPayload? = nil, at: Date) throws {
+        try run("UPDATE event_states SET sent_at = ?, payload = COALESCE(?, payload) WHERE repo = ? AND number = ? AND state = ? AND at = ?",
+                [at, try payload.map { String(decoding: try $0.json(), as: UTF8.self) }, e.repo, e.number, e.state, e.at])
     }
 
     /// Counts a failed send and moves the notice after the others. Returns its tries; 0 when a newer state replaced it.
-    public func eventFailed(_ e: EventNotice, error: String, at: Date) throws -> Int {
+    public func eventFailed(_ e: EventNotice, payload: EventPayload? = nil, error: String, at: Date) throws -> Int {
         try Statement(db, """
-            UPDATE event_states SET tries = tries + 1, error = ?, at = ? WHERE repo = ? AND number = ? AND state = ? AND at = ?
-            RETURNING tries
-            """, [error, at, e.repo, e.number, e.state, e.at]).first { Int($0.int64(0) ?? 0) } ?? 0
+            UPDATE event_states SET tries = tries + 1, error = ?, at = ?, payload = COALESCE(?, payload)
+            WHERE repo = ? AND number = ? AND state = ? AND at = ? RETURNING tries
+            """, [error, at, try payload.map { String(decoding: try $0.json(), as: UTF8.self) }, e.repo, e.number, e.state, e.at])
+            .first { Int($0.int64(0) ?? 0) } ?? 0
     }
 
     // MARK: Retention

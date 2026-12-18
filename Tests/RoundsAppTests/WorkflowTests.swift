@@ -54,6 +54,22 @@ import Testing
                                              routes: [EventRoute(repo: "acme/api", base: "dev", recipient: "bot:A", events: [.mergeFailed])]))
 }
 
+@MainActor @Test func editKeepsAnEmptyCommandAndAChangeMadeOutside() throws {
+    let rules: [String: Any] = ["events": ["routes": [["repo": "acme/*", "recipient": "bot:A"]]]]
+    let (s, cleanup) = try settings(rules)
+    defer { cleanup() }
+    let model = WorkflowModel(store: SharedStore())
+    let draft = RouteDraft(index: 0, route: s.fields.events.routes[0])
+    draft.kinds = [.merged]
+    // Another writer adds a route after Settings loaded.
+    s.defaults.set(["events": ["routes": [["repo": "acme/*", "recipient": "bot:A"], ["repo": "other/*", "recipient": "bot:B"]]]],
+                   forKey: "houseRules")
+    model.save(draft, settings: s)
+    #expect(draft.error == nil)
+    #expect(s.fields.events == EventSettings(command: [], routes: [EventRoute(repo: "acme/*", recipient: "bot:A", events: [.merged]),
+                                                                   EventRoute(repo: "other/*", recipient: "bot:B")]))
+}
+
 /// With `ROUNDS_RENDER_DIR` set: the Orca bots section in its four states, light and dark, for a look at the layout.
 @MainActor @Test(.enabled(if: ProcessInfo.processInfo.environment["ROUNDS_RENDER_DIR"] != nil))
 func renderWorkflow() throws {

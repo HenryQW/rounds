@@ -400,11 +400,11 @@ final class AutoGitModel {
             guard store.write({ try $0.pendingEvents() })?.contains(e) == true else { continue }
             let at = Date()
             if let err = await Events.send(p, command: events.command, env: GitHub.environment) {
-                let tries = store.write { try $0.eventFailed(e, error: err, at: at) } ?? 0
+                let tries = store.write { try $0.eventFailed(e, payload: p, error: err, at: at) } ?? 0
                 log(at, "error event \(p.kind.rawValue) \(p.url): \(err)"
                     + (tries >= Events.maxTries ? "; no more tries after \(Events.maxTries)" : ""))
             } else {
-                store.write { try $0.eventSent(e, at: at) }
+                store.write { try $0.eventSent(e, payload: p, at: at) }
                 log(at, "event \(p.kind.rawValue) \(p.url) to \(p.recipient)")
             }
         }
