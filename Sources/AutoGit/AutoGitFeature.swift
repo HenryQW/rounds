@@ -139,6 +139,8 @@ final class AutoGitModel {
     /// One task sends the event notices; a call while it runs sets `sendAgain`, and the task sweeps once more.
     @ObservationIgnored private var sending = false
     @ObservationIgnored private var sendAgain = false
+    /// Orca's state at the last sweep whose command is Orca's program; nil before one.
+    private(set) var orca: Orca.State?
     let dryRun: DryRunModel
     let prs: PRsModel
     let activity: ActivityModel
@@ -365,21 +367,31 @@ final class AutoGitModel {
         }
     }
 
-    /// One sweep of the pending notices. Never in Demo mode, with House Rules off, or with no command.
+    /// One sweep of the pending notices. Never in Demo mode, with House Rules off, or with no command. With Orca's
+    /// program as the command and Orca not running, every notice waits and uses no try (EVT-7).
     private func sendPendingEvents() async {
-        guard !Demo.isOn, AutoGitFeature.isEnabled, !loadConfig().0.events.command.isEmpty,
-              let pending = store.write({ try $0.pendingEvents() }) else { return }
+        let command = loadConfig().0.events.command
+        guard !Demo.isOn, AutoGitFeature.isEnabled, !command.isEmpty else { return }
+        if Orca.isOrca(command) {
+            orca = await Orca.state(program: command[0], env: GitHub.environment)
+            guard orca == .running else { return }
+        }
+        guard let pending = store.write({ try $0.pendingEvents() }) else { return }
         for e in pending {
             var p = e.payload
+            // The route at send time: a new bot, or a route turned off, applies to the notices not sent yet.
+            guard loadConfig().0.events.recipient(repo: p.repo, base: p.base, kind: p.kind) != nil else { continue }
             if p.kind == .merged, p.mergeCommitSHA == nil, let gh = GitHub.ghPath() {
                 p.mergeCommitSHA = (try? await GitHub.read(gh, Events.mergeCommitArguments(p))).flatMap(Events.mergeCommit)
             }
             // The awaits above let a pass, a merge, the switch or the settings change what is to send.
-            let command = loadConfig().0.events.command
-            guard AutoGitFeature.isEnabled, !command.isEmpty else { return }
+            let events = loadConfig().0.events
+            guard AutoGitFeature.isEnabled, !events.command.isEmpty else { return }
+            guard let recipient = events.recipient(repo: p.repo, base: p.base, kind: p.kind) else { continue }
+            p.recipient = recipient
             guard store.write({ try $0.pendingEvents() })?.contains(e) == true else { continue }
             let at = Date()
-            if let err = await Events.send(p, command: command, env: GitHub.environment) {
+            if let err = await Events.send(p, command: events.command, env: GitHub.environment) {
                 let tries = store.write { try $0.eventFailed(e, error: err, at: at) } ?? 0
                 log(at, "error event \(p.kind.rawValue) \(p.url): \(err)"
                     + (tries >= Events.maxTries ? "; no more tries after \(Events.maxTries)" : ""))

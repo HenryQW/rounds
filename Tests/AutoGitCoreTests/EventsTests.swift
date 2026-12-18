@@ -296,14 +296,75 @@ private final class Record {
         EventRoute(repo: "Acme/*", recipient: "widgets-team"),
         EventRoute(repo: "other/tools", recipient: "tools-team"),
     ])
-    #expect(e.recipient(repo: "acme/widgets", base: "staging") == "release-team")
-    #expect(e.recipient(repo: "acme/widgets", base: "dev") == "widgets-team")
-    #expect(e.recipient(repo: "ACME/gadgets", base: "dev") == "widgets-team")
-    #expect(e.recipient(repo: "Other/Tools", base: "main") == "tools-team")
-    #expect(e.recipient(repo: "acme-labs/widgets", base: "dev") == nil)
-    #expect(e.recipient(repo: "other/tools-2", base: "dev") == nil)
+    #expect(e.recipient(repo: "acme/widgets", base: "staging", kind: .merged) == "release-team")
+    #expect(e.recipient(repo: "acme/widgets", base: "dev", kind: .merged) == "widgets-team")
+    #expect(e.recipient(repo: "ACME/gadgets", base: "dev", kind: .merged) == "widgets-team")
+    #expect(e.recipient(repo: "Other/Tools", base: "main", kind: .merged) == "tools-team")
+    #expect(e.recipient(repo: "acme-labs/widgets", base: "dev", kind: .merged) == nil)
+    #expect(e.recipient(repo: "other/tools-2", base: "dev", kind: .merged) == nil)
     let first = EventSettings(routes: [EventRoute(repo: "acme/*", recipient: "a"), EventRoute(repo: "acme/widgets", recipient: "b")])
-    #expect(first.recipient(repo: "acme/widgets", base: "dev") == "a")
+    #expect(first.recipient(repo: "acme/widgets", base: "dev", kind: .merged) == "a")
+}
+
+@Test func anOffRouteOrAKindItDoesNotSendGivesNoNotice() {
+    let fallback = EventRoute(repo: "acme/widgets", recipient: "fallback")
+    var dirty = pr()
+    dirty.mergeStateStatus = "DIRTY"
+    func changes(_ route: EventRoute) -> [String] {
+        Events.changes(prs: [dirty], merges: [(pr(8), nil)], config: config(routes: [route, fallback]), at: t0).map(line)
+    }
+    #expect(changes(EventRoute(repo: "acme/*", recipient: "a")) == ["merged acme/widgets#8: merged", "blocked acme/widgets#7: blocked abc123 merge_state:DIRTY"])
+    // Off: no notice, and the later route does not take the PR.
+    #expect(changes(EventRoute(repo: "acme/*", recipient: "a", enabled: false)) == [])
+    #expect(changes(EventRoute(repo: "acme/*", recipient: "a", events: [.blocked])) == ["blocked acme/widgets#7: blocked abc123 merge_state:DIRTY"])
+}
+
+// MARK: 3b. Orca
+
+@Test func theEventProgramRunsWithNoOrcaVariables() async {
+    #expect(Events.environment(["ORCA_AGENT_SESSION_ID": "7a6c", "ORCA_X": "1", "PATH": "/bin", "MY_ORCA_X": "2"])
+            == ["PATH": "/bin", "MY_ORCA_X": "2"])
+    #expect(await Events.send(payload(), command: ["/bin/sh", "-c", #"test -z "$ORCA_AGENT_SESSION_ID""#],
+                              env: ["ORCA_AGENT_SESSION_ID": "7a6c", "PATH": "/bin"]) == nil)
+}
+
+@Test func orcaStatusRunsOnlyWithTheAppAndTheRuntime() {
+    func running(_ json: String) -> Bool { Orca.isRunning(status: Data(json.utf8)) }
+    #expect(running(#"{"ok":true,"result":{"app":{"running":true,"pid":1},"runtime":{"reachable":true}}}"#))
+    #expect(!running(#"{"ok":true,"result":{"app":{"running":false},"runtime":{"reachable":true}}}"#))
+    #expect(!running(#"{"ok":true,"result":{"app":{"running":true},"runtime":{"reachable":false}}}"#))
+    #expect(!running(#"{"ok":false,"error":"no runtime"}"#))
+    #expect(!running("not json"))
+    #expect(Orca.isOrca([Orca.program, "orchestration", "send"]))
+    #expect(!Orca.isOrca(["/usr/local/bin/notify-agent"]) && !Orca.isOrca([]))
+}
+
+@Test func orcaStateFromAFakeProgram() async throws {
+    let dir = try tempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    func program(_ body: String) throws -> String {
+        let path = dir.appending(path: "orca-\(UUID().uuidString)").path
+        try "#!/bin/sh\n\(body)\n".write(toFile: path, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path)
+        return path
+    }
+    #expect(await Orca.state(program: try program(#"echo '{"result":{"app":{"running":true},"runtime":{"reachable":true}}}'"#), env: nil) == .running)
+    #expect(await Orca.state(program: try program(#"echo '{"result":{"app":{"running":false}}}'"#), env: nil) == .notRunning)
+    #expect(await Orca.state(program: try program("exit 1"), env: nil) == .notRunning)
+    #expect(await Orca.state(program: dir.appending(path: "missing").path, env: nil) == .notInstalled)
+}
+
+@Test func pruneKeepsANoticeThatWaits() throws {
+    let r = try Record()
+    try r.apply([], merges: [(pr(1), nil), (pr(2), nil), (pr(3), nil)])
+    let pending = try r.store.pendingEvents()
+    try r.store.eventSent(pending[1], at: t0)
+    for _ in 1...Events.maxTries { _ = try r.store.eventFailed(pending[2], error: "status 1: offline", at: t0) }
+    try r.store.prune(now: t0 + 100 * 86_400)
+    #expect(try r.store.pendingEvents().map(\.number) == [1])
+    try r.store.eventSent(pending[0], at: t0)
+    try r.store.prune(now: t0 + 100 * 86_400)
+    #expect(try r.store.eventFailed(pending[0], error: "late", at: t0) == 0)
 }
 
 // MARK: 4. Placeholders
@@ -382,6 +443,17 @@ private final class Record {
     #expect(try ConfigDocument(dictionary: saved).fields.events == events)
 }
 
+@Test func anOldRouteReadsAsOnWithEveryKind() throws {
+    let doc = try ConfigDocument(dictionary: ["events": ["routes": [
+        ["repo": "SleekFlow/*", "recipient": "bot:SleekFlow"],
+        ["repo": "HenryQW/*", "recipient": "bot:Carrot", "enabled": false, "events": ["merged"]],
+    ]]])
+    #expect(doc.fields.events.routes == [
+        EventRoute(repo: "SleekFlow/*", recipient: "bot:SleekFlow", enabled: true, events: [.merged, .blocked, .mergeFailed]),
+        EventRoute(repo: "HenryQW/*", recipient: "bot:Carrot", enabled: false, events: [.merged]),
+    ])
+}
+
 @Test func invalidEventsAreErrors() {
     let cases: [(String, ConfigError)] = [
         (#"{"events": []}"#, .wrongType("events")),
@@ -401,6 +473,9 @@ private final class Record {
         (#"{"events": {"routes": [{"repo": "acme/widgets", "recipient": " "}]}}"#,
          .invalidEvents("events.routes[0].recipient is empty.")),
         (#"{"events": {"routes": [{"repo": "acme/widgets"}]}}"#, .invalidEvents("events.routes[0].recipient is empty.")),
+        (#"{"events": {"routes": [{"repo": "acme/*", "recipient": "x", "enabled": "yes"}]}}"#, .wrongType("events.routes[0].enabled")),
+        (#"{"events": {"routes": [{"repo": "acme/*", "recipient": "x", "events": ["merged", "test"]}]}}"#,
+         .invalidEvents(#"events.routes[0].events has "test"; use merged, blocked or merge_failed."#)),
     ]
     for (text, error) in cases {
         #expect(throws: error) { try ConfigDocument(data: Data(text.utf8)) }

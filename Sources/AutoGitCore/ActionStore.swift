@@ -571,8 +571,8 @@ public final class ActionStore {
     // MARK: Retention
 
     /// At app launch: deletes dry-run passes older than 7 days, skips older than 30 days, merged PRs older than
-    /// 400 days (the stored span then starts at that day) and event notices older than 90 days. Approvals, merges,
-    /// errors and PR changes stay.
+    /// 400 days (the stored span then starts at that day) and event notices older than 90 days that were sent or have no
+    /// more tries. A notice that waits (for Orca, EVT-7) has no age limit. Approvals, merges, errors and PR changes stay.
     public func prune(now: Date) throws {
         try transaction {
             try run("DELETE FROM passes WHERE dry_run = 1 AND started_at < ?", [now.addingTimeInterval(-7 * 86_400)])
@@ -580,7 +580,8 @@ public final class ActionStore {
             let mergedCutoff = now.addingTimeInterval(-400 * 86_400)
             try run("DELETE FROM merged_prs WHERE merged_at < ?", [mergedCutoff])
             try run("UPDATE merged_sync SET since = max(since, ?)", [mergedCutoff])
-            try run("DELETE FROM event_states WHERE at < ?", [now.addingTimeInterval(-90 * 86_400)])
+            try run("DELETE FROM event_states WHERE at < ? AND (sent_at IS NOT NULL OR tries >= ?)",
+                    [now.addingTimeInterval(-90 * 86_400), Events.maxTries])
         }
         try Self.exec(db, "PRAGMA incremental_vacuum")
     }
