@@ -51,6 +51,8 @@ final class AppModel {
     /// The user's pull requests that need the user, from House Rules (spec 8): rows of Last Call under the sessions. Each is
     /// a wait: the pill counts it and is orange for it.
     private(set) var pullRequests: [PRRow] = []
+    /// The event notices of House Rules with no more tries (EVT-7): rows of Last Call, and failures that make the pill red.
+    private(set) var failedNotices: [EventNotice] = []
     /// The pull requests the user opened from Last Call, each with the reasons it had then, so a new reason rings again.
     @ObservationIgnored private var seenPullRequests = SeenPullRequests(appDefaults.dictionary(forKey: AppModel.seenPullRequestsKey) as? [String: [String]] ?? [:])
     private static let seenPullRequestsKey = "seenPullRequests"
@@ -481,10 +483,10 @@ final class AppModel {
     /// wait the user has not opened.
     private func publishCounts() {
         let g = allGroups, running = g.countedSessions.count { $0.countedGroup == .running }
-        let prs = pullRequests.count, unseenPRs = pullRequests.count { !isSeen($0) }
+        let prs = pullRequests.count + failedNotices.count, unseenPRs = pullRequests.count { !isSeen($0) }
         if yourTurnCount != g.lastCallCount + prs { yourTurnCount = g.lastCallCount + prs }
         if waitCount != g.waitCount + prs { waitCount = g.waitCount + prs }
-        if failedCount != g.failedCount { failedCount = g.failedCount }
+        if failedCount != g.failedCount + failedNotices.count { failedCount = g.failedCount + failedNotices.count }
         if unseenWaitCount != g.unseenWaitCount + unseenPRs { unseenWaitCount = g.unseenWaitCount + unseenPRs }
         if runningCount != running { runningCount = running }
     }
@@ -500,6 +502,8 @@ final class AppModel {
         }
         let rows = known ?? []
         if rows != pullRequests { pullRequests = rows }
+        let notices = AutoGitAttention.failedNotices
+        if notices != failedNotices { failedNotices = notices }
         publishCounts()
     }
 

@@ -91,6 +91,8 @@ func renderWorkflow() throws {
             try render(content, dark: dark, to: dir.appending(path: "workflow-\(name)\(dark ? "-dark" : "").png"))
         }
     }
+    let row = FailedNoticeRowContent(notice(860, tries: 5, error: error)).padding(16).frame(width: 400, alignment: .topLeading)
+    try render(row, dark: false, to: dir.appending(path: "last-call-row.png"))
 }
 
 @MainActor private func render(_ content: some View, dark: Bool, to url: URL) throws {

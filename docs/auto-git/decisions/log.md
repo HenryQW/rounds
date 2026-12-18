@@ -518,3 +518,12 @@ Append only. One entry per decision: `D<n>`, date, the question, the options, th
 - The status line needs no schema change: it comes from the rows of `event_states`.
 - Not done: a row for `command`, other targets than Orca, and a check that a bot named in a route exists before a notice.
 - Check: `Tests/AutoGitCoreTests/EventsTests.swift` covers the environment, Orca's status and bot list, the route keys, the status lines, Send Again and the save of the routes. Not checked: a real delivery to Orca.
+
+## D62: A notice with no more tries is a failure of Last Call
+
+- Question (2026-12-18): after 5 failed tries a notice stops, and only the log, the record and the status line of Settings show it. The user does not open Settings for a notice that did not go, and a bot that is not told does not act.
+- Options: 1, the status line of Settings only. 2, a row of Last Call and a red pill. 3, a macOS notification.
+- Choice: 2 (the owner decided, 2026-12-18). Last Call is the one place for "something needs you" (D51), and red is a failure (DESIGN.md). Option 3 shows once and is gone.
+- A notice that waits for Orca is not a failure: it uses no try (D61), so it never comes here.
+- Dismiss hides the row and its count only; the record and Settings keep the failure. The dismissal is for the PR and its state, so a new state that fails shows again, and a dismissal goes when its notice is no longer failed, so the stored list does not grow.
+- Check: `Tests/AutoGitCoreTests/EventsTests.swift` covers the failed list, the order and Dismiss. Not checked: the session window with a real failure.

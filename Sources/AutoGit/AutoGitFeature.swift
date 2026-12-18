@@ -165,6 +165,8 @@ final class AutoGitModel {
         }
         refreshSummary()
         workflow.sendEvents = { [weak self] in self?.sendEvents() }
+        // The failed notices of Last Call show from launch.
+        workflow.reload()
         Task { while true { await tick(); try? await Task.sleep(for: .seconds(30)) } }
         // After sleep the 30 s tick may be late; check at once whether a pass or a refresh is overdue.
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in

@@ -143,7 +143,7 @@ struct PanelView: View {
     /// House Rules (spec 8) is off until the user turns it on. Demo mode reads no setting.
     @AppStorage(AutoGitFeature.enabledKey) private var autoGitStored = false
     private var autoGit: Bool { Demo.isOn ? AutoGitFeature.isEnabled : autoGitStored }
-    private static let pullRequestsId = "pull-requests"
+    private static let pullRequestsId = "pull-requests", noticesId = "failed-notices"
 
     /// Three left edges on a 4 pt grid (spec 5.2): 16 for the bars, the section icon and the chevron; 40 for the section
     /// name and the row dot under it; 82 for the row title, where children start. Fills start 8 from the window edge.
@@ -158,12 +158,13 @@ struct PanelView: View {
                 // Not lazy (at most about 100 rows): every row is laid out, so the height is real.
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(controller.sections()) { section($0) }
+                    noticeSection
                     pullRequestSection
                     // In the content, not an overlay, so the window fits it: an overlay got what the bars left of the
                     // minimum height, and showed only a scroll bar.
                     if anotherRound {
                         AnotherRound(model: model, state: state, controller: controller).padding(.vertical, 24)
-                    } else if controller.sections().isEmpty && shownPullRequests.isEmpty {
+                    } else if controller.sections().isEmpty && shownPullRequests.isEmpty && shownNotices.isEmpty {
                         ContentUnavailableView(emptyTitle, systemImage: "spigot").padding(.vertical, 24)
                     }
                 }
@@ -233,8 +234,8 @@ struct PanelView: View {
     private var anotherRound: Bool {
         state.filter == .yourTurn && model.query.isEmpty && !model.newSessionApps.isEmpty
             && !model.allGroups.sessions.contains { $0.status.group == .yourTurn && !state.hiddenSources.contains($0.sourceName) }
-            // A pull request that needs the user is in Your Turn too.
-            && model.pullRequests.isEmpty
+            // A pull request that needs the user, and a failed notice, are in Your Turn too.
+            && model.pullRequests.isEmpty && model.failedNotices.isEmpty
     }
 
     /// The user's pull requests that need the user (spec 5.2): one section under the sessions, in All and in Last Call.
@@ -244,6 +245,30 @@ struct PanelView: View {
         let query = model.query
         return query.isEmpty ? model.pullRequests
             : model.pullRequests.filter { $0.title.localizedCaseInsensitiveContains(query) || $0.subtitle.localizedCaseInsensitiveContains(query) }
+    }
+
+    /// The event notices of House Rules with no more tries (EVT-7): one section above the pull requests, in All and in
+    /// Last Call.
+    private var shownNotices: [EventNotice] {
+        guard state.filter == .all || state.filter == .yourTurn else { return [] }
+        return model.query.isEmpty ? model.failedNotices : model.failedNotices.filter { $0.lastCallTitle.localizedCaseInsensitiveContains(model.query) }
+    }
+
+    @ViewBuilder private var noticeSection: some View {
+        let rows = shownNotices
+        if !rows.isEmpty {
+            sectionHeader(id: Self.noticesId, name: "Bots not told", count: rows.count, help: "Notices to your Orca bots that House Rules could not send") {
+                Image(systemName: "paperplane").foregroundStyle(.secondary).frame(width: 16)
+            }
+            if !state.collapsed.contains(Self.noticesId) {
+                ForEach(rows) { notice in
+                    FailedNoticeRowContent(notice) { controller.close() }
+                        .padding(.leading, Self.disclosureWidth + Self.disclosureSpacing)
+                        .rowInsets()
+                        .id(notice.id)
+                }
+            }
+        }
     }
 
     @ViewBuilder private var pullRequestSection: some View {

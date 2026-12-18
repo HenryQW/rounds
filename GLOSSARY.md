@@ -269,6 +269,10 @@ _Avoid_: webhook, hook (the Rounds hook is another thing), notification
 The Settings page of House Rules that shows and edits the routes of the event command to Orca bots: one row for each owner, with the status of its last notice (SET-10, D61).
 _Avoid_: Integrations, Orca page
 
+**Bot not told**:
+An event notice with no more tries (5 failed tries): a failure row of Last Call until Send Again, a later send that works, or Dismiss (ATT-5).
+_Avoid_: lost notice, dead letter
+
 **Route**:
 One entry of `events.routes`: the PRs of an owner (or of one repo and base) and the recipient, an Orca bot, that gets their notices. It can be off, and it sends only the kinds in its list (EVT-3).
 _Avoid_: rule (Auto Approve and Auto Merge are the rules), subscription

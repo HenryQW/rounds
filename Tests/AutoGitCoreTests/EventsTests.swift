@@ -556,3 +556,30 @@ private final class Record {
         #expect(throws: error) { try ConfigDocument(data: Data(text.utf8)) }
     }
 }
+
+// MARK: 8. Last Call
+
+@Test func lastCallHasTheNoticesWithNoMoreTriesLessTheDismissedOnes() throws {
+    let r = try Record()
+    try r.apply([], merges: [(pr(1), nil), (pr(2), nil), (pr(3), nil)])
+    func fail(_ number: Int, _ times: Int, error: String = "status 1: no bot named A\nmore", at: Date) throws {
+        for _ in 1...times {
+            _ = try r.store.eventFailed(try #require(try r.store.pendingEvents().first { $0.number == number }), error: error, at: at)
+        }
+    }
+    try fail(1, Events.maxTries - 1, at: t0)
+    try fail(2, Events.maxTries, at: t0 + 60)
+    try fail(3, Events.maxTries, error: "status 1: no bot named A", at: t0 + 120)
+    var all = try r.store.eventNotices()
+    #expect(Events.failed(all, dismissed: []).map(\.number) == [3, 2])
+    let second = try #require(all.first { $0.number == 2 })
+    #expect(second.lastCallTitle == "Bot not told: acme/widgets#2 merged")
+    #expect(second.lastCallDetail == "widgets-team: status 1: no bot named A. 5 of 5 tries.")
+    let dismissed: Set = [second.id, "gone/repo#9 merged"]
+    #expect(Events.failed(all, dismissed: dismissed).map(\.number) == [3])
+    #expect(Events.keptDismissals(dismissed, notices: all) == [second.id])
+    try r.store.resetTries([second])
+    all = try r.store.eventNotices()
+    #expect(Events.keptDismissals(dismissed, notices: all).isEmpty)
+    #expect(Events.failed(all, dismissed: dismissed).map(\.number) == [3])
+}
