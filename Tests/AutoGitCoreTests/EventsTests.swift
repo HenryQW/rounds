@@ -512,6 +512,11 @@ private final class Record {
     try r.store.resetTries(Events.notices(of: 1, routes: routes, try r.store.eventNotices()))
     #expect(try r.store.pendingEvents().map(\.number) == [3, 2])
     #expect(try status(1) == .sent(at: t0 + 60, kind: .merged, ref: "acme/widgets#1"))
+    // A send after a failure of another PR is the newer status.
+    _ = try r.store.eventFailed(try #require(try r.store.pendingEvents().first { $0.number == 2 }), error: "status 1: down", at: t0 + 240)
+    try r.store.eventSent(try #require(try r.store.pendingEvents().first { $0.number == 3 }), at: t0 + 300)
+    #expect(try status(0) == .sent(at: t0 + 300, kind: .merged, ref: "acme/widgets#3"))
+    #expect(try status(1) == .failed(at: t0 + 240, kind: .merged, ref: "acme/widgets#2", error: "status 1: down", tries: 1))
 }
 
 @Test func statusLinesSayWhatTheRowShows() {

@@ -70,6 +70,17 @@ import Testing
                                                                    EventRoute(repo: "other/*", recipient: "bot:B")]))
 }
 
+@MainActor @Test func editOfARouteRemovedOutsideChangesNothing() throws {
+    let (s, cleanup) = try settings(["events": ["routes": [["repo": "acme/*", "recipient": "bot:A"]]]])
+    defer { cleanup() }
+    let model = WorkflowModel(store: SharedStore())
+    let draft = RouteDraft(index: 0, route: s.fields.events.routes[0])
+    s.defaults.set(["events": ["routes": [] as [Any]]], forKey: "houseRules")
+    model.save(draft, settings: s)
+    #expect(draft.error == "This route changed outside Rounds. Close the sheet and open Edit again.")
+    #expect(s.fields.events.routes.isEmpty)
+}
+
 /// With `ROUNDS_RENDER_DIR` set: the Orca bots section in its four states, light and dark, for a look at the layout.
 @MainActor @Test(.enabled(if: ProcessInfo.processInfo.environment["ROUNDS_RENDER_DIR"] != nil))
 func renderWorkflow() throws {

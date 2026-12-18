@@ -74,8 +74,8 @@ extension Events {
         notices.filter { n in routes.firstIndex { $0.matches(repo: n.payload.repo, base: n.payload.base) } == index }
     }
 
-    /// The status of route `index`. Off first; then, while `orcaWaits`, the notices that wait; then the newest failed
-    /// try or send. A test (Send Test, this session) shows when it is newer.
+    /// The status of route `index`. Off first; then, while `orcaWaits`, the notices that wait; then the newer of the
+    /// newest failed try and the newest send. A test (Send Test, this session) shows when it is newer.
     public static func status(of index: Int, routes: [EventRoute], notices all: [EventNotice], orcaWaits: Bool,
                               test: RouteStatus? = nil) -> RouteStatus {
         let route = routes[index]
@@ -84,14 +84,11 @@ extension Events {
         let waiting = mine.filter { $0.sentAt == nil && $0.tries < Events.maxTries }
         if orcaWaits, !waiting.isEmpty { return .waiting(count: waiting.count) }
         func ref(_ n: EventNotice) -> String { "\(n.repo)#\(n.number)" }
-        let failed = mine.filter { $0.sentAt == nil && $0.tries > 0 }.max { $0.at < $1.at }
-        let stored: RouteStatus = if let f = failed {
-            .failed(at: f.at, kind: f.payload.kind, ref: ref(f), error: f.error ?? "", tries: f.tries)
-        } else if let s = mine.filter({ $0.sentAt != nil }).max(by: { $0.sentAt! < $1.sentAt! }) {
-            .sent(at: s.sentAt!, kind: s.payload.kind, ref: ref(s))
-        } else {
-            .none
-        }
+        let failed: RouteStatus? = mine.filter { $0.sentAt == nil && $0.tries > 0 }.max { $0.at < $1.at }
+            .map { .failed(at: $0.at, kind: $0.payload.kind, ref: ref($0), error: $0.error ?? "", tries: $0.tries) }
+        let sent: RouteStatus? = mine.filter { $0.sentAt != nil }.max { $0.sentAt! < $1.sentAt! }
+            .map { .sent(at: $0.sentAt!, kind: $0.payload.kind, ref: ref($0)) }
+        let stored = [failed, sent].compactMap { $0 }.max { $0.at! < $1.at! } ?? .none
         guard let test, let testAt = test.at else { return stored }
         return (stored.at.map { testAt >= $0 } ?? true) ? test : stored
     }

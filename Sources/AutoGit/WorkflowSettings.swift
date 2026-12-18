@@ -132,9 +132,11 @@ final class WorkflowModel {
             }
             route.recipient = d.recipient
             route.events = EventKind.routable.filter(d.kinds.contains)
-            var taken = false
+            var taken = false, gone = false
             try settings.save { f in
                 let j = old.flatMap { f.events.routes.firstIndex(of: $0) }
+                gone = old != nil && j == nil
+                guard !gone else { return }
                 taken = f.events.routes.indices.contains {
                     $0 != j && f.events.routes[$0].repo.caseInsensitiveCompare(route.repo) == .orderedSame
                         && f.events.routes[$0].base == route.base
@@ -143,6 +145,7 @@ final class WorkflowModel {
                 if let j { f.events.routes[j] = route } else { f.events.routes.append(route) }
                 if old == nil, f.events.command.isEmpty { f.events.command = Orca.command }
             }
+            guard !gone else { throw ConfigError.invalidEvents("This route changed outside Rounds. Close the sheet and open Edit again.") }
             guard !taken else { throw ConfigError.duplicate(route.name) }
             draft = nil
             let routes = settings.fields.events.routes
