@@ -59,6 +59,16 @@ public enum RouteStatus: Equatable, Sendable {
 }
 
 extension Events {
+    /// The failed notices for Last Call, newest first, less the dismissed ones (ids).
+    public static func failed(_ notices: [EventNotice], dismissed: Set<String>) -> [EventNotice] {
+        notices.filter { $0.failed && !dismissed.contains($0.id) }.sorted { $0.at > $1.at }
+    }
+
+    /// The dismissed ids that still name a failed notice; the others go, so the stored list does not grow.
+    public static func keptDismissals(_ dismissed: Set<String>, notices: [EventNotice]) -> Set<String> {
+        dismissed.intersection(notices.filter(\.failed).map(\.id))
+    }
+
     /// The notices of the PRs that route `index` takes: the first route that matches each PR is that route.
     public static func notices(of index: Int, routes: [EventRoute], _ notices: [EventNotice]) -> [EventNotice] {
         notices.filter { n in routes.firstIndex { $0.matches(repo: n.payload.repo, base: n.payload.base) } == index }
@@ -93,6 +103,13 @@ extension RouteStatus {
         case .sent(let at, _, _), .failed(let at, _, _, _, _), .test(let at, _): at
         case .none, .off, .waiting: nil
         }
+    }
+}
+
+extension EventNotice {
+    public var lastCallTitle: String { "Bot not told: \(repo)#\(number) \(payload.kind.words)" }
+    public var lastCallDetail: String {
+        "\(payload.recipient): \(RouteStatus.firstLine(error ?? "")) \(tries) of \(Events.maxTries) tries."
     }
 }
 

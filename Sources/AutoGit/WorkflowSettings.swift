@@ -16,6 +16,9 @@ final class WorkflowModel {
     private(set) var tests: [String: RouteStatus] = [:]
     private(set) var testing: Set<String> = []
     var draft: RouteDraft?
+    /// The failed notices that the user dismissed from Last Call (`EventNotice.id`). Demo mode keeps them in memory only.
+    private(set) var dismissed = Set(Demo.isOn ? [] : UserDefaults.standard.stringArray(forKey: WorkflowModel.dismissedKey) ?? [])
+    private static let dismissedKey = "houseRulesDismissedNotices"
     private(set) var bots: [Orca.Bot]?
     @ObservationIgnored private let store: SharedStore
     @ObservationIgnored private var watch: Task<Void, Never>?
@@ -55,9 +58,24 @@ final class WorkflowModel {
         orca = if let p = Self.orcaProgram(loadConfig().0.events.command) { await Orca.state(program: p, env: GitHub.environment) } else { nil }
     }
 
+    /// A change in the record can add or remove a failed notice of Last Call.
     func reload() {
-        let n = (try? store.get().eventNotices()) ?? []
-        if n != notices { notices = n }
+        guard let n = try? store.get().eventNotices(), n != notices else { return }
+        notices = n
+        save(dismissed: Events.keptDismissals(dismissed, notices: n))
+        AutoGitAttention.noteChange()
+    }
+
+    /// Dismiss in Last Call: the row and its count in the pill go; the record and the status line in Settings stay.
+    func dismiss(_ notice: EventNotice) {
+        save(dismissed: dismissed.union([notice.id]))
+        AutoGitAttention.noteChange()
+    }
+
+    private func save(dismissed new: Set<String>) {
+        guard new != dismissed else { return }
+        dismissed = new
+        if !Demo.isOn { UserDefaults.standard.set(new.sorted(), forKey: Self.dismissedKey) }
     }
 
     /// One `test` notice to the route's bot, with no record row (SET-10). Demo mode runs nothing.
@@ -78,7 +96,10 @@ final class WorkflowModel {
     /// Send Again, and a new bot: the notices of route `index` that are not sent get their tries back, and a sweep
     /// starts.
     func sendAgain(_ index: Int, routes: [EventRoute]) {
-        let unsent = Events.notices(of: index, routes: routes, notices).filter { $0.sentAt == nil }
+        sendAgain(Events.notices(of: index, routes: routes, notices).filter { $0.sentAt == nil })
+    }
+
+    func sendAgain(_ unsent: [EventNotice]) {
         store.write { try $0.resetTries(unsent) }
         reload()
         sendEvents()

@@ -104,7 +104,7 @@ public struct PREvent: Equatable, Sendable {
 }
 
 /// The event notice of one PR: a row of `event_states`.
-public struct EventNotice: Equatable, Sendable {
+public struct EventNotice: Equatable, Sendable, Identifiable {
     public let repo: String
     public let number: Int
     public let state: String
@@ -117,6 +117,8 @@ public struct EventNotice: Equatable, Sendable {
 
     /// Not sent, and no try is left (EVT-7).
     public var failed: Bool { sentAt == nil && tries >= Events.maxTries }
+    /// The PR and its state: a new state of the PR is a new notice, so a dismissed failure of it shows again.
+    public var id: String { "\(repo)#\(number) \(state)" }
 }
 
 public struct ActionStoreError: Error, LocalizedError {

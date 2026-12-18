@@ -9,7 +9,7 @@ import AutoGitCore
 /// The settings pages are scenes of Rounds Settings: `settings-house-rules`, `settings-auto-approve`, `settings-auto-merge`,
 /// `settings-workflow`. `--demo-workflow normal|error|orca-off|empty` sets the state of the Workflow page (normal when
 /// missing): two owners with a sent notice, a notice with no more tries, Orca not running with two notices that wait, or
-/// no owner.
+/// no owner. `window-prs` has the state `error`, so Last Call shows the notice with no more tries.
 /// `--demo-key` lets the demo window take focus, so a check sees the active window's look (the toolbar and title draw
 /// differently while it is key). It takes the focus from the user's app: use it only while the user is idle.
 /// `--demo-active-rows` draws a selected row as in an active window, with no focus change.
@@ -43,7 +43,7 @@ enum Demo {
     }
 
     enum Workflow: String { case normal, error, orcaOff = "orca-off", empty }
-    static var workflow: Workflow { argument("--demo-workflow").flatMap(Workflow.init) ?? .normal }
+    static var workflow: Workflow { argument("--demo-workflow").flatMap(Workflow.init) ?? (scene == "window-prs" ? .error : .normal) }
     static var orca: Orca.State { workflow == .orcaOff ? .notRunning : .running }
     static let bots = [Orca.Bot(name: "Builder", specialty: "Runs the ticket work of acme."),
                        Orca.Bot(name: "Reviewer", specialty: "Reviews the PRs of the side projects.")]

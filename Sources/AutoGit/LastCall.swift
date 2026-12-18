@@ -31,6 +31,56 @@ import SwiftUI
         let prs = AutoGitModel.shared.prs
         return prs.openCount == nil ? nil : PRList.needsYou(prs.prs, config: prs.config)
     }
+
+    /// The event notices with no more tries (EVT-7) that the user did not dismiss, newest first: rows of Last Call and
+    /// failures in the pill. Empty while House Rules is off. A notice that waits for Orca uses no try, so it is never here.
+    public static var failedNotices: [EventNotice] {
+        guard AutoGitFeature.isEnabled else { return [] }
+        let w = AutoGitModel.shared.workflow
+        return Events.failed(w.notices, dismissed: w.dismissed)
+    }
+}
+
+/// A failed event notice as a row of the session window, on the grid of a session row. Rounds adds the insets.
+public struct FailedNoticeRowContent: View {
+    private let notice: EventNotice
+    private let opened: () -> Void
+    @Environment(\.openSettings) private var openSettings
+
+    /// - Parameter opened: Rounds closes its session window when Settings opens.
+    public init(_ notice: EventNotice, onOpenSettings opened: @escaping () -> Void = {}) {
+        self.notice = notice
+        self.opened = opened
+    }
+
+    public var body: some View {
+        let capMiddle = NSFont.preferredFont(forTextStyle: .body).capHeight / 2
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Color.clear.frame(width: 8, height: 1)
+            Image(systemName: "exclamationmark.triangle").font(.caption.weight(.semibold)).foregroundStyle(.red)
+                .frame(width: 18)
+                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + capMiddle }
+            VStack(alignment: .leading, spacing: Space.xxs) {
+                Text(notice.lastCallTitle).lineLimit(1)
+                Text(notice.lastCallDetail).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: Space.xs) {
+                    Button("Send Again") { AutoGitModel.shared.workflow.sendAgain([notice]) }
+                    Button("Dismiss") { AutoGitModel.shared.workflow.dismiss(notice) }
+                    Button("Settings…") {
+                        AutoGitFeature.selectSettingsPage(.workflow)
+                        openSettings()
+                        opened()
+                    }
+                }
+                .controlSize(.small)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Text(notice.at, format: .dateTime.hour().minute()).font(.caption).foregroundStyle(.secondary).monospacedDigit().fixedSize()
+        }
+        .padding(.vertical, 2)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Failed notice, \(notice.lastCallTitle), \(notice.lastCallDetail)")
+    }
 }
 
 /// A pull request that needs the user, as the content of a row of the session window (spec 5.2), on the grid of a
