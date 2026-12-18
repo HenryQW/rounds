@@ -316,16 +316,18 @@ struct SettingsView: View {
             }
     }
 
-    private func form(_ page: AutoGitSettingsPage) -> some View {
-        SettingsPageForm(page.title, page.summary) {
+    @ViewBuilder private func form(_ page: AutoGitSettingsPage) -> some View {
+        let form = SettingsPageForm(page.title, page.summary) {
             switch page {
             case .autoGit:
                 EnableSection()
                 general
             case .autoApprove: approve
             case .autoMerge: merge
+            case .workflow: WorkflowSection(model: AutoGitModel.shared.workflow, settings: model)
             }
         }
+        if page == .workflow { form.workflowPage(AutoGitModel.shared.workflow, settings: model) } else { form }
     }
 
     /// A text field that saves its draft on Return or focus loss, and shows why a draft was not saved.

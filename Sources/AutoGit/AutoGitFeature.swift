@@ -12,13 +12,14 @@ import SwiftUI
 /// "House Rules" names the feature and the sidebar section only: the first page is Schedule (D54). Its raw value stays,
 /// so no scene and no saved value moves.
 public enum AutoGitSettingsPage: String, CaseIterable, Sendable {
-    case autoGit = "house-rules", autoApprove = "auto-approve", autoMerge = "auto-merge"
+    case autoGit = "house-rules", autoApprove = "auto-approve", autoMerge = "auto-merge", workflow
 
     public var title: String {
         switch self {
         case .autoGit: "Schedule"
         case .autoApprove: "Auto Approve"
         case .autoMerge: "Auto Merge"
+        case .workflow: "Workflow"
         }
     }
 
@@ -27,6 +28,7 @@ public enum AutoGitSettingsPage: String, CaseIterable, Sendable {
         case .autoGit: "timer"
         case .autoApprove: "checkmark.circle"
         case .autoMerge: "arrow.triangle.merge"
+        case .workflow: "paperplane"
         }
     }
 
@@ -35,6 +37,7 @@ public enum AutoGitSettingsPage: String, CaseIterable, Sendable {
         case .autoGit: "House Rules approves and merges GitHub pull requests on a timer."
         case .autoApprove: "Approves your teammates' PRs that pass the rules."
         case .autoMerge: "Merges your own PRs when every condition holds."
+        case .workflow: "Tells your Orca bots what House Rules did with your PRs."
         }
     }
 }
@@ -139,12 +142,11 @@ final class AutoGitModel {
     /// One task sends the event notices; a call while it runs sets `sendAgain`, and the task sweeps once more.
     @ObservationIgnored private var sending = false
     @ObservationIgnored private var sendAgain = false
-    /// Orca's state at the last sweep whose command is Orca's program; nil before one.
-    private(set) var orca: Orca.State?
     let dryRun: DryRunModel
     let prs: PRsModel
     let activity: ActivityModel
     let merged: MergedModel
+    let workflow: WorkflowModel
     let settings = SettingsModel()
     let window = WindowModel()
 
@@ -155,12 +157,14 @@ final class AutoGitModel {
         dryRun = DryRunModel(store: store, activity: activity)
         prs = PRsModel(store: store)
         merged = MergedModel(store: store)
+        workflow = WorkflowModel(store: store)
         do {
             lastPass = try store.get().lastLivePassStart()
         } catch {
             summaryError = error.localizedDescription
         }
         refreshSummary()
+        workflow.sendEvents = { [weak self] in self?.sendEvents() }
         Task { while true { await tick(); try? await Task.sleep(for: .seconds(30)) } }
         // After sleep the 30 s tick may be late; check at once whether a pass or a refresh is overdue.
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
@@ -364,6 +368,7 @@ final class AutoGitModel {
                 await sendPendingEvents()
             } while sendAgain
             sending = false
+            workflow.reload()
         }
     }
 
@@ -373,7 +378,8 @@ final class AutoGitModel {
         let command = loadConfig().0.events.command
         guard !Demo.isOn, AutoGitFeature.isEnabled, !command.isEmpty else { return }
         if Orca.isOrca(command) {
-            orca = await Orca.state(program: command[0], env: GitHub.environment)
+            let orca = await Orca.state(program: command[0], env: GitHub.environment)
+            workflow.orca = orca
             guard orca == .running else { return }
         }
         guard let pending = store.write({ try $0.pendingEvents() }) else { return }

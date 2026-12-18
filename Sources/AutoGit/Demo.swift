@@ -6,7 +6,10 @@ import AutoGitCore
 /// real data or settings: the record is a new placeholder file in the temp folder, and the settings are not read.
 /// `--demo-scene <my-prs|activity|merged>` opens the Pull Requests window on that page after launch; it stays open.
 /// `--demo-scene dry-run` opens Activity and runs a dry run, which is its first section.
-/// The settings pages are scenes of Rounds Settings: `settings-house-rules`, `settings-auto-approve`, `settings-auto-merge`.
+/// The settings pages are scenes of Rounds Settings: `settings-house-rules`, `settings-auto-approve`, `settings-auto-merge`,
+/// `settings-workflow`. `--demo-workflow normal|error|orca-off|empty` sets the state of the Workflow page (normal when
+/// missing): two owners with a sent notice, a notice with no more tries, Orca not running with two notices that wait, or
+/// no owner.
 /// `--demo-key` lets the demo window take focus, so a check sees the active window's look (the toolbar and title draw
 /// differently while it is key). It takes the focus from the user's app: use it only while the user is idle.
 /// `--demo-active-rows` draws a selected row as in an active window, with no focus change.
@@ -39,6 +42,12 @@ enum Demo {
         return args.firstIndex(of: name).flatMap { args.indices.contains($0 + 1) ? args[$0 + 1] : nil }
     }
 
+    enum Workflow: String { case normal, error, orcaOff = "orca-off", empty }
+    static var workflow: Workflow { argument("--demo-workflow").flatMap(Workflow.init) ?? .normal }
+    static var orca: Orca.State { workflow == .orcaOff ? .notRunning : .running }
+    static let bots = [Orca.Bot(name: "Builder", specialty: "Runs the ticket work of acme."),
+                       Orca.Bot(name: "Reviewer", specialty: "Reviews the PRs of the side projects.")]
+
     /// Approve is off, so a dry run shows its note and grey marks; merge is on.
     static var config: ConfigFields {
         var c = ConfigFields()
@@ -49,6 +58,12 @@ enum Demo {
         c.merge.enabled = true
         c.merge.deleteBranch = true
         c.linearWorkspace = "acme"
+        if workflow != .empty {
+            c.events = EventSettings(command: Orca.command, routes: [
+                EventRoute(repo: "acme/*", recipient: workflow == .error ? "bot:Bulder" : "bot:Builder"),
+                EventRoute(repo: "acme-labs/*", recipient: "bot:Reviewer", enabled: false, events: [.merged]),
+            ])
+        }
         return c
     }
 
@@ -123,6 +138,34 @@ enum Demo {
         try pass(3, .schedule, [.merge(merged, arguments: []), .approve(snap.approveCandidates[0]), .approve(snap.approveCandidates[1])]
                  + skips)
         try seedMerged(s, now: now)
+        try seedEvents(s, now: now)
+    }
+
+    private static func seedEvents(_ s: ActionStore, now: Date) throws {
+        guard workflow != .empty else { return }
+        let c = config
+        func queue(_ pr: PullRequest, at: Date) throws -> EventNotice? {
+            for change in Events.changes(prs: [], merges: [(pr, nil)], config: c, at: at) { try s.apply(change, at: at) }
+            return try s.pendingEvents().last { $0.number == pr.number }
+        }
+        let hourAgo = now.addingTimeInterval(-3600)
+        if let sent = try queue(mine("acme/api", 1220, "Add rate limits to the export API", hourAgo), at: hourAgo) {
+            try s.eventSent(sent, at: hourAgo)
+        }
+        switch workflow {
+        case .error:
+            let at = now.addingTimeInterval(-600)
+            if let n = try queue(mine("acme/web", 860, "Remove the old checkout flow", at), at: at) {
+                for _ in 1...Events.maxTries {
+                    _ = try s.eventFailed(n, error: "status 1: There is no bot named Bulder on this computer (its bots: Builder, Reviewer).", at: n.at)
+                }
+            }
+        case .orcaOff:
+            for (n, t) in [(1229, "Move billing jobs to the new queue"), (881, "Fix date picker in Safari")] {
+                _ = try queue(mine(n == 881 ? "acme/web" : "acme/api", n, t, now), at: now)
+            }
+        case .normal, .empty: break
+        }
     }
 
     /// 142 merges in the last 90 days over 10 repos, for Merged. The record covers 400 days and was fetched now, so the

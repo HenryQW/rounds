@@ -221,7 +221,7 @@ The part of Rounds that approves and merges pull requests by the user's rules. A
 _Avoid_: Auto Git (its first name, which the code and its files keep), auto-git, PR bot
 
 **Schedule**:
-The first Settings page of House Rules: the switch that turns it on, and the time between passes. Auto Approve and Auto Merge are the other two.
+The first Settings page of House Rules: the switch that turns it on, and the time between passes. Auto Approve, Auto Merge and Workflow are the other three.
 _Avoid_: House Rules page, General
 
 ## House Rules: Passes
@@ -264,6 +264,14 @@ _Avoid_: alert, banner
 **Event command**:
 The local program that House Rules runs, with no shell, when it merges a PR, when an approved PR is blocked and when a merge fails: one run for each change of state, with the JSON payload on stdin (EVT, D56). It is not a Notice: a Notice is a macOS notification on this Mac, and the event command lets another tool tell the user.
 _Avoid_: webhook, hook (the Rounds hook is another thing), notification
+
+**Workflow**:
+The Settings page of House Rules that shows and edits the routes of the event command to Orca bots: one row for each owner, with the status of its last notice (SET-10, D61).
+_Avoid_: Integrations, Orca page
+
+**Route**:
+One entry of `events.routes`: the PRs of an owner (or of one repo and base) and the recipient, an Orca bot, that gets their notices. It can be off, and it sends only the kinds in its list (EVT-3).
+_Avoid_: rule (Auto Approve and Auto Merge are the rules), subscription
 
 **Needs you**:
 A PR that cannot merge and whose first reason is red or orange (LST-4): the user acts next. A My PRs section, and the PRs that are rows of Last Call in the session window (D32, D51).

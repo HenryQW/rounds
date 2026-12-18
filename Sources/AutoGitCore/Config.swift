@@ -74,7 +74,7 @@ public struct ConfigFields: Equatable, Sendable {
     public var linearWorkspace = LinearKeys.defaultWorkspace
     /// When not empty, only keys of these Linear teams count as links.
     public var linearTeamKeys: [String] = []
-    /// The `events` section; Settings does not show it.
+    /// The `events` section; the Workflow page of Settings edits its routes.
     public var events = EventSettings()
     public init() {}
 }
@@ -384,7 +384,19 @@ public struct ConfigDocument {
         out["interval_minutes"] = f.intervalMinutes
         out["linear_workspace"] = f.linearWorkspace
         out["linear_team_keys"] = f.linearTeamKeys
+        var events = (raw["events"] as? [String: Any]) ?? [:]
+        events["command"] = f.events.command.isEmpty ? nil : f.events.command
+        events["routes"] = f.events.routes.isEmpty ? nil : f.events.routes.map(Self.dictionary)
+        // The check of a read, so a save never writes events that do not load.
+        _ = try Self.events(events)
+        out["events"] = events.isEmpty ? nil : events
         return out
+    }
+
+    static func dictionary(_ r: EventRoute) -> [String: Any] {
+        var d: [String: Any] = ["repo": r.repo, "recipient": r.recipient, "enabled": r.enabled, "events": r.events.map(\.rawValue)]
+        d["base"] = r.base
+        return d
     }
 
     /// Reads the rules from `defaults`. With no value there, it imports `file` one time, as is. A missing file reads as

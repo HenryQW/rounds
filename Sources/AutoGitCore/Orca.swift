@@ -6,8 +6,48 @@ public enum Orca {
     /// Whether Orca can take a notice now.
     public enum State: Equatable, Sendable { case running, notRunning, notInstalled }
 
-    public static let program = "/Applications/Orca.app/Contents/Resources/bin/orca"
+    public static let app = "/Applications/Orca.app"
+    public static let program = app + "/Contents/Resources/bin/orca"
     public static let timeout: Duration = .seconds(10)
+    /// The event command that Add Owner writes when there is none: one Orca handoff for each notice, the payload as its body.
+    public static let command = [program, "orchestration", "send", "--from", "rounds", "--to", "{recipient}", "--type", "handoff",
+                                 "--subject", "Rounds {kind}: {repo}#{number}", "--body-file", "-"]
+
+    /// One bot of `orca bot list`.
+    public struct Bot: Equatable, Sendable, Identifiable {
+        public let name: String
+        /// What the bot is for; can be empty.
+        public let specialty: String
+        public var id: String { name }
+
+        public init(name: String, specialty: String) {
+            self.name = name
+            self.specialty = specialty
+        }
+        public var recipient: String { "bot:\(name)" }
+    }
+
+    /// The bots in the reply to `orca bot list --json`; a bot with no name is left out, and a reply that is not JSON
+    /// gives none.
+    public static func bots(_ json: Data) -> [Bot] {
+        struct Reply: Decodable {
+            struct Result: Decodable { let bots: [Entry]? }
+            struct Entry: Decodable { let name: String?; let specialty: String? }
+            let result: Result?
+        }
+        let entries = (try? JSONDecoder().decode(Reply.self, from: json))?.result?.bots ?? []
+        return entries.compactMap { e in
+            guard let name = e.name, !name.isEmpty else { return nil }
+            return Bot(name: name, specialty: e.specialty ?? "")
+        }
+    }
+
+    /// Runs `<program> bot list --json` in `Events.environment(env)`; no bots when the call fails.
+    public static func bots(program: String, env: [String: String]?) async -> [Bot] {
+        guard let r = try? await Shell.run(program, ["bot", "list", "--json"], env: Events.environment(env), timeout: timeout),
+              r.status == 0 else { return [] }
+        return bots(Data(r.out.utf8))
+    }
 
     /// True when the event program is Orca's `orca`: only then does a sweep wait for Orca.
     public static func isOrca(_ command: [String]) -> Bool {

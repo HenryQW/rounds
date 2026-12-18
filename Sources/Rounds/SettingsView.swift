@@ -37,13 +37,13 @@ final class SettingsState {
 enum SettingsPage: String, CaseIterable, Identifiable {
     case general, pill, filters, agents, organizations, tickets, notifications, history, keys
     /// The House Rules pages (spec 8). The House Rules module owns their names and forms; the raw values are the same.
-    case autoGit = "house-rules", autoApprove = "auto-approve", autoMerge = "auto-merge"
+    case autoGit = "house-rules", autoApprove = "auto-approve", autoMerge = "auto-merge", workflow
     var id: Self { self }
 
     /// The pages of Rounds itself, in sidebar order.
     static let rounds: [SettingsPage] = [.general, .pill, .filters, .agents, .organizations, .tickets, .notifications, .history, .keys]
     /// The House Rules section of the sidebar: its first page (Schedule) has the switch, and the others show while House Rules is on.
-    static func autoGit(on: Bool) -> [SettingsPage] { on ? [.autoGit, .autoApprove, .autoMerge] : [.autoGit] }
+    static func autoGit(on: Bool) -> [SettingsPage] { on ? [.autoGit, .autoApprove, .autoMerge, .workflow] : [.autoGit] }
     var autoGitPage: AutoGitSettingsPage? { AutoGitSettingsPage(rawValue: rawValue) }
 
     var title: String {
@@ -57,7 +57,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .notifications: "Notifications"
         case .history: "History"
         case .keys: "Keys"
-        case .autoGit, .autoApprove, .autoMerge: autoGitPage?.title ?? ""
+        case .autoGit, .autoApprove, .autoMerge, .workflow: autoGitPage?.title ?? ""
         }
     }
 
@@ -72,7 +72,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .notifications: "bell"
         case .history: "chart.bar"
         case .keys: "keyboard"
-        case .autoGit, .autoApprove, .autoMerge: autoGitPage?.symbol ?? ""
+        case .autoGit, .autoApprove, .autoMerge, .workflow: autoGitPage?.symbol ?? ""
         }
     }
 
@@ -87,7 +87,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .notifications: "Sounds on this Mac, and remote messages when you are away."
         case .history: "When agents waited for you, in the last 90 days."
         case .keys: "Keyboard shortcuts in the session window."
-        case .autoGit, .autoApprove, .autoMerge: autoGitPage?.summary ?? ""
+        case .autoGit, .autoApprove, .autoMerge, .workflow: autoGitPage?.summary ?? ""
         }
     }
 }
@@ -133,7 +133,7 @@ struct SettingsView: View {
                     .onDisappear { HistoryState.shared.close() }
             case .keys: page(.keys) { keys }
             // One branch for the House Rules pages, so a change of page keeps the view and its undo.
-            case .autoGit, .autoApprove, .autoMerge: AutoGitSettings(page: state.page?.autoGitPage ?? .autoGit)
+            case .autoGit, .autoApprove, .autoMerge, .workflow: AutoGitSettings(page: state.page?.autoGitPage ?? .autoGit)
             }
         }
         // The page title names the page; the window title stays for Mission Control.
@@ -146,9 +146,9 @@ struct SettingsView: View {
         // Cancel or any other close clears a key typed but not saved.
         .sheet(isPresented: $state.linearSheet, onDismiss: { state.linearKey = "" }) { linearSheet }
         .sheet(item: $state.pushSheet, onDismiss: { (state.pushValues, state.pushChecking, state.pushError) = ([:], false, nil) }) { pushSheet($0) }
-        // Auto Approve and Auto Merge leave the sidebar when House Rules goes off.
+        // Auto Approve, Auto Merge and Workflow leave the sidebar when House Rules goes off.
         .onChange(of: autoGit) { _, on in
-            if !on, state.page == .autoApprove || state.page == .autoMerge { state.page = .autoGit }
+            if !on, state.page == .autoApprove || state.page == .autoMerge || state.page == .workflow { state.page = .autoGit }
         }
         .onAppear {
             // A regular app while Settings is open: the menu bar shows Rounds, with a Dock icon (spec 5.4).

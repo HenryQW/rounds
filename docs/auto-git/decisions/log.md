@@ -504,3 +504,17 @@ Append only. One entry per decision: `D<n>`, date, the question, the options, th
 - Contrast (the verifier measured, 2026-12-15): the plain system yellow symbol was 1.27:1 on a light row, and white label text on a white 20 % capsule in a selected row was 3.79:1 (light) and 4.25:1 (dark). The symbol now uses `Color.readable` with a larger light step (4.0:1 measured for yellow), and the tag is opaque with the label colour in each row (8.4:1 or more), because white on the native orange, yellow or green accent selection is under 4.5:1. `main` and `master` share orange; a repository seldom has both, and the other common bases (`dev`, `develop`, `staging`, `production`) each have their own colour.
 - This adds a colour role, Identity, to the design language, and the one capsule in it. A stored colour for each name was not added: nothing yet needs a colour that the user picks, and two names can share a colour.
 - Check: `Tests/RoundsAppTests/BaseBranchesTagTests.swift` fixes the colour of four names; with `ROUNDS_RENDER_DIR` set, it draws the table in light, dark and with a selected row.
+
+## D61: The Workflow page shows and edits the notices to Orca bots
+
+- Question (2026-12-18): every event notice of 2026-12-18 failed (`consumer_fenced`), and no part of the app showed it. The routes were set with `defaults write` only, and a notice with no more tries was in the log and the record only.
+- Cause of the failures: an agent terminal started Rounds, so the app had 16 `ORCA_*` variables, and Orca refuses a send from inside an agent session. The program now runs with no `ORCA_*` variable (EVT-1).
+- Options for the place of the rows: 1, a section on the Notifications page. 2, a table on Auto Merge. 3, a new page, Workflow, in the House Rules section after Auto Merge.
+- Choice: 3 (the owner decided, 2026-12-18). The notices are a part of House Rules, not of the Rounds notifications, and a page has room for a status line in each row.
+- A notice that waits for Orca uses no try and has no age limit (the owner decided, 2026-12-18): with Orca's program as the command, a sweep runs `orca status --json` first, and Orca not running stops it. A known limit: a notice can wait for a long time, and the receiver must accept an old notice.
+- The recipient comes from the routes at send time, so a new bot or a route turned off applies to the notices not sent yet. A new bot and Send Again give the notices of the route their tries back.
+- A route has `enabled` and `events`. An off route takes its PRs, so no later route gets them, and its PRs get no notice. Old routes read as on, with all kinds.
+- Send Test sends a notice of kind `test` with `--type handoff` (the owner decided, 2026-12-18), with no record row, so the receiving bot answers it as a test. Its result shows only for this session.
+- The status line needs no schema change: it comes from the rows of `event_states`.
+- Not done: a row for `command`, other targets than Orca, and a check that a bot named in a route exists before a notice.
+- Check: `Tests/AutoGitCoreTests/EventsTests.swift` covers the environment, Orca's status and bot list, the route keys, the status lines, Send Again and the save of the routes. Not checked: a real delivery to Orca.

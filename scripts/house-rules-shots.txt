@@ -24,6 +24,11 @@ settings-auto-approve-light --demo-scene settings-auto-approve --demo-appearance
 settings-auto-approve-dark --demo-scene settings-auto-approve --demo-appearance dark
 settings-auto-merge-light --demo-scene settings-auto-merge --demo-appearance light
 settings-auto-merge-dark --demo-scene settings-auto-merge --demo-appearance dark
+settings-workflow-light --demo-scene settings-workflow --demo-appearance light
+settings-workflow-dark --demo-scene settings-workflow --demo-appearance dark
+settings-workflow-error --demo-scene settings-workflow --demo-workflow error --demo-appearance light
+settings-workflow-orca-off --demo-scene settings-workflow --demo-workflow orca-off --demo-appearance light
+settings-workflow-empty --demo-scene settings-workflow --demo-workflow empty --demo-appearance light
 # The House Rules rows of two Rounds pages, which show only while it is on (SET-9, NTF-1).
 settings-tickets-on --demo-scene settings-tickets --demo-house-rules --demo-appearance light
 settings-notifications-on --demo-scene settings-notifications --demo-house-rules --demo-appearance light
