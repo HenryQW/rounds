@@ -198,7 +198,10 @@ extension View {
         sheet(item: Bindable(model).draft) { RouteSheet(draft: $0, model: model, settings: settings) }
             .onAppear {
                 model.appeared()
-                if Demo.editsRoute, model.draft == nil { model.edit(0, routes: settings.fields.events.routes) }
+                if Demo.editsRoute, model.draft == nil {
+                    let routes = settings.fields.events.routes
+                    model.edit(routes.isEmpty ? nil : 0, routes: routes)
+                }
             }
             .onDisappear { model.disappeared() }
     }
