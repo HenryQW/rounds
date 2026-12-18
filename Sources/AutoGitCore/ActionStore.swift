@@ -103,8 +103,8 @@ public struct PREvent: Equatable, Sendable {
     public let new: String?
 }
 
-/// A notice that is not sent yet: a row of `event_states`.
-public struct PendingEvent: Equatable, Sendable {
+/// The event notice of one PR: a row of `event_states`.
+public struct EventNotice: Equatable, Sendable {
     public let repo: String
     public let number: Int
     public let state: String
@@ -112,6 +112,11 @@ public struct PendingEvent: Equatable, Sendable {
     public let tries: Int
     /// When the row was queued or last tried: with `state`, it tells this row from a later queue of the same state.
     public let at: Date
+    public var error: String? = nil
+    public var sentAt: Date? = nil
+
+    /// Not sent, and no try is left (EVT-7).
+    public var failed: Bool { sentAt == nil && tries >= Events.maxTries }
 }
 
 public struct ActionStoreError: Error, LocalizedError {
@@ -541,27 +546,40 @@ public final class ActionStore {
     }
 
     /// The notices to send, oldest first: not sent, and fewer than `Events.maxTries` tries.
-    public func pendingEvents() throws -> [PendingEvent] {
-        let s = try Statement(db, """
-            SELECT repo, number, state, payload, tries, at FROM event_states WHERE sent_at IS NULL AND tries < ? ORDER BY at, rowid
-            """, [Events.maxTries])
-        var out: [PendingEvent] = []
+    public func pendingEvents() throws -> [EventNotice] {
+        try eventNotices().filter { $0.sentAt == nil && $0.tries < Events.maxTries }
+    }
+
+    /// Every stored notice, oldest first.
+    public func eventNotices() throws -> [EventNotice] {
+        let s = try Statement(db, "SELECT repo, number, state, payload, tries, at, error, sent_at FROM event_states ORDER BY at, rowid")
+        var out: [EventNotice] = []
         while try s.step() {
-            out.append(PendingEvent(repo: s.text(0) ?? "", number: Int(s.int64(1) ?? 0), state: s.text(2) ?? "",
-                                    payload: try JSONDecoder().decode(EventPayload.self, from: Data((s.text(3) ?? "").utf8)),
-                                    tries: Int(s.int64(4) ?? 0), at: s.date(5) ?? .distantPast))
+            out.append(EventNotice(repo: s.text(0) ?? "", number: Int(s.int64(1) ?? 0), state: s.text(2) ?? "",
+                                   payload: try JSONDecoder().decode(EventPayload.self, from: Data((s.text(3) ?? "").utf8)),
+                                   tries: Int(s.int64(4) ?? 0), at: s.date(5) ?? .distantPast, error: s.text(6), sentAt: s.date(7)))
         }
         return out
     }
 
+    /// Send Again, or a new bot: the notices get their tries back, so the next sweep sends them. A sent notice stays sent.
+    public func resetTries(_ notices: [EventNotice]) throws {
+        try transaction {
+            for e in notices {
+                try run("UPDATE event_states SET tries = 0, error = NULL WHERE repo = ? AND number = ? AND state = ? AND sent_at IS NULL",
+                        [e.repo, e.number, e.state])
+            }
+        }
+    }
+
     /// Only the same row: a newer row that replaced it, also one of the same state, stays pending.
-    public func eventSent(_ e: PendingEvent, at: Date) throws {
+    public func eventSent(_ e: EventNotice, at: Date) throws {
         try run("UPDATE event_states SET sent_at = ? WHERE repo = ? AND number = ? AND state = ? AND at = ?",
                 [at, e.repo, e.number, e.state, e.at])
     }
 
     /// Counts a failed send and moves the notice after the others. Returns its tries; 0 when a newer state replaced it.
-    public func eventFailed(_ e: PendingEvent, error: String, at: Date) throws -> Int {
+    public func eventFailed(_ e: EventNotice, error: String, at: Date) throws -> Int {
         try Statement(db, """
             UPDATE event_states SET tries = tries + 1, error = ?, at = ? WHERE repo = ? AND number = ? AND state = ? AND at = ?
             RETURNING tries
