@@ -45,7 +45,11 @@ enum Demo {
     enum Workflow: String { case normal, error, orcaOff = "orca-off", empty }
     static var workflow: Workflow { argument("--demo-workflow").flatMap(Workflow.init) ?? (scene == "window-prs" ? .error : .normal) }
     static var orca: Orca.State { workflow == .orcaOff ? .notRunning : .running }
-    static let bots = [Orca.Bot(name: "Builder", specialty: "Runs the ticket work of acme."),
+    /// The Workflow page opens the Edit Owner sheet of its first route, or Add Owner when it has none.
+    static let editsRoute = isOn && CommandLine.arguments.contains("--demo-edit")
+    /// The first purpose is as long as a real one, so the sheet shows how a long purpose wraps.
+    static let bots = [Orca.Bot(name: "Builder", specialty: "Runs the ticket work of acme: it picks up each ticket, opens the PR, "
+                                    + "follows CI and the reviews, and asks the owner only when a decision is needed."),
                        Orca.Bot(name: "Reviewer", specialty: "Reviews the PRs of the side projects.")]
 
     /// Approve is off, so a dry run shows its note and grey marks; merge is on.
