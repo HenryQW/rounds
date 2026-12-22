@@ -425,7 +425,7 @@ struct SettingsView: View {
             Toggle(isOn: model.binding(\.merge.enabled)) {
                 described("Merge my PRs", off ? Self.offNote : "Merges the PRs in Ready to merge.")
             }
-            .help("Merge when not a draft, CI is green, approvals are met, the merge state is clean and no review thread is open.")
+            .help("Merge when not a draft, CI is green, approvals are met, the merge state is clean and no review thread on the current code is open.")
         }
         Section {
             Toggle(isOn: model.binding(\.merge.allowWithoutChecks)) {
