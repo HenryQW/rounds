@@ -14,6 +14,7 @@ public struct Notice: Equatable, Sendable {
     public struct Done: Equatable, Sendable {
         public var merged: [URL] = []
         public var approved: [URL] = []
+        public var asked: [URL] = []
         public var closed: [URL] = []
         public var errors = 0
 
@@ -26,6 +27,7 @@ public struct Notice: Equatable, Sendable {
             switch action {
             case .merge(let pr, _): merged.append(pr.url)
             case .approve(let pr): approved.append(pr.url)
+            case .review(let pr, _, _): asked.append(pr.url)
             case .close(let pr): closed.append(pr.url)
             case .skip: break
             }
@@ -74,8 +76,8 @@ public struct Notice: Equatable, Sendable {
         }
         let d = done ?? Done()
         let parts = [(failing, "CI failing"), (conflicts, "merge conflicts"), (changes, "changes requested"),
-                     (approved + d.approved.count, "approved"), (d.merged.count, "merged"), (d.closed.count, "closed"),
-                     (d.errors, d.errors == 1 ? "error" : "errors")]
+                     (approved + d.approved.count, "approved"), (d.asked.count, "asked to review"), (d.merged.count, "merged"),
+                     (d.closed.count, "closed"), (d.errors, d.errors == 1 ? "error" : "errors")]
         let body = parts.filter { $0.0 > 0 }.map { "\($0.0) \($0.1)" }.joined(separator: ", ")
         guard !body.isEmpty else { return nil }
         // A merge shows as a pass action, unless the fetch also found a change: then it is one of the changed PRs.

@@ -4,7 +4,7 @@ import Foundation
 public struct PassSummary: Equatable, Sendable {
     /// What one action adds to the counts.
     public enum Kind: Sendable {
-        case approved, wouldApprove, merged, wouldMerge, closed, skip, error
+        case approved, wouldApprove, asked, wouldAsk, merged, wouldMerge, closed, skip, error
     }
 
     public let id: Int64
@@ -23,6 +23,7 @@ public struct PassSummary: Equatable, Sendable {
         guard ok else { return .error }
         return switch kind {
         case .approve: dryRun ? .wouldApprove : .approved
+        case .review: dryRun ? .wouldAsk : .asked
         case .merge: dryRun ? .wouldMerge : .merged
         case .close: .closed
         case .skip: .skip
@@ -48,6 +49,7 @@ public struct PassSummary: Equatable, Sendable {
     public var countChips: [Chip] {
         let names: [(Kind, String, String, RowMark.Tone)] = [
             (.approved, "approved", "approved", .ready), (.wouldApprove, "would approve", "would approve", .ready),
+            (.asked, "asked to review", "asked to review", .ready), (.wouldAsk, "would ask to review", "would ask to review", .ready),
             (.merged, "merged", "merged", .merged), (.wouldMerge, "would merge", "would merge", .ready),
             (.closed, "closed", "closed", .muted), (.skip, "skipped", "skipped", .muted), (.error, "error", "errors", .failed),
         ]

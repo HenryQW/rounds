@@ -272,3 +272,27 @@ private func pass(_ id: Int64, minute: Double, running: Bool = false, error: Str
                        last: summary([.error: 1], error: "offline")).tone == .failed)
     #expect(StatusLine(isOn: true, passRunning: false, due: due, now: now, problem: nil, recordError: "locked", last: nil).last == "Cannot read the record: locked")
 }
+
+@Test func aReviewShowsItsReviewerAndReasons() {
+    var c = ConfigFields()
+    c.approve.reviewer = "bot:Checker"
+    let pr = ApproveCandidate(number: 5, url: URL(string: "https://github.com/acme/web/pull/5")!, repo: "acme/web", author: "bob",
+                              isDraft: false, base: "dev", rollupState: "SUCCESS", title: "Fix typo")
+    let action = Pass.Action.review(pr, reviewer: "bot:Checker", reasons: ["changes db/1.sql", "more than 100 changed files"])
+    let chips = ["Changes db/1.sql", "More than 100 changed files"]
+
+    let dry = PRList.dryRun([action], config: c, error: nil, at: t0)
+    #expect(dry.map(\.title) == ["Would ask bot:Checker to review"] && !dry[0].folded && dry[0].note == nil)
+    #expect(dry[0].rows[0].mark == .wouldAsk && dry[0].rows[0].subtitle == "acme/web #5 · bob · CI green")
+    #expect(dry[0].rows[0].reasons.map(\.text) == chips)
+    let fold = PRList.dryRunSection(dry, id: 7, finished: "x").folds[0]
+    #expect(fold.label == "1 would ask bot:Checker to review" && fold.open)
+    c.approve.enabled = false
+    let off = PRList.dryRun([action], config: c, error: nil, at: t0)[0]
+    #expect(off.rows[0].mark == .wouldAskOff && off.note == "Auto Approve is off" && off.noteTarget == "auto-approve")
+
+    let live = PRList.activity(summary(1, counts: [.asked: 2]), actions: [record(action)], when: "Today 10:00")
+    #expect(live.note == "2 asked to review" && live.rows[0].mark == .asked)
+    #expect(live.rows[0].subtitle == "acme/web #5 · bob · bot:Checker" && live.rows[0].reasons.map(\.text) == chips)
+    #expect(summary(1, dryRun: true, counts: [.wouldAsk: 2]).countsText == "2 would ask to review")
+}

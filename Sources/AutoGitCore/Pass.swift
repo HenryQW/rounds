@@ -4,6 +4,8 @@ import Foundation
 public enum Pass {
     public enum Action: Equatable, Sendable {
         case approve(ApproveCandidate)
+        /// A review notice to the reviewer in place of the approval. `reasons`: `ApproveRules.pathRisks`.
+        case review(ApproveCandidate, reviewer: String, reasons: [String])
         case merge(PullRequest, arguments: [String])
         /// Only from My PRs (PRS-8); a pass never plans it.
         case close(PullRequest)
@@ -14,19 +16,20 @@ public enum Pass {
         public func line(done: Bool) -> String {
             switch self {
             case .approve(let pr): "\(done ? "approved" : "would approve") \(pr.url) (\(pr.author))"
+            case .review(let pr, let reviewer, _): "\(done ? "asked" : "would ask") \(reviewer) to review \(pr.url) (\(pr.author))"
             case .merge(let pr, _): "\(done ? "merged" : "would merge") \(pr.url) (merge)"
             case .close(let pr): "closed \(pr.url) (close)"
             case .skip(let url, let who, let reason, _): "skip \(url) (\(who)): \(reason)"
             }
         }
 
-        /// The `gh` arguments of an action that writes to GitHub; nil for a skip.
+        /// The `gh` arguments of an action that writes to GitHub; nil for a review and a skip.
         public func arguments(reviewBody: String) -> [String]? {
             switch self {
             case .approve(let pr): Pass.approveArguments(pr, body: reviewBody)
             case .merge(_, let args): args
             case .close(let pr): Pass.closeArguments(pr)
-            case .skip: nil
+            case .review, .skip: nil
             }
         }
     }
@@ -50,13 +53,23 @@ public enum Pass {
         (s.enabled || includeOff) && !s.authors.isEmpty
     }
 
-    /// `includeOff` plans a function that is off too, for a dry run that shows what it would do.
-    public static func plan(_ snap: GitHubData.Snapshot, config c: ConfigFields, includeOff: Bool = false) -> [Action] {
+    /// `includeOff` plans a function that is off too, for a dry run that shows what it would do. `asked`: the review
+    /// notices in the record (`ActionStore.askedReviews`), so the reviewer is asked one time for each head commit and base.
+    public static func plan(_ snap: GitHubData.Snapshot, config c: ConfigFields, includeOff: Bool = false,
+                            asked: Set<String> = []) -> [Action] {
         var out: [Action] = []
         if approveRuns(c.approve, includeOff: includeOff) {
             for pr in snap.approveCandidates {
-                if let why = ApproveRules.decide(pr, settings: c.approve) {
+                let why = c.approve.reviewer.isEmpty ? ApproveRules.decide(pr, settings: c.approve)
+                    // The record has one notice for each PR: a review would replace the blocked notice of the user's own PR.
+                    : pr.author.caseInsensitiveCompare(snap.user.login) == .orderedSame ? "your own PR"
+                    : ApproveRules.block(pr, settings: c.approve)
+                        ?? (asked.contains(Events.reviewID(pr)) ? "already asked for this commit and base" : nil)
+                if let why {
                     out.append(.skip(url: pr.url, who: pr.author, reason: why, title: pr.title))
+                } else if !c.approve.reviewer.isEmpty {
+                    out.append(.review(pr, reviewer: c.approve.reviewer,
+                                       reasons: ApproveRules.pathRisks(pr, patterns: c.approve.skipPaths)))
                 } else {
                     out.append(.approve(pr))
                 }

@@ -330,3 +330,43 @@ private func merged(_ repo: String, _ number: Int, daysAgo: Double, title: Strin
     #expect(try s.lastLivePass()?.id == live)
     #expect(try s.passes(limit: 10).first?.countsText == "1 closed")
 }
+
+@Test func aReviewKeepsItsReasonsAndReviewerInTheRecord() throws {
+    let path = try tempDB()
+    defer { try? FileManager.default.removeItem(at: path.deletingLastPathComponent()) }
+    let store = try ActionStore(path: path)
+    let id = try store.beginPass(source: .app, trigger: .schedule, dryRun: false, at: t0)
+    let action = Pass.Action.review(candidate(7), reviewer: "bot:Checker", reasons: ["changes db/1.sql", "changes db/2.sql"])
+    try store.insert(action.record(passID: id, error: nil, at: t0, dryRun: false))
+    let row = try #require(store.actions(passID: id).first)
+    #expect(row.kind == .review && row.ok && row.repo == "acme/api" && row.number == 7)
+    #expect(row.info == ActionInfo(title: "Add audit log export", author: "alice", reason: "changes db/1.sql; changes db/2.sql",
+                                   reviewer: "bot:Checker"))
+    #expect(try store.passes(limit: 1).first?.countsText == "1 asked to review")
+}
+
+/// A Rounds from before the reviewer reads the same file: it knows neither the kind `review` nor a null merge method.
+@Test func anOlderRoundsCanReadTheRowsOfAReview() throws {
+    let path = try tempDB()
+    defer { try? FileManager.default.removeItem(at: path.deletingLastPathComponent()) }
+    let store = try ActionStore(path: path)
+    let id = try store.beginPass(source: .app, trigger: .schedule, dryRun: false, at: t0)
+    try store.insert(Pass.Action.review(candidate(7), reviewer: "bot:Checker", reasons: []).record(passID: id, error: nil, at: t0, dryRun: false))
+    try store.insert(Pass.Action.skip(url: candidate(8).url, who: "alice", reason: "draft", title: "x").record(passID: id, error: nil, at: t0, dryRun: false))
+    try store.apply(Events.review(candidate(7), reviewer: "bot:Checker", reasons: [], config: ConfigFields(), at: t0), at: t0)
+
+    #expect(try sql(path, "PRAGMA user_version") == ["5"])
+    #expect(try sql(path, "SELECT DISTINCT kind FROM actions") == ["skip"])
+    let payload = "SELECT kind, json_extract(payload, '$.kind'), json_type(payload, '$.merge_method') FROM event_states"
+    #expect(try sql(path, payload) == ["review|test|text"])
+    let notice = try #require(try store.pendingEvents().first)
+    #expect(notice.payload.kind == .review && notice.payload.mergeMethod == nil)
+    _ = try store.eventFailed(notice, payload: notice.payload, error: "x", at: t0)
+    #expect(try sql(path, payload) == ["review|test|text"])
+    #expect(try store.eventNotices().first?.payload == notice.payload)
+
+    // Only the skip has an age limit.
+    try store.prune(now: t0.addingTimeInterval(31 * 86_400))
+    #expect(try store.actions(passID: id).map(\.kind) == [.review])
+    #expect(try store.lastLivePass()?.countsText == "1 asked to review")
+}

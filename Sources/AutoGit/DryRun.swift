@@ -58,7 +58,8 @@ final class DryRunModel {
                 sections = PRList.dryRun([], config: config, error: text, at: started)
                 return
             }
-            let plan = Pass.plan(snap, config: config, includeOff: true)
+            let asked = store.write { try $0.askedReviews() } ?? []
+            let plan = Pass.plan(snap, config: config, includeOff: true, asked: asked)
             store.write { s in
                 for action in plan { try s.insert(action.record(passID: passID, error: nil, at: Date(), dryRun: true)) }
             }

@@ -40,6 +40,8 @@ public struct ApproveCandidate: Equatable, Sendable {
     public let base: String
     /// The head commit that the rules check and that the approval names; empty in tests and demo data.
     public let headOid: String
+    /// The head branch; empty unless the search ran for a reviewer.
+    public let headRef: String
     /// GitHub's check rollup state; nil when the head commit has no checks.
     public let rollupState: String?
     public let title: String
@@ -51,7 +53,7 @@ public struct ApproveCandidate: Equatable, Sendable {
     public var changedFiles: Int?
 
     public init(id: String = "", number: Int, url: URL, repo: String, author: String, isDraft: Bool, base: String,
-                headOid: String = "", rollupState: String?, title: String = "", body: String = "", updatedAt: Date? = nil,
+                headOid: String = "", headRef: String = "", rollupState: String?, title: String = "", body: String = "", updatedAt: Date? = nil,
                 files: [String]? = nil, changedFiles: Int? = nil) {
         self.id = id
         self.files = files
@@ -63,6 +65,7 @@ public struct ApproveCandidate: Equatable, Sendable {
         self.isDraft = isDraft
         self.base = base
         self.headOid = headOid
+        self.headRef = headRef
         self.rollupState = rollupState
         self.title = title
         self.body = body
@@ -73,28 +76,37 @@ public struct ApproveCandidate: Equatable, Sendable {
 public enum ApproveRules {
     /// nil to approve, or the reason to skip.
     public static func decide(_ pr: ApproveCandidate, settings s: ApproveSettings) -> String? {
+        block(pr, settings: s) ?? pathBlock(pr, patterns: s.skipPaths)
+    }
+
+    /// Every rule but Skip paths: the reason to skip, also for a PR that goes to the reviewer.
+    public static func block(_ pr: ApproveCandidate, settings s: ApproveSettings) -> String? {
         if s.skipDrafts && pr.isDraft { return "draft" }
         if s.excludeBases.contains(pr.base) { return "base \(pr.base) excluded" }
         // Any case, anywhere in the text: "wip" also finds "[WIP]".
         if let k = s.skipKeywords.first(where: { pr.title.localizedCaseInsensitiveContains($0) }) { return "title has \"\(k)\"" }
         if let k = s.skipKeywords.first(where: { pr.body.localizedCaseInsensitiveContains($0) }) { return "body has \"\(k)\"" }
         if s.requireCIGreen, let block = CI.block(rollup: pr.rollupState, allowWithoutChecks: s.approveWithoutChecks) { return block.text }
-        return pathBlock(pr, patterns: s.skipPaths)
+        return nil
     }
 
     /// The Skip paths check, last because it needs the files query (D40). A pattern that starts with `!` takes files
     /// out, as in `.gitignore` (`!**/*.Tests/**`). It fails closed: with patterns set, a PR whose files are not known,
     /// or not all listed, is not approved.
     public static func pathBlock(_ pr: ApproveCandidate, patterns: [String]) -> String? {
-        guard !patterns.isEmpty else { return nil }
-        guard let files = pr.files, let count = pr.changedFiles else { return "changed files not known" }
+        pathRisks(pr, patterns: patterns).first
+    }
+
+    /// What Skip paths finds in the PR: the reasons of a review notice, which the reviewer gets as hints.
+    public static func pathRisks(_ pr: ApproveCandidate, patterns: [String]) -> [String] {
+        guard !patterns.isEmpty else { return [] }
+        guard let files = pr.files, let count = pr.changedFiles else { return ["changed files not known"] }
         let skip = patterns.filter { !$0.hasPrefix("!") }.map(PathGlob.init)
         let except = patterns.filter { $0.hasPrefix("!") }.map { PathGlob(String($0.dropFirst())) }
-        if let hit = files.first(where: { f in skip.contains { $0.matches(f) } && !except.contains { $0.matches(f) } }) {
-            return "changes \(hit)"
-        }
-        if count > files.count { return "more than \(files.count) changed files" }
-        return nil
+        let hits = files.filter { f in skip.contains { $0.matches(f) } && !except.contains { $0.matches(f) } }
+        return hits.prefix(20).map { "changes \($0)" }
+            + (hits.count > 20 ? ["and \(hits.count - 20) more risk paths"] : [])
+            + (count > files.count ? ["more than \(files.count) changed files"] : [])
     }
 }
 

@@ -8,9 +8,9 @@ public enum PassSource: String, Sendable { case app, cli, backfill }
 /// `manual`: a merge or close that the user asked for in My PRs (PRS-8); it is not a pass of the functions.
 public enum PassTrigger: String, Sendable { case schedule, runNow = "run_now", dryRun = "dry_run", manual }
 
-/// One action of a pass (approve, merge, skip, or error), as one row of the `actions` table.
+/// One action of a pass, as one row of the `actions` table.
 public struct ActionRecord: Equatable, Sendable {
-    public enum Kind: String, Sendable { case approve, merge, close, skip, error }
+    public enum Kind: String, Sendable { case approve, review, merge, close, skip, error }
 
     public var passID: Int64
     public var at: Date
@@ -23,7 +23,7 @@ public struct ActionRecord: Equatable, Sendable {
     public var ok: Bool
     /// The log line, or the error text.
     public var detail: String
-    /// Kind-specific JSON; nil when none. Approve, merge and skip rows hold an `ActionInfo`.
+    /// `ActionInfo` as JSON; nil when none.
     public var data: String?
 
     public var url: URL? {
@@ -50,18 +50,21 @@ public struct ActionRecord: Equatable, Sendable {
     }
 }
 
-/// The PR facts of an approve, merge or skip row, as JSON in `actions.data`, so Activity can show the row without GitHub.
+/// The PR facts of a row, as JSON in `actions.data`, so Activity can show the row without GitHub.
 public struct ActionInfo: Codable, Equatable, Sendable {
     public var title: String
     /// The PR's author; nil on the user's own PRs (merge rows and merge skips).
     public var author: String?
-    /// Why a skip skipped; nil on other rows.
+    /// Why a skip skipped, or what a review tells the reviewer; nil on other rows.
     public var reason: String?
+    /// Who was asked; nil on rows that are not a review.
+    public var reviewer: String?
 
-    public init(title: String, author: String? = nil, reason: String? = nil) {
+    public init(title: String, author: String? = nil, reason: String? = nil, reviewer: String? = nil) {
         self.title = title
         self.author = author
         self.reason = reason
+        self.reviewer = reviewer
     }
 
     var json: String {
@@ -76,6 +79,10 @@ extension Pass.Action {
     public func record(passID: Int64, error: String?, at: Date, dryRun: Bool) -> ActionRecord {
         let (kind, repo, number, sha, info): (ActionRecord.Kind, String?, Int?, String?, ActionInfo) = switch self {
         case .approve(let pr): (.approve, pr.repo, pr.number, pr.headOid, ActionInfo(title: pr.title, author: pr.author))
+        case .review(let pr, let reviewer, let reasons):
+            (.review, pr.repo, pr.number, pr.headOid,
+             ActionInfo(title: pr.title, author: pr.author, reason: reasons.isEmpty ? nil : reasons.joined(separator: Chip.separator),
+                        reviewer: reviewer))
         case .merge(let pr, _): (.merge, pr.repo, pr.number, pr.headOid, ActionInfo(title: pr.title))
         case .close(let pr): (.close, pr.repo, pr.number, pr.headOid, ActionInfo(title: pr.title))
         case .skip(let url, let who, let reason, let title):
@@ -118,7 +125,9 @@ public struct EventNotice: Equatable, Sendable, Identifiable {
     /// Not sent, and no try is left (EVT-7).
     public var failed: Bool { sentAt == nil && tries >= Events.maxTries }
     /// The PR and its state: a new state of the PR is a new notice, so a dismissed failure of it shows again.
-    public var id: String { "\(repo)#\(number) \(state)" }
+    public var id: String { Self.id(repo: repo, number: number, state: state) }
+
+    static func id(repo: String, number: Int, state: String) -> String { "\(repo)#\(number) \(state)" }
 }
 
 public struct ActionStoreError: Error, LocalizedError {
@@ -279,9 +288,14 @@ public final class ActionStore {
         try run("UPDATE passes SET finished_at = ?, error = ? WHERE id = ?", [at, error, id])
     }
 
+    /// A review is stored as a skip whose data names the reviewer. A Rounds from before the reviewer stops at a kind that
+    /// it does not know, so a new kind would need a new schema version, and that Rounds would not open the record (D64).
+    private static let actionKind =
+        "CASE WHEN a.kind = 'skip' AND json_extract(a.data, '$.reviewer') IS NOT NULL THEN 'review' ELSE a.kind END"
+
     public func insert(_ r: ActionRecord) throws {
         try run("INSERT INTO actions(pass_id, at, kind, repo, number, head_sha, ok, detail, data) VALUES(?,?,?,?,?,?,?,?,?)",
-                [r.passID, r.at, r.kind.rawValue, r.repo, r.number, r.headSHA, r.ok, r.detail, r.data])
+                [r.passID, r.at, (r.kind == .review ? .skip : r.kind).rawValue, r.repo, r.number, r.headSHA, r.ok, r.detail, r.data])
     }
 
     /// The latest live (not dry) pass with at least one action or an error; nil when there is none.
@@ -305,7 +319,7 @@ public final class ActionStore {
 
     /// The actions of one pass, oldest first.
     public func actions(passID: Int64) throws -> [ActionRecord] {
-        let s = try Statement(db, "SELECT at, kind, repo, number, head_sha, ok, detail, data FROM actions WHERE pass_id = ? ORDER BY id",
+        let s = try Statement(db, "SELECT at, \(Self.actionKind), repo, number, head_sha, ok, detail, data FROM actions a WHERE pass_id = ? ORDER BY id",
                               [passID])
         var out: [ActionRecord] = []
         while try s.step() {
@@ -318,10 +332,10 @@ public final class ActionStore {
 
     private func summaries(where condition: String, limit: Int) throws -> [PassSummary] {
         let s = try Statement(db, """
-            SELECT p.id, p.started_at, p.finished_at, p.source, p.trigger, p.dry_run, p.error, a.kind, a.ok, count(a.id)
+            SELECT p.id, p.started_at, p.finished_at, p.source, p.trigger, p.dry_run, p.error, \(Self.actionKind) AS action_kind, a.ok, count(a.id)
             FROM (SELECT * FROM passes WHERE \(condition) ORDER BY started_at DESC, id DESC LIMIT ?) p
             LEFT JOIN actions a ON a.pass_id = p.id
-            GROUP BY p.id, a.kind, a.ok
+            GROUP BY p.id, action_kind, a.ok
             ORDER BY p.started_at DESC, p.id DESC
             """, [limit])
         var out: [PassSummary] = []
@@ -524,7 +538,7 @@ public final class ActionStore {
                 ON CONFLICT(repo, number) DO UPDATE SET kind = excluded.kind, state = excluded.state,
                     payload = excluded.payload, tries = 0, error = NULL, sent_at = NULL, at = excluded.at
                 WHERE event_states.kind != 'merged' AND event_states.state != excluded.state
-                """, [p.repo, p.number, p.kind.rawValue, state, String(decoding: try p.json(), as: UTF8.self), at])
+                """, [p.repo, p.number, p.kind.rawValue, state, try Self.stored(p), at])
             return sqlite3_changes(db) > 0
         case .clear(let repo, let number):
             try run("DELETE FROM event_states WHERE repo = ? AND number = ? AND kind = 'blocked'", [repo, number])
@@ -547,6 +561,32 @@ public final class ActionStore {
         }
     }
 
+    /// `EventNotice.id` in SQL.
+    private static let noticeID = "repo || '#' || number || ' ' || state"
+
+    /// The ids of the stored review notices, sent or not: the commits that the reviewer was asked for.
+    public func askedReviews() throws -> Set<String> {
+        let s = try Statement(db, "SELECT \(Self.noticeID) FROM event_states WHERE kind = 'review'")
+        var out: Set<String> = []
+        while try s.step() { out.insert(s.text(0) ?? "") }
+        return out
+    }
+
+    /// After a pass: deletes the review notices that are not sent and not in `keep` (ids), so a PR that closed, went red
+    /// or got a review sends nothing late.
+    public func dropReviews(except keep: Set<String>) throws {
+        try run("DELETE FROM event_states WHERE kind = 'review' AND sent_at IS NULL AND \(Self.noticeID) NOT IN (SELECT value FROM json_each(?))",
+                [try Self.json(Array(keep))])
+    }
+
+    /// The payload as the record keeps it. The column `kind` tells a review; its JSON has the kind `test` and a merge
+    /// method, because a Rounds from before the reviewer decodes each row, and it never sends a stored `test` (D64).
+    private static func stored(_ p: EventPayload) throws -> String {
+        var p = p
+        if p.kind == .review { (p.kind, p.mergeMethod) = (.test, "") }
+        return String(decoding: try p.json(), as: UTF8.self)
+    }
+
     /// The notices to send, oldest first: not sent, and fewer than `Events.maxTries` tries.
     public func pendingEvents() throws -> [EventNotice] {
         try eventNotices().filter { $0.sentAt == nil && $0.tries < Events.maxTries }
@@ -554,11 +594,13 @@ public final class ActionStore {
 
     /// Every stored notice, oldest first.
     public func eventNotices() throws -> [EventNotice] {
-        let s = try Statement(db, "SELECT repo, number, state, payload, tries, at, error, sent_at FROM event_states ORDER BY at, rowid")
+        let s = try Statement(db, "SELECT repo, number, state, payload, tries, at, error, sent_at, kind FROM event_states ORDER BY at, rowid")
         var out: [EventNotice] = []
         while try s.step() {
+            var payload = try JSONDecoder().decode(EventPayload.self, from: Data((s.text(3) ?? "").utf8))
+            if s.text(8) == EventKind.review.rawValue { (payload.kind, payload.mergeMethod) = (.review, nil) }
             out.append(EventNotice(repo: s.text(0) ?? "", number: Int(s.int64(1) ?? 0), state: s.text(2) ?? "",
-                                   payload: try JSONDecoder().decode(EventPayload.self, from: Data((s.text(3) ?? "").utf8)),
+                                   payload: payload,
                                    tries: Int(s.int64(4) ?? 0), at: s.date(5) ?? .distantPast, error: s.text(6), sentAt: s.date(7)))
         }
         return out
@@ -575,10 +617,10 @@ public final class ActionStore {
     }
 
     /// Only the same row: a newer row that replaced it, also one of the same state, stays pending.
-    /// `payload` is the one that the try sent, with the recipient of the route at that time; nil keeps the stored one.
+    /// `payload` is the one that the try sent, with the recipient at that time; nil keeps the stored one.
     public func eventSent(_ e: EventNotice, payload: EventPayload? = nil, at: Date) throws {
         try run("UPDATE event_states SET sent_at = ?, payload = COALESCE(?, payload) WHERE repo = ? AND number = ? AND state = ? AND at = ?",
-                [at, try payload.map { String(decoding: try $0.json(), as: UTF8.self) }, e.repo, e.number, e.state, e.at])
+                [at, try payload.map(Self.stored), e.repo, e.number, e.state, e.at])
     }
 
     /// Counts a failed send and moves the notice after the others. Returns its tries; 0 when a newer state replaced it.
@@ -586,7 +628,7 @@ public final class ActionStore {
         try Statement(db, """
             UPDATE event_states SET tries = tries + 1, error = ?, at = ?, payload = COALESCE(?, payload)
             WHERE repo = ? AND number = ? AND state = ? AND at = ? RETURNING tries
-            """, [error, at, try payload.map { String(decoding: try $0.json(), as: UTF8.self) }, e.repo, e.number, e.state, e.at])
+            """, [error, at, try payload.map(Self.stored), e.repo, e.number, e.state, e.at])
             .first { Int($0.int64(0) ?? 0) } ?? 0
     }
 
@@ -598,7 +640,7 @@ public final class ActionStore {
     public func prune(now: Date) throws {
         try transaction {
             try run("DELETE FROM passes WHERE dry_run = 1 AND started_at < ?", [now.addingTimeInterval(-7 * 86_400)])
-            try run("DELETE FROM actions WHERE kind = 'skip' AND at < ?", [now.addingTimeInterval(-30 * 86_400)])
+            try run("DELETE FROM actions AS a WHERE \(Self.actionKind) = 'skip' AND at < ?", [now.addingTimeInterval(-30 * 86_400)])
             let mergedCutoff = now.addingTimeInterval(-400 * 86_400)
             try run("DELETE FROM merged_prs WHERE merged_at < ?", [mergedCutoff])
             try run("UPDATE merged_sync SET since = max(since, ?)", [mergedCutoff])

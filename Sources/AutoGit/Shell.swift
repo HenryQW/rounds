@@ -93,9 +93,10 @@ enum GitHub {
             try await read(gh, ["api", "graphql", "-f", "query=\(query)"] + fields.flatMap { ["-f", $0] })
         }
         do {
-            let search = withApprove ? ["q=\(GitHubData.approveSearch(c.approve))"] : []
+            let search = withApprove ? GitHubData.searchFields(c.approve) : []
             let json = try await graphql(GitHubData.query(withApprove: withApprove, withBodies: bodies.isEmpty,
-                                                          approveBodies: !c.approve.skipKeywords.isEmpty), search)
+                                                          approveBodies: !c.approve.skipKeywords.isEmpty,
+                                                          withBack: !c.approve.reviewer.isEmpty), search)
             var snap = try GitHubData.parse(json, teamKeys: c.linearTeamKeys, bodies: bodies)
             if !snap.missingBodies.isEmpty {
                 let more = try await graphql(GitHubData.bodyQuery, snap.missingBodies.map { "ids[]=\($0)" })
@@ -104,10 +105,8 @@ enum GitHub {
             }
             // Skip paths: the files of the PRs that every other rule would approve, so a pass asks for few (D40).
             if withApprove, !c.approve.skipPaths.isEmpty {
-                var others = c.approve
-                others.skipPaths = []
                 let ids = snap.approveCandidates
-                    .filter { !$0.id.isEmpty && ApproveRules.decide($0, settings: others) == nil }.map(\.id)
+                    .filter { !$0.id.isEmpty && ApproveRules.block($0, settings: c.approve) == nil }.map(\.id)
                 for chunk in stride(from: 0, to: ids.count, by: 100).map({ Array(ids[$0..<min($0 + 100, ids.count)]) }) {
                     snap.addFiles(try GitHubData.parseFiles(try await graphql(GitHubData.filesQuery, chunk.map { "ids[]=\($0)" })))
                 }

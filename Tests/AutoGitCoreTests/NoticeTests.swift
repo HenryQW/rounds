@@ -60,3 +60,10 @@ private func pr(_ n: Int, rollup: String? = "SUCCESS", review: String? = "REVIEW
     let k2 = Notice.known([unknown], previous: Notice.known([clean], previous: [:]))
     #expect(Notice.summary(before: Notice.steady([unknown], known: k2), after: [dirty])?.body == "1 merge conflicts")
 }
+
+@Test func noticeCountsThePRsThatTheReviewerGot() {
+    var done = Notice.Done()
+    done.add(.review(ApproveCandidate(number: 9, url: URL(string: "https://github.com/o/r/pull/9")!, repo: "o/r", author: "bob",
+                                      isDraft: false, base: "dev", rollupState: "SUCCESS"), reviewer: "bot:Checker", reasons: []), error: nil)
+    #expect(Notice.summary(before: [pr(1)], after: [pr(1)], done: done) == Notice(title: "Pass done", body: "1 asked to review"))
+}

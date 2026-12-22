@@ -3,6 +3,7 @@ import Foundation
 
 /// `Rounds --house-rules-dry-run`: one pass with no writes, printed to stdout, then exit. Rules that are off run too,
 /// marked "[rule off]". For checks from a terminal; the app's Dry Run shows the same actions.
+/// shortcut: it also shows a PR that the reviewer was asked for already, give `asked` when the CLI reads the record.
 /// It writes nothing to the record: the app is its only writer (ADR 0002).
 enum CLI {
     static func runIfAsked() {
@@ -23,7 +24,7 @@ enum CLI {
             for action in Pass.plan(snap, config: config, includeOff: true) {
                 let isMerge: Bool = switch action {
                 case .merge, .close: true
-                case .approve: false
+                case .approve, .review: false
                 case .skip(_, let who, _, _): who == "merge"
                 }
                 let off = isMerge ? !config.merge.enabled : !config.approve.enabled

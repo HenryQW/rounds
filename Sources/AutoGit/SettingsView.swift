@@ -327,7 +327,13 @@ struct SettingsView: View {
             case .workflow: WorkflowSection(model: AutoGitModel.shared.workflow, settings: model)
             }
         }
-        if page == .workflow { form.workflowPage(AutoGitModel.shared.workflow, settings: model) } else { form }
+        switch page {
+        case .workflow: form.workflowPage(AutoGitModel.shared.workflow, settings: model)
+        case .autoApprove:
+            form.task { await AutoGitModel.shared.workflow.loadBots() }
+                .task { await AutoGitModel.shared.workflow.watch() }
+        case .autoGit, .autoMerge: form
+        }
     }
 
     /// A text field that saves its draft on Return or focus loss, and shows why a draft was not saved.
@@ -369,11 +375,14 @@ struct SettingsView: View {
     }
 
     @ViewBuilder private var approve: some View {
-        let off = !model.fields.approve.enabled
+        let off = !model.fields.approve.enabled, reviewer = model.fields.approve.reviewer
         Section {
             Toggle(isOn: model.binding(\.approve.enabled)) {
-                described("Approve teammates' PRs", off ? Self.offNote : "Approves PRs from the authors below.")
+                described("Approve teammates' PRs", off ? Self.offNote
+                    : reviewer.isEmpty ? "Approves PRs from the authors below."
+                    : "Asks \(reviewer) to review PRs from the authors below.")
             }
+            ReviewerRow(model: AutoGitModel.shared.workflow, settings: model).dimmed(off)
         }
         Section {
             Toggle(isOn: model.binding(\.approve.skipDrafts)) {
@@ -409,7 +418,7 @@ struct SettingsView: View {
             ListEditor(title: "Skip keywords", help: "PRs with one of these in the title or body are never approved. Any case.",
                        placeholder: "Keyword", items: model.fields.approve.skipKeywords, model: model.keywords,
                        add: Validation.add(keyword:to:), save: { try model.save(\.approve.skipKeywords, $0) })
-            ListEditor(title: "Skip paths", help: "PRs that change a matching file are never approved. **/ is any folder, * any name, ! an exception.",
+            ListEditor(title: "Skip paths", help: "\(reviewer.isEmpty ? "PRs that change a matching file are never approved." : "The reviewer gets each matching file as a reason.") **/ is any folder, * any name, ! an exception.",
                        placeholder: "**/Migrations/**", items: model.fields.approve.skipPaths, model: model.paths,
                        add: Validation.add(path:to:), save: { try model.save(\.approve.skipPaths, $0) })
         }

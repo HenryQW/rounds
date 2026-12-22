@@ -7,6 +7,7 @@ public enum StartPlan {
         let approve = !c.approve.enabled ? "Auto Approve is off, so it approves nothing."
             // With no author the approve function does not run (`Pass.approveRuns`).
             : c.approve.authors.isEmpty ? "Auto Approve has no authors, so it approves nothing."
+            : !c.approve.reviewer.isEmpty ? "Asks \(c.approve.reviewer) to review open PRs from \(list(c.approve.authors))."
             : "Approves open PRs from \(list(c.approve.authors))."
         let merge = !c.merge.enabled ? "Auto Merge is off, so it merges nothing."
             // A PR merges only into a base of the list (`MergeRules.blocks`).

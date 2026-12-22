@@ -1,10 +1,12 @@
 import Foundation
 
-/// What happened to one of the user's PRs, for the event command.
+/// What the event command tells: what happened to one of the user's PRs, or a teammate's PR to review.
 public enum EventKind: String, Codable, Sendable {
     case merged, blocked, mergeFailed = "merge_failed"
     /// Send Test in Settings only: never in a route's `events` and never in the record.
     case test
+    /// A teammate's PR for the reviewer of Auto Approve: never in a route's `events`.
+    case review
 
     /// The kinds that a route can send, in the order that Settings shows them.
     public static let routable: [EventKind] = [.merged, .blocked, .mergeFailed]
@@ -24,11 +26,11 @@ public struct EventPayload: Codable, Equatable, Sendable {
     public var headSHA: String
     /// Merged only; the sender reads it from GitHub when the merge did not give it.
     public var mergeCommitSHA: String?
-    /// merge, squash or rebase.
-    public var mergeMethod: String
+    /// merge, squash or rebase; nil only for a review.
+    public var mergeMethod: String?
     public var author: String?
     public var approvers: [String]
-    /// The `MergeBlock.text` of the reasons that notify; empty unless blocked.
+    /// Blocked: the `MergeBlock.text` of the reasons that notify. Review: `ApproveRules.pathRisks`. Else empty.
     public var reasons: [String]
     /// merge_failed only: the text of the failed `gh pr merge`.
     public var error: String?
@@ -81,8 +83,7 @@ public enum EventChange: Equatable, Sendable {
     case clear(repo: String, number: Int)
 }
 
-/// The event command: House Rules runs it when it merges a PR, when an approved PR is blocked, and when a merge fails,
-/// once for each change of state.
+/// The event command: House Rules runs it once for each change of state of a PR.
 public enum Events {
     public static let schemaVersion = 1
     /// A notice that failed this many times is not sent again.
@@ -155,13 +156,38 @@ public enum Events {
     static func payload(_ kind: EventKind, _ pr: PullRequest, config c: ConfigFields, reasons: [String], error: String?,
                         at: Date) -> EventPayload? {
         guard let recipient = c.events.recipient(repo: pr.repo, base: pr.base, kind: kind) else { return nil }
-        let ticket = LinearKeys.extract(title: "", branch: pr.headRef, body: "", teamKeys: c.linearTeamKeys).first
-            ?? LinearKeys.extract(title: pr.title, branch: "", body: "", teamKeys: c.linearTeamKeys).first
         return EventPayload(kind: kind, recipient: recipient, repo: pr.repo, number: pr.number, title: pr.title, url: pr.url,
                             base: pr.base, headBranch: pr.headRef.isEmpty ? nil : pr.headRef, headSHA: pr.headOid,
                             mergeCommitSHA: nil, mergeMethod: MergeRules.method(pr, settings: c.merge).lowercased(),
                             author: pr.author.isEmpty ? nil : pr.author, approvers: pr.approvers, reasons: reasons,
-                            error: error, ticket: ticket, at: at.formatted(Date.ISO8601FormatStyle()))
+                            error: error, ticket: ticket(title: pr.title, branch: pr.headRef, config: c),
+                            at: at.formatted(Date.ISO8601FormatStyle()))
+    }
+
+    private static func ticket(title: String, branch: String, config c: ConfigFields) -> String? {
+        LinearKeys.extract(title: "", branch: branch, body: "", teamKeys: c.linearTeamKeys).first
+            ?? LinearKeys.extract(title: title, branch: "", body: "", teamKeys: c.linearTeamKeys).first
+    }
+
+    /// One review for each diff: a new title or a rerun of CI is the same state, and another base is a new one.
+    static func reviewState(_ pr: ApproveCandidate) -> String { "review \(pr.headOid) \(pr.base)" }
+
+    static func reviewID(_ pr: ApproveCandidate) -> String {
+        EventNotice.id(repo: pr.repo, number: pr.number, state: reviewState(pr))
+    }
+
+    public static func reviewIDs(_ plan: [Pass.Action]) -> Set<String> {
+        Set(plan.compactMap { if case .review(let pr, _, _) = $0 { reviewID(pr) } else { nil } })
+    }
+
+    /// Queues with no command too: a review stands for an approval, so it waits.
+    public static func review(_ pr: ApproveCandidate, reviewer: String, reasons: [String], config c: ConfigFields,
+                              at: Date) -> EventChange {
+        .queue(EventPayload(kind: .review, recipient: reviewer, repo: pr.repo, number: pr.number, title: pr.title, url: pr.url,
+                            base: pr.base, headBranch: pr.headRef.isEmpty ? nil : pr.headRef, headSHA: pr.headOid,
+                            mergeCommitSHA: nil, mergeMethod: nil, author: pr.author, approvers: [], reasons: reasons,
+                            error: nil, ticket: ticket(title: pr.title, branch: pr.headRef, config: c),
+                            at: at.formatted(Date.ISO8601FormatStyle())), state: reviewState(pr))
     }
 
     /// The command with `{recipient}`, `{kind}`, `{repo}` and `{number}` replaced, also inside a longer argument. One
@@ -169,6 +195,7 @@ public enum Events {
     static func arguments(_ command: [String], _ p: EventPayload) -> [String] {
         let values = ["recipient": p.recipient, "kind": p.kind.rawValue, "repo": p.repo, "number": String(p.number)]
         return command.map { arg in arg.replacing(/\{(recipient|kind|repo|number)\}/) { m in values[String(m.1)]! } }
+            + (p.kind == .review && Orca.isOrca(command) ? ["--chat", "new"] : [])
     }
 
     /// `env` (the app's environment when nil) with no `ORCA_*` variable. An app that an agent terminal started has

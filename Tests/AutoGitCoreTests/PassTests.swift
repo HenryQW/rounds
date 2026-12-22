@@ -79,3 +79,72 @@ private func config(approve: Bool = true, merge: Bool = false) -> ConfigFields {
     #expect(writes == [Pass.approveArguments(candidate(1), body: "ok")])
     #expect(errors == [nil, "HTTP 422"])
 }
+
+private func reviewConfig() -> ConfigFields {
+    var c = config()
+    c.approve.reviewer = "bot:Checker"
+    c.approve.excludeBases = ["main"]
+    c.approve.skipKeywords = ["WIP"]
+    c.approve.skipPaths = ["db/**"]
+    return c
+}
+
+private func theirs(_ n: Int = 1, author: String = "alice", draft: Bool = false, base: String = "dev", head: String = "a1",
+                    rollup: String? = "SUCCESS", title: String = "Add a widget", files: [String] = ["src/a.swift"]) -> ApproveCandidate {
+    var pr = ApproveCandidate(number: n, url: URL(string: "https://github.com/o/r/pull/\(n)")!, repo: "o/r", author: author,
+                              isDraft: draft, base: base, headOid: head, headRef: "alice/widget", rollupState: rollup, title: title)
+    pr.files = files
+    pr.changedFiles = files.count
+    return pr
+}
+
+private func lines(_ prs: [ApproveCandidate], _ c: ConfigFields = reviewConfig(), asked: Set<String> = []) -> [String] {
+    Pass.plan(.init(user: GitHubUser(login: "me", avatarURL: nil), prs: [], approveCandidates: prs), config: c, asked: asked)
+        .map { $0.line(done: false) }
+}
+
+@Test func aReviewerGetsAPassingPRInPlaceOfTheApproval() async {
+    let plan = Pass.plan(.init(user: GitHubUser(login: "me", avatarURL: nil), prs: [],
+                               approveCandidates: [theirs(files: ["db/1.sql", "src/a.swift"])]), config: reviewConfig())
+    guard plan.count == 1, case .review(let pr, let reviewer, let reasons) = plan[0] else { Issue.record("no review"); return }
+    #expect(pr.number == 1 && reviewer == "bot:Checker" && reasons == ["changes db/1.sql"])
+    #expect(plan[0].line(done: true) == "asked bot:Checker to review https://github.com/o/r/pull/1 (alice)")
+    #expect(plan[0].line(done: false) == "would ask bot:Checker to review https://github.com/o/r/pull/1 (alice)")
+    var writes = 0, recorded = 0
+    _ = await Pass.perform(plan, reviewBody: "ok", write: { _ in writes += 1; return nil }) { _, _ in recorded += 1; return true }
+    #expect(writes == 0 && recorded == 1)
+}
+
+@Test func theOtherRulesStillSkipWithAReviewer() {
+    let skip = "skip https://github.com/o/r/pull/1 (alice): "
+    #expect(lines([theirs(draft: true)]) == [skip + "draft"])
+    for pr in [theirs(base: "main"), theirs(title: "WIP widget"), theirs(rollup: "PENDING"), theirs(rollup: nil)] {
+        var approve = reviewConfig()
+        approve.approve.reviewer = ""
+        #expect(lines([pr]) == lines([pr], approve))
+        #expect(lines([pr]).first?.hasPrefix(skip) == true)
+    }
+}
+
+@Test func withNoReviewerASkipPathStillSkipsAndNothingIsAsked() {
+    var c = reviewConfig()
+    c.approve.reviewer = ""
+    #expect(lines([theirs(files: ["db/1.sql"]), theirs(2)], c, asked: ["o/r#2 review a1 dev"]) == [
+        "skip https://github.com/o/r/pull/1 (alice): changes db/1.sql",
+        "would approve https://github.com/o/r/pull/2 (alice)",
+    ])
+}
+
+@Test func theReviewerIsAskedOnceForEachHeadAndBase() {
+    let asked: Set = ["o/r#1 review a1 dev"]
+    let already = "skip https://github.com/o/r/pull/1 (alice): already asked for this commit and base"
+    #expect(lines([theirs()], asked: asked) == [already])
+    #expect(lines([theirs(title: "Add two widgets")], asked: asked) == [already])
+    for pr in [theirs(head: "b2"), theirs(base: "release")] {
+        #expect(lines([pr], asked: asked) == ["would ask bot:Checker to review https://github.com/o/r/pull/1 (alice)"])
+    }
+}
+
+@Test func theUsersOwnPRInTheAuthorListIsNeverAsked() {
+    #expect(lines([theirs(author: "Me")]) == ["skip https://github.com/o/r/pull/1 (Me): your own PR"])
+}

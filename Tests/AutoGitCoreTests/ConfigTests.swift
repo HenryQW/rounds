@@ -298,3 +298,16 @@ func aFileThatCannotBeReadImportsNothing(text: String) throws { try withSettings
     try #require(write.terminationStatus == 0)
     #expect(try ConfigDocument.load(from: s.defaults, importing: s.file).fields.intervalMinutes == 7)
 }
+
+@Test func theReviewerIsReadTrimmedAndSaved() throws {
+    let old = try ConfigDocument(dictionary: ["approve": ["authors": ["alice"]]])
+    #expect(old.fields.approve.reviewer == "")
+    var f = old.fields
+    f.approve.reviewer = " bot:Checker \n"
+    f = try Validation.validate(f)
+    #expect(f.approve.reviewer == "bot:Checker")
+    let saved = try old.dictionary(with: f)
+    #expect((saved["approve"] as? [String: Any])?["reviewer"] as? String == "bot:Checker")
+    #expect(try ConfigDocument(dictionary: saved).fields.approve.reviewer == "bot:Checker")
+    #expect(throws: ConfigError.self) { try ConfigDocument(dictionary: ["approve": ["reviewer": 7]]) }
+}

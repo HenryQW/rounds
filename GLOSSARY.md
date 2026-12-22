@@ -262,7 +262,7 @@ The one summary notification of a fetch or a pass ("2 PRs changed"), NTF-1.
 _Avoid_: alert, banner
 
 **Event command**:
-The local program that House Rules runs, with no shell, when it merges a PR, when an approved PR is blocked and when a merge fails: one run for each change of state, with the JSON payload on stdin (EVT, D56). It is not a Notice: a Notice is a macOS notification on this Mac, and the event command lets another tool tell the user.
+The local program that House Rules runs, with no shell, when it merges a PR, when an approved PR is blocked, when a merge fails and when the Reviewer is to review a PR: one run for each change of state, with the JSON payload on stdin (EVT, D56). It is not a Notice: a Notice is a macOS notification on this Mac, and the event command lets another tool tell the user.
 _Avoid_: webhook, hook (the Rounds hook is another thing), notification
 
 **Workflow**:
@@ -276,6 +276,10 @@ _Avoid_: lost notice, dead letter
 **Route**:
 One entry of `events.routes`: the PRs of an owner (or of one repo and base) and the recipient, an Orca bot, that gets their notices. It can be off, and it sends only the kinds in its list (EVT-3).
 _Avoid_: rule (Auto Approve and Auto Merge are the rules), subscription
+
+**Reviewer**:
+The Orca bot that Auto Approve asks to review a teammate's PR in place of the approval: one time for each head commit and base (`approve.reviewer`, SET-11, EVT-9). With no reviewer, Auto Approve approves.
+_Avoid_: approver (a login that approved a PR), previewer (only the marker in the review body)
 
 **Needs you**:
 A PR that cannot merge and whose first reason is red or orange (LST-4): the user acts next. A My PRs section, and the PRs that are rows of Last Call in the session window (D32, D51).

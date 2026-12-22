@@ -7,6 +7,7 @@ extension EventKind {
         case .blocked: "Blocked"
         case .mergeFailed: "Merge failed"
         case .test: "Test"
+        case .review: "Review"
         }
     }
 
@@ -69,18 +70,22 @@ extension Events {
         dismissed.intersection(notices.filter(\.failed).map(\.id))
     }
 
-    /// The notices of the PRs that route `index` takes: the first route that matches each PR is that route.
+    /// The notices of the PRs that route `index` takes: the first route that matches each PR is that route. No route
+    /// takes a review: the reviewer of Auto Approve does.
     public static func notices(of index: Int, routes: [EventRoute], _ notices: [EventNotice]) -> [EventNotice] {
-        notices.filter { n in routes.firstIndex { $0.matches(repo: n.payload.repo, base: n.payload.base) } == index }
+        notices.filter { n in n.payload.kind != .review && routes.firstIndex { $0.matches(repo: n.payload.repo, base: n.payload.base) } == index }
     }
 
-    /// The status of route `index`. Off first; then, while `orcaWaits`, the notices that wait; then the newer of the
-    /// newest failed try and the newest send. A test (Send Test, this session) shows when it is newer.
     public static func status(of index: Int, routes: [EventRoute], notices all: [EventNotice], orcaWaits: Bool,
                               test: RouteStatus? = nil) -> RouteStatus {
         let route = routes[index]
         guard route.enabled else { return .off(owner: route.name) }
-        let mine = notices(of: index, routes: routes, all)
+        return status(of: notices(of: index, routes: routes, all), orcaWaits: orcaWaits, test: test)
+    }
+
+    /// The status of the notices of one row. First, while `orcaWaits`, the notices that wait; then the newer of the
+    /// newest failed try and the newest send. A test (Send Test, this session) shows when it is newer.
+    public static func status(of mine: [EventNotice], orcaWaits: Bool, test: RouteStatus? = nil) -> RouteStatus {
         let waiting = mine.filter { $0.sentAt == nil && $0.tries < Events.maxTries }
         if orcaWaits, !waiting.isEmpty { return .waiting(count: waiting.count) }
         func ref(_ n: EventNotice) -> String { "\(n.repo)#\(n.number)" }
