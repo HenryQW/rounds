@@ -70,7 +70,7 @@ private func config(approve: Bool = true, merge: Bool = false) -> ConfigFields {
     let plan: [Pass.Action] = [skip, .approve(candidate(1)), .approve(candidate(2))]
     var writes: [[String]] = []
     var errors: [String?] = []
-    let stop = await Pass.perform(plan, reviewBody: "ok", write: { writes.append($0); return "HTTP 422" }) { _, error in
+    let stop = await Pass.perform(plan, reviewBody: "ok", settings: { (config(), nil) }, write: { writes.append($0); return "HTTP 422" }) { _, error in
         errors.append(error)
         return errors.count < 2
     }
@@ -98,9 +98,15 @@ private func theirs(_ n: Int = 1, author: String = "alice", draft: Bool = false,
     return pr
 }
 
-private func lines(_ prs: [ApproveCandidate], _ c: ConfigFields = reviewConfig(), asked: Set<String> = []) -> [String] {
+private func lines(_ prs: [ApproveCandidate], _ c: ConfigFields = reviewConfig(), asked: [String: EventNotice] = [:]) -> [String] {
     Pass.plan(.init(user: GitHubUser(login: "me", avatarURL: nil), prs: [], approveCandidates: prs), config: c, asked: asked)
         .map { $0.line(done: false) }
+}
+
+private func sent(_ pr: ApproveCandidate) -> [String: EventNotice] {
+    guard case .queue(let payload, let state) = Events.review(pr, reviewer: "bot:Checker", reasons: [], config: reviewConfig(), at: .now) else { return [:] }
+    let notice = EventNotice(repo: pr.repo, number: pr.number, state: state, payload: payload, tries: 0, at: .now, sentAt: .now)
+    return [notice.id: notice]
 }
 
 @Test func aReviewerGetsAPassingPRInPlaceOfTheApproval() async {
@@ -108,10 +114,10 @@ private func lines(_ prs: [ApproveCandidate], _ c: ConfigFields = reviewConfig()
                                approveCandidates: [theirs(files: ["db/1.sql", "src/a.swift"])]), config: reviewConfig())
     guard plan.count == 1, case .review(let pr, let reviewer, let reasons) = plan[0] else { Issue.record("no review"); return }
     #expect(pr.number == 1 && reviewer == "bot:Checker" && reasons == ["changes db/1.sql"])
-    #expect(plan[0].line(done: true) == "asked bot:Checker to review https://github.com/o/r/pull/1 (alice)")
+    #expect(plan[0].line(done: true) == "queued a review by bot:Checker of https://github.com/o/r/pull/1 (alice)")
     #expect(plan[0].line(done: false) == "would ask bot:Checker to review https://github.com/o/r/pull/1 (alice)")
     var writes = 0, recorded = 0
-    _ = await Pass.perform(plan, reviewBody: "ok", write: { _ in writes += 1; return nil }) { _, _ in recorded += 1; return true }
+    _ = await Pass.perform(plan, reviewBody: "ok", settings: { (config(), nil) }, write: { _ in writes += 1; return nil }) { _, _ in recorded += 1; return true }
     #expect(writes == 0 && recorded == 1)
 }
 
@@ -129,15 +135,15 @@ private func lines(_ prs: [ApproveCandidate], _ c: ConfigFields = reviewConfig()
 @Test func withNoReviewerASkipPathStillSkipsAndNothingIsAsked() {
     var c = reviewConfig()
     c.approve.reviewer = ""
-    #expect(lines([theirs(files: ["db/1.sql"]), theirs(2)], c, asked: ["o/r#2 review a1 dev"]) == [
+    #expect(lines([theirs(files: ["db/1.sql"]), theirs(2)], c, asked: sent(theirs(2))) == [
         "skip https://github.com/o/r/pull/1 (alice): changes db/1.sql",
         "would approve https://github.com/o/r/pull/2 (alice)",
     ])
 }
 
 @Test func theReviewerIsAskedOnceForEachHeadAndBase() {
-    let asked: Set = ["o/r#1 review a1 dev"]
-    let already = "skip https://github.com/o/r/pull/1 (alice): already asked for this commit and base"
+    let asked = sent(theirs())
+    let already = "skip https://github.com/o/r/pull/1 (alice): review sent for this commit and base"
     #expect(lines([theirs()], asked: asked) == [already])
     #expect(lines([theirs(title: "Add two widgets")], asked: asked) == [already])
     for pr in [theirs(head: "b2"), theirs(base: "release")] {
@@ -147,4 +153,24 @@ private func lines(_ prs: [ApproveCandidate], _ c: ConfigFields = reviewConfig()
 
 @Test func theUsersOwnPRInTheAuthorListIsNeverAsked() {
     #expect(lines([theirs(author: "Me")]) == ["skip https://github.com/o/r/pull/1 (Me): your own PR"])
+}
+
+@Test func aRuleThatChangesDuringAPassStopsTheApprovalsLeft() async {
+    var off = config(approve: false)
+    off.approve.authors = ["alice"]
+    let changes: [(ConfigFields, String?, String)] = [
+        (reviewConfig(), nil, "not approved: the reviewer bot:Checker was set during the pass"),
+        (off, nil, "not approved: Auto Approve was turned off during the pass"),
+        (ConfigFields(), "Cannot read the settings", "not approved: Cannot read the settings"),
+    ]
+    for (after, error, why) in changes {
+        var now: (ConfigFields, String?) = (config(), nil)
+        var writes = 0, errors: [String?] = []
+        _ = await Pass.perform([1, 2, 3].map { .approve(theirs($0)) }, reviewBody: "", settings: { now }, write: { _ in
+            writes += 1
+            now = (after, error)
+            return nil
+        }) { _, e in errors.append(e); return true }
+        #expect(writes == 1 && errors == [nil, why, why])
+    }
 }

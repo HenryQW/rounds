@@ -35,7 +35,7 @@ public enum AutoGitSettingsPage: String, CaseIterable, Sendable {
     public var summary: String {
         switch self {
         case .autoGit: "House Rules approves and merges GitHub pull requests on a timer."
-        case .autoApprove: "Approves your teammates' PRs that pass the rules."
+        case .autoApprove: "Approves your teammates' PRs that pass the rules, or asks a bot to review them."
         case .autoMerge: "Merges your own PRs when every condition holds."
         case .workflow: "Tells your Orca bots what House Rules did with your PRs."
         }
@@ -78,7 +78,7 @@ public enum AutoGitFeature {
 /// The one connection to the data store (ADR 0002) that the models share. It opens at first use, and again
 /// after a failed open.
 @MainActor
-final class SharedStore {
+final class SharedStore: RecordStore {
     private var store: ActionStore?
 
     /// The open store. The first open (at launch) prunes old rows and reports a damaged file that it moved aside.
@@ -139,13 +139,20 @@ final class AutoGitModel {
     @ObservationIgnored private var lastPassError: String?
     /// True after a log write failed, so its alert shows once and not once a line, until a write works again.
     @ObservationIgnored private var logFailed = false
-    /// One task sends the event notices; a call while it runs sets `sendAgain`, and the task sweeps once more.
-    @ObservationIgnored private var sending = false
-    @ObservationIgnored private var sendAgain = false
-    /// The `EventNotice.id` that the sweep sends right now, so a pass does not drop its row.
-    @ObservationIgnored private var inFlight: String?
-    /// The last log line about reviews that wait, so the same line is not logged at each sweep.
-    @ObservationIgnored private var waitingLine: String?
+    @ObservationIgnored private lazy var sweep = EventSweep(store: store, calls: .init(
+        isOn: { !Demo.isOn && AutoGitFeature.isEnabled },
+        settings: { loadConfig().0 },
+        orca: { [unowned self] program in
+            let orca = await Orca.state(program: program, env: GitHub.environment)
+            workflow.orca = orca
+            return orca
+        },
+        mergeCommit: { p in
+            guard let gh = GitHub.ghPath() else { return nil }
+            return (try? await GitHub.read(gh, Events.mergeCommitArguments(p))).flatMap(Events.mergeCommit)
+        },
+        send: { await Events.send($0, command: $1, env: GitHub.environment) },
+        log: { [unowned self] in log($0, $1) }))
     let dryRun: DryRunModel
     let prs: PRsModel
     let activity: ActivityModel
@@ -290,21 +297,11 @@ final class AutoGitModel {
         }
         // The user can turn House Rules off during the fetch: the pass stops here. `GitHub.write` refuses each later write.
         guard AutoGitFeature.isEnabled else { return AutoGitFeature.turnedOff }
-        guard let asked = config.approve.reviewer.isEmpty ? [] : store.write({ try $0.askedReviews() }) else { return "Cannot read the record" }
         // Each action goes to the record as soon as it is done, so a crash or quit mid-pass loses none. A failed record
         // write (alerted) stops the pass.
-        let stopped = await Pass.perform(Pass.plan(snap, config: config, asked: asked), reviewBody: config.approve.reviewBody,
-                                         write: { await GitHub.write(gh, $0) }) { action, writeError in
-            var err = writeError
-            if case .review(let pr, let reviewer, let reasons) = action {
-                if AutoGitFeature.isEnabled {
-                    // Before the action row: a crash between the two loses a row and never asks twice.
-                    let notice = Events.review(pr, reviewer: reviewer, reasons: reasons, config: config, at: Date())
-                    guard store.write({ try $0.apply(notice, at: Date()) }) != nil else { return false }
-                } else {
-                    err = AutoGitFeature.turnedOff
-                }
-            }
+        let stopped = await Pass.run(snap, config: config, store: store, settings: loadConfig,
+                                     off: { AutoGitFeature.isEnabled ? nil : AutoGitFeature.turnedOff }, sending: { self.sweep.sending },
+                                     write: { await GitHub.write(gh, $0) }) { action, err in
             let r = action.record(passID: passID, error: err, at: Date(), dryRun: false)
             change.done.add(action, error: err)
             // Skips stay in the record only: they were most of the log's lines (JOB-6).
@@ -327,8 +324,6 @@ final class AutoGitModel {
         // A PR that merged had no block, so it gets no blocked event here.
         queueEvents(Events.changes(prs: snap.prs, merges: [], config: config, at: Date()))
         store.write { try $0.clearBlockedEvents(open: snap.prs) }
-        let wanted = Events.reviewIDs(Pass.plan(snap, config: config)).union(inFlight.map { [$0] } ?? [])
-        store.write { try $0.dropReviews(except: wanted) }
         return stopped
     }
 
@@ -379,66 +374,10 @@ final class AutoGitModel {
 
     /// Sends the pending event notices in a task of its own, so the caller does not wait for the command.
     private func sendEvents() {
-        if sending { sendAgain = true; return }
-        sending = true
         Task {
-            repeat {
-                sendAgain = false
-                await sendPendingEvents()
-            } while sendAgain
-            sending = false
+            await sweep.run()
             workflow.reload()
         }
-    }
-
-    /// One sweep of the pending notices. Never in Demo mode, with House Rules off, or with no command. With Orca's
-    /// program as the command and Orca not running, every notice waits and uses no try (EVT-7).
-    private func sendPendingEvents() async {
-        let command = loadConfig().0.events.command
-        guard !Demo.isOn, AutoGitFeature.isEnabled else { return }
-        guard !command.isEmpty else { return logWaitingReviews("the event command is empty") }
-        if Orca.isOrca(command) {
-            let orca = await Orca.state(program: command[0], env: GitHub.environment)
-            workflow.orca = orca
-            guard orca == .running else { return logWaitingReviews(orca == .notInstalled ? "Orca is not found" : "Orca is not running") }
-        }
-        waitingLine = nil
-        guard let pending = store.write({ try $0.pendingEvents() }) else { return }
-        for e in pending {
-            var p = e.payload
-            // The route at send time: a new bot, or a route turned off, applies to the notices not sent yet.
-            guard loadConfig().0.recipient(of: p) != nil else { continue }
-            if p.kind == .merged, p.mergeCommitSHA == nil, let gh = GitHub.ghPath() {
-                p.mergeCommitSHA = (try? await GitHub.read(gh, Events.mergeCommitArguments(p))).flatMap(Events.mergeCommit)
-            }
-            // The awaits above let a pass, a merge, the switch or the settings change what is to send.
-            let config = loadConfig().0, events = config.events
-            guard AutoGitFeature.isEnabled, !events.command.isEmpty else { return }
-            guard let recipient = config.recipient(of: p) else { continue }
-            p.recipient = recipient
-            guard store.write({ try $0.pendingEvents() })?.contains(e) == true else { continue }
-            let at = Date()
-            inFlight = e.id
-            defer { inFlight = nil }
-            if let err = await Events.send(p, command: events.command, env: GitHub.environment) {
-                let tries = store.write { try $0.eventFailed(e, payload: p, error: err, at: at) } ?? 0
-                log(at, "error event \(p.kind.rawValue) \(p.url): \(err)"
-                    + (tries >= Events.maxTries ? "; no more tries after \(Events.maxTries)" : ""))
-            } else {
-                store.write { try $0.eventSent(e, payload: p, at: at) }
-                log(at, "event \(p.kind.rawValue) \(p.url) to \(p.recipient)")
-            }
-        }
-    }
-
-    /// Reviews stand for approvals, so a sweep that cannot send them says so in the log.
-    private func logWaitingReviews(_ why: String) {
-        let config = loadConfig().0
-        guard !config.approve.reviewer.isEmpty, let pending = store.write({ try $0.pendingEvents() }) else { return }
-        let count = pending.count { $0.payload.kind == .review && config.recipient(of: $0.payload) != nil }
-        let line = count == 0 ? nil : "\(count) review \(count == 1 ? "notice waits" : "notices wait"): \(why)"
-        if let line, line != waitingLine { log(Date(), line) }
-        waitingLine = line
     }
 
     /// The menu summary: the counts of the last live pass in the record.

@@ -114,7 +114,7 @@ final class WorkflowModel {
 
     /// Saves the reviewer of Auto Approve; empty: none (SET-11).
     func setReviewer(_ recipient: String, settings: SettingsModel) {
-        guard recipient != settings.fields.approve.reviewer else { return }
+        guard recipient != settings.fields.approve.reviewer || (!recipient.isEmpty && settings.fields.events.command.isEmpty) else { return }
         do {
             try settings.save { f in
                 f.approve.reviewer = recipient
@@ -336,11 +336,11 @@ struct ReviewerRow: View {
         }
         if !reviewer.isEmpty {
             if settings.fields.events.command.isEmpty {
-                Label {
-                    Text("The event command is empty, so each review waits. Choose None and then the bot to use Orca.")
-                        .foregroundStyle(RowMark.Tone.needsUser.textColor).fixedSize(horizontal: false, vertical: true)
-                } icon: {
+                HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
                     Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
+                    Text("The event command is empty, so each review waits.")
+                        .foregroundStyle(RowMark.Tone.needsUser.textColor).fixedSize(horizontal: false, vertical: true)
+                    Button("Use Orca") { model.setReviewer(reviewer, settings: settings) }
                 }
                 .font(.callout)
             } else if let line = status.text(when: WorkflowSection.when) {

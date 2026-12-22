@@ -218,7 +218,11 @@ private func candidates(search: [String] = [], back: [String]) throws -> [Approv
     let marked = "Two bugs.\\n<!-- previewer -->"
     let pr = try #require(candidates(back: [back("CHANGES_REQUESTED", body: marked)]).first)
     #expect(pr.number == 3 && pr.headOid == "c0ffee" && pr.headRef == "alice/audit")
+    #expect(try candidates(back: [back("CHANGES_REQUESTED", body: marked + "\\r\\n  \\n")]).count == 1)
     #expect(try candidates(back: [back("CHANGES_REQUESTED", body: "Two bugs.")]).isEmpty)
+    // The user quotes the marker in a review of their own.
+    #expect(try candidates(back: [back("CHANGES_REQUESTED", body: marked + "\\nI disagree.")]).isEmpty)
+    #expect(try candidates(back: [back("CHANGES_REQUESTED", body: "Why is <!-- previewer -->")]).isEmpty)
     #expect(try candidates(back: [back("APPROVED", body: marked)]).isEmpty)
     #expect(try candidates(back: [back("DISMISSED", body: marked)]).isEmpty)
     #expect(try candidates(back: [back("CHANGES_REQUESTED", body: marked, login: "bob")]).isEmpty)

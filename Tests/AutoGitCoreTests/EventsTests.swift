@@ -624,17 +624,21 @@ private func review(_ pr: ApproveCandidate = theirs(), reasons: [String] = [], c
 }
 
 extension Record {
-    /// One pass with a reviewer, as the app runs it. Returns the heads that it asked for.
-    func reviewPass(_ prs: [ApproveCandidate], send: Bool = false) throws -> [String] {
+    /// One pass with a reviewer, as the app runs it. Returns the heads that it queued.
+    func reviewPass(_ prs: [ApproveCandidate], send: Bool = false, sending: String? = nil) throws -> [String] {
         let snap = GitHubData.Snapshot(user: GitHubUser(login: "me", avatarURL: nil), prs: [], approveCandidates: prs)
         var heads: [String] = []
-        for case .review(let pr, _, let reasons) in Pass.plan(snap, config: reviewConfig(), asked: try store.askedReviews()) {
+        for case .review(let pr, _, let reasons) in try store.plan(snap, config: reviewConfig()) {
             try store.apply(review(pr, reasons: reasons), at: t0)
             heads.append(pr.headOid)
         }
-        try store.dropReviews(except: Events.reviewIDs(Pass.plan(snap, config: reviewConfig())))
+        try store.keepReviews(Events.reviewIDs(Pass.plan(snap, config: reviewConfig())), sending: sending)
         if send { for e in try store.pendingEvents() { try store.eventSent(e, at: t0) } }
         return heads
+    }
+
+    func fail(times: Int) throws {
+        for _ in 0..<times { _ = try store.eventFailed(try #require(try store.eventNotices().first), error: "x", at: t0) }
     }
 }
 
@@ -701,7 +705,7 @@ extension Record {
     #expect(try r.reviewPass([theirs()]) == ["c0ffee"])
 }
 
-@Test func dropReviewsDeletesOnlyUnsentReviewsNotInTheSet() throws {
+@Test func keepReviewsDeletesOnlyUnsentReviewsNotInTheSet() throws {
     let r = try Record()
     var blocked = pr()
     blocked.mergeStateStatus = "DIRTY"
@@ -710,9 +714,9 @@ extension Record {
     try r.store.eventSent(try #require(try r.store.pendingEvents().first { $0.number == 1 }), at: t0)
     try r.store.apply(review(theirs(2)), at: t0)
     try r.store.apply(review(theirs(3)), at: t0)
-    try r.store.dropReviews(except: ["acme/api#3 review c0ffee dev"])
+    try r.store.keepReviews(["acme/api#3 review c0ffee dev"], sending: nil)
     #expect(try Set(r.store.eventNotices().map(\.number)) == [7, 1, 3])
-    try r.store.dropReviews(except: [])
+    try r.store.keepReviews([], sending: nil)
     #expect(try Set(r.store.eventNotices().map(\.number)) == [7, 1])
 }
 
@@ -729,4 +733,54 @@ extension Record {
     let routes = [EventRoute(repo: "acme/*", recipient: "bot:A")]
     #expect(Events.notices(of: 0, routes: routes, all) == before)
     #expect(Events.status(of: all.filter { $0.payload.kind == .review }, orcaWaits: true) == .waiting(count: 1))
+}
+
+@Test func aReviewThatFailedGetsNoNewTriesFromAPassThatDidNotWantIt() throws {
+    for tries in [2, 5] {
+        let r = try Record()
+        _ = try r.reviewPass([theirs()])
+        try r.fail(times: tries)
+        _ = try r.reviewPass([theirs(rollup: "PENDING")])
+        #expect(try r.store.pendingEvents().isEmpty)
+        // The failure stays in Last Call.
+        #expect(try Events.failed(r.store.eventNotices(), dismissed: []).count == (tries == 5 ? 1 : 0))
+        #expect(try r.reviewPass([theirs()]) == [])
+        #expect(try r.store.eventNotices().map(\.tries) == [tries])
+        #expect(try r.store.pendingEvents().count == (tries == 5 ? 0 : 1))
+        // Send Again, and a new state, give the tries back.
+        try r.store.resetTries(try r.store.eventNotices())
+        #expect(try r.store.pendingEvents().map(\.tries) == [0])
+        try r.fail(times: 5)
+        #expect(try r.reviewPass([theirs(head: "beef")]) == ["beef"])
+        #expect(try r.store.pendingEvents().map(\.tries) == [0])
+    }
+}
+
+@Test func aHeldReviewGoesAfter90Days() throws {
+    let r = try Record()
+    _ = try r.reviewPass([theirs()])
+    try r.fail(times: 1)
+    _ = try r.reviewPass([])
+    try r.store.prune(now: t0.addingTimeInterval(89 * 86_400))
+    #expect(try r.store.eventNotices().map(\.held) == [true])
+    try r.store.prune(now: t0.addingTimeInterval(91 * 86_400))
+    #expect(try r.store.eventNotices().isEmpty)
+}
+
+@Test func aSkipSaysWhatHappenedToTheReview() throws {
+    let r = try Record()
+    let snap = GitHubData.Snapshot(user: GitHubUser(login: "me", avatarURL: nil), prs: [], approveCandidates: [theirs()])
+    func reason() throws -> String? {
+        guard case .skip(_, _, let why, _) = try r.store.plan(snap, config: reviewConfig()).first else { return nil }
+        return why
+    }
+    #expect(try reason() == nil)
+    _ = try r.reviewPass([theirs()])
+    #expect(try reason() == "review queued, not sent yet")
+    try r.fail(times: 5)
+    #expect(try reason() == "review not sent after 5 tries")
+    #expect(Chip.reason("review not sent after 5 tries").tone == .failed)
+    try r.store.resetTries(try r.store.eventNotices())
+    _ = try r.reviewPass([theirs()], send: true)
+    #expect(try reason() == "review sent for this commit and base")
 }

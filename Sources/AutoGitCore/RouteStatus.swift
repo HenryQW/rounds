@@ -86,7 +86,7 @@ extension Events {
     /// The status of the notices of one row. First, while `orcaWaits`, the notices that wait; then the newer of the
     /// newest failed try and the newest send. A test (Send Test, this session) shows when it is newer.
     public static func status(of mine: [EventNotice], orcaWaits: Bool, test: RouteStatus? = nil) -> RouteStatus {
-        let waiting = mine.filter { $0.sentAt == nil && $0.tries < Events.maxTries }
+        let waiting = mine.filter(\.pending)
         if orcaWaits, !waiting.isEmpty { return .waiting(count: waiting.count) }
         func ref(_ n: EventNotice) -> String { "\(n.repo)#\(n.number)" }
         let failed: RouteStatus? = mine.filter { $0.sentAt == nil && $0.tries > 0 }.max { $0.at < $1.at }

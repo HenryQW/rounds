@@ -151,6 +151,7 @@ public enum ConfigError: LocalizedError, Equatable {
     case notANumber(String)
     case duplicate(String)
     case invalidEvents(String)
+    case blankReviewer
     case notPropertyList
     /// The source (a file path or the settings) and the reason.
     case cannotRead(String, String)
@@ -168,6 +169,7 @@ public enum ConfigError: LocalizedError, Equatable {
         case .notANumber(let s): "\"\(s)\" is not a number of minutes. Use 1 to 1440."
         case .duplicate(let s): "\"\(s)\" is already in the list."
         case .invalidEvents(let s): s
+        case .blankReviewer: "approve.reviewer has only spaces. Use an Orca bot such as \"bot:Name\", or an empty text for no reviewer."
         case .notPropertyList: "It has a value that the settings cannot store, such as null."
         case .cannotRead(let source, let reason): "Cannot read \(source): \(reason)"
         }
@@ -236,6 +238,7 @@ public struct ConfigDocument {
         try a("skip_paths") { f.approve.skipPaths = $0 }
         try a("review_body") { f.approve.reviewBody = $0 }
         try a("reviewer") { f.approve.reviewer = $0 }
+        f.approve.reviewer = try Validation.reviewer(f.approve.reviewer)
         if let m = raw["merge"] {
             guard let d = m as? [String: Any] else { throw ConfigError.wrongType("merge") }
             let r = Reader(dict: d, prefix: "merge.")
@@ -516,6 +519,13 @@ public enum Validation {
         return list + [s]
     }
 
+    /// The reviewer trimmed. A blank one is an error, because an empty reviewer means "approve".
+    static func reviewer(_ s: String) throws -> String {
+        let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard s.isEmpty || !t.isEmpty else { throw ConfigError.blankReviewer }
+        return t
+    }
+
     /// Trims and checks every list again, because the settings can hold values that the app did not add.
     public static func validate(_ fields: ConfigFields) throws -> ConfigFields {
         var f = fields
@@ -524,7 +534,7 @@ public enum Validation {
         f.approve.excludeBases = try f.approve.excludeBases.reduce([]) { try add(branch: $1, to: $0) }
         f.approve.skipKeywords = try f.approve.skipKeywords.reduce([]) { try add(keyword: $1, to: $0) }
         f.approve.skipPaths = try f.approve.skipPaths.reduce([]) { try add(path: $1, to: $0) }
-        f.approve.reviewer = f.approve.reviewer.trimmingCharacters(in: .whitespacesAndNewlines)
+        f.approve.reviewer = try reviewer(f.approve.reviewer)
         let bases = try f.merge.bases.reduce([]) { try add(branch: $1, to: $0) }
         f.merge.branches = zip(bases, f.merge.branches).map { MergeBranch(base: $0, label: $1.label.trimmingCharacters(in: .whitespacesAndNewlines)) }
         f.merge.requireLabel = f.merge.requireLabel.trimmingCharacters(in: .whitespacesAndNewlines)

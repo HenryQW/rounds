@@ -86,6 +86,11 @@ public enum GitHubData {
     /// from a review that the user wrote.
     static let reviewerMarker = "<!-- previewer -->"
 
+    /// Only as the last line: the user can quote the marker in a review of their own.
+    static func endsWithMarker(_ body: String) -> Bool {
+        body.trimmingCharacters(in: .whitespacesAndNewlines).split(whereSeparator: \.isNewline).last.map(String.init) == reviewerMarker
+    }
+
     /// The search fields of `query(withApprove: true)`. With a reviewer, `back` finds the PRs with a change request that
     /// the user reviewed, so a PR comes back to the reviewer after a new commit.
     public static func searchFields(_ s: ApproveSettings) -> [String] {
@@ -344,7 +349,7 @@ public enum GitHubData {
         // GH-7: a change request that the user wrote (no marker) never comes back.
         let back = (data.back?.nodes ?? []).filter {
             ($0.latestOpinionatedReviews?.nodes ?? []).contains {
-                mine($0) && $0.state == "CHANGES_REQUESTED" && $0.body?.contains(reviewerMarker) == true
+                mine($0) && $0.state == "CHANGES_REQUESTED" && endsWithMarker($0.body ?? "")
             }
         }
         var listed = Set<URL>()

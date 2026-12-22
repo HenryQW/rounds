@@ -19,7 +19,7 @@ public struct RowMark: Equatable, Sendable {
     public static let wouldMergeOff = RowMark(symbol: "arrow.triangle.merge", tone: .muted, name: "Would merge, rule off")
     public static let wouldApprove = RowMark(symbol: "checkmark", tone: .ready, name: "Would approve")
     public static let wouldApproveOff = RowMark(symbol: "checkmark", tone: .muted, name: "Would approve, rule off")
-    public static let asked = RowMark(symbol: "paperplane", tone: .ready, name: "Asked to review")
+    public static let queued = RowMark(symbol: "paperplane", tone: .ready, name: "Queued for review")
     public static let wouldAsk = RowMark(symbol: "paperplane", tone: .ready, name: "Would ask to review")
     public static let wouldAskOff = RowMark(symbol: "paperplane", tone: .muted, name: "Would ask to review, rule off")
     public static let merged = RowMark(symbol: "arrow.triangle.merge", tone: .merged, name: "Merged")
@@ -60,6 +60,7 @@ extension RowMark.Tone {
         let words = r.split(separator: " ", maxSplits: 1).map(String.init)
         switch r {
         case "ci failing", "merge conflicts", "a check is not green": self = .failed
+        case _ where r.hasPrefix("review not sent after "): self = .failed
         case "changes requested", "behind base": self = .needsUser
         case _ where words.count == 2 && Int(words[0]) != nil
             && ["unresolved review thread", "unresolved review threads"].contains(words[1]): self = .needsUser
@@ -409,7 +410,7 @@ public enum PRList {
         if failed { return .error }
         return switch a.kind {
         case .approve: dryRun ? .wouldApprove : .approved
-        case .review: dryRun ? .wouldAsk : .asked
+        case .review: dryRun ? .wouldAsk : .queued
         case .merge: dryRun ? .wouldMerge : .merged
         case .close: .closed
         case .skip: .skipped

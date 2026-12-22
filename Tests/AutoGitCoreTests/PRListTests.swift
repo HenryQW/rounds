@@ -291,8 +291,8 @@ private func pass(_ id: Int64, minute: Double, running: Bool = false, error: Str
     let off = PRList.dryRun([action], config: c, error: nil, at: t0)[0]
     #expect(off.rows[0].mark == .wouldAskOff && off.note == "Auto Approve is off" && off.noteTarget == "auto-approve")
 
-    let live = PRList.activity(summary(1, counts: [.asked: 2]), actions: [record(action)], when: "Today 10:00")
-    #expect(live.note == "2 asked to review" && live.rows[0].mark == .asked)
+    let live = PRList.activity(summary(1, counts: [.queued: 2]), actions: [record(action)], when: "Today 10:00")
+    #expect(live.note == "2 queued for review" && live.rows[0].mark == .queued)
     #expect(live.rows[0].subtitle == "acme/web #5 · bob · bot:Checker" && live.rows[0].reasons.map(\.text) == chips)
     #expect(summary(1, dryRun: true, counts: [.wouldAsk: 2]).countsText == "2 would ask to review")
 }

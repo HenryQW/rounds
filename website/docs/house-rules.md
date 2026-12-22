@@ -75,8 +75,9 @@ On the Auto Approve page, Reviewer is a menu of your Orca bots. With None, House
 - A match of Skip paths does not stop the pull request. The bot gets the matching files as reasons, 20 at most.
 - The other rules still apply: drafts, CI, excluded base branches and skip keywords.
 - House Rules never asks for your own pull requests.
-- The bot reviews with your GitHub login. When it requests changes and the body of its review has `<!-- previewer -->`, House Rules asks it again after a new commit. A change request without that text is yours, and House Rules leaves the pull request to you.
+- The bot reviews with your GitHub login. When it requests changes and the last line of its review is `<!-- previewer -->`, House Rules asks it again after a new commit. A change request without that last line is yours, and House Rules leaves the pull request to you.
 - While Orca is not running, the reviews wait.
+- You can set or change the bot during a pass. The approvals that are left in that pass do not go out, and the bot gets these pull requests in the next pass.
 
 House Rules deletes sent notices after 90 days. So a pull request that stays open at one commit for longer can be asked one more time.
 

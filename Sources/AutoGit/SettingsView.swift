@@ -376,6 +376,7 @@ struct SettingsView: View {
 
     @ViewBuilder private var approve: some View {
         let off = !model.fields.approve.enabled, reviewer = model.fields.approve.reviewer
+        let verb = reviewer.isEmpty ? "Approve" : "Review", done = reviewer.isEmpty ? "approved" : "sent to the reviewer"
         Section {
             Toggle(isOn: model.binding(\.approve.enabled)) {
                 described("Approve teammates' PRs", off ? Self.offNote
@@ -386,13 +387,13 @@ struct SettingsView: View {
         }
         Section {
             Toggle(isOn: model.binding(\.approve.skipDrafts)) {
-                described("Skip drafts", "Draft PRs are never approved.")
+                described("Skip drafts", "Draft PRs are never \(done).")
             }
             Toggle(isOn: model.binding(\.approve.requireCIGreen)) {
-                described("Require green CI", "Approve only when every check passed.")
+                described("Require green CI", "\(verb) only when every check passed.")
             }
             Toggle(isOn: model.binding(\.approve.approveWithoutChecks)) {
-                described("Approve PRs with no checks", "A PR with no checks counts as green.")
+                described("\(verb) PRs with no checks", "A PR with no checks counts as green.")
             }
             .disabled(!model.fields.approve.requireCIGreen)
             LabeledContent {
@@ -400,25 +401,26 @@ struct SettingsView: View {
                     .lineLimit(1...3)
                     .settingField(), .reviewBody)
             } label: {
-                described("Review body", "A comment on each approval.")
+                described("Review body", reviewer.isEmpty ? "A comment on each approval." : "Only for approvals, so not used with a reviewer.")
             }
+            .disabled(!reviewer.isEmpty)
             fieldError(.reviewBody)
         }
         .dimmed(off)
         Group {
-            ListEditor(title: "Authors", help: "Approve open PRs from these GitHub users.",
+            ListEditor(title: "Authors", help: "\(verb) open PRs from these GitHub users.",
                        placeholder: "GitHub login", items: model.fields.approve.authors, model: model.authors,
                        add: Validation.add(login:to:), save: { try model.save(\.approve.authors, $0) })
             ListEditor(title: "Owners", help: "Only PRs in repos of these organizations. Empty: all.",
                        placeholder: "Organization", items: model.fields.approve.owners, model: model.owners,
                        add: Validation.add(login:to:), save: { try model.save(\.approve.owners, $0) })
-            ListEditor(title: "Excluded base branches", help: "PRs into these branches are never approved.",
+            ListEditor(title: "Excluded base branches", help: "PRs into these branches are never \(done).",
                        placeholder: "Branch name", items: model.fields.approve.excludeBases, model: model.bases,
                        add: Validation.add(branch:to:), save: { try model.save(\.approve.excludeBases, $0) })
-            ListEditor(title: "Skip keywords", help: "PRs with one of these in the title or body are never approved. Any case.",
+            ListEditor(title: "Skip keywords", help: "PRs with one of these in the title or body are never \(done). Any case.",
                        placeholder: "Keyword", items: model.fields.approve.skipKeywords, model: model.keywords,
                        add: Validation.add(keyword:to:), save: { try model.save(\.approve.skipKeywords, $0) })
-            ListEditor(title: "Skip paths", help: "\(reviewer.isEmpty ? "PRs that change a matching file are never approved." : "The reviewer gets each matching file as a reason.") **/ is any folder, * any name, ! an exception.",
+            ListEditor(title: "Skip paths", help: "\(reviewer.isEmpty ? "PRs that change a matching file are never approved." : "The reviewer gets the matching files as reasons, 20 at most.") **/ is any folder, * any name, ! an exception.",
                        placeholder: "**/Migrations/**", items: model.fields.approve.skipPaths, model: model.paths,
                        add: Validation.add(path:to:), save: { try model.save(\.approve.skipPaths, $0) })
         }

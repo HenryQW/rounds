@@ -310,4 +310,9 @@ func aFileThatCannotBeReadImportsNothing(text: String) throws { try withSettings
     #expect((saved["approve"] as? [String: Any])?["reviewer"] as? String == "bot:Checker")
     #expect(try ConfigDocument(dictionary: saved).fields.approve.reviewer == "bot:Checker")
     #expect(throws: ConfigError.self) { try ConfigDocument(dictionary: ["approve": ["reviewer": 7]]) }
+    #expect(try ConfigDocument(dictionary: ["approve": ["reviewer": " bot:Checker "]]).fields.approve.reviewer == "bot:Checker")
+    // An empty reviewer means "approve", so a blank one must not become empty.
+    #expect(throws: ConfigError.blankReviewer) { try ConfigDocument(dictionary: ["approve": ["reviewer": " \n"]]) }
+    f.approve.reviewer = "  "
+    #expect(throws: ConfigError.blankReviewer) { try Validation.validate(f) }
 }

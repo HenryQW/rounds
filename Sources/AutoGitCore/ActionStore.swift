@@ -121,7 +121,10 @@ public struct EventNotice: Equatable, Sendable, Identifiable {
     public let at: Date
     public var error: String? = nil
     public var sentAt: Date? = nil
+    /// A review whose PR the last pass did not want: it waits for a pass that wants it.
+    public var held = false
 
+    public var pending: Bool { sentAt == nil && tries < Events.maxTries && !held }
     /// Not sent, and no try is left (EVT-7).
     public var failed: Bool { sentAt == nil && tries >= Events.maxTries }
     /// The PR and its state: a new state of the PR is a new notice, so a dismissed failure of it shows again.
@@ -564,19 +567,31 @@ public final class ActionStore {
     /// `EventNotice.id` in SQL.
     private static let noticeID = "repo || '#' || number || ' ' || state"
 
-    /// The ids of the stored review notices, sent or not: the commits that the reviewer was asked for.
-    public func askedReviews() throws -> Set<String> {
-        let s = try Statement(db, "SELECT \(Self.noticeID) FROM event_states WHERE kind = 'review'")
-        var out: Set<String> = []
-        while try s.step() { out.insert(s.text(0) ?? "") }
-        return out
+    /// The column `kind` of a review that the last pass did not want. It keeps its tries and is not sent.
+    private static let heldReview = "review_held"
+    private static let isReview = "kind IN ('review', '\(heldReview)')"
+
+    /// The stored review notices by id, sent or not.
+    func askedReviews() throws -> [String: EventNotice] {
+        Dictionary(uniqueKeysWithValues: try eventNotices().filter { $0.payload.kind == .review }.map { ($0.id, $0) })
     }
 
-    /// After a pass: deletes the review notices that are not sent and not in `keep` (ids), so a PR that closed, went red
-    /// or got a review sends nothing late.
-    public func dropReviews(except keep: Set<String>) throws {
-        try run("DELETE FROM event_states WHERE kind = 'review' AND sent_at IS NULL AND \(Self.noticeID) NOT IN (SELECT value FROM json_each(?))",
-                [try Self.json(Array(keep))])
+    /// The plan of a pass that asks the reviewer one time for each head commit and base.
+    public func plan(_ snap: GitHubData.Snapshot, config c: ConfigFields, includeOff: Bool = false) throws -> [Pass.Action] {
+        Pass.plan(snap, config: c, includeOff: includeOff, asked: c.approve.reviewer.isEmpty ? [:] : try askedReviews())
+    }
+
+    /// After a pass, for the reviews that are not sent. One that is not in `wanted` (ids) goes, so a PR that closed, went
+    /// red or got a review sends nothing late. After a try, or during one (`sending`), it is held instead, so it gets no
+    /// new tries when a later pass wants it again.
+    func keepReviews(_ wanted: Set<String>, sending: String?) throws {
+        let ids = try Self.json(Array(wanted)), listed = "\(Self.noticeID) IN (SELECT value FROM json_each(?))"
+        try transaction {
+            try run("DELETE FROM event_states WHERE \(Self.isReview) AND sent_at IS NULL AND tries = 0 AND \(Self.noticeID) IS NOT ? AND NOT \(listed)",
+                    [sending, ids])
+            try run("UPDATE event_states SET kind = CASE WHEN \(listed) THEN 'review' ELSE '\(Self.heldReview)' END WHERE \(Self.isReview) AND sent_at IS NULL",
+                    [ids])
+        }
     }
 
     /// The payload as the record keeps it. The column `kind` tells a review; its JSON has the kind `test` and a merge
@@ -587,9 +602,9 @@ public final class ActionStore {
         return String(decoding: try p.json(), as: UTF8.self)
     }
 
-    /// The notices to send, oldest first: not sent, and fewer than `Events.maxTries` tries.
+    /// The notices to send, oldest first.
     public func pendingEvents() throws -> [EventNotice] {
-        try eventNotices().filter { $0.sentAt == nil && $0.tries < Events.maxTries }
+        try eventNotices().filter(\.pending)
     }
 
     /// Every stored notice, oldest first.
@@ -598,10 +613,12 @@ public final class ActionStore {
         var out: [EventNotice] = []
         while try s.step() {
             var payload = try JSONDecoder().decode(EventPayload.self, from: Data((s.text(3) ?? "").utf8))
-            if s.text(8) == EventKind.review.rawValue { (payload.kind, payload.mergeMethod) = (.review, nil) }
+            let held = s.text(8) == Self.heldReview
+            if held || s.text(8) == EventKind.review.rawValue { (payload.kind, payload.mergeMethod) = (.review, nil) }
             out.append(EventNotice(repo: s.text(0) ?? "", number: Int(s.int64(1) ?? 0), state: s.text(2) ?? "",
                                    payload: payload,
-                                   tries: Int(s.int64(4) ?? 0), at: s.date(5) ?? .distantPast, error: s.text(6), sentAt: s.date(7)))
+                                   tries: Int(s.int64(4) ?? 0), at: s.date(5) ?? .distantPast, error: s.text(6), sentAt: s.date(7),
+                                   held: held))
         }
         return out
     }
@@ -636,7 +653,7 @@ public final class ActionStore {
 
     /// At app launch: deletes dry-run passes older than 7 days, skips older than 30 days, merged PRs older than
     /// 400 days (the stored span then starts at that day) and event notices older than 90 days that were sent or have no
-    /// more tries. A notice that waits (for Orca, EVT-7) has no age limit. Approvals, merges, errors and PR changes stay.
+    /// more tries, or that no pass wants. A notice that waits (for Orca, EVT-7) has no age limit. Approvals, merges, errors and PR changes stay.
     public func prune(now: Date) throws {
         try transaction {
             try run("DELETE FROM passes WHERE dry_run = 1 AND started_at < ?", [now.addingTimeInterval(-7 * 86_400)])
@@ -644,7 +661,7 @@ public final class ActionStore {
             let mergedCutoff = now.addingTimeInterval(-400 * 86_400)
             try run("DELETE FROM merged_prs WHERE merged_at < ?", [mergedCutoff])
             try run("UPDATE merged_sync SET since = max(since, ?)", [mergedCutoff])
-            try run("DELETE FROM event_states WHERE at < ? AND (sent_at IS NOT NULL OR tries >= ?)",
+            try run("DELETE FROM event_states WHERE at < ? AND (sent_at IS NOT NULL OR tries >= ? OR kind = '\(Self.heldReview)')",
                     [now.addingTimeInterval(-90 * 86_400), Events.maxTries])
         }
         try Self.exec(db, "PRAGMA incremental_vacuum")

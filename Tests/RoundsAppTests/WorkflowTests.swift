@@ -91,6 +91,10 @@ import Testing
     try s.save { $0.events.command = ["/usr/local/bin/notify"] }
     model.setReviewer("bot:Other", settings: s)
     #expect(s.fields.approve.reviewer == "bot:Other" && s.fields.events.command == ["/usr/local/bin/notify"])
+    // Use Orca: the same bot, with no None in between.
+    try s.save { $0.events.command = [] }
+    model.setReviewer("bot:Other", settings: s)
+    #expect(s.fields.approve.reviewer == "bot:Other" && s.fields.events.command == Orca.command)
     try s.save { $0.events.command = [] }
     model.setReviewer("", settings: s)
     #expect(s.fields.approve.reviewer == "" && s.fields.events.command == [])

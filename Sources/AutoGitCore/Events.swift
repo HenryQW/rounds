@@ -176,6 +176,12 @@ public enum Events {
         EventNotice.id(repo: pr.repo, number: pr.number, state: reviewState(pr))
     }
 
+    /// Why a pass does not queue a review again: what happened to its notice.
+    static func askedReason(_ n: EventNotice) -> String {
+        n.sentAt != nil ? "review sent for this commit and base"
+            : n.failed ? "review not sent after \(maxTries) tries" : "review queued, not sent yet"
+    }
+
     public static func reviewIDs(_ plan: [Pass.Action]) -> Set<String> {
         Set(plan.compactMap { if case .review(let pr, _, _) = $0 { reviewID(pr) } else { nil } })
     }
