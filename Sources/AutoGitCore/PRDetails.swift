@@ -71,7 +71,7 @@ public struct PRDetails: Equatable, Sendable {
           } } } } } }
           latestReviews(first: 50) { nodes { author { login } state } }
           reviewRequests(first: 20) { nodes { requestedReviewer { __typename ... on User { login } ... on Team { name } } } }
-          reviewThreads(first: 100) { nodes { isResolved } }
+          reviewThreads(first: 100) { nodes { isResolved isOutdated } }
         }
       }
     }
@@ -121,12 +121,11 @@ public struct PRDetails: Equatable, Sendable {
             let name: String?
         }
         struct Request: Decodable { let requestedReviewer: Reviewer? }
-        struct Thread: Decodable { let isResolved: Bool }
         struct PR: Decodable {
             let commits: Nodes<Commit>
             let latestReviews: Nodes<Review>
             let reviewRequests: Nodes<Request>
-            let reviewThreads: Nodes<Thread>
+            let reviewThreads: Nodes<GitHubData.Response.Thread>
         }
         struct Repo: Decodable { let pullRequest: PR? }
         struct DataField: Decodable { let repository: Repo? }
@@ -139,7 +138,7 @@ public struct PRDetails: Equatable, Sendable {
         guard let pr = data.repository?.pullRequest else {
             throw GitHubData.QueryError(errorDescription: "GitHub did not find the PR.")
         }
-        var d = PRDetails(unresolvedThreads: pr.reviewThreads.nodes.filter { !$0.isResolved }.count)
+        var d = PRDetails(unresolvedThreads: pr.reviewThreads.nodes.filter(\.isOpenOnCurrentCode).count)
         if let commit = pr.commits.nodes.last?.commit {
             d.headOid = commit.oid
             let contexts = commit.statusCheckRollup?.contexts

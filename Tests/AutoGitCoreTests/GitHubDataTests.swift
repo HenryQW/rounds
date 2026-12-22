@@ -33,9 +33,13 @@ private func response(_ prs: [String], search: [String]? = nil) -> Data {
     """.utf8)
 }
 
+private let resolvedThread = #"{"isResolved": true, "isOutdated": false}"#
+private let currentThread = #"{"isResolved": false, "isOutdated": false}"#
+private let outdatedThread = #"{"isResolved": false, "isOutdated": true}"#
+
 @Test func parsesAccountAndMergeFields() throws {
     let snap = try GitHubData.parse(response([mine(1, updated: "2026-12-07T10:00:00Z",
-                                                    threads: #"[{"isResolved": true}, {"isResolved": false}]"#)]))
+                                                    threads: "[\(resolvedThread), \(currentThread)]")]))
     #expect(snap.user == GitHubUser(login: "me", avatarURL: URL(string: "https://avatars.githubusercontent.com/u/1")))
     let pr = try #require(snap.prs.first)
     #expect(pr.headOid == "sha1" && pr.mergeStateStatus == "CLEAN" && pr.unresolvedThreads == 1)
@@ -47,11 +51,31 @@ private func response(_ prs: [String], search: [String]? = nil) -> Data {
 @Test func threadsThatWereNotReadCountAsUnresolved() throws {
     // GitHub returns the first 100 threads; here 2 of 5, both resolved. The 3 that were not read block auto merge.
     let snap = try GitHubData.parse(response([mine(1, updated: "2026-12-07T10:00:00Z",
-                                                    threads: #"[{"isResolved": true}, {"isResolved": true}]"#, threadCount: 5)]))
+                                                    threads: "[\(resolvedThread), \(resolvedThread)]", threadCount: 5)]))
     let pr = try #require(snap.prs.first)
     #expect(pr.unresolvedThreads == 3)
     #expect(MergeRules.blocks(pr, settings: MergeSettings()).contains(.unresolvedThreads(3)))
     #expect(GitHubData.query(withApprove: false, withBodies: false).contains("reviewThreads(first: 100) { totalCount"))
+}
+
+@Test(arguments: [
+    ([outdatedThread], []),
+    ([currentThread], ["1 unresolved review thread"]),
+    ([outdatedThread, currentThread, resolvedThread, currentThread], ["2 unresolved review threads"]),
+]) func onlyACurrentUnresolvedThreadBlocksTheMerge(threads: [String], reasons: [String]) throws {
+    var c = ConfigFields()
+    c.merge.enabled = true
+    c.events = EventSettings(command: ["/usr/local/bin/notify-agent"], routes: [EventRoute(repo: "o/*", recipient: "team")])
+    let snap = try GitHubData.parse(response([mine(1, updated: "2026-12-07T10:00:00Z",
+                                                    threads: "[\(threads.joined(separator: ","))]")]))
+    let pr = try #require(snap.prs.first)
+    let args = try #require(MergeRules.ghArguments(pr, settings: c.merge))
+    #expect(Pass.plan(snap, config: c) == [reasons.isEmpty ? .merge(pr, arguments: args)
+        : .skip(url: pr.url, who: "merge", reason: reasons.joined(), title: pr.title)])
+    let notices = Events.changes(prs: snap.prs, merges: [], config: c, at: .now).map { change -> [String] in
+        if case .queue(let p, _) = change { p.reasons } else { [] }
+    }
+    #expect(notices == (reasons.isEmpty ? [] : [reasons]))
 }
 
 @Test func archivedReposDropAndNewestFirst() throws {

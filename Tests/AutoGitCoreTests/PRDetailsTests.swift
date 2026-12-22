@@ -44,7 +44,10 @@ private func reply(contexts: String = "[]", reviews: String = "[]", requests: St
      {"requestedReviewer": null}]
     """
     let d = try PRDetails.parse(reply(reviews: reviews, requests: requests,
-                                      threads: #"[{"isResolved": false}, {"isResolved": true}, {"isResolved": false}]"#))
+                                      threads: """
+                                      [{"isResolved": false, "isOutdated": false}, {"isResolved": true, "isOutdated": false},
+                                       {"isResolved": false, "isOutdated": true}, {"isResolved": false, "isOutdated": false}]
+                                      """))
     #expect(d.reviews == [.init(login: "bob", state: "CHANGES_REQUESTED"), .init(login: "carol", state: "PENDING"),
                           .init(login: "web", state: "PENDING")])
     #expect(d.reviews.map(\.tone) == [.needsUser, .muted, .muted])

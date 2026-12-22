@@ -527,3 +527,11 @@ Append only. One entry per decision: `D<n>`, date, the question, the options, th
 - A notice that waits for Orca is not a failure: it uses no try (D61), so it never comes here.
 - Dismiss hides the row and its count only; the record and Settings keep the failure. The dismissal is for the PR and its state, so a new state that fails shows again, and a dismissal goes when its notice is no longer failed, so the stored list does not grow.
 - Check: `Tests/AutoGitCoreTests/EventsTests.swift` covers the failed list, the order and Dismiss. Not checked: the session window with a real failure.
+
+## D63: An outdated review thread does not block a merge
+
+- Question (2026-12-22): an approved, green PR did not merge, because of one unresolved review thread that GitHub marks outdated.
+- Choice: an outdated thread does not count as unresolved (MRG-1). The code that it is about changed after the comment, and GitHub itself called the PR CLEAN. The details panel uses the same rule (PRS-9).
+- A branch that requires conversation resolution still blocks, through the merge state BLOCKED.
+- No setting was added.
+- Check: `Tests/AutoGitCoreTests/GitHubDataTests.swift` covers an outdated thread, a current thread and a mix of them; `Tests/AutoGitCoreTests/PRDetailsTests.swift` covers the count of the details panel.
