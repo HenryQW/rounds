@@ -198,3 +198,81 @@ private func date(_ s: String) -> Date { ISO8601DateFormatter().date(from: s)! }
     // A push after the search: Skip paths does not know the files, so the PR is not approved.
     #expect(ApproveRules.pathBlock(snap.approveCandidates[1], patterns: ["db/"]) == "changed files not known")
 }
+
+/// `theirs` as the search `back` returns it, with one opinionated review.
+private func back(_ state: String, body: String, login: String = "me", number: Int = 3) -> String {
+    theirs.replacing(#""number": 3"#, with: #""number": \#(number)"#).replacing("pull/3", with: "pull/\(number)")
+        .replacing(#""latestReviews": {"nodes": [{"author": {"login": "me"}, "state": "COMMENTED"}]}"#,
+                   with: #""headRefName": "alice/audit", "latestOpinionatedReviews": {"nodes": [{"author": {"login": "\#(login)"}, "state": "\#(state)", "body": "\#(body)"}]}"#)
+}
+
+private func candidates(search: [String] = [], back: [String]) throws -> [ApproveCandidate] {
+    let json = """
+    {"data": {"viewer": {"login": "me", "avatarUrl": null, "pullRequests": {"nodes": []}},
+      "search": {"nodes": [\(search.joined(separator: ","))]}, "back": {"nodes": [\(back.joined(separator: ","))]}}}
+    """
+    return try GitHubData.parse(Data(json.utf8)).approveCandidates
+}
+
+@Test func onlyTheReviewersChangeRequestComesBack() throws {
+    let marked = "Two bugs.\\n<!-- previewer -->"
+    let pr = try #require(candidates(back: [back("CHANGES_REQUESTED", body: marked)]).first)
+    #expect(pr.number == 3 && pr.headOid == "c0ffee" && pr.headRef == "alice/audit")
+    #expect(try candidates(back: [back("CHANGES_REQUESTED", body: marked + "\\r\\n  \\n")]).count == 1)
+    #expect(try candidates(back: [back("CHANGES_REQUESTED", body: "Two bugs.")]).isEmpty)
+    // The user quotes the marker in a review of their own.
+    #expect(try candidates(back: [back("CHANGES_REQUESTED", body: marked + "\\nI disagree.")]).isEmpty)
+    #expect(try candidates(back: [back("CHANGES_REQUESTED", body: "Why is <!-- previewer -->")]).isEmpty)
+    #expect(try candidates(back: [back("APPROVED", body: marked)]).isEmpty)
+    #expect(try candidates(back: [back("DISMISSED", body: marked)]).isEmpty)
+    #expect(try candidates(back: [back("CHANGES_REQUESTED", body: marked, login: "bob")]).isEmpty)
+    // A user who only commented has no opinionated review.
+    #expect(try candidates(back: [theirs]).isEmpty)
+}
+
+@Test func aNewReviewRequestOrALaterCommentStillComesBack() throws {
+    let hit = back("CHANGES_REQUESTED", body: "<!-- previewer -->")
+    // `latestReviews` is empty after a new request, and has the comment after a comment.
+    for reviews in ["", #"{"author": {"login": "me"}, "state": "COMMENTED"}"#] {
+        let pr = hit.replacing(#""headRefName""#, with: #""latestReviews": {"nodes": [\#(reviews)]}, "headRefName""#)
+        #expect(try candidates(back: [pr]).count == 1)
+    }
+}
+
+@Test func aPRInBothSearchesCountsOnce() throws {
+    let marked = back("CHANGES_REQUESTED", body: "<!-- previewer -->")
+    let other = back("CHANGES_REQUESTED", body: "<!-- previewer -->", number: 4)
+    #expect(try candidates(search: [theirs], back: [marked, other]).map(\.number) == [3, 4])
+}
+
+@Test func withNoReviewerTheSearchIsAsBefore() {
+    var s = ApproveSettings()
+    s.authors = ["alice"]
+    #expect(GitHubData.searchFields(s) == ["q=is:pr is:open archived:false -reviewed-by:@me author:alice"])
+    let query = GitHubData.query(withApprove: true, withBodies: false)
+    #expect(query.hasPrefix("query($q: String!) {\n  viewer {"))
+    #expect(query.hasSuffix("""
+          }
+        }
+      }
+      search(query: $q, type: ISSUE, first: 100) {
+        nodes { ... on PullRequest {
+          id number title url isDraft baseRefName headRefOid updatedAt author { login }
+          repository { nameWithOwner }
+          latestReviews(first: 100) { nodes { author { login } state } }
+          commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+        } }
+      }
+    }
+    """))
+    s.reviewer = "bot:Checker"
+    #expect(GitHubData.searchFields(s) == [
+        "q=is:pr is:open archived:false -reviewed-by:@me author:alice",
+        "back=is:pr is:open archived:false reviewed-by:@me review:changes_requested author:alice",
+    ])
+    let both = GitHubData.query(withApprove: true, withBodies: false, withBack: true)
+    #expect(both.hasPrefix("query($q: String!, $back: String!) {"))
+    #expect(both.contains("  search(query: $q, type: ISSUE, first: 100) {") && both.contains("  back: search(query: $back, type: ISSUE, first: 100) {"))
+    #expect(both.contains("latestOpinionatedReviews(first: 100) { nodes { author { login } state body } }"))
+    #expect(both.components(separatedBy: "baseRefName headRefName headRefOid updatedAt author").count == 3)
+}

@@ -535,3 +535,21 @@ Append only. One entry per decision: `D<n>`, date, the question, the options, th
 - A branch that requires conversation resolution still blocks, through the merge state BLOCKED.
 - No setting was added.
 - Check: `Tests/AutoGitCoreTests/GitHubDataTests.swift` covers an outdated thread, a current thread and a mix of them; `Tests/AutoGitCoreTests/PRDetailsTests.swift` covers the count of the details panel.
+
+## D64: A reviewer bot in place of the approval
+
+- Question (2026-12-22): Auto Approve approves a teammate's PR that no one read. How can House Rules give these PRs to an Orca bot that reviews them?
+- Options: 1, a route kind `review` on the Workflow page. 2, a setting of Auto Approve, `approve.reviewer`, that replaces the approval. 3, an approval and a review for the same PR.
+- Choice: 2. The rules of Auto Approve select the PRs, so the bot belongs to that rule. A route selects PRs by owner and is for the user's own PRs. With 3, the approval is on the PR before the review.
+- With no reviewer, nothing changes: the plan, the GraphQL call, the `gh` arguments and the events are the ones from before.
+- Skip paths does not skip with a reviewer: its findings are the reasons of the review, so the bot knows the files with a risk. The other rules still skip.
+- One review for each head commit and base branch, in the record (`event_states`), as for the other events (EVT-6). The notice goes to the record before the action row, so a crash between the two loses a row and does not ask twice.
+- The bot reviews with the user's login, so only a marker in the body, `<!-- previewer -->`, tells its change request from one of the user (GH-7). The second search reads `latestOpinionatedReviews`. `latestReviews` drops a review that was requested again, and shows a later comment in place of the change request (probed on two public repos, 2026-12-22).
+- The user's own PR is never asked. The record has one notice for each PR, so a review would replace the blocked notice.
+- `--chat new` is added at the send and is not in the command: only a review needs a chat of its own, and a stored command does not change.
+- The schema version stays 5, so a rollback to the Rounds before this one opens the record. That Rounds stops at an unknown action kind and at an unknown payload, so the record keeps a review as a skip with a reviewer, and its event with the payload kind `test`, which that Rounds never sends. It shows the reviews as skips. It does not know the setting, so it approves the PRs again: turn Auto Approve off before a rollback.
+- A pass reads the settings again before each approval, because a pass takes minutes and the user can set a reviewer in that time. A refused PR is an error row, as for a pass that the user turned off (GEN-2).
+- A review with a try that a pass does not want is held, not deleted, so it never gets more than 5 tries for one state. The hold is a value of the column `kind`, which an older Rounds does not read, so the schema version stays 5.
+- `EventSweep` and `Pass.run` in `AutoGitCore` have the send and the queue, so tests run them with a real record. The app gives them the settings, Orca, `gh`, the command and the log.
+- Known limits: sent rows go after 90 days, so a PR on hold at one commit for longer can be asked one more time after a launch. `Rounds --house-rules-dry-run` does not read the record, so it can show a PR that was asked already.
+- Check: `Tests/AutoGitCoreTests` covers the plan, the searches, the payload, the arguments, the recipient, the record, the pass, the sweep and the texts. `Tests/RoundsAppTests/WorkflowTests.swift` covers the setting. Not checked: a live pass with a real bot.

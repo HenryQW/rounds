@@ -19,6 +19,9 @@ public struct RowMark: Equatable, Sendable {
     public static let wouldMergeOff = RowMark(symbol: "arrow.triangle.merge", tone: .muted, name: "Would merge, rule off")
     public static let wouldApprove = RowMark(symbol: "checkmark", tone: .ready, name: "Would approve")
     public static let wouldApproveOff = RowMark(symbol: "checkmark", tone: .muted, name: "Would approve, rule off")
+    public static let queued = RowMark(symbol: "paperplane", tone: .ready, name: "Queued for review")
+    public static let wouldAsk = RowMark(symbol: "paperplane", tone: .ready, name: "Would ask to review")
+    public static let wouldAskOff = RowMark(symbol: "paperplane", tone: .muted, name: "Would ask to review, rule off")
     public static let merged = RowMark(symbol: "arrow.triangle.merge", tone: .merged, name: "Merged")
     public static let approved = RowMark(symbol: "checkmark", tone: .ready, name: "Approved")
     public static let closed = RowMark(symbol: "xmark", tone: .muted, name: "Closed")
@@ -57,6 +60,7 @@ extension RowMark.Tone {
         let words = r.split(separator: " ", maxSplits: 1).map(String.init)
         switch r {
         case "ci failing", "merge conflicts", "a check is not green": self = .failed
+        case _ where r.hasPrefix("review not sent after "): self = .failed
         case "changes requested", "behind base": self = .needsUser
         case _ where words.count == 2 && Int(words[0]) != nil
             && ["unresolved review thread", "unresolved review threads"].contains(words[1]): self = .needsUser
@@ -251,12 +255,16 @@ public enum PRList {
         myPRs(prs, config: c).first { $0.id == "needs-you" }?.rows ?? []
     }
 
-    /// A dry run: Would merge, Would approve, Not approved and Not merged (both folded), Errors. A skip says which
-    /// rule skipped the PR by its section (D45). A rule that is off says so once in its section's note, as a link to
-    /// its Settings page, and its marks are grey. `error` stopped the dry run before any action. Activity shows them
-    /// as one section (`dryRunSection`).
+    /// The sections of a dry run. A skip says which rule skipped the PR by its section (D45). A rule that is off says so
+    /// once in its section's note, as a link to its Settings page, and its marks are grey. `error` stopped the dry run
+    /// before any action.
     public static func dryRun(_ plan: [Pass.Action], config c: ConfigFields, error: String?, at: Date) -> [PRSection] {
-        var merge: [PRRow] = [], approve: [PRRow] = [], notApproved: [PRRow] = [], notMerged: [PRRow] = []
+        var merge: [PRRow] = [], approve: [PRRow] = [], review: [PRRow] = [], notApproved: [PRRow] = [], notMerged: [PRRow] = []
+        func teammate(_ pr: ApproveCandidate, _ id: String, _ mark: RowMark, reasons: [String] = []) -> PRRow {
+            let ci = CI.block(rollup: pr.rollupState, allowWithoutChecks: false)?.text ?? "CI green"
+            return PRRow(id: "\(id) \(pr.url)", mark: mark, title: pr.title, subtitle: "\(pr.repo) #\(pr.number) · \(pr.author) · \(ci)",
+                         reasons: reasons.map(Chip.reason), time: pr.updatedAt.map(RowTime.age), url: pr.url)
+        }
         for action in plan {
             switch action {
             case .merge(let pr, let args):
@@ -266,10 +274,9 @@ public enum PRList {
                                    subtitle: subtitle, time: .age(pr.updatedAt), issues: issues(pr.linearKeys, workspace: c.linearWorkspace),
                                    url: pr.url))
             case .approve(let pr):
-                let ci = CI.block(rollup: pr.rollupState, allowWithoutChecks: false)?.text ?? "CI green"
-                approve.append(PRRow(id: "approve \(pr.url)", mark: c.approve.enabled ? .wouldApprove : .wouldApproveOff,
-                                     title: pr.title, subtitle: "\(pr.repo) #\(pr.number) · \(pr.author) · \(ci)",
-                                     time: pr.updatedAt.map(RowTime.age), url: pr.url))
+                approve.append(teammate(pr, "approve", c.approve.enabled ? .wouldApprove : .wouldApproveOff))
+            case .review(let pr, _, let reasons):
+                review.append(teammate(pr, "review", c.approve.enabled ? .wouldAsk : .wouldAskOff, reasons: reasons))
             // A pass never plans a close (PRS-8).
             case .close: break
             case .skip(let url, let who, let reason, let title):
@@ -286,6 +293,8 @@ public enum PRList {
                       noteTarget: c.merge.enabled ? nil : "auto-merge", rows: merge),
             PRSection(id: "approve", title: "Would approve", count: approve.count, note: c.approve.enabled ? nil : "Auto Approve is off",
                       noteTarget: c.approve.enabled ? nil : "auto-approve", rows: approve),
+            PRSection(id: "review", title: "Would ask \(c.approve.reviewer) to review", count: review.count,
+                      note: c.approve.enabled ? nil : "Auto Approve is off", noteTarget: c.approve.enabled ? nil : "auto-approve", rows: review),
             PRSection(id: "not-approved", title: "Not approved", count: notApproved.count, folded: true, rows: notApproved),
             PRSection(id: "not-merged", title: "Not merged", count: notMerged.count, folded: true, rows: notMerged),
             PRSection(id: "errors", title: "Errors", count: errors.count, rows: errors),
@@ -293,13 +302,13 @@ public enum PRList {
     }
 
     /// Activity: a dry run as one section, above the passes (D55). The sections of `dryRun` are its fold lines, each
-    /// with its count ("2 would approve"); Would merge and Would approve are open at first, and a rule that is off keeps
+    /// with its count ("2 would approve"); what a pass would act on starts open, and a rule that is off keeps
     /// its link. An error is a row. `id` is the dry run's pass, so a new dry run shows unfolded. `finished` is when it
     /// ended ("Today at 3:24 PM"); nil while it runs.
     public static func dryRunSection(_ sections: [PRSection], id: Int64, finished: String?) -> PRSection {
         let errors = sections.first { $0.id == "errors" }?.rows ?? []
         let folds = sections.filter { $0.id != "errors" }.map {
-            PRSection.Fold(id: "dry-run \(id) \($0.id)", label: "\($0.rows.count) \($0.title.lowercased())", rows: $0.rows,
+            PRSection.Fold(id: "dry-run \(id) \($0.id)", label: "\($0.rows.count) \($0.title.prefix(1).lowercased() + $0.title.dropFirst())", rows: $0.rows,
                            open: !$0.folded, note: $0.note, noteTarget: $0.noteTarget)
         }
         let note = finished == nil ? "Checking PRs" : errors.isEmpty && folds.isEmpty ? "Nothing to do" : nil
@@ -329,7 +338,7 @@ public enum PRList {
                             url: a.url)
             if let info = a.info {
                 row.title = info.title
-                row.subtitle = [ref, info.author, failed ? a.detail : nil].compactMap { $0 }.joined(separator: " · ")
+                row.subtitle = [ref, info.author, info.reviewer, failed ? a.detail : nil].compactMap { $0 }.joined(separator: " · ")
                 if !failed { row.reasons = info.reason.map(Chip.reasons) ?? [] }
             }
             if a.kind == .skip && !failed {
@@ -401,6 +410,7 @@ public enum PRList {
         if failed { return .error }
         return switch a.kind {
         case .approve: dryRun ? .wouldApprove : .approved
+        case .review: dryRun ? .wouldAsk : .queued
         case .merge: dryRun ? .wouldMerge : .merged
         case .close: .closed
         case .skip: .skipped

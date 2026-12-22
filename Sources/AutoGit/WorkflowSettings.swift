@@ -21,7 +21,6 @@ final class WorkflowModel {
     private static let dismissedKey = "houseRulesDismissedNotices"
     private(set) var bots: [Orca.Bot]?
     @ObservationIgnored private let store: SharedStore
-    @ObservationIgnored private var watch: Task<Void, Never>?
     /// `AutoGitModel` sets it: starts a sweep of the notices that are not sent.
     @ObservationIgnored var sendEvents: () -> Void = {}
 
@@ -37,19 +36,11 @@ final class WorkflowModel {
 
     /// While the page shows: the record and Orca's state now and every 10 s, so a notice that Orca was waiting for shows
     /// as sent.
-    func appeared() {
-        watch?.cancel()
-        watch = Task { [weak self] in
-            while !Task.isCancelled {
-                await self?.check()
-                try? await Task.sleep(for: .seconds(10))
-            }
+    func watch() async {
+        while !Task.isCancelled {
+            await check()
+            try? await Task.sleep(for: .seconds(10))
         }
-    }
-
-    func disappeared() {
-        watch?.cancel()
-        watch = nil
     }
 
     func check() async {
@@ -111,10 +102,29 @@ final class WorkflowModel {
         draft = RouteDraft(index: index, route: route)
         bots = nil
         Task {
-            let program = Self.orcaProgram(loadConfig().0.events.command) ?? Orca.program
-            bots = Demo.isOn ? Demo.bots : await Orca.bots(program: program, env: GitHub.environment)
+            await loadBots()
             if let d = draft, d.recipient.isEmpty { d.recipient = bots?.first?.recipient ?? "" }
         }
+    }
+
+    func loadBots() async {
+        let program = Self.orcaProgram(loadConfig().0.events.command) ?? Orca.program
+        bots = Demo.isOn ? Demo.bots : await Orca.bots(program: program, env: GitHub.environment)
+    }
+
+    /// Saves the reviewer of Auto Approve; empty: none (SET-11).
+    func setReviewer(_ recipient: String, settings: SettingsModel) {
+        guard recipient != settings.fields.approve.reviewer || (!recipient.isEmpty && settings.fields.events.command.isEmpty) else { return }
+        do {
+            try settings.save { f in
+                f.approve.reviewer = recipient
+                if !recipient.isEmpty, f.events.command.isEmpty { f.events.command = Orca.command }
+            }
+        } catch {
+            return showAlert("Could Not Save Settings", error.localizedDescription)
+        }
+        let unsent = notices.filter { $0.payload.kind == .review && $0.sentAt == nil }
+        if !recipient.isEmpty, !unsent.isEmpty { sendAgain(unsent) }
     }
 
     /// Add writes `<owner>/*` and, with no command yet, Orca's command; Edit keeps an empty command, which turns the
@@ -188,6 +198,7 @@ extension EventKind {
         case .blocked: .needsUser
         case .mergeFailed: .failed
         case .test: .muted
+        case .review: .ready
         }
     }
 }
@@ -196,14 +207,13 @@ extension View {
     /// On the page, not on its section: a Form lays a section's modifiers on each row.
     func workflowPage(_ model: WorkflowModel, settings: SettingsModel) -> some View {
         sheet(item: Bindable(model).draft) { RouteSheet(draft: $0, model: model, settings: settings) }
+            .task { await model.watch() }
             .onAppear {
-                model.appeared()
                 if Demo.editsRoute, model.draft == nil {
                     let routes = settings.fields.events.routes
                     model.edit(routes.isEmpty ? nil : 0, routes: routes)
                 }
             }
-            .onDisappear { model.disappeared() }
     }
 }
 
@@ -309,7 +319,38 @@ struct WorkflowSection: View {
     }
 }
 
-/// The status line of a route. It wraps; it never truncates.
+/// The row Reviewer of the Auto Approve page (SET-11), with the status of its notices.
+struct ReviewerRow: View {
+    let model: WorkflowModel
+    let settings: SettingsModel
+
+    var body: some View {
+        let reviewer = settings.fields.approve.reviewer
+        let status = Events.status(of: model.notices.filter { $0.payload.kind == .review },
+                                   orcaWaits: model.orca == .notRunning || model.orca == .notInstalled)
+        LabeledContent {
+            BotPicker(title: "Reviewer", recipient: Binding(get: { reviewer }, set: { model.setReviewer($0, settings: settings) }),
+                      bots: model.bots, allowsNone: true)
+        } label: {
+            described("Reviewer", "An Orca bot that reviews each PR in place of the approval.")
+        }
+        if !reviewer.isEmpty {
+            if settings.fields.events.command.isEmpty {
+                HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
+                    Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
+                    Text("The event command is empty, so each review waits.")
+                        .foregroundStyle(RowMark.Tone.needsUser.textColor).fixedSize(horizontal: false, vertical: true)
+                    Button("Use Orca") { model.setReviewer(reviewer, settings: settings) }
+                }
+                .font(.callout)
+            } else if let line = status.text(when: WorkflowSection.when) {
+                StatusText(status: status, text: line)
+            }
+        }
+    }
+}
+
+/// The status line of a route or of the reviewer. It wraps; it never truncates.
 private struct StatusText: View {
     let status: RouteStatus
     let text: String
@@ -354,20 +395,7 @@ private struct RouteSheet: View {
                     described("GitHub owner", "Each repo of this owner.")
                 }
                 LabeledContent {
-                    // The menu shows names only; the purpose of a bot can be a paragraph, so it wraps under the picker.
-                    VStack(alignment: .trailing, spacing: Space.xxs) {
-                        Picker("Bot", selection: $draft.recipient) {
-                            ForEach(choices, id: \.recipient) { Text($0.text).tag($0.recipient) }
-                        }
-                        .labelsHidden()
-                        .fixedSize()
-                        .disabled(choices.isEmpty)
-                        if let purpose = model.bots?.first(where: { $0.recipient == draft.recipient })?.specialty, !purpose.isEmpty {
-                            Text(purpose).font(.callout).foregroundStyle(.secondary)
-                                .multilineTextAlignment(.trailing).lineLimit(2)
-                                .help(purpose)
-                        }
-                    }
+                    BotPicker(title: "Bot", recipient: $draft.recipient, bots: model.bots)
                 } label: {
                     described("Bot", model.bots == nil ? "Reading the bots of Orca…" : "The Orca bot that gets the notices.")
                 }
@@ -396,11 +424,36 @@ private struct RouteSheet: View {
         .padding(Space.lg)
         .frame(width: 480)
     }
+}
 
-    /// The route's recipient stays in the list when Orca does not list it, so Edit never loses it.
+/// The bots of Orca. The menu shows names only; the purpose of a bot can be a paragraph, so it wraps under the picker.
+private struct BotPicker: View {
+    let title: String
+    @Binding var recipient: String
+    let bots: [Orca.Bot]?
+    var allowsNone = false
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: Space.xxs) {
+            Picker(title, selection: $recipient) {
+                if allowsNone { Text("None").tag("") }
+                ForEach(choices, id: \.recipient) { Text($0.text).tag($0.recipient) }
+            }
+            .labelsHidden()
+            .fixedSize()
+            .disabled(choices.isEmpty && !allowsNone)
+            if let purpose = bots?.first(where: { $0.recipient == recipient })?.specialty, !purpose.isEmpty {
+                Text(purpose).font(.callout).foregroundStyle(.secondary)
+                    .multilineTextAlignment(.trailing).lineLimit(2)
+                    .help(purpose)
+            }
+        }
+    }
+
+    /// The saved recipient stays in the list when Orca does not list it, so the picker never loses it.
     private var choices: [(recipient: String, text: String)] {
-        let bots = (model.bots ?? []).map { ($0.recipient, $0.name) }
-        guard !draft.recipient.isEmpty, !bots.contains(where: { $0.0 == draft.recipient }) else { return bots }
-        return [(draft.recipient, draft.recipient)] + bots
+        let listed = (bots ?? []).map { ($0.recipient, $0.name) }
+        guard !recipient.isEmpty, !listed.contains(where: { $0.0 == recipient }) else { return listed }
+        return [(recipient, recipient)] + listed
     }
 }

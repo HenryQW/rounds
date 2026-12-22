@@ -81,6 +81,25 @@ import Testing
     #expect(s.fields.events.routes.isEmpty)
 }
 
+/// The model has no notices here, so the record stays closed.
+@MainActor @Test func aReviewerWritesOrcasCommandOnlyWhenThereIsNone() throws {
+    let (s, cleanup) = try settings([:])
+    defer { cleanup() }
+    let model = WorkflowModel(store: SharedStore())
+    model.setReviewer("bot:Checker", settings: s)
+    #expect(s.fields.approve.reviewer == "bot:Checker" && s.fields.events.command == Orca.command)
+    try s.save { $0.events.command = ["/usr/local/bin/notify"] }
+    model.setReviewer("bot:Other", settings: s)
+    #expect(s.fields.approve.reviewer == "bot:Other" && s.fields.events.command == ["/usr/local/bin/notify"])
+    // Use Orca: the same bot, with no None in between.
+    try s.save { $0.events.command = [] }
+    model.setReviewer("bot:Other", settings: s)
+    #expect(s.fields.approve.reviewer == "bot:Other" && s.fields.events.command == Orca.command)
+    try s.save { $0.events.command = [] }
+    model.setReviewer("", settings: s)
+    #expect(s.fields.approve.reviewer == "" && s.fields.events.command == [])
+}
+
 /// With `ROUNDS_RENDER_DIR` set: the Orca bots section in its four states, light and dark, for a look at the layout.
 @MainActor @Test(.enabled(if: ProcessInfo.processInfo.environment["ROUNDS_RENDER_DIR"] != nil))
 func renderWorkflow() throws {
@@ -116,6 +135,22 @@ func renderWorkflow() throws {
         for dark in [false, true] {
             let content = Form { WorkflowSection(model: model, settings: s) }.formStyle(.grouped)
             try render(content, dark: dark, to: dir.appending(path: "workflow-\(name)\(dark ? "-dark" : "").png"))
+        }
+    }
+    let review = Events.review(ApproveCandidate(number: 12, url: URL(string: "https://github.com/acme/api/pull/12")!, repo: "acme/api",
+                                                author: "alice", isDraft: false, base: "dev", headOid: "a1", rollupState: nil),
+                               reviewer: "bot:Checker", reasons: [], config: s.fields, at: now)
+    guard case .queue(let payload, let state) = review else { return }
+    for (name, reviewer, command, tries) in [("none", "", Orca.command, 0), ("sent", "bot:Checker", Orca.command, 0),
+                                             ("error", "bot:Checker", Orca.command, 5), ("no-command", "bot:Checker", [], 0)] {
+        let model = WorkflowModel(store: SharedStore())
+        model.orca = .running
+        model.notices = [EventNotice(repo: "acme/api", number: 12, state: state, payload: payload, tries: tries, at: now,
+                                     error: tries > 0 ? error : nil, sentAt: tries > 0 ? nil : now)]
+        try s.save { $0.approve.reviewer = reviewer; $0.events.command = command }
+        for dark in [false, true] {
+            let content = Form { Section { ReviewerRow(model: model, settings: s) } }.formStyle(.grouped)
+            try render(content, dark: dark, to: dir.appending(path: "reviewer-\(name)\(dark ? "-dark" : "").png"))
         }
     }
     let row = FailedNoticeRowContent(notice(860, tries: 5, error: error)).padding(16).frame(width: 400, alignment: .topLeading)

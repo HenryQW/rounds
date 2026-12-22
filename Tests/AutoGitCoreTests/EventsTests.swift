@@ -603,3 +603,184 @@ private final class Record {
     #expect(Events.keptDismissals(dismissed, notices: all).isEmpty)
     #expect(Events.failed(all, dismissed: dismissed).map(\.number) == [3])
 }
+
+// MARK: 9. The review notice
+
+private func theirs(_ number: Int = 9, head: String = "c0ffee", title: String = "ABC-3 Add an export", rollup: String = "SUCCESS", base: String = "dev",
+                    branch: String = "alice/export") -> ApproveCandidate {
+    ApproveCandidate(number: number, url: URL(string: "https://github.com/acme/api/pull/\(number)")!, repo: "acme/api", author: "alice",
+                     isDraft: false, base: base, headOid: head, headRef: branch, rollupState: rollup, title: title)
+}
+
+private func reviewConfig(command: [String] = Orca.command) -> ConfigFields {
+    var c = config(command: command)
+    c.approve.authors = ["alice"]
+    c.approve.reviewer = "bot:Checker"
+    return c
+}
+
+private func review(_ pr: ApproveCandidate = theirs(), reasons: [String] = [], command: [String] = Orca.command) -> EventChange {
+    Events.review(pr, reviewer: "bot:Checker", reasons: reasons, config: reviewConfig(command: command), at: t0)
+}
+
+extension Record {
+    /// One pass with a reviewer, as the app runs it. Returns the heads that it queued.
+    func reviewPass(_ prs: [ApproveCandidate], send: Bool = false, sending: String? = nil) throws -> [String] {
+        let snap = GitHubData.Snapshot(user: GitHubUser(login: "me", avatarURL: nil), prs: [], approveCandidates: prs)
+        var heads: [String] = []
+        for case .review(let pr, _, let reasons) in try store.plan(snap, config: reviewConfig()) {
+            try store.apply(review(pr, reasons: reasons), at: t0)
+            heads.append(pr.headOid)
+        }
+        try store.keepReviews(Events.reviewIDs(Pass.plan(snap, config: reviewConfig())), sending: sending)
+        if send { for e in try store.pendingEvents() { try store.eventSent(e, at: t0) } }
+        return heads
+    }
+
+    func fail(times: Int) throws {
+        for _ in 0..<times { _ = try store.eventFailed(try #require(try store.eventNotices().first), error: "x", at: t0) }
+    }
+}
+
+@Test func theReviewPayloadIsTheContract() throws {
+    let p = try #require(queued(review(reasons: ["changes db/1.sql"])))
+    #expect(String(decoding: try p.json(), as: UTF8.self) == #"{"approvers":[],"at":"2026-12-07T10:00:00Z","author":"alice","base":"dev","error":null,"head_branch":"alice/export","head_sha":"c0ffee","kind":"review","merge_commit_sha":null,"merge_method":null,"number":9,"reasons":["changes db/1.sql"],"recipient":"bot:Checker","repo":"acme/api","schema_version":1,"ticket":"ABC-3","title":"ABC-3 Add an export","url":"https://github.com/acme/api/pull/9"}"#)
+    #expect(try JSONDecoder().decode(EventPayload.self, from: p.json()) == p)
+    #expect(queued(review(theirs(branch: "")))?.headBranch == nil)
+}
+
+@Test func theMergedPayloadIsAsBefore() throws {
+    #expect(String(decoding: try payload().json(), as: UTF8.self) == #"{"approvers":["reviewer"],"at":"2026-12-07T10:00:00Z","author":"dev-user","base":"dev","error":null,"head_branch":"dev-user/abc-12-widget","head_sha":"abc123","kind":"merged","merge_commit_sha":null,"merge_method":"squash","number":7,"reasons":[],"recipient":"widgets-team","repo":"acme/widgets","schema_version":1,"ticket":"ABC-12","title":"Add a widget","url":"https://github.com/acme/widgets/pull/7"}"#)
+}
+
+@Test func onlyAReviewThroughOrcaOpensANewChat() throws {
+    let p = try #require(queued(review()))
+    let command = [Orca.program, "send", "--to", "{recipient}", "--subject", "Rounds {kind}: {repo}#{number}"]
+    #expect(Events.arguments(command, p) == [Orca.program, "send", "--to", "bot:Checker", "--subject", "Rounds review: acme/api#9", "--chat", "new"])
+    #expect(Events.arguments(command, payload()) == [Orca.program, "send", "--to", "widgets-team", "--subject", "Rounds merged: acme/widgets#7"])
+    #expect(Events.arguments(["/usr/local/bin/notify-agent", "{recipient}"], p) == ["/usr/local/bin/notify-agent", "bot:Checker"])
+    #expect(Events.arguments(Orca.command, p).suffix(2) == ["--chat", "new"] && !Orca.command.contains("--chat"))
+}
+
+@Test func theReviewerNotTheRoutesGetsAReview() throws {
+    let p = try #require(queued(review()))
+    var c = reviewConfig()
+    c.events.routes = [EventRoute(repo: "acme/*", recipient: "bot:Other")]
+    #expect(c.recipient(of: p) == "bot:Checker")
+    #expect(c.recipient(of: payload()) == "bot:Other")
+    c.events.routes = []
+    #expect(c.recipient(of: p) == "bot:Checker" && c.recipient(of: payload()) == nil)
+    c.approve.enabled = false
+    #expect(c.recipient(of: p) == nil)
+    c.approve.enabled = true
+    c.approve.reviewer = ""
+    #expect(c.recipient(of: p) == nil)
+    #expect(!EventKind.routable.contains(.review))
+}
+
+@Test func aHeadIsAskedOnceThroughASendATitleAndACIRerun() throws {
+    let r = try Record()
+    #expect(try r.reviewPass([theirs()]) == ["c0ffee"])
+    #expect(try r.reviewPass([theirs()]) == [])
+    #expect(try r.store.pendingEvents().count == 1)
+    #expect(try r.reviewPass([theirs()], send: true) == [])
+    #expect(try r.reviewPass([theirs(title: "ABC-3 Add two exports")]) == [])
+    #expect(try r.reviewPass([theirs(rollup: "PENDING")]) == [])
+    #expect(try r.reviewPass([theirs()]) == [])
+    #expect(try r.store.pendingEvents().isEmpty)
+    #expect(try r.reviewPass([theirs(head: "beef")]) == ["beef"])
+    #expect(try r.store.pendingEvents().map(\.payload.headSHA) == ["beef"])
+    // Another base is another diff.
+    #expect(try r.reviewPass([theirs(head: "beef", base: "main")], send: true) == ["beef"])
+    #expect(try r.reviewPass([theirs(head: "beef", base: "main")]) == [])
+    #expect(try r.store.eventNotices().map(\.payload.base) == ["main"])
+}
+
+@Test func aPRThatNoLongerPassesSendsNothingLate() throws {
+    let r = try Record()
+    #expect(try r.reviewPass([theirs(), theirs(10)]) == ["c0ffee", "c0ffee"])
+    #expect(try r.reviewPass([theirs(rollup: "FAILURE")]) == [])
+    #expect(try r.store.pendingEvents().isEmpty)
+    // Green again before a send: it asks.
+    #expect(try r.reviewPass([theirs()]) == ["c0ffee"])
+}
+
+@Test func keepReviewsDeletesOnlyUnsentReviewsNotInTheSet() throws {
+    let r = try Record()
+    var blocked = pr()
+    blocked.mergeStateStatus = "DIRTY"
+    try r.apply([blocked])
+    try r.store.apply(review(theirs(1)), at: t0)
+    try r.store.eventSent(try #require(try r.store.pendingEvents().first { $0.number == 1 }), at: t0)
+    try r.store.apply(review(theirs(2)), at: t0)
+    try r.store.apply(review(theirs(3)), at: t0)
+    try r.store.keepReviews(["acme/api#3 review c0ffee dev"], sending: nil)
+    #expect(try Set(r.store.eventNotices().map(\.number)) == [7, 1, 3])
+    try r.store.keepReviews([], sending: nil)
+    #expect(try Set(r.store.eventNotices().map(\.number)) == [7, 1])
+}
+
+@Test func aReviewLeavesTheNoticesAndTheRoutesOfOtherPRs() throws {
+    let r = try Record()
+    var mine = pr(7, repo: "acme/api")
+    mine.mergeStateStatus = "DIRTY"
+    try r.apply([mine])
+    let before = try r.store.eventNotices()
+    _ = try r.reviewPass([theirs()])
+    try r.store.clearBlockedEvents(open: [mine])
+    let all = try r.store.eventNotices()
+    #expect(all.filter { $0.payload.kind != .review } == before && all.count == 2)
+    let routes = [EventRoute(repo: "acme/*", recipient: "bot:A")]
+    #expect(Events.notices(of: 0, routes: routes, all) == before)
+    #expect(Events.status(of: all.filter { $0.payload.kind == .review }, orcaWaits: true) == .waiting(count: 1))
+}
+
+@Test func aReviewThatFailedGetsNoNewTriesFromAPassThatDidNotWantIt() throws {
+    for tries in [2, 5] {
+        let r = try Record()
+        _ = try r.reviewPass([theirs()])
+        try r.fail(times: tries)
+        _ = try r.reviewPass([theirs(rollup: "PENDING")])
+        #expect(try r.store.pendingEvents().isEmpty)
+        // The failure stays in Last Call.
+        #expect(try Events.failed(r.store.eventNotices(), dismissed: []).count == (tries == 5 ? 1 : 0))
+        #expect(try r.reviewPass([theirs()]) == [])
+        #expect(try r.store.eventNotices().map(\.tries) == [tries])
+        #expect(try r.store.pendingEvents().count == (tries == 5 ? 0 : 1))
+        // Send Again, and a new state, give the tries back.
+        try r.store.resetTries(try r.store.eventNotices())
+        #expect(try r.store.pendingEvents().map(\.tries) == [0])
+        try r.fail(times: 5)
+        #expect(try r.reviewPass([theirs(head: "beef")]) == ["beef"])
+        #expect(try r.store.pendingEvents().map(\.tries) == [0])
+    }
+}
+
+@Test func aHeldReviewGoesAfter90Days() throws {
+    let r = try Record()
+    _ = try r.reviewPass([theirs()])
+    try r.fail(times: 1)
+    _ = try r.reviewPass([])
+    try r.store.prune(now: t0.addingTimeInterval(89 * 86_400))
+    #expect(try r.store.eventNotices().map(\.held) == [true])
+    try r.store.prune(now: t0.addingTimeInterval(91 * 86_400))
+    #expect(try r.store.eventNotices().isEmpty)
+}
+
+@Test func aSkipSaysWhatHappenedToTheReview() throws {
+    let r = try Record()
+    let snap = GitHubData.Snapshot(user: GitHubUser(login: "me", avatarURL: nil), prs: [], approveCandidates: [theirs()])
+    func reason() throws -> String? {
+        guard case .skip(_, _, let why, _) = try r.store.plan(snap, config: reviewConfig()).first else { return nil }
+        return why
+    }
+    #expect(try reason() == nil)
+    _ = try r.reviewPass([theirs()])
+    #expect(try reason() == "review queued, not sent yet")
+    try r.fail(times: 5)
+    #expect(try reason() == "review not sent after 5 tries")
+    #expect(Chip.reason("review not sent after 5 tries").tone == .failed)
+    try r.store.resetTries(try r.store.eventNotices())
+    _ = try r.reviewPass([theirs()], send: true)
+    #expect(try reason() == "review sent for this commit and base")
+}

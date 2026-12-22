@@ -67,7 +67,7 @@ public struct FailedNoticeRowContent: View {
                     Button("Send Again") { AutoGitModel.shared.workflow.sendAgain([notice]) }
                     Button("Dismiss") { AutoGitModel.shared.workflow.dismiss(notice) }
                     Button("Settings…") {
-                        AutoGitFeature.selectSettingsPage(.workflow)
+                        AutoGitFeature.selectSettingsPage(notice.payload.kind == .review ? .autoApprove : .workflow)
                         openSettings()
                         opened()
                     }

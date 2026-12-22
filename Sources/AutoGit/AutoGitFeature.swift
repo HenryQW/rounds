@@ -35,7 +35,7 @@ public enum AutoGitSettingsPage: String, CaseIterable, Sendable {
     public var summary: String {
         switch self {
         case .autoGit: "House Rules approves and merges GitHub pull requests on a timer."
-        case .autoApprove: "Approves your teammates' PRs that pass the rules."
+        case .autoApprove: "Approves your teammates' PRs that pass the rules, or asks a bot to review them."
         case .autoMerge: "Merges your own PRs when every condition holds."
         case .workflow: "Tells your Orca bots what House Rules did with your PRs."
         }
@@ -78,7 +78,7 @@ public enum AutoGitFeature {
 /// The one connection to the data store (ADR 0002) that the models share. It opens at first use, and again
 /// after a failed open.
 @MainActor
-final class SharedStore {
+final class SharedStore: RecordStore {
     private var store: ActionStore?
 
     /// The open store. The first open (at launch) prunes old rows and reports a damaged file that it moved aside.
@@ -139,9 +139,20 @@ final class AutoGitModel {
     @ObservationIgnored private var lastPassError: String?
     /// True after a log write failed, so its alert shows once and not once a line, until a write works again.
     @ObservationIgnored private var logFailed = false
-    /// One task sends the event notices; a call while it runs sets `sendAgain`, and the task sweeps once more.
-    @ObservationIgnored private var sending = false
-    @ObservationIgnored private var sendAgain = false
+    @ObservationIgnored private lazy var sweep = EventSweep(store: store, calls: .init(
+        isOn: { !Demo.isOn && AutoGitFeature.isEnabled },
+        settings: { loadConfig().0 },
+        orca: { [unowned self] program in
+            let orca = await Orca.state(program: program, env: GitHub.environment)
+            workflow.orca = orca
+            return orca
+        },
+        mergeCommit: { p in
+            guard let gh = GitHub.ghPath() else { return nil }
+            return (try? await GitHub.read(gh, Events.mergeCommitArguments(p))).flatMap(Events.mergeCommit)
+        },
+        send: { await Events.send($0, command: $1, env: GitHub.environment) },
+        log: { [unowned self] in log($0, $1) }))
     let dryRun: DryRunModel
     let prs: PRsModel
     let activity: ActivityModel
@@ -288,8 +299,9 @@ final class AutoGitModel {
         guard AutoGitFeature.isEnabled else { return AutoGitFeature.turnedOff }
         // Each action goes to the record as soon as it is done, so a crash or quit mid-pass loses none. A failed record
         // write (alerted) stops the pass.
-        let stopped = await Pass.perform(Pass.plan(snap, config: config), reviewBody: config.approve.reviewBody,
-                                         write: { await GitHub.write(gh, $0) }) { action, err in
+        let stopped = await Pass.run(snap, config: config, store: store, settings: loadConfig,
+                                     off: { AutoGitFeature.isEnabled ? nil : AutoGitFeature.turnedOff }, sending: { self.sweep.sending },
+                                     write: { await GitHub.write(gh, $0) }) { action, err in
             let r = action.record(passID: passID, error: err, at: Date(), dryRun: false)
             change.done.add(action, error: err)
             // Skips stay in the record only: they were most of the log's lines (JOB-6).
@@ -322,7 +334,7 @@ final class AutoGitModel {
         switch action {
         case .merge(let p, let a): (pr, args, failure, progress) = (p, a, "Could Not Merge the PR", "Merging…")
         case .close(let p): (pr, args, failure, progress) = (p, Pass.closeArguments(p), "Could Not Close the PR", "Closing…")
-        case .approve, .skip: return
+        case .approve, .review, .skip: return
         }
         guard let gh = GitHub.ghPath() else {
             showAlert(failure, "\(GitHubState.notFoundText).")
@@ -362,51 +374,9 @@ final class AutoGitModel {
 
     /// Sends the pending event notices in a task of its own, so the caller does not wait for the command.
     private func sendEvents() {
-        if sending { sendAgain = true; return }
-        sending = true
         Task {
-            repeat {
-                sendAgain = false
-                await sendPendingEvents()
-            } while sendAgain
-            sending = false
+            await sweep.run()
             workflow.reload()
-        }
-    }
-
-    /// One sweep of the pending notices. Never in Demo mode, with House Rules off, or with no command. With Orca's
-    /// program as the command and Orca not running, every notice waits and uses no try (EVT-7).
-    private func sendPendingEvents() async {
-        let command = loadConfig().0.events.command
-        guard !Demo.isOn, AutoGitFeature.isEnabled, !command.isEmpty else { return }
-        if Orca.isOrca(command) {
-            let orca = await Orca.state(program: command[0], env: GitHub.environment)
-            workflow.orca = orca
-            guard orca == .running else { return }
-        }
-        guard let pending = store.write({ try $0.pendingEvents() }) else { return }
-        for e in pending {
-            var p = e.payload
-            // The route at send time: a new bot, or a route turned off, applies to the notices not sent yet.
-            guard loadConfig().0.events.recipient(repo: p.repo, base: p.base, kind: p.kind) != nil else { continue }
-            if p.kind == .merged, p.mergeCommitSHA == nil, let gh = GitHub.ghPath() {
-                p.mergeCommitSHA = (try? await GitHub.read(gh, Events.mergeCommitArguments(p))).flatMap(Events.mergeCommit)
-            }
-            // The awaits above let a pass, a merge, the switch or the settings change what is to send.
-            let events = loadConfig().0.events
-            guard AutoGitFeature.isEnabled, !events.command.isEmpty else { return }
-            guard let recipient = events.recipient(repo: p.repo, base: p.base, kind: p.kind) else { continue }
-            p.recipient = recipient
-            guard store.write({ try $0.pendingEvents() })?.contains(e) == true else { continue }
-            let at = Date()
-            if let err = await Events.send(p, command: events.command, env: GitHub.environment) {
-                let tries = store.write { try $0.eventFailed(e, payload: p, error: err, at: at) } ?? 0
-                log(at, "error event \(p.kind.rawValue) \(p.url): \(err)"
-                    + (tries >= Events.maxTries ? "; no more tries after \(Events.maxTries)" : ""))
-            } else {
-                store.write { try $0.eventSent(e, payload: p, at: at) }
-                log(at, "event \(p.kind.rawValue) \(p.url) to \(p.recipient)")
-            }
         }
     }
 

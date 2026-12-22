@@ -68,9 +68,24 @@ Each label is in the entry of its branch, so a label for a branch that Auto Merg
 
 Older versions kept the same rules as `bases` and `require_label_by_base`. Rounds changes rules in that form to `branches` when it reads them, and saves the result one time. When Rounds reads the rules, it also makes them as strict as they say, and saves the result one time. Base names compare trimmed and without case, so `staging` and `Staging` are one base, and their entries become one entry. If one of the entries has a label, the base needs that label. A base with two different labels does not merge. A label whose base is not a base branch goes, because Auto Merge does not merge into that base. An empty label means no label. Each removal writes a warning to the system log (subsystem `com.henryqw.rounds`, category `house-rules`). A pass does not fail because of these rules.
 
+## Let a bot review in place of the approval
+
+On the Auto Approve page, Reviewer is a menu of your Orca bots. With None, House Rules approves the pull requests that pass your rules. With a bot, House Rules approves nothing: it asks the bot to review each of these pull requests, one time for each head commit and base branch.
+
+- A match of Skip paths does not stop the pull request. The bot gets the matching files as reasons, 20 at most.
+- The other rules still apply: drafts, CI, excluded base branches and skip keywords.
+- House Rules never asks for your own pull requests.
+- The bot reviews with your GitHub login. When it requests changes and the last line of its review is `<!-- previewer -->`, House Rules asks it again after a new commit. A change request without that last line is yours, and House Rules leaves the pull request to you.
+- While Orca is not running, the reviews wait.
+- You can set or change the bot during a pass. The approvals that are left in that pass do not go out, and the bot gets these pull requests in the next pass.
+
+House Rules deletes sent notices after 90 days. So a pull request that stays open at one commit for longer can be asked one more time.
+
+An older version of Rounds does not know the reviewer and approves the pull requests again. Turn Auto Approve off before you go back to one.
+
 ## Run a command after an event
 
-House Rules can run a program of yours when it merges one of your pull requests (`merged`), when one of your approved pull requests is blocked (`blocked`), and when a merge fails (`merge_failed`). Use it to send the event to a chat, a mail or an agent. Settings has no row for it: add a section `events` to the rules (see [Where the rules are](#where-the-rules-are)).
+House Rules can run a program of yours when it merges one of your pull requests (`merged`), when one of your approved pull requests is blocked (`blocked`), and when a merge fails (`merge_failed`). The reviewer of Auto Approve gets its event (`review`) through the same command. Use it to send the event to a chat, a mail or an agent. Settings has no row for it: add a section `events` to the rules (see [Where the rules are](#where-the-rules-are)).
 
 ```json
 "events": {
@@ -83,7 +98,7 @@ House Rules can run a program of yours when it merges one of your pull requests 
 ```
 
 - `command`: the program and its arguments. The first item is an absolute path. House Rules runs the program with no shell. In any argument, it replaces `{recipient}`, `{kind}`, `{repo}` and `{number}`.
-- `routes`: the first route that matches the pull request gives the recipient. `repo` is `owner/name`, or `owner/*` for each repository of the owner. Add `"base": "<branch>"` to match only pull requests into that branch. A pull request with no matching route sends nothing.
+- `routes`: the first route that matches the pull request gives the recipient. `repo` is `owner/name`, or `owner/*` for each repository of the owner. Add `"base": "<branch>"` to match only pull requests into that branch. A pull request with no matching route sends nothing. A `review` does not use the routes: it goes to the reviewer.
 
 The program gets the event as JSON on stdin:
 
@@ -109,5 +124,7 @@ The program gets the event as JSON on stdin:
   "at": "2026-12-14T09:30:00Z"
 }
 ```
+
+For a `review`, `merge_method` is `null` and `reasons` has what Skip paths found.
 
 House Rules sends one event for each change of state of a pull request. A pull request that stays blocked for the same reasons sends nothing more, and CI that is still running sends nothing. A draft, a pull request that Auto Merge does not merge, and a pull request without the required label send nothing. A pull request that waits only for the label of its base (`label` in `branches`) sends nothing, and that label is never one of the `reasons`. An event is sent when the program exits with status 0. Else House Rules tries it again after the next passes, 5 times at most. A program that runs longer than 30 seconds is stopped. Each try writes a line to `~/Library/Logs/auto-git.log`. A dry run sends nothing.

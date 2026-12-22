@@ -263,3 +263,23 @@ func mergeablePR() -> PullRequest {
     // Without patterns, unknown files do not matter.
     #expect(ApproveRules.decide(candidate(), settings: approveSettings) == nil)
 }
+
+@Test func pathRisksListEachHitUpToTwenty() {
+    func risks(_ files: [String]?, count: Int? = nil, patterns: [String] = ["db/**"]) -> [String] {
+        var pr = candidate()
+        pr.files = files
+        pr.changedFiles = count ?? files?.count
+        return ApproveRules.pathRisks(pr, patterns: patterns)
+    }
+    func hits(_ n: Int) -> [String] { (0..<n).map { "db/\($0).sql" } }
+    #expect(risks(["src/App.cs"]) == [])
+    #expect(risks(["src/App.cs", "db/0.sql"]) == ["changes db/0.sql"])
+    #expect(risks(hits(20)) == (0..<20).map { "changes db/\($0).sql" })
+    #expect(risks(hits(21)) == (0..<20).map { "changes db/\($0).sql" } + ["and 1 more risk paths"])
+    let clean = (0..<100).map { "src/\($0).cs" }
+    #expect(risks(clean, count: 100) == [])
+    #expect(risks(clean, count: 101) == ["more than 100 changed files"])
+    #expect(risks(["db/0.sql"] + clean.dropLast(), count: 101) == ["changes db/0.sql", "more than 100 changed files"])
+    #expect(risks(nil) == ["changed files not known"])
+    #expect(risks(nil, patterns: []) == [])
+}
