@@ -127,6 +127,10 @@ private func pr(_ n: Int, head: String = "a1", rollup: String = "SUCCESS") -> Ap
     let app = try App()
     try await app.pass([pr(1)])
     app.orca = .notRunning
+    app.isOn = false
+    await app.sweep.run()
+    #expect(app.log.isEmpty)
+    app.isOn = true
     await app.sweep.run()
     await app.sweep.run()
     #expect(app.sent.isEmpty && app.log == ["1 review notice waits: Orca is not running"])

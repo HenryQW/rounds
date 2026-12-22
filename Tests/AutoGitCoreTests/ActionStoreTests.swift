@@ -364,6 +364,8 @@ private func merged(_ repo: String, _ number: Int, daysAgo: Double, title: Strin
     _ = try store.eventFailed(notice, payload: notice.payload, error: "x", at: t0)
     #expect(try sql(path, payload) == ["review|test|text"])
     #expect(try store.eventNotices().first?.payload == notice.payload)
+    try store.eventSent(try #require(try store.pendingEvents().first), payload: notice.payload, at: t0)
+    #expect(try sql(path, payload) == ["review|test|text"])
 
     // Only the skip has an age limit.
     try store.prune(now: t0.addingTimeInterval(31 * 86_400))
