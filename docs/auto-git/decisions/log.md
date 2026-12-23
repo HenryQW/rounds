@@ -553,3 +553,10 @@ Append only. One entry per decision: `D<n>`, date, the question, the options, th
 - `EventSweep` and `Pass.run` in `AutoGitCore` have the send and the queue, so tests run them with a real record. The app gives them the settings, Orca, `gh`, the command and the log.
 - Known limits: sent rows go after 90 days, so a PR on hold at one commit for longer can be asked one more time after a launch. `Rounds --house-rules-dry-run` does not read the record, so it can show a PR that was asked already.
 - Check: `Tests/AutoGitCoreTests` covers the plan, the searches, the payload, the arguments, the recipient, the record, the pass, the sweep and the texts. `Tests/RoundsAppTests/WorkflowTests.swift` covers the setting. Not checked: a live pass with a real bot.
+
+## D65: Auto Approve looks only at new PRs
+
+- Question (2026-12-17): Auto Approve approved each open PR that passed its rules, also a PR that was open for a long time.
+- Choice (the owner decided, 2026-12-17): only PRs created in the last 72 hours, in the search on GitHub (GH-8). No setting was added.
+- The limit is in both searches (D64), so a PR that the reviewer sent back does not come back to it after 72 hours.
+- Check: `Tests/AutoGitCoreTests/GitHubDataTests.swift` covers the cutoff of both searches.

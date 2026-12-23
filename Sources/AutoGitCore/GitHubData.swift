@@ -77,8 +77,11 @@ public enum GitHubData {
 
     /// The search for teammates' PRs: open, not archived, in the owners' orgs, by any of the authors, and not yet
     /// reviewed by the user, so GitHub does not send the PRs that the user already approved (most of them, D45).
-    public static func approveSearch(_ s: ApproveSettings) -> String {
-        (["is:pr", "is:open", "archived:false", "-reviewed-by:@me"] + s.owners.map { "org:\($0)" } + s.authors.map { "author:\($0)" })
+    /// Only PRs created in the last 72 hours (GH-8).
+    public static func approveSearch(_ s: ApproveSettings, now: Date = .now) -> String {
+        let cutoff = Pass.stamp(now.addingTimeInterval(-72 * 60 * 60))
+        return (["is:pr", "is:open", "archived:false", "-reviewed-by:@me"]
+            + s.owners.map { "org:\($0)" } + s.authors.map { "author:\($0)" } + ["created:>=\(cutoff)"])
             .joined(separator: " ")
     }
 
@@ -93,8 +96,8 @@ public enum GitHubData {
 
     /// The search fields of `query(withApprove: true)`. With a reviewer, `back` finds the PRs with a change request that
     /// the user reviewed, so a PR comes back to the reviewer after a new commit.
-    public static func searchFields(_ s: ApproveSettings) -> [String] {
-        let search = approveSearch(s)
+    public static func searchFields(_ s: ApproveSettings, now: Date = .now) -> [String] {
+        let search = approveSearch(s, now: now)
         return ["q=\(search)"] + (s.reviewer.isEmpty ? []
             : ["back=" + search.replacing("-reviewed-by:@me", with: "reviewed-by:@me review:changes_requested", maxReplacements: 1)])
     }

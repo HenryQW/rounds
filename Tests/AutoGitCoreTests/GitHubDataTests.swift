@@ -173,7 +173,10 @@ private func date(_ s: String) -> Date { ISO8601DateFormatter().date(from: s)! }
     var s = ApproveSettings()
     s.owners = ["Acme"]
     s.authors = ["a", "b"]
-    #expect(GitHubData.approveSearch(s) == "is:pr is:open archived:false -reviewed-by:@me org:Acme author:a author:b")
+    let now = date("2027-01-02T23:59:59Z").addingTimeInterval(0.75)
+    let search = "is:pr is:open archived:false -reviewed-by:@me org:Acme author:a author:b"
+    #expect(GitHubData.approveSearch(s, now: now) == "\(search) created:>=2026-12-30T23:59:59Z")
+    #expect(GitHubData.approveSearch(s, now: now.addingTimeInterval(1)) == "\(search) created:>=2026-12-31T00:00:00Z")
     #expect(GitHubData.query(withApprove: true, withBodies: false).contains("search(query: $q"))
     #expect(!GitHubData.query(withApprove: true, withBodies: true).contains("contexts"))
     #expect(!GitHubData.query(withApprove: false, withBodies: false).contains("search("))
@@ -248,7 +251,8 @@ private func candidates(search: [String] = [], back: [String]) throws -> [Approv
 @Test func withNoReviewerTheSearchIsAsBefore() {
     var s = ApproveSettings()
     s.authors = ["alice"]
-    #expect(GitHubData.searchFields(s) == ["q=is:pr is:open archived:false -reviewed-by:@me author:alice"])
+    let now = date("2027-01-02T23:59:59Z")
+    #expect(GitHubData.searchFields(s, now: now) == ["q=is:pr is:open archived:false -reviewed-by:@me author:alice created:>=2026-12-30T23:59:59Z"])
     let query = GitHubData.query(withApprove: true, withBodies: false)
     #expect(query.hasPrefix("query($q: String!) {\n  viewer {"))
     #expect(query.hasSuffix("""
@@ -266,9 +270,9 @@ private func candidates(search: [String] = [], back: [String]) throws -> [Approv
     }
     """))
     s.reviewer = "bot:Checker"
-    #expect(GitHubData.searchFields(s) == [
-        "q=is:pr is:open archived:false -reviewed-by:@me author:alice",
-        "back=is:pr is:open archived:false reviewed-by:@me review:changes_requested author:alice",
+    #expect(GitHubData.searchFields(s, now: now) == [
+        "q=is:pr is:open archived:false -reviewed-by:@me author:alice created:>=2026-12-30T23:59:59Z",
+        "back=is:pr is:open archived:false reviewed-by:@me review:changes_requested author:alice created:>=2026-12-30T23:59:59Z",
     ])
     let both = GitHubData.query(withApprove: true, withBodies: false, withBack: true)
     #expect(both.hasPrefix("query($q: String!, $back: String!) {"))

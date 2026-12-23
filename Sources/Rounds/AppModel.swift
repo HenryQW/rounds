@@ -105,6 +105,9 @@ final class AppModel {
     @ObservationIgnored private var watchers: [DirectoryWatcher] = []
     @ObservationIgnored private var timer: Timer?
 
+    /// For tests: every source is off, and nothing is read or watched.
+    init(banner: String?) { self.banner = banner }
+
     private init() {
         TicketStore.shared.onChange = { [weak self] in self?.regroup() }
         // Demo mode: fixed rows, every source on, and no watcher, timer or herdr connection.
