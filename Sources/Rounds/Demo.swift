@@ -174,10 +174,10 @@ enum Demo {
     }
 
     /// The placeholder sessions: every state, a Ready row the user opened (seen), a starred row, a parent with a direct and an isolated child, background
-    /// tasks, one and two PRs, and rows from Claude, Codex and herdr (pi). Neutral titles and folders only. `quiet`: no
+    /// tasks, one and two PRs, and rows from Claude, Codex, herdr (pi) and two Orca bots. Neutral titles and folders only. `quiet`: no
     /// session in Your Turn, so Ready ones are Finished; pill-ready keeps Ready but no session that needs input;
     /// pill-attention has no failure (the orange pill), pill-failed has one (the red pill).
-    static func rows(now: Date = Date(), quiet: Bool = quiet) -> (claude: [SessionRow], codex: [SessionRow], herdr: [SessionRow]) {
+    static func rows(now: Date = Date(), quiet: Bool = quiet) -> (claude: [SessionRow], codex: [SessionRow], herdr: [SessionRow], orca: [SessionRow]) {
         let ready: SessionState = quiet ? .finished : .ready
         func ago(_ minutes: Double) -> Date { now.addingTimeInterval(-minutes * 60) }
         let root = "/Users/demo/Projects/"
@@ -235,7 +235,23 @@ enum Demo {
         let herdrRows = try! parseHerdrAgents(response).enumerated().map { i, agent in
             SessionRow(agent: agent, status: herdrStatus(agent.agentStatus, since: ago(i == 0 ? 2 : 15)))
         }
-        return (bouncerRows + claudeRows, codexRows, herdrRows)
+        func chat(_ id: String, _ title: String, _ bot: String, _ state: String, _ minutes: Double, outcome: String? = nil,
+                  monitoring: Bool = false, ask: String? = nil) -> SessionRow {
+            let signals = OrcaSignals(state: state, outcome: outcome, isMonitoring: monitoring, isUnread: state == "done" && !quiet,
+                                      items: ask == nil ? 0 : 1, since: ago(minutes))
+            return SessionRow(orca: OrcaChat(id: id, title: title, bot: bot, cwd: "/Users/demo/Bots/" + bot, signals: signals, ask: ask))
+        }
+        let waits = quiet || scene == "pill-ready" ? [] : [
+            chat("demo-backup", "Check the nightly backup", "Scout", "waiting", 6),
+            chat("demo-photos", "Plan the photo import", "Scout", "done", 14, outcome: "success", ask: "Which date format should the import use?"),
+            chat("demo-calendar", "Tidy the shared calendar", "Maple", "blocked", 11),
+        ]
+        let orcaRows = waits + [
+            chat("demo-apps", "Compare three note apps", "Scout", "done", 32, outcome: "success"),
+            chat("demo-reading", "Sort the reading list", "Maple", "done", 41, outcome: "success"),
+            chat("demo-parcel", "Watch the parcel status", "Maple", "working", 2, monitoring: true),
+        ]
+        return (bouncerRows + claudeRows, codexRows, herdrRows, orcaRows)
     }
 
     private static let loginBranch = "fix/bbq-123-login-redirect"
@@ -259,6 +275,7 @@ enum Demo {
             }
             guard let line else { return nil }
             return .claude(ClassifierInput(session: session, hook: HookState(last: line), tail: nil, claudeRunning: true, now: now))
+        case .orca(let chat): return .orca(chat.signals)
         case .pi: return nil
         }
     }

@@ -43,6 +43,11 @@ private let piInput = StateInput.pi(
     live: true, aged: false)
 
 private let herdrInput = StateInput.herdr(status: "done", since: ago(15))
+private let orcaInputs = [
+    StateInput.orca(OrcaSignals(state: "done", outcome: "success", isUnread: true, since: ago(15))),
+    // An Item with a question, in a chat that Orca does not list.
+    StateInput.orca(OrcaChat(id: marker, title: marker, bot: marker, cwd: "/Users/\(marker)", signals: OrcaSignals(state: nil, items: 1, since: ago(15)), ask: marker).signals),
+]
 
 /// A report of the input, through JSON and back.
 private func roundTrip(_ input: StateInput, correct: SessionState? = .finished) throws -> (json: String, report: WrongStateReport) {
@@ -55,7 +60,7 @@ private func roundTrip(_ input: StateInput, correct: SessionState? = .finished) 
 @Test(arguments: [claudeInput(), claudeInput(hook: busyStop), claudeInput(tail: .interrupted), claudeInput(hook: nil, tail: .waiting("Question")),
                   claudeInput(session(["sshConfig": ["host": marker]])), claudeInput(running: false),
                   claudeInput(hook: HookLine(at: ago(5), event: "PreToolUse", detail: "Bash", backgroundTasks: nil, cronSchedules: [])),
-                  codexInput, piInput, herdrInput])
+                  codexInput, piInput, herdrInput] + orcaInputs)
 func reportReplaysToTheSameStateAndRule(input: StateInput) throws {
     let (status, explanation) = input.explain()
     let (_, report) = try roundTrip(input)
@@ -69,7 +74,7 @@ func reportReplaysToTheSameStateAndRule(input: StateInput) throws {
 }
 
 @Test(arguments: [claudeInput(), claudeInput(hook: busyStop), claudeInput(session(["sshConfig": ["host": marker], "turnWrapUp": ["description": marker, "needsUser": "\(marker) ask"]])),
-                  codexInput, piInput, herdrInput])
+                  codexInput, piInput, herdrInput] + orcaInputs)
 func reportHoldsNoTitlePromptOrPath(input: StateInput) throws {
     let (json, _) = try roundTrip(input, correct: nil)
     #expect(!json.contains(marker))

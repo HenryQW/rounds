@@ -28,7 +28,7 @@ public struct StateSignal: Sendable, Equatable, Codable {
 
 /// Why a row has its state: the source, the rule that decided it, and the signals the classifier read.
 public struct StateExplanation: Sendable, Equatable, Codable {
-    /// Claude, Codex, pi or herdr.
+    /// Claude, Codex, pi, herdr or Orca.
     public let source: String
     public let rule: StateRule
     public var signals: [StateSignal]
@@ -38,7 +38,7 @@ public struct StateExplanation: Sendable, Equatable, Codable {
     }
 
     /// "Rule 9 decided this state.", or for a source with its own rules "A pi rule decided this state."
-    public var sentence: String { rule.number.map { "Rule \($0) decided this state." } ?? "A \(source) rule decided this state." }
+    public var sentence: String { rule.number.map { "Rule \($0) decided this state." } ?? "\(source == "Orca" ? "An" : "A") \(source) rule decided this state." }
 }
 
 /// What a classifier read for one row: enough to run it again for Why This State… and for a wrong-state report.
@@ -47,6 +47,7 @@ public enum StateInput: Sendable {
     case codex(CodexThread, hook: HookState?, turn: CodexTurn?, live: Bool)
     case pi(PiSession, state: PiState?, live: Bool, aged: Bool)
     case herdr(status: String, since: Date)
+    case orca(OrcaSignals)
 
     /// Runs the source's classifier: the state, and the rule that decided it with the signals it read.
     public func explain() -> (status: SessionStatus, explanation: StateExplanation) {
@@ -83,6 +84,15 @@ public enum StateInput: Sendable {
         case .herdr(let agentStatus, let since):
             return (herdrStatus(agentStatus, since: since), StateExplanation(source: "herdr", rule: StateRule(nil, "herdr status"), signals: [
                 StateSignal("herdr status", agentStatus, at: since),
+            ]))
+        case .orca(let s):
+            let (status, rule) = decideOrca(s)
+            return (status, StateExplanation(source: "Orca", rule: rule, signals: [
+                StateSignal("Orca state", s.state ?? "not listed", at: s.since),
+                StateSignal("Outcome", s.outcome ?? "none"),
+                StateSignal("Monitors", s.isMonitoring ? "yes" : "no"),
+                StateSignal("Unread in Orca", s.isUnread ? "yes" : "no"),
+                StateSignal("Items in Needs You", "\(s.items)"),
             ]))
         }
     }

@@ -106,6 +106,7 @@ struct HistorySections: View {
         Section {
             if s.longest.isEmpty { Text("No waits in this period.").foregroundStyle(.secondary) }
             ForEach(Array(s.longest.enumerated()), id: \.offset) { i, wait in longestRow(i, wait) }
+            if let notice = model.openNotice { Label(notice, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.secondary) }
         } header: {
             Text("Longest waits")
         }
@@ -252,7 +253,7 @@ struct HistorySections: View {
     /// A click opens the session while it is still listed; only then does the row show the grey hover fill.
     private func longestRow(_ i: Int, _ wait: WaitInterval) -> some View {
         let row = model.allGroups.all.first { $0.id == wait.rowId }
-        return Button { if let row { model.open(row) } } label: {
+        return Button { if let row { Task { await model.open(row) } } } label: {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(wait.title).lineLimit(1)

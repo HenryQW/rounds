@@ -232,6 +232,7 @@ struct SettingsView: View {
             NSApp.setActivationPolicy(.accessory)
             state.isOpen = false
             state.leaveSettings()
+            if state.page == .history { model.cancelOpen() }
         }
     }
 
@@ -251,7 +252,10 @@ struct SettingsView: View {
             // The data loads when the page opens and goes when it closes.
             page(.history) { HistorySections(model: model, state: HistoryState.shared) }
                 .onAppear { HistoryState.shared.open() }
-                .onDisappear { HistoryState.shared.close() }
+                .onDisappear {
+                    HistoryState.shared.close()
+                    model.cancelOpen()
+                }
         case .keys: page(.keys) { keys }
         // One branch for the House Rules pages, so a change of page keeps the view and its undo.
         case .autoGit, .autoApprove, .autoMerge, .workflow: AutoGitSettings(page: shown.autoGitPage ?? .autoGit)
@@ -324,7 +328,7 @@ struct SettingsView: View {
             } label: {
                 described("Open a session with", "How a click on a row opens its session.")
             }
-            .help("Opens the session in Claude, Codex or herdr. With Double-Click, a single click only selects the row.")
+            .help("Opens the session in Claude, Codex, herdr or Orca. With Double-Click, a single click only selects the row.")
             LabeledContent {
                 ShortcutRecorder(shortcut: HotkeyManager.shared.current, state: state.recorder) { HotkeyManager.shared.register($0) }
             } label: {
@@ -470,6 +474,22 @@ struct SettingsView: View {
                 }
             }
                 .help("The agents herdr runs, from its socket. While herdr is not running, this agent is off. For pi states, run herdr integration install pi. Return focuses the agent in herdr.")
+            integrationRow("Orca", "Chats with your Orca bots.", logo: Badge.origin("orca", size: 18)) {
+                HStack(spacing: 0) {
+                    if model.orcaOn {
+                        switch model.orcaStatus {
+                        case .notFound: statusLabel("Not found", .gray)
+                        case .notRunning: statusLabel("Orca is not running.", .gray)
+                        case .checking: statusLabel("Checking", .gray)
+                        case .noAnswer: statusLabel("Orca did not answer.", .orange)
+                        case .noItems: statusLabel("Orca Items did not load.", .orange)
+                        case .connected(let n): statusLabel(n == 1 ? "1 chat" : "\(n) chats", .green)
+                        }
+                    }
+                    Toggle("Orca", isOn: Binding(get: { model.orcaOn }, set: { model.orcaOn = $0 })).labelsHidden().toggleStyle(.switch)
+                }
+            }
+                .help("Reads your bot chats and the Items that need you from the Orca app. A chat that a bot starts for a worker shows only while an Item of it needs you. Return opens the chat in Orca.")
         } footer: {
             footer(model.hookError ?? model.codexError ?? model.codexHookError)
         }

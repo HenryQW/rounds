@@ -9,8 +9,10 @@ public struct PushMessage: Equatable, Sendable {
 
     public init(title: String, body: String, urgent: Bool) { (self.title, self.body, self.urgent) = (title, body, urgent) }
 
-    /// "Needs input: <title>", with "Permission: Bash in atlas", or "In atlas" when there is no detail.
-    public init(_ row: SessionRow) {
+    /// "Needs input: <title>", with "Permission: Bash in atlas", or "In atlas" when there is no detail. Nil for an Orca
+    /// chat: its question and title stay on this Mac.
+    public init?(_ row: SessionRow) {
+        guard row.orcaChat == nil else { return nil }
         let detail = row.status.detail
         // An empty cwd (a herdr agent without one) has no folder.
         let folder = row.cwd.isEmpty ? "" : URL(fileURLWithPath: row.cwd).lastPathComponent
@@ -193,7 +195,8 @@ public struct PushQueue: Sendable {
     public init() {}
 
     public mutating func check(_ rows: [SessionRow], states: Set<SessionState>, idle: TimeInterval, awayMinutes: Int) -> [SessionRow] {
-        let events = rows.filter { $0.status.group == .yourTurn && states.contains($0.status.state) }
+        // A muted Orca chat is not learned either: it alerts if it still waits when the mute ends.
+        let events = rows.filter { $0.status.group == .yourTurn && $0.orcaChat?.isMuted != true && states.contains($0.status.state) }
             .map { (row: $0, event: Event($0)) }
         let current = Set(events.map(\.event))
         defer { known = (known ?? []).union(current) }

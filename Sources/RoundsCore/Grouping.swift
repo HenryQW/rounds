@@ -1,12 +1,14 @@
 import Foundation
 
-/// One list row: a Claude desktop session, a herdr agent, a Codex thread or a pi session, with the fields all share.
+/// One list row: a Claude desktop session, a herdr agent, a Codex thread, a pi session or an Orca chat, with the
+/// fields all share.
 public struct SessionRow: Sendable, Equatable, Identifiable {
     public enum Source: Sendable, Equatable {
         case claude(DesktopSession)
         case herdr(HerdrAgent)
         case codex(CodexThread)
         case pi(PiSession)
+        case orca(OrcaChat)
     }
 
     public let source: Source
@@ -19,7 +21,7 @@ public struct SessionRow: Sendable, Equatable, Identifiable {
     public let branch: String?
     public let pullRequests: [PullRequestLink]
     /// Claude: the desktop's last activity. herdr: the last state change. Codex: the thread's last update. pi: the
-    /// session file's last change.
+    /// session file's last change. Orca: when the state began.
     public let lastActivityAt: Date
     /// The row id of the session that started this one (a side session, fork or subagent); nil for a session of its own.
     public internal(set) var parentId: String?
@@ -62,9 +64,19 @@ public struct SessionRow: Sendable, Equatable, Identifiable {
         (branch, pullRequests, lastActivityAt, parentId) = (nil, [], session.updatedAt, session.parentPath.map { "pi:" + $0 })
     }
 
+    public init(orca chat: OrcaChat) {
+        (source, status, id, title, cwd) = (.orca(chat), chat.status, "orca:" + chat.id, chat.title, chat.cwd)
+        (branch, pullRequests, lastActivityAt, parentId) = (nil, [], chat.signals.since, nil)
+    }
+
     /// The Claude desktop session, for Claude rows.
     public var session: DesktopSession? {
         if case .claude(let s) = source { s } else { nil }
+    }
+
+    /// The Orca chat, for Orca rows. No data of such a row goes to another service (tickets, push).
+    public var orcaChat: OrcaChat? {
+        if case .orca(let chat) = source { chat } else { nil }
     }
 
     public var openId: String { bouncerId ?? id }
@@ -84,6 +96,7 @@ public struct SessionRow: Sendable, Equatable, Identifiable {
         case .codex, .herdr: parentId != nil
         case .pi(let s): s.isDelegate
         case .claude: bouncerId != nil
+        case .orca: false
         }
     }
 
@@ -136,9 +149,11 @@ public struct SessionMarks: Codable, Equatable, Sendable {
     public mutating func toggleStar(_ id: String) { if starred.remove(id) == nil { starred.insert(id) } }
     public func isStarred(_ r: SessionRow) -> Bool { starred.contains(r.id) || r.session?.isStarred == true }
     public mutating func markSeen(_ id: String, at date: Date) { seen[id] = date }
-    /// Opened, here or in Claude desktop, since the current state began; a new wait makes the session unseen again.
+    /// Opened, here or in Claude desktop, since the current state began; a new wait makes the session unseen again. A
+    /// result of an Orca chat is also seen once the user read it in Orca.
     public func isSeen(_ r: SessionRow) -> Bool {
-        [seen[r.openId], seen[r.id], r.session?.lastFocusedAt].compactMap { $0 }.contains { $0 >= r.status.since }
+        if let chat = r.orcaChat, [.ready, .finished, .stopped].contains(r.status.state), !chat.signals.isUnread { return true }
+        return [seen[r.openId], seen[r.id], r.session?.lastFocusedAt].compactMap { $0 }.contains { $0 >= r.status.since }
     }
 
     public func isDone(_ r: SessionRow) -> Bool { done[r.id].map { r.lastActivityAt <= $0 } ?? false }
@@ -185,7 +200,7 @@ public struct GroupedSessions: Sendable, Equatable {
 /// until the user opens it. A subagent (Codex, herdr, a pi acp_delegate run) counts only with
 /// `subAgents`: the agent that started it handles its result and asks the user itself. Out of Last Call, Needs input
 /// is Running (its work waits to go on) and the rest Quiet. A row with no activity for `agedHours` is Older, unless it
-/// runs or waits.
+/// runs or waits. A result of an Orca chat never goes to Last Call.
 public struct LastCallRule: Sendable, Equatable {
     public static let counted: [SessionState] = [.needsInput, .failed, .ready, .finished, .stopped]
     public var subAgents = false
@@ -198,8 +213,10 @@ public struct LastCallRule: Sendable, Equatable {
         let s = r.status
         guard s.group != .hidden else { return r }
         let waiting = s.state.waits, runs = s.state.group == .running
+        // Bots finish many turns that nobody waits for; in Last Call they would hide what needs the user.
+        let quietResult = r.orcaChat != nil && !waiting
         let group: StatusGroup = if !waiting && !runs && now.timeIntervalSince(r.lastActivityAt) > agedAfter { .older }
-            else if Self.counted.contains(s.state) && (!r.isSubAgent || subAgents) && (!seen || waiting) { .yourTurn }
+            else if Self.counted.contains(s.state) && (!r.isSubAgent || subAgents) && (!seen || waiting) && !quietResult { .yourTurn }
             else if runs || s.state == .needsInput { .running }
             else { .quiet }
         var placed = r
@@ -228,7 +245,8 @@ public func group(_ rows: [SessionRow], query: String, marks: SessionMarks = Ses
     let rows = waitingRows.map { row in
         var r = row
         let ownerSeen = r.bouncerId.flatMap { focus[$0] }.map { $0 >= r.status.since } ?? false
-        r.isSeen = trackSeen && (marks.isSeen(r) || ownerSeen)
+        // A muted Orca chat starts no alert, also when opened sessions keep theirs.
+        r.isSeen = r.orcaChat?.isMuted == true || trackSeen && (marks.isSeen(r) || ownerSeen)
         return rule?.place(r, seen: r.isSeen, now: now) ?? r
     }
     let q = query.trimmingCharacters(in: .whitespaces)

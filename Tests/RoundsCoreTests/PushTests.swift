@@ -19,8 +19,8 @@ private func json(_ request: URLRequest) throws -> [String: Any] {
 @Test func messageFromRow() {
     #expect(PushMessage(row(detail: "Permission: Bash")) == PushMessage(title: "Needs input: Fix login", body: "Permission: Bash in atlas", urgent: true))
     #expect(PushMessage(row(.ready)) == PushMessage(title: "Ready: Fix login", body: "In atlas", urgent: false))
-    #expect(PushMessage(row(.failed, cwd: "")).body == "")
-    #expect(PushMessage(row(.failed)).urgent)
+    #expect(PushMessage(row(.failed, cwd: ""))?.body == "")
+    #expect(PushMessage(row(.failed))?.urgent == true)
 }
 
 private let message = PushMessage(title: "Needs input: Fix login", body: "In atlas", urgent: true)

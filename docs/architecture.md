@@ -6,7 +6,7 @@ Use this map to find the owner of a change. [The specification](spec.md) defines
 
 ```mermaid
 flowchart LR
-    Sources["Claude desktop, Codex, Pi and Herdr"] --> App["Rounds app"]
+    Sources["Claude desktop, Codex, Pi, Herdr and Orca"] --> App["Rounds app"]
     Agents["Claude Code and Codex hooks"] --> Hook["rounds-hook"]
     Hook --> State[("Local hook files")]
     State --> App
@@ -37,12 +37,12 @@ flowchart LR
 
 | Concept | Authority | Consumers and constraints |
 | --- | --- | --- |
-| Agent observations | `DesktopSession`, `HookLine`, `Codex`, `Pi`, `Herdr` and `TranscriptTail` in `Sources/RoundsCore` parse the [source contracts](spec.md#2-data-sources). `AppModel` schedules refreshes and owns the Claude and Codex file caches. `PiSource` owns Pi caches, process data and inferred Herdr pane links. | Desktop session data, Codex's SQLite database and agent logs belong to their source apps. The Rounds hook and Pi extension write local state for Rounds. |
+| Agent observations | `DesktopSession`, `HookLine`, `Codex`, `Pi`, `Herdr`, `OrcaChats` and `TranscriptTail` in `Sources/RoundsCore` parse the [source contracts](spec.md#2-data-sources). `AppModel` schedules refreshes and owns the Claude and Codex file caches. `PiSource` owns Pi caches, process data and inferred Herdr pane links. `OrcaMonitor` owns the Orca polls, and `OrcaPoll` their backoff. | Desktop session data, Codex's SQLite database and agent logs belong to their source apps. The Rounds hook and Pi extension write local state for Rounds. |
 | Displayed session and explanation | `SessionRow` owns row identity. `AppModel` owns a `SessionSnapshot` per source. The source classifier decides the state. `StateInput` replays that decision. | `Grouping` applies marks and parent-child rules. Diagnostic inputs leave with their rows. `WrongStateReport` writes a redacted replay fixture. |
 | Project and organization | `Projects.swift` owns display grouping. `OrganizationBoundary` verifies a folder and its worktree link for outbound permission. | Project grouping can use a best-effort path. Organization permission uses the real path and requires a Git backlink for worktrees that inherit a rule from the main checkout. |
 | Marks, filters and preferences | `AppModel` owns session marks and filter state. The preferences used by app modules live in the app's `UserDefaults` store. | The current UI paths read and write these values. `DESIGN.md` defines color and interaction semantics. |
 | Ticket discovery and cache | `TicketData` and `Tickets` own local lookup rules and ticket values. `TicketStore` owns cache lifetime, batching and service backoff. | The cache is `tickets.json` in Rounds' application support folder. A service error can retain an older entry. |
-| Alerts and history | `PushQueue` owns remote event identity. `PushStore` checks eligibility, sends and plays local sounds. `WaitTracker` owns wait intervals and `HistoryStore` appends them. | A remote alert sends once per channel, with no retry. History records completed waits in local daily files. |
+| Alerts and history | `PushQueue` owns remote event identity. `PushStore` checks eligibility, sends and plays local sounds. `WaitTracker` owns wait intervals and `HistoryStore` appends them. | A remote alert sends once per channel, with no retry. `PushMessage` refuses an Orca chat, so its text stays on the Mac. History records completed waits in local daily files. |
 | Credentials and outbound permission | `OrganizationPolicyStore` owns the local rules, permissions and lease. `OutboundSession` refuses redirects and cookies. The Keychain owns Linear and push credentials. The GitHub CLI owns GitHub login. | `TicketStore` and `PushStore` check the current destination and session before a send. Their status checks use no session data. |
 | Errors and logs | Loaders own input errors. `AppModel` surfaces persistent source failures. Each remote store reports its service's status and timing. | [Data source rules](spec.md#2-data-sources) define the retry and privacy behavior per operation. Logs omit credentials. |
 | Bouncer configuration | `userConfig` in the plugin manifest owns defaults. The hook reads engine options. `bouncer_config.py` owns the scripts' stored option lookup. | Title and ledger commands retain their documented environment overrides. `bouncer-data` owns the script-side data path and migration. |

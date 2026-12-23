@@ -62,11 +62,12 @@ final class PanelController: NSObject, NSWindowDelegate {
     static let shared = PanelController()
     let state = PanelState()
 
-    override init() {
+    init(model: AppModel = .shared) {
+        self.model = model
         super.init()
         model.includeOlder = state.filter == .older
     }
-    private let model = AppModel.shared
+    private let model: AppModel
     private(set) var panel: NSWindow?
     private var keyMonitor: Any?
     private static let frameName = "RoundsWindow"
@@ -89,7 +90,10 @@ final class PanelController: NSObject, NSWindowDelegate {
         let panel = self.panel ?? makePanel()
         self.panel = panel
         // No row is selected at rest: a selection marks a row the user chose (↓, ↑ or a click), never one at random.
-        if !state.shown { state.selectedId = nil }
+        if !state.shown {
+            state.selectedId = nil
+            model.refreshOrca()
+        }
         // While the pill calls (orange, red or green), a hidden window opens on Last Call, where every session it counts
         // is. Demo scenes keep the filter they set.
         if !panel.isVisible, model.yourTurnCount > 0, !Demo.isOn { state.filter = .yourTurn }
@@ -112,17 +116,19 @@ final class PanelController: NSObject, NSWindowDelegate {
         }
     }
 
-    func close() {
+    /// `pointerLeft`: the window slides back by itself after a click, so the chat that opens goes on.
+    func close(pointerLeft: Bool = false) {
         HoverCard.shared.close()
         state.why = nil
         if let panel { EdgeDrawer.shared.slideOut(panel) }
         state.shown = false
         model.query = ""
+        if pointerLeft { model.openNotice = nil } else { model.cancelOpen() }
     }
 
+    /// The window stays while Orca opens a chat, and when it cannot.
     func open(_ row: SessionRow) {
-        model.open(row)
-        close()
+        Task { if await model.open(row), state.shown { close() } }
     }
 
     func windowDidBecomeKey(_ notification: Notification) {
@@ -139,6 +145,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         state.shown = false
         HoverCard.shared.close()
         model.query = ""
+        model.cancelOpen()
         EdgeDrawer.shared.windowWillClose()
     }
 

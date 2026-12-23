@@ -88,7 +88,7 @@ final class PushStore {
         guard let values, !loading else { if !loading { load() }; return }
         let idle = CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: CGEventType(rawValue: ~0)!)
         for row in queue.check(rows, states: states, idle: idle, awayMinutes: awayMinutes) {
-            let message = PushMessage(row)
+            guard let message = PushMessage(row) else { continue }
             for channel in channels {
                 let current = values[channel] ?? [:]
                 guard let destination = destination(channel, values: current) else {

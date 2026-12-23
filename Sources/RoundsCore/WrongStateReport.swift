@@ -39,6 +39,7 @@ public struct WrongStateReport: Codable, Sendable {
         public var codex: Codex?
         public var pi: Pi?
         public var herdr: Herdr?
+        public var orca: OrcaSignals?
 
         public struct Claude: Codable, Sendable {
             public let session: Session
@@ -146,6 +147,7 @@ public struct WrongStateReport: Codable, Sendable {
                         live: live, aged: aged)
             case .herdr(let status, let since):
                 herdr = Herdr(status: status, since: since)
+            case .orca(let signals): orca = signals
             }
         }
 
@@ -166,6 +168,7 @@ public struct WrongStateReport: Codable, Sendable {
                 let state = p.state.flatMap { s in p.stateAt.map { PiState(at: $0, state: s, detail: "", pid: 0, sessionPath: "") } }
                 return .pi(session, state: state, live: p.live, aged: p.aged)
             }
+            if let orca { return .orca(orca) }
             return herdr.map { .herdr(status: $0.status, since: $0.since) }
         }
     }

@@ -409,7 +409,7 @@ final class EdgeDrawer {
         } else if pointerEntered {
             let left = pointerLeftAt ?? Date()
             pointerLeftAt = left
-            if Date().timeIntervalSince(left) >= settings.delay { PanelController.shared.close() }
+            if Date().timeIntervalSince(left) >= settings.delay { PanelController.shared.close(pointerLeft: true) }
         }
     }
 

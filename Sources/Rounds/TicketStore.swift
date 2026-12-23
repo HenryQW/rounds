@@ -129,13 +129,13 @@ final class TicketStore {
         pullRequestTicket(url, number: number, stored: cache.tickets(for: .pr(url), service: .github))
     }
 
-    /// The rows the window lists, after each regroup: only their lookups are fetched.
+    /// The rows the window lists, after each regroup: only their lookups are fetched. An Orca chat has none.
     func list(_ rows: [SessionRow]) {
         guard !Demo.isOn else { return }
-        listed = rows
+        listed = rows.filter { $0.orcaChat == nil }
         prepareOrganizationDestinations()
         scan()
-        fetch(rows, hover: false)
+        fetch(listed, hover: false)
     }
 
     func prepareOrganizationDestinations() {
@@ -175,6 +175,7 @@ final class TicketStore {
         case .claude, .codex: (branch, refs) = (r.branch, promptKey(r).flatMap { promptRefs[$0] } ?? [])
         case .pi(let s): (branch, refs) = (folder?.branch, s.ticketRefs)
         case .herdr(let a): (branch, refs) = (folder?.branch, a.sessionPath.flatMap { piSessions[$0] }?.ticketRefs ?? [])
+        case .orca: (branch, refs) = (nil, [])
         }
         let repository = folder?.repository
         var prs = r.pullRequests.map(\.url), other: [TicketRef] = []
@@ -227,7 +228,7 @@ final class TicketStore {
         switch r.source {
         case .claude(let s): s.cliSessionId.map { .claude(cwd: s.cwd, id: $0) }
         case .codex(let t): t.rolloutPath.isEmpty ? nil : .codex(t.rolloutPath)
-        case .pi, .herdr: nil
+        case .pi, .herdr, .orca: nil
         }
     }
 

@@ -58,6 +58,8 @@ final class AppModel {
     private static let seenPullRequestsKey = "seenPullRequests"
     private(set) var marks = AppModel.loadMarks()
     private(set) var banner: String?
+    /// Why the last open of an Orca chat failed, until the next open or until the session window or History closes.
+    var openNotice: String?
     private(set) var hookStatus: HookInstallStatus = .missing
     private(set) var hookError: String?
 
@@ -65,7 +67,8 @@ final class AppModel {
     private let sessionsRoot = URL.applicationSupportDirectory.appending(path: "Claude/claude-code-sessions")
     private let projectsRoot = URL.homeDirectory.appending(path: ".claude/projects")
     private let stateDir = hookStateDirectory()
-    /// Session folders available for the organization settings, including individual worktrees.
+    /// Session folders available for the organization settings, including individual worktrees. No data of an Orca chat
+    /// leaves the Mac, so its folder needs no rule.
     var organizationDirectories: [String] {
         Set((claudeSnapshot.rows + codexSnapshot.rows + piSnapshot.rows + herdrSnapshot.rows).map(\.cwd).filter { $0.hasPrefix("/") }).sorted()
     }
@@ -97,6 +100,22 @@ final class AppModel {
     @ObservationIgnored private var herdrSince: [String: (status: String, since: Date)] = [:]
     @ObservationIgnored private var herdrAgents: [HerdrAgent] = []
     @ObservationIgnored private var herdr: HerdrMonitor?
+    /// Settings > Agents: Orca bot chats are a source (spec 2.5.1); off until the user turns it on.
+    var orcaOn = appDefaults.bool(forKey: "orcaChats") {
+        didSet {
+            guard orcaOn != oldValue else { return }
+            if usesStores { appDefaults.set(orcaOn, forKey: "orcaChats") }
+            followOrcaSwitch()
+        }
+    }
+    private(set) var orcaStatus = OrcaMonitor.Status.checking
+    private var orcaSnapshot = SessionSnapshot()
+    @ObservationIgnored private var orca: OrcaMonitor?
+    /// The Orca chat that opens now, and the number of the last open: an open that is no longer the last one does nothing more.
+    @ObservationIgnored private var opening: String?
+    @ObservationIgnored private var opens = 0
+    /// Opens a chat in Orca, true once Orca confirms it. Tests replace it.
+    @ObservationIgnored var openInOrca: (OrcaChat) async -> Bool = { _ in false }
     @ObservationIgnored private var roots: [String: String] = [:]
     private var lastFailures: Set<URL> = []
     @ObservationIgnored private let tailCache = FileCache<LastMessage>()
@@ -105,8 +124,11 @@ final class AppModel {
     @ObservationIgnored private var watchers: [DirectoryWatcher] = []
     @ObservationIgnored private var timer: Timer?
 
-    /// For tests: every source is off, and nothing is read or watched.
-    init(banner: String?) { self.banner = banner }
+    /// Off in tests: no store reads or writes the user's data.
+    @ObservationIgnored private var usesStores = true
+
+    /// For tests: every source is off, and nothing is read, watched or saved.
+    init(banner: String?) { (self.banner, usesStores, marks) = (banner, false, SessionMarks()) }
 
     private init() {
         TicketStore.shared.onChange = { [weak self] in self?.regroup() }
@@ -114,6 +136,7 @@ final class AppModel {
         if Demo.isOn {
             (hookStatus, codexInstalled, codexHookStatus, herdrConnection) = (.installed, true, .installed, .connected(Demo.rows().herdr.count))
             (piInstalled, piExtensionStatus) = (true, .installed)
+            (orcaOn, orcaStatus) = (true, .connected(Demo.rows().orca.count))
             setDemoRows(Demo.rows())
             return
         }
@@ -140,6 +163,7 @@ final class AppModel {
             },
         ]
         herdr = HerdrMonitor { [weak self] agents, status in self?.updateHerdr(agents, status) }
+        connect(OrcaMonitor { [weak self] chats, status in self?.updateOrca(chats, status) })
         timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.refreshAll()
@@ -385,6 +409,31 @@ final class AppModel {
         herdrSince = since
     }
 
+    func connect(_ monitor: OrcaMonitor) {
+        orca = monitor
+        openInOrca = monitor.open
+        if orcaOn { monitor.start() }
+    }
+
+    private func updateOrca(_ chats: [OrcaChat], _ status: OrcaMonitor.Status) {
+        orcaStatus = status
+        orcaSnapshot = SessionSnapshot(chats) { (SessionRow(orca: $0), .orca($0.signals)) }
+        regroup()
+    }
+
+    /// Demo mode has no monitor: the switch only shows and hides the demo rows.
+    private func followOrcaSwitch() {
+        if let orca {
+            orcaSnapshot = SessionSnapshot()
+            orcaStatus = .checking
+            if orcaOn { orca.start() } else { orca.stop() }
+        }
+        regroup()
+    }
+
+    /// The session window opened: the Orca chats are read now, not at the next poll.
+    func refreshOrca() { orca?.refresh() }
+
     /// The project folder of a session folder (its git repository's main checkout), cached per folder.
     func root(for cwd: String) -> String {
         if let hit = roots[cwd] { return hit }
@@ -394,8 +443,11 @@ final class AppModel {
     }
 
     /// Claude sessions and Codex threads open through their app's link (spec 5.5), which also brings the app to the
-    /// front; herdr agents are focused in herdr.
-    func open(_ row: SessionRow) {
+    /// front; herdr agents are focused in herdr. False only for an Orca chat: not
+    /// confirmed, already opening, or canceled.
+    func open(_ row: SessionRow) async -> Bool {
+        if let chat = row.orcaChat { return await open(chat, of: row) }
+        cancelOpen()
         updateMarks { $0.markSeen(row.openId, at: Date()) }
         switch row.source {
         case .claude:
@@ -404,7 +456,34 @@ final class AppModel {
             if let url = URL(string: "codex://threads/\(thread.id)") { NSWorkspace.shared.open(url) }
         case .herdr(let agent): herdr?.focus(agent)
         case .pi(let session): openPi(session)
+        case .orca: break
         }
+        return true
+    }
+
+    /// The user closed the window or opened another row: a reply of Orca that comes later does nothing, and the last
+    /// notice goes.
+    func cancelOpen() {
+        opens += 1
+        (opening, openNotice) = (nil, nil)
+    }
+
+    /// A chat that did not open stays unseen. A second open of the same chat while one runs does nothing.
+    private func open(_ chat: OrcaChat, of row: SessionRow) async -> Bool {
+        guard opening != chat.id else { return false }
+        cancelOpen()
+        opening = chat.id
+        let current = opens
+        let opened = await openInOrca(chat)
+        guard opens == current else { return false }
+        opening = nil
+        guard opened else {
+            openNotice = "Orca could not open this chat. Open Orca and try again."
+            return false
+        }
+        orca?.show()
+        updateMarks { $0.markSeen(row.id, at: Date()) }
+        return true
     }
 
     /// A pi session (only a running one has a row): its terminal (in rootshell, its pane), or its herdr pane.
@@ -423,6 +502,7 @@ final class AppModel {
         case .codex: codexSnapshot
         case .pi: piSnapshot
         case .herdr: herdrSnapshot
+        case .orca: orcaSnapshot
         }
         guard let input = snapshot.input(for: row) else { return nil }
         let (status, explanation) = input.explain(row)
@@ -437,22 +517,24 @@ final class AppModel {
 
     /// Demo mode only: new placeholder rows (`Demo`'s window-turn scene).
     /// The demo's quiet sessions are seen, so they show in Served and Last Call has only what wants the user.
-    func setDemoRows(_ r: (claude: [SessionRow], codex: [SessionRow], herdr: [SessionRow])) {
+    func setDemoRows(_ r: (claude: [SessionRow], codex: [SessionRow], herdr: [SessionRow], orca: [SessionRow])) {
         let now = Date()
         claudeSnapshot = SessionSnapshot(r.claude) { ($0, Demo.input(for: $0, now: now)) }
         codexSnapshot = SessionSnapshot(r.codex) { ($0, Demo.input(for: $0, now: now)) }
         herdrSnapshot = SessionSnapshot(r.herdr) { ($0, Demo.input(for: $0, now: now)) }
+        orcaSnapshot = SessionSnapshot(r.orca) { ($0, Demo.input(for: $0, now: now)) }
         for row in r.claude + r.codex + r.herdr where row.status.state.group == .quiet { marks.markSeen(row.id, at: now) }
         regroup()
     }
 
     private func regroup() {
+        guard usesStores else { return }
         // A pi session that runs in herdr shows once, as the herdr agent, which can focus its pane.
         let inHerdr = Set(herdrSnapshot.rows.compactMap { if case .herdr(let a) = $0.source { a.sessionPath } else { nil } })
         let pi = piOn ? piSnapshot.rows.filter { if case .pi(let s) = $0.source { !inHerdr.contains(s.path) } else { true } }.map { $0.underHerdr(inHerdr) } : []
         let tickets = TicketStore.shared
         tickets.piSessions = piSource.sessions
-        let rows = ((claudeOn ? claudeSnapshot.rows : []) + (codexOn ? codexSnapshot.rows : []) + pi + herdrSnapshot.rows).map { r in
+        let rows = ((claudeOn ? claudeSnapshot.rows : []) + (codexOn ? codexSnapshot.rows : []) + pi + herdrSnapshot.rows + (orcaOn ? orcaSnapshot.rows : [])).map { r in
             var r = r
             r.tickets = tickets.tickets(for: r)
             return r
@@ -557,7 +639,7 @@ final class AppModel {
 
     private func updateMarks(_ change: (inout SessionMarks) -> Void) {
         change(&marks)
-        appDefaults.set(try? JSONEncoder().encode(marks), forKey: Self.marksKey)
+        if usesStores { appDefaults.set(try? JSONEncoder().encode(marks), forKey: Self.marksKey) }
         regroup()
     }
 }
