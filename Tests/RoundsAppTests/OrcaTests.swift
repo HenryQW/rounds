@@ -127,6 +127,20 @@ private final class FakeOrca: Sendable {
     monitor.stop()
 }
 
+@Test @MainActor func anItemsReplyOfARemovedBotIsDropped() async {
+    let orca = FakeOrca(blocksItems: true, bots: ["Maple"]), reports = Reports(), monitor = reports.monitor(orca)
+    monitor.start()
+    #expect(await reports.reaches { orca.mostItemsCalls == 1 && !reports.chats.isEmpty })
+    orca.reply("bot list", #"{"ok":true,"result":{"bots":[]}}"#)
+    monitor.refresh()
+    #expect(await reports.reaches { orca.calls.count { $0[1] == "list" } == 2 })
+    try? await Task.sleep(for: .milliseconds(200))
+    orca.gate.signal()
+    try? await Task.sleep(for: .milliseconds(200))
+    #expect(reports.chats.map(\.id) == ["a"])
+    monitor.stop()
+}
+
 @Test @MainActor func aReplyFromBeforeOrcaQuitIsDropped() async {
     let orca = FakeOrca(blocksItems: true), reports = Reports(), monitor = reports.monitor(orca)
     monitor.start()
