@@ -1,0 +1,197 @@
+import Foundation
+import Testing
+@testable import RoundsCore
+
+private let now = Date(timeIntervalSince1970: 100_000)
+private func ms(_ secondsAgo: Double) -> Double { (now.timeIntervalSince1970 - secondsAgo) * 1000 }
+private func ago(_ seconds: Double) -> Date { now.addingTimeInterval(-seconds) }
+
+private func json(_ result: [String: Any], ok: Bool = true) -> Data {
+    try! JSONSerialization.data(withJSONObject: ["ok": ok, "result": result])
+}
+
+private func agent(_ id: String, _ state: String = "done", outcome: String? = "success", unread: Bool? = true, listed: Bool = true,
+                   ago seconds: Double = 60, with more: [String: Any] = [:]) -> [String: Any] {
+    var activity: [String: Any] = ["listed": listed]
+    activity["unread"] = unread
+    var main: [String: Any] = [:]
+    main["outcome"] = outcome
+    return ["orcaSessionId": id, "parentPaneKey": NSNull(), "conversationName": "Chat \(id)", "displayName": NSNull(), "state": state, "mainAgent": main,
+            "stateStartedAt": ms(seconds), "activity": activity, "prompt": "secret prompt", "lastAssistantMessage": "secret reply"]
+        .merging(more) { $1 }
+}
+
+private func home(_ agents: [[String: Any]], bot: String = "Scout", with more: [String: Any] = [:]) -> [String: Any] {
+    ["hostId": "local", "botHome": true, "bot": bot, "path": "/Users/demo/Bots/\(bot)", "agents": agents].merging(more) { $1 }
+}
+
+private func homes(_ worktrees: [String: Any]...) throws -> OrcaHomes { try OrcaHomes(json: json(["worktrees": worktrees, "truncated": false])) }
+
+private func item(_ uid: String, chat: String, title: Any = "Item chat", question: String? = "Which format?", event: String? = nil,
+                  snoozed: Date? = nil, active: Double = 30) -> [String: Any] {
+    ["uid": uid, "title": "Item \(uid)", "status": "needs_you", "chat": ["id": chat, "title": title],
+     "question": question.map { ["eventId": event ?? "event-\(uid)", "text": $0] as Any } ?? NSNull(),
+     "snoozedUntil": snoozed.map { $0.timeIntervalSince1970 * 1000 as Any } ?? NSNull(), "lastActivityAt": ms(active)]
+}
+
+private func items(_ list: [String: Any]...) throws -> [OrcaItem] { try parseOrcaItems(json(["items": list])) }
+
+private func join(_ homes: OrcaHomes?, _ items: [String: [OrcaItem]] = [:], times: OrcaAskTimes = OrcaAskTimes(), now: Date = now) -> [OrcaChat] {
+    joinOrca(homes, items: items, times: times, now: now)
+}
+
+// MARK: Which rows
+
+@Test func onlyTheUsersOwnBotChatsAreRows() throws {
+    let h = try homes(
+        home([agent("own"), agent("pane-child", with: ["parentPaneKey": "tab:1"]),
+              agent("activity-child", with: ["activity": ["listed": true, "unread": true, "childOf": "own"]]),
+              agent("no-id", with: ["orcaSessionId": NSNull()]),
+              agent("unlisted-finished", listed: false), agent("unlisted-waiting", "waiting", listed: false)]),
+        ["hostId": "local", "path": "/Users/demo/Projects/atlas", "bot": "Scout", "agents": [agent("git")]],
+        home([agent("remote")], with: ["hostId": "server"]))
+    #expect(join(h).map(\.id) == ["own", "unlisted-waiting"])
+    #expect(join(h)[0] == OrcaChat(id: "own", title: "Chat own", bot: "Scout", cwd: "/Users/demo/Bots/Scout",
+                                   signals: OrcaSignals(state: "done", outcome: "success", isUnread: true, since: ago(60))))
+}
+
+@Test func aChatWithNoNameTakesTheBotsNameNeverAPrompt() throws {
+    #expect(try join(homes(home([agent("a", with: ["conversationName": NSNull()])]))).map(\.title) == ["Scout"])
+}
+
+/// `/clear` keeps the id of the chat, so Orca can list the chat before and after it.
+@Test(arguments: [false, true]) func afterClearTheNewestEntryOfAChatWins(newestFirst: Bool) throws {
+    let entries = [agent("a", ago: 500), agent("a", "working", ago: 20)]
+    let rows = try join(homes(home(newestFirst ? entries.reversed() : entries)))
+    #expect(rows.map(\.signals.state) == ["working"])
+}
+
+// MARK: States
+
+@Test(arguments: [
+    ("waiting", nil, true, SessionState.needsInput, "Question"), ("blocked", nil, true, .needsInput, "Permission or question"),
+    ("working", nil, true, .working, ""), ("done", "failure", true, .failed, ""), ("done", "cancellation", true, .stopped, ""),
+    ("done", "success", true, .ready, ""), ("done", "success", false, .finished, ""),
+    ("done", "superseded", true, .finished, ""), ("done", nil, true, .finished, ""), ("done", "success", nil, .finished, ""), ("new-state", nil, true, .finished, ""),
+] as [(String, String?, Bool?, SessionState, String)])
+func orcaStates(state: String, outcome: String?, unread: Bool?, expected: SessionState, detail: String) throws {
+    let status = try #require(join(homes(home([agent("a", state, outcome: outcome, unread: unread)]))).first).status
+    #expect(status == SessionStatus(expected, detail, since: ago(60)))
+}
+
+@Test func aMonitorIsBackground() throws {
+    #expect(try join(homes(home([agent("a", "working", with: ["workingMode": "monitoring"])])))[0].status.state == .background)
+}
+
+// MARK: Items
+
+@Test func anItemMakesItsFinishedChatWait() throws {
+    let rows = try join(homes(home([agent("a", listed: false)])), ["Scout": items(item("1", chat: "a", question: "Which\n format?"))])
+    #expect(rows.map(\.status) == [SessionStatus(.needsInput, "Which format?", since: ago(30))])
+}
+
+@Test func aPromptInTheChatWinsOverItsItem() throws {
+    let rows = try join(homes(home([agent("a", "blocked")])), ["Scout": items(item("1", chat: "a"))])
+    #expect(rows.map(\.status) == [SessionStatus(.needsInput, "Permission or question", since: ago(60))])
+}
+
+@Test func anItemWithNoChatRowMakesARow() throws {
+    let list = try ["Scout": items(item("1", chat: "gone")), "Maple": items(item("2", chat: "untitled", title: NSNull(), question: nil))]
+    let rows = try join(homes(home([])), list)
+    #expect(rows == [
+        OrcaChat(id: "gone", title: "Item chat", bot: "Scout", cwd: "/Users/demo/Bots/Scout", signals: OrcaSignals(state: nil, items: 1, since: ago(30)), ask: "Which format?"),
+        // No home folder is known for this bot, and the Item has no question.
+        OrcaChat(id: "untitled", title: "Maple", bot: "Maple", cwd: "Maple", signals: OrcaSignals(state: nil, items: 1, since: ago(30)), ask: "Item 2"),
+    ])
+    #expect(join(nil, list).map(\.cwd) == ["Scout", "Maple"])
+}
+
+@Test func anItemOfAnotherBotOpensWithTheBotOfTheChat() throws {
+    #expect(try join(homes(home([agent("a")])), ["Maple": items(item("1", chat: "a"))]).map(\.bot) == ["Scout"])
+}
+
+@Test func twoItemsInOneChatAreOneRowWithTheNewestTime() throws {
+    let rows = try join(homes(home([agent("a")])), ["Scout": items(item("1", chat: "a", active: 40), item("2", chat: "a", active: 10))])
+    #expect(rows.map(\.status) == [SessionStatus(.needsInput, "2 questions", since: ago(10))])
+}
+
+@Test func aSnoozedItemComesBackWhenTheSnoozeEnds() throws {
+    let list = try ["Scout": items(item("1", chat: "a", snoozed: now.addingTimeInterval(100)))]
+    #expect(join(nil, list).isEmpty)
+    #expect(join(nil, list, now: now.addingTimeInterval(100)).map(\.id) == ["a"])
+}
+
+@Test func onlyANewQuestionMovesTheTimeOfAWait() throws {
+    var times = OrcaAskTimes()
+    func since(_ list: [OrcaItem]) -> Date? {
+        times.update(bot: "Scout", list)
+        return join(nil, ["Scout": list], times: times).first?.signals.since
+    }
+    #expect(try since(items(item("1", chat: "a", event: "q1", active: 50))) == ago(50))
+    // A comment moves the last activity only.
+    #expect(try since(items(item("1", chat: "a", event: "q1", active: 5))) == ago(50))
+    #expect(try since(items(item("1", chat: "a", event: "q2", active: 4))) == ago(4))
+    // The Item leaves a good reply, so its time is forgotten; another bot's reply forgets nothing.
+    times.update(bot: "Maple", [])
+    #expect(try since(items(item("1", chat: "a", event: "q2", active: 3))) == ago(4))
+    times.update(bot: "Scout", [])
+    #expect(try since(items(item("1", chat: "a", event: "q2", active: 2))) == ago(2))
+    // With no question the Item itself is the wait.
+    #expect(try since(items(item("1", chat: "a", question: nil, active: 2))) == ago(2))
+    #expect(try since(items(item("1", chat: "a", question: nil, active: 1))) == ago(2))
+}
+
+// MARK: Bad replies
+
+@Test func badRepliesThrow() {
+    let good: [String: Any] = ["worktrees": [], "bots": [], "items": []]
+    let parsers: [(Data) throws -> Any] = [{ try OrcaHomes(json: $0) }, parseOrcaBots, parseOrcaItems]
+    for parse in parsers {
+        #expect(throws: Never.self) { try parse(json(good)) }
+        #expect(throws: (any Error).self) { try parse(json(good, ok: false)) }
+        #expect(throws: (any Error).self) { try parse(json(good.merging(["truncated": true]) { $1 })) }
+        #expect(throws: (any Error).self) { try parse(json([:])) }
+        #expect(throws: (any Error).self) { try parse(Data("{".utf8)) }
+    }
+}
+
+@Test func botListGivesTheNames() throws {
+    #expect(try parseOrcaBots(json(["bots": [["name": "Scout", "specialty": "x"], ["name": "Maple"]]])) == ["Scout", "Maple"])
+}
+
+@Test func onlyAFocusedReplyForTheSameChatIsAnOpen() {
+    func reply(_ chat: String, focused: Bool = true, ok: Bool = true) -> Data { json(["chatId": chat, "sessionId": "new-session", "focused": focused], ok: ok) }
+    #expect(orcaOpened(reply("a"), chatId: "a"))
+    #expect(!orcaOpened(reply("b"), chatId: "a"))
+    #expect(!orcaOpened(reply("a", focused: false), chatId: "a"))
+    #expect(!orcaOpened(reply("a", ok: false), chatId: "a"))
+    #expect(!orcaOpened(Data(), chatId: "a"))
+}
+
+// MARK: Polling
+
+@Test func aFailingCallBacksOffAndDropsItsValueAfterAMinute() {
+    var poll = OrcaPoll<Int>(every: 5)
+    func at(_ seconds: Double) -> Date { now.addingTimeInterval(seconds) }
+    #expect(poll.isDue(at(0)))
+    poll.started(at: at(0))
+    poll.succeeded(1, at: at(1))
+    #expect(!poll.isDue(at(3)))
+    #expect(poll.isDue(at(5)))
+    var time = 5.0
+    for wait in [10.0, 20, 40, 60, 60] {
+        poll.failed(at: at(time))
+        #expect(!poll.isDue(at(time + wait - 2)))
+        #expect(poll.isDue(at(time + wait)))
+        time += wait
+    }
+    poll.expire(at: at(60))
+    #expect(poll.value == 1)
+    poll.expire(at: at(61))
+    #expect(poll.value == nil)
+    poll.succeeded(2, at: at(200))
+    #expect(poll.failures == 0)
+    // No failure since the last good reply (the Mac slept): the value stays.
+    poll.expire(at: at(9_000))
+    #expect(poll.value == 2)
+}

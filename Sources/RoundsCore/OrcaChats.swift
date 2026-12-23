@@ -1,0 +1,263 @@
+import Foundation
+
+/// What the classifier reads of an Orca chat (spec 2.5.1). It holds no title, question or path, so a wrong-state report
+/// can keep all of it.
+public struct OrcaSignals: Sendable, Equatable, Codable {
+    /// working, blocked (a permission, or a mix), waiting (only questions) or done; nil for a chat known only from an Item.
+    public var state: String?
+    /// success, failure, cancellation or superseded.
+    public var outcome: String?
+    public var isMonitoring: Bool
+    /// The user has not read the finished turn in Orca.
+    public var isUnread: Bool
+    /// The Items of the chat in Needs You.
+    public var items: Int
+    /// When the state began, or the newest question when an Item decides the state.
+    public var since: Date
+
+    public init(state: String?, outcome: String? = nil, isMonitoring: Bool = false, isUnread: Bool = false, items: Int = 0, since: Date) {
+        (self.state, self.outcome, self.isMonitoring) = (state, outcome, isMonitoring)
+        (self.isUnread, self.items, self.since) = (isUnread, items, since)
+    }
+
+    /// The chat itself shows a prompt, which wins over its Items.
+    var prompts: Bool { state == "waiting" || state == "blocked" }
+}
+
+/// One chat of the user with an Orca bot. A chat that a bot starts for its own worker is not in the list.
+public struct OrcaChat: Sendable, Equatable, Identifiable {
+    /// The id that opens the chat; it stays the same after `/clear`.
+    public let id: String
+    public let title: String
+    public let bot: String
+    /// The bot's home folder, or the bot's name when the folder is not known.
+    public let cwd: String
+    public let signals: OrcaSignals
+    /// The question of the one Item that waits, or its title when it has none. Only for the row: never saved or logged.
+    public let ask: String?
+
+    public init(id: String, title: String, bot: String, cwd: String, signals: OrcaSignals, ask: String? = nil) {
+        (self.id, self.title, self.bot, self.cwd, self.signals, self.ask) = (id, title, bot, cwd, signals, ask)
+    }
+
+    public var status: SessionStatus {
+        let status = decideOrca(signals).status
+        guard status.state == .needsInput, status.detail.isEmpty, let ask else { return status }
+        return SessionStatus(.needsInput, ask, since: status.since)
+    }
+}
+
+/// A prompt in the chat wins, then an Item that asks (the turn that asked reads done), then the turn itself. A value
+/// that Rounds does not know is no evidence of a result, so it is Finished.
+public func decideOrca(_ s: OrcaSignals) -> (status: SessionStatus, rule: StateRule) {
+    func decided(_ state: SessionState, _ rule: String, _ detail: String = "") -> (SessionStatus, StateRule) {
+        (SessionStatus(state, detail, since: s.since), StateRule(nil, rule))
+    }
+    if s.state == "waiting" { return decided(.needsInput, "Waits for an answer", "Question") }
+    if s.state == "blocked" { return decided(.needsInput, "Waits for a permission or an answer", "Permission or question") }
+    if s.items > 0 { return decided(.needsInput, "Item in Needs You", s.items == 1 ? "" : "\(s.items) questions") }
+    if s.state == "working" { return s.isMonitoring ? decided(.background, "Monitors") : decided(.working, "In a turn") }
+    guard s.state == "done" else { return decided(.finished, "Orca state not known") }
+    return switch s.outcome {
+    case "failure": decided(.failed, "Turn failed")
+    case "cancellation": decided(.stopped, "Turn stopped")
+    case "success" where s.isUnread: decided(.ready, "Finished turn, not read")
+    default: decided(.finished, "Finished turn")
+    }
+}
+
+// MARK: - Replies of the orca command
+
+public enum OrcaReplyError: Error { case notOK, truncated, missingField }
+
+/// The envelope of each reply: `{"ok": true, "result": {...}}`. A list that is cut (`truncated`) is an error, because
+/// the rows it leaves out would look finished.
+private struct OrcaReply<Result: Decodable>: Decodable {
+    let result: Result
+
+    private enum Key: CodingKey { case ok, result, truncated }
+
+    init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: Key.self)
+        guard try c.decode(Bool.self, forKey: .ok) else { throw OrcaReplyError.notOK }
+        if try c.nestedContainer(keyedBy: Key.self, forKey: .result).decodeIfPresent(Bool.self, forKey: .truncated) == true {
+            throw OrcaReplyError.truncated
+        }
+        result = try c.decode(Result.self, forKey: .result)
+    }
+
+    static func read(_ json: Data) throws -> Result { try JSONDecoder().decode(Self.self, from: json).result }
+}
+
+private func date(ms: Double) -> Date { Date(timeIntervalSince1970: ms / 1000) }
+
+/// `orca worktree ps --json`: the user's chats in the bot homes of this Mac, and the folder of each bot home. The reply
+/// also holds prompts and replies; only the fields below are read.
+public struct OrcaHomes: Sendable, Equatable {
+    struct Chat: Sendable, Equatable {
+        let id: String, title: String, bot: String, cwd: String
+        /// Orca lists the chat in its agent list.
+        let isListed: Bool
+        let signals: OrcaSignals
+    }
+
+    /// By chat id: `/clear` can leave two entries with one id, and the one with the newest state wins.
+    let chats: [String: Chat]
+    /// Bot name to its home folder.
+    let folders: [String: String]
+
+    public init(json: Data) throws {
+        struct Result: Decodable { let worktrees: [Worktree] }
+        struct Worktree: Decodable {
+            let hostId: String?, botHome: Bool?, bot: String?, path: String?
+            let agents: [Agent]?
+        }
+        struct Agent: Decodable {
+            struct Main: Decodable { let outcome: String? }
+            struct Activity: Decodable { let listed: Bool?, unread: Bool?, childOf: String? }
+            let orcaSessionId: String?, parentPaneKey: String?, conversationName: String?, displayName: String?
+            let state: String?, workingMode: String?, stateStartedAt: Double?
+            let mainAgent: Main?
+            let activity: Activity?
+        }
+        var chats: [String: Chat] = [:], folders: [String: String] = [:]
+        for home in try OrcaReply<Result>.read(json).worktrees where home.botHome == true && home.hostId == "local" {
+            guard let bot = home.bot, let path = home.path else { throw OrcaReplyError.missingField }
+            folders[bot] = path
+            for a in home.agents ?? [] {
+                guard let id = a.orcaSessionId, (a.parentPaneKey ?? "").isEmpty, (a.activity?.childOf ?? "").isEmpty else { continue }
+                guard let startedAt = a.stateStartedAt else { throw OrcaReplyError.missingField }
+                let signals = OrcaSignals(state: a.state ?? "", outcome: a.mainAgent?.outcome, isMonitoring: a.workingMode == "monitoring",
+                                          isUnread: a.activity?.unread == true, since: date(ms: startedAt))
+                if let other = chats[id], other.signals.since >= signals.since { continue }
+                let title = [a.conversationName, a.displayName].compactMap { $0 }.first { !$0.isEmpty } ?? bot
+                chats[id] = Chat(id: id, title: title, bot: bot, cwd: path, isListed: a.activity?.listed == true, signals: signals)
+            }
+        }
+        (self.chats, self.folders) = (chats, folders)
+    }
+}
+
+/// `orca bot list --json`: the bot names.
+public func parseOrcaBots(_ json: Data) throws -> [String] {
+    struct Result: Decodable {
+        struct Bot: Decodable { let name: String }
+        let bots: [Bot]
+    }
+    return try OrcaReply<Result>.read(json).bots.map(\.name)
+}
+
+/// One Item of a bot that waits for the user in a chat.
+public struct OrcaItem: Sendable, Equatable {
+    let chatId: String
+    let chatTitle: String?
+    /// The question, or the title of an Item with none, in one line.
+    let ask: String
+    let snoozedUntil: Date?
+    let lastActivityAt: Date
+    /// The question's id, or the Item's when it has no question: a new one is a new wait.
+    let key: String
+}
+
+/// `orca bot item list --status needs_you --json`. The command is hidden in Orca, so a reply with no `items` is an
+/// error, never zero Items.
+public func parseOrcaItems(_ json: Data) throws -> [OrcaItem] {
+    struct Result: Decodable { let items: [Item] }
+    struct Item: Decodable {
+        struct Chat: Decodable { let id: String, title: String? }
+        struct Question: Decodable { let eventId: String, text: String }
+        let uid: String, title: String, status: String
+        let chat: Chat?
+        let question: Question?
+        let snoozedUntil: Double?, lastActivityAt: Double
+    }
+    return try OrcaReply<Result>.read(json).items.compactMap { i in
+        // An Item with no chat has nothing to open.
+        guard i.status == "needs_you", let chat = i.chat else { return nil }
+        let text = [i.question?.text ?? "", i.title].map { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+        return OrcaItem(chatId: chat.id, chatTitle: chat.title, ask: text.first { !$0.isEmpty } ?? "", snoozedUntil: i.snoozedUntil.map(date),
+                        lastActivityAt: date(ms: i.lastActivityAt), key: i.question?.eventId ?? i.uid)
+    }
+}
+
+/// The reply of `orca bot chats open --focus --json` confirms that Orca shows the chat. `sessionId` is not compared:
+/// it changes after `/clear`.
+public func orcaOpened(_ json: Data, chatId: String) -> Bool {
+    struct Result: Decodable { let chatId: String, focused: Bool }
+    guard let result = try? OrcaReply<Result>.read(json) else { return false }
+    return result.chatId == chatId && result.focused
+}
+
+// MARK: - Rows
+
+/// When Rounds first saw each question. Orca gives no question time, and an Item's last activity moves with each
+/// comment, which must not ring again. The times stay through failed calls and Orca restarts.
+public struct OrcaAskTimes: Sendable, Equatable {
+    private var times: [String: [String: Date]] = [:]
+
+    public init() {}
+
+    /// Call only with a good reply of the bot: the questions that are not in it are forgotten.
+    public mutating func update(bot: String, _ items: [OrcaItem]) {
+        let old = times[bot] ?? [:]
+        times[bot] = Dictionary(items.map { ($0.key, old[$0.key] ?? $0.lastActivityAt) }, uniquingKeysWith: max)
+    }
+
+    func since(bot: String, _ item: OrcaItem) -> Date { times[bot]?[item.key] ?? item.lastActivityAt }
+}
+
+/// The rows: the listed chats, the chats that wait, and the chats with an Item in Needs You, which `worktree ps` often
+/// does not list. The Items of one chat are one row, with the time of the newest question, so a new one rings again.
+public func joinOrca(_ homes: OrcaHomes?, items: [String: [OrcaItem]], times: OrcaAskTimes, now: Date) -> [OrcaChat] {
+    var asks: [String: [(bot: String, item: OrcaItem, since: Date)]] = [:]
+    for (bot, list) in items.sorted(by: { $0.key < $1.key }) {
+        for item in list where item.snoozedUntil.map({ $0 <= now }) ?? true {
+            asks[item.chatId, default: []].append((bot, item, times.since(bot: bot, item)))
+        }
+    }
+    func chat(_ id: String, title: String, bot: String, cwd: String, _ signals: OrcaSignals) -> OrcaChat {
+        var signals = signals
+        let asks = asks[id] ?? []
+        signals.items = asks.count
+        if !signals.prompts, let newest = asks.map(\.since).max() { signals.since = newest }
+        return OrcaChat(id: id, title: title, bot: bot, cwd: cwd, signals: signals, ask: asks.count == 1 ? asks[0].item.ask : nil)
+    }
+    let chats = homes?.chats ?? [:]
+    let listed = chats.values.filter { $0.isListed || $0.signals.prompts || asks[$0.id] != nil }
+        .map { chat($0.id, title: $0.title, bot: $0.bot, cwd: $0.cwd, $0.signals) }
+    let itemOnly = asks.filter { chats[$0.key] == nil }.map { id, asks in
+        let bot = asks[0].bot, title = asks.compactMap(\.item.chatTitle).first { !$0.isEmpty }
+        return chat(id, title: title ?? bot, bot: bot, cwd: homes?.folders[bot] ?? bot, OrcaSignals(state: nil, since: asks[0].since))
+    }
+    return (listed + itemOnly).sorted { $0.id < $1.id }
+}
+
+// MARK: - Polling
+
+/// One polled call: its last good value and when it runs again. A call that fails keeps the value for 60 s from the
+/// last good reply and waits 10, 20, 40, then 60 s.
+public struct OrcaPoll<Value: Sendable>: Sendable {
+    public private(set) var value: Value?
+    public private(set) var failures = 0
+    private let interval: TimeInterval
+    private var lastGood = Date.distantPast
+    private var due = Date.distantPast
+
+    public init(every interval: TimeInterval) { self.interval = interval }
+
+    /// A timer can fire a little early, so a call due within 1 s runs now.
+    public func isDue(_ now: Date) -> Bool { due <= now.addingTimeInterval(1) }
+
+    public mutating func makeDue() { due = .distantPast }
+    public mutating func started(at now: Date) { due = now.addingTimeInterval(interval) }
+    public mutating func succeeded(_ value: Value, at now: Date) { (self.value, failures, lastGood) = (value, 0, now) }
+
+    public mutating func failed(at now: Date) {
+        failures += 1
+        due = now.addingTimeInterval(min(10 * pow(2, Double(failures - 1)), 60))
+    }
+
+    public mutating func expire(at now: Date) {
+        if failures > 0, now.timeIntervalSince(lastGood) >= 60 { value = nil }
+    }
+}
