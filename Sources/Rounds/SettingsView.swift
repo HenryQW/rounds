@@ -13,7 +13,6 @@ final class SettingsState {
     var installTarget: HookTarget?
     var error: String?
     let recorder = RecorderState()
-    /// The Rounds window is open.
     var isOpen = false
     /// The page that the Rounds window shows. The last page and the last settings page stay across launches.
     var page: SettingsPage {
@@ -28,7 +27,6 @@ final class SettingsState {
             }
         }
     }
-    /// The page that Settings… opens.
     private(set) var lastSettingsPage: SettingsPage
     /// While a settings page shows, the session window stays open, so changes show in it as they are made.
     var holdsSessionWindow: Bool { isOpen && !page.isList }
@@ -60,12 +58,11 @@ final class SettingsState {
     /// Opens the Rounds window, or brings it forward, at a page; with none, at the page it showed last.
     func show(_ page: SettingsPage? = nil) {
         self.page = (page ?? self.page).shown(houseRules: AutoGitFeature.isEnabled)
-        // A demo window opens behind the user's work, so a screenshot check never takes keystrokes.
+        // A demo takes the focus only with `--demo-key`, so a screenshot check takes no keystrokes.
         if !Demo.isOn || Demo.takesFocus { NSApp.activate(ignoringOtherApps: true) }
         EnvironmentValues().openWindow(id: Self.windowID)
     }
 
-    /// Settings…, from every place.
     func showSettings() { show(lastSettingsPage) }
 
     /// The settings pages go: a list page shows, or the window closed. A key typed but not saved does not stay in memory.
@@ -109,7 +106,6 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         (name.flatMap(Self.init) ?? .myPRs).shown(houseRules: on)
     }
 
-    /// The page that Settings… opens, from its saved name.
     static func savedSettings(_ name: String?, houseRules on: Bool) -> SettingsPage {
         guard let page = name.flatMap(Self.init), !page.isList else { return .general }
         return page.shown(houseRules: on)
@@ -217,7 +213,6 @@ struct SettingsView: View {
         // Cancel or any other close clears a key typed but not saved.
         .sheet(isPresented: $state.linearSheet, onDismiss: { state.linearKey = "" }) { linearSheet }
         .sheet(item: $state.pushSheet, onDismiss: { (state.pushValues, state.pushChecking, state.pushError) = ([:], false, nil) }) { pushSheet($0) }
-        // The lists and the rule pages leave the sidebar when House Rules goes off.
         .onChange(of: houseRules, initial: true) { _, on in state.page = state.page.shown(houseRules: on) }
         .onAppear {
             // A regular app while the window is open: the menu bar shows Rounds, with a Dock icon (spec 5.4).

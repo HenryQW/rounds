@@ -24,7 +24,8 @@ enum Demo {
     static let snapshot = argument("--demo-snapshot")
     /// `--demo-key` lets the Rounds window take the focus from the user's app (see the Demo of House Rules).
     static let takesFocus = CommandLine.arguments.contains("--demo-key")
-    /// The content size of the Rounds window: `--demo-size`, else both columns and both demo organizations, else the first size.
+    /// The content size of the Rounds window: `--demo-size`, else the first size, larger for
+    /// `settings-organizations`, which then shows both columns and both demo organizations.
     static var windowSize: NSSize {
         snapshotSize ?? (scene == "settings-organizations" ? NSSize(width: 1180, height: 900) : NSSize(width: 960, height: 780))
     }

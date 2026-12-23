@@ -132,7 +132,6 @@ import Testing
     #expect(try sweeps == 0 && record.eventNotices().map(\.tries) == [Events.maxTries])
     model.setReviewer("bot:Checker", settings: s)
     #expect(try sweeps == 1 && record.eventNotices().map(\.tries) == [0])
-    // The same choice again keeps the bot.
     model.setAsksBot(true, settings: s)
     #expect(s.fields.approve.reviewer == "bot:Checker")
     model.setAsksBot(false, settings: s)

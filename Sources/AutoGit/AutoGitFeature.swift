@@ -71,7 +71,6 @@ public enum AutoGitFeature {
     /// Rounds sets it: opens the Rounds window at the page with this raw value (`Page`, `AutoGitSettingsPage`).
     @MainActor public static var showPage: @MainActor (String) -> Void = { _ in }
 
-    /// The badge of My PRs in the sidebar.
     @MainActor public static var myPRsCount: Int { isEnabled ? AutoGitModel.shared.prs.prs.count : 0 }
 
     /// The text of an action or a pass that stopped because the user turned House Rules off.
@@ -85,7 +84,6 @@ final class SharedStore: RecordStore {
     private let path: URL
     private var store: ActionStore?
 
-    /// A test gives a file of its own.
     init(path: URL = Paths.store) { self.path = path }
 
     /// The open store. The first open (at launch) prunes old rows and reports a damaged file that it moved aside.
@@ -166,7 +164,7 @@ final class AutoGitModel {
     let merged: MergedModel
     let workflow: WorkflowModel
     let settings = SettingsModel()
-    /// The state of each list page, kept while the window is closed.
+    /// Kept while the window is closed.
     let lists = (myPRs: PRListState(), activity: PRListState())
 
     init() {
@@ -202,7 +200,7 @@ final class AutoGitModel {
 
     /// Start from Stopped asks first (JOB-1, D53): a pass approves and merges real PRs, so the alert says what the first
     /// pass does with the current settings. Dry Run First shows the same pass with no writes, and the state stays Stopped.
-    /// `opened` runs after the Rounds window opened.
+    /// `opened` runs only when Dry Run First opened the Rounds window.
     func askToStart(opened: () -> Void = {}) {
         while true {
             let (config, error) = loadConfig()
@@ -238,7 +236,6 @@ final class AutoGitModel {
         show(.activity)
     }
 
-    /// Opens the Rounds window at a list page. The status row of the session window and the View menu come here.
     func show(_ page: Page) { AutoGitFeature.showPage(page.rawValue) }
 
     func runNow() {

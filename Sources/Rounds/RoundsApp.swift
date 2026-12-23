@@ -3,7 +3,6 @@ import SwiftUI
 
 // No @State here: Command Line Tools ship no SwiftUIMacros plugin, so view state lives in @Observable objects.
 final class RoundsDelegate: NSObject, NSApplicationDelegate {
-    // Rounds stays open when its window closes.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     // SwiftUI opens no window here, because the scene opens none at launch. The pill counts as a visible window, so `flag` says nothing.

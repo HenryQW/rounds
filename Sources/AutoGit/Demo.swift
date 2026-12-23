@@ -9,7 +9,8 @@ import AutoGitCore
 /// The settings pages are scenes of Rounds: `settings-house-rules`, `settings-auto-approve`, `settings-auto-merge`,
 /// `settings-workflow`. `--demo-workflow normal|error|orca-off|empty` sets the state of the Workflow page (normal when
 /// missing): two owners with a sent notice, a notice with no more tries, Orca not running with two notices that wait, or
-/// no owner. `--demo-review approve|bot|no-bot` turns Auto Review on: it approves, asks a bot, or needs a bot. `window-prs` has the state `error`, so Last Call shows the notice with no more tries.
+/// no owner. `window-prs` has the state `error`, so Last Call shows the notice with no more tries.
+/// `--demo-review approve|bot|no-bot` turns Auto Review on: it approves, asks a bot, or needs a bot.
 /// `--demo-key` lets the demo window take focus, so a check sees the active window's look (the toolbar and title draw
 /// differently while it is key). It takes the focus from the user's app: use it only while the user is idle.
 /// `--demo-active-rows` draws a selected row as in an active window, with no focus change.
@@ -21,10 +22,10 @@ enum Demo {
     static let user = GitHubUser(login: "alice", avatarURL: nil)
 
     private static var scene: String? { argument("--demo-scene") }
-    /// Rounds has its own demo scenes. House Rules shows in a demo only for one of its pages (a list page, or a
-    /// settings page: `settings-house-rules`, `settings-auto-approve`, `settings-auto-merge`), or for the scene of the
-    /// session window with its pull requests (`window-prs`). `--demo-house-rules` turns it on in every other scene: the
-    /// Tickets and Notifications pages have rows that show only while it is on (WIN-4).
+    /// Rounds has its own demo scenes. House Rules shows in a demo only for one of its pages (a list page or a
+    /// settings page), or for the scene of the session window with its pull requests (`window-prs`).
+    /// `--demo-house-rules` turns it on in every other scene: the Tickets and Notifications pages have rows that show
+    /// only while it is on (WIN-4).
     static var showsAutoGit: Bool {
         let settings = scene.map { $0.hasPrefix("settings-") && AutoGitSettingsPage(rawValue: String($0.dropFirst("settings-".count))) != nil }
         return isOn && (page != nil || settings == true || scene == "window-prs"
@@ -33,7 +34,6 @@ enum Demo {
 
     /// The scene of a dry run: Activity, with the dry run as its first section.
     private static let dryRunScene = "dry-run"
-    /// The page of the Rounds window that the scene opens.
     private static var page: Page? { scene == dryRunScene ? .activity : scene.flatMap(Page.init(rawValue:)) }
 
     private static func argument(_ name: String) -> String? {

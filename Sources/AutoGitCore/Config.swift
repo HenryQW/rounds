@@ -28,7 +28,6 @@ public struct ApproveSettings: Equatable, Sendable {
     public static let noBot = "bot:"
     public var needsBot: Bool { reviewer == Self.noBot }
 
-    /// The reviewer in a text; "a bot" while no bot is picked.
     static func name(of reviewer: String) -> String { reviewer == noBot ? "a bot" : reviewer }
 
     /// Whether `repos` lets a PR of `repo` through: to the reviewer, or to the approval.
