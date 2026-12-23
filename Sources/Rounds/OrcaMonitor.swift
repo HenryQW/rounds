@@ -2,8 +2,8 @@ import AppKit
 import AutoGitCore
 import RoundsCore
 
-/// The chats of the user with Orca bots, from the `orca` command (spec 2.5.1). Each call runs off the main thread, so a
-/// slow one delays no other; the state stays on the main actor. Orca is never started from here.
+/// The chats of the user with Orca bots, from the `orca` command (spec 2.5.1). Each call runs off the main thread, at
+/// most 3 Items calls at once; the state stays on the main actor. Polls run only while Orca runs.
 @MainActor
 final class OrcaMonitor {
     enum Status: Equatable {
@@ -72,7 +72,7 @@ final class OrcaMonitor {
         tick()
     }
 
-    /// Opens the chat in Orca; true only when Orca confirms it. Orca stays behind (`show`).
+    /// Opens the chat in Orca; true only when Orca confirms it. Call `show` to bring Orca to the front.
     func open(_ chat: OrcaChat) async -> Bool {
         await answer(["bot", "chats", "open", chat.id, "--bot", chat.bot, "--focus", "--json"]) { reply in
             guard orcaOpened(reply, chatId: chat.id) else { throw OrcaReplyError.notOK }

@@ -58,7 +58,7 @@ final class AppModel {
     private static let seenPullRequestsKey = "seenPullRequests"
     private(set) var marks = AppModel.loadMarks()
     private(set) var banner: String?
-    /// Why the last open of an Orca chat failed, until the next one or until the session window closes.
+    /// Why the last open of an Orca chat failed, until the next open or until the session window or History closes.
     var openNotice: String?
     private(set) var hookStatus: HookInstallStatus = .missing
     private(set) var hookError: String?
@@ -443,7 +443,8 @@ final class AppModel {
     }
 
     /// Claude sessions and Codex threads open through their app's link (spec 5.5), which also brings the app to the
-    /// front; herdr agents are focused in herdr. True when the session opened: only Orca says that a chat did not.
+    /// front; herdr agents are focused in herdr. False only for an Orca chat: not
+    /// confirmed, or already opening.
     func open(_ row: SessionRow) async -> Bool {
         if let chat = row.orcaChat { return await open(chat, of: row) }
         updateMarks { $0.markSeen(row.openId, at: Date()) }

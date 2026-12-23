@@ -132,7 +132,8 @@ extension Color {
     static let roundsBlue = Color(red: 0.04, green: 0.42, blue: 0.86)
 }
 
-/// An Orca chat that did not open, else a session data error, in the foot of the window (spec 6). A source that is off is a choice of the user, not an error.
+/// An Orca chat that did not open, else a session data error, in the foot of the window (spec 6). A source that is
+/// off is a choice of the user, not an error.
 struct DrawerNotice: View {
     let model: AppModel
 
@@ -761,8 +762,8 @@ extension Ticket {
 
 extension SessionRow {
     /// "Question · repo" for a Claude session or Codex thread; "Blocked · pi · repo" for a herdr agent; "Question · bot"
-    /// for an Orca chat. A folded parent row adds its child sessions after the state: "Working · Bash · 1 fork · 2 subagents · repo". A Bouncer gives its
-    /// working Bartenders of all, and their Barbacks, in place of its tool: "Working · 3/4 Bartenders · 5 Barbacks · repo".
+    /// for an Orca chat. A folded parent row adds its child sessions after the state: "Working · Bash · 1 fork ·
+    /// 2 subagents · repo". A Bouncer gives its working Bartenders of all, and their Barbacks, in place of its tool: "Working · 3/4 Bartenders · 5 Barbacks · repo".
     func subtitle(folded: Bool, label: String) -> String {
         let bouncer = folded && hasBartenders
         // `label` is the full label, or under a status filter the detail alone.

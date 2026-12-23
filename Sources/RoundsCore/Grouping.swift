@@ -150,7 +150,7 @@ public struct SessionMarks: Codable, Equatable, Sendable {
     public func isStarred(_ r: SessionRow) -> Bool { starred.contains(r.id) || r.session?.isStarred == true }
     public mutating func markSeen(_ id: String, at date: Date) { seen[id] = date }
     /// Opened, here or in Claude desktop, since the current state began; a new wait makes the session unseen again. A
-    /// result of an Orca chat is also seen once the user read it in Orca.
+    /// result of an Orca chat is also seen once the user read it in Orca. A muted Orca chat counts as seen.
     public func isSeen(_ r: SessionRow) -> Bool {
         if let chat = r.orcaChat, chat.isMuted || [.ready, .finished, .stopped].contains(r.status.state) && !chat.signals.isUnread { return true }
         return [seen[r.openId], seen[r.id], r.session?.lastFocusedAt].compactMap { $0 }.contains { $0 >= r.status.since }
@@ -200,7 +200,7 @@ public struct GroupedSessions: Sendable, Equatable {
 /// until the user opens it. A subagent (Codex, herdr, a pi acp_delegate run) counts only with
 /// `subAgents`: the agent that started it handles its result and asks the user itself. Out of Last Call, Needs input
 /// is Running (its work waits to go on) and the rest Quiet. A row with no activity for `agedHours` is Older, unless it
-/// runs or waits. A result of an Orca chat is always Quiet.
+/// runs or waits. A result of an Orca chat never goes to Last Call.
 public struct LastCallRule: Sendable, Equatable {
     public static let counted: [SessionState] = [.needsInput, .failed, .ready, .finished, .stopped]
     public var subAgents = false

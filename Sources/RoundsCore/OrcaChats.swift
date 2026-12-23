@@ -158,8 +158,7 @@ public func parseOrcaBots(_ json: Data) throws -> [String] {
 public struct OrcaItem: Sendable, Equatable {
     let chatId: String
     let chatTitle: String?
-    /// The start of the question, or of the title of an Item with none, in one line: a question can have thousands of
-    /// characters, and the row also names the bot.
+    /// The question, or the title of an Item with none, as one line of 60 characters at most.
     let ask: String
     let snoozedUntil: Date?
     let lastActivityAt: Date
@@ -198,8 +197,8 @@ public func orcaOpened(_ json: Data, chatId: String) -> Bool {
 
 // MARK: - Rows
 
-/// When Rounds first saw each question. Orca gives no question time, and an Item's last activity moves with each
-/// comment, which must not ring again. The times stay through failed calls and Orca restarts.
+/// Each question's time: the Item's last activity when Rounds first saw it. Orca gives no question time, and later
+/// comments must not ring again. The times stay through failed calls and Orca restarts.
 public struct OrcaAskTimes: Sendable, Equatable {
     private var times: [String: [String: Date]] = [:]
 
@@ -215,7 +214,8 @@ public struct OrcaAskTimes: Sendable, Equatable {
 }
 
 /// The rows: the listed chats, the chats that wait, and the chats with an Item in Needs You, which `worktree ps` often
-/// does not list. The Items of one chat are one row, with the time of the newest question, so a new one rings again.
+/// does not list. The Items of one chat are one row. Without a prompt, it takes the newest question's time, so a new
+/// question rings again.
 public func joinOrca(_ homes: OrcaHomes?, items: [String: [OrcaItem]], times: OrcaAskTimes, now: Date) -> [OrcaChat] {
     var asks: [String: [(bot: String, item: OrcaItem, since: Date)]] = [:]
     for (bot, list) in items.sorted(by: { $0.key < $1.key }) {
