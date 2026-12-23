@@ -571,6 +571,8 @@ struct ListEditor: View {
                 List(items, id: \.self, selection: $model.selection) { Text($0) }
                     .listStyle(.bordered(alternatesRowBackgrounds: true))
                     .environment(\.defaultMinListRowHeight, Self.rowHeight)
+                    // Outside a form row the bordered style of a List draws no border; that of a Table does.
+                    .border(.separator)
             }
         }
         .frame(height: listHeight)
