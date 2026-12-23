@@ -420,7 +420,7 @@ final class EdgeDrawer {
         pendingClose = Task { @MainActor in
             try? await Task.sleep(for: .seconds(settings.delay))
             guard !Task.isCancelled, !NSApp.isActive else { return }
-            PanelController.shared.close()
+            PanelController.shared.close(pointerLeft: true)
         }
     }
 }
