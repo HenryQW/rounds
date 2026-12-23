@@ -59,16 +59,16 @@ private func withDefaults(_ body: (UserDefaults) throws -> Void) rethrows {
     }
 }
 
-@MainActor @Test func aListPageClearsTypedSecretsAndASettingsPageKeepsThem() {
+@MainActor @Test func eachPageChangeStopsTheRecorderAndClearsTypedSecrets() {
     withDefaults { defaults in
         let state = SettingsState(defaults: defaults, houseRules: true)
-        state.page = .tickets
-        (state.linearKey, state.linearSheet, state.pushValues) = ("typed", true, ["token": "typed"])
-        state.recorder.recording = true
-        state.page = .notifications
-        #expect(state.linearKey == "typed")
-        state.page = .myPRs
-        #expect(state.linearKey.isEmpty && !state.linearSheet && state.pushValues.isEmpty && !state.recorder.recording)
+        for next in [SettingsPage.notifications, .autoMerge, .myPRs] {
+            state.page = .tickets
+            (state.linearKey, state.linearSheet, state.pushValues) = ("typed", true, ["token": "typed"])
+            state.recorder.recording = true
+            state.page = next
+            #expect(state.linearKey.isEmpty && !state.linearSheet && state.pushValues.isEmpty && !state.recorder.recording, "\(next)")
+        }
     }
 }
 
