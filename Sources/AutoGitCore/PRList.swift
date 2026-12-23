@@ -165,7 +165,7 @@ public struct PRSection: Identifiable, Equatable, Sendable {
         public var rows: [PRRow]
         /// Open until the user closes it: the rows that a dry run would act on (D55).
         public var open = false
-        /// A link at the end of the line ("Auto Approve is off"), and the page that it opens ("auto-approve").
+        /// A link at the end of the line ("Auto Review is off"), and the page that it opens ("auto-approve").
         public var note: String?
         public var noteTarget: String?
     }
@@ -291,10 +291,11 @@ public enum PRList {
         return [
             PRSection(id: "merge", title: "Would merge", count: merge.count, note: c.merge.enabled ? nil : "Auto Merge is off",
                       noteTarget: c.merge.enabled ? nil : "auto-merge", rows: merge),
-            PRSection(id: "approve", title: "Would approve", count: approve.count, note: c.approve.enabled ? nil : "Auto Approve is off",
+            PRSection(id: "approve", title: "Would approve", count: approve.count, note: c.approve.enabled ? nil : "Auto Review is off",
                       noteTarget: c.approve.enabled ? nil : "auto-approve", rows: approve),
-            PRSection(id: "review", title: "Would ask \(c.approve.reviewer) to review", count: review.count,
-                      note: c.approve.enabled ? nil : "Auto Approve is off", noteTarget: c.approve.enabled ? nil : "auto-approve", rows: review),
+            PRSection(id: "review", title: "Would ask \(ApproveSettings.name(of: c.approve.reviewer)) to review", count: review.count,
+                      note: !c.approve.enabled ? "Auto Review is off" : c.approve.needsBot ? "Auto Review needs a bot" : nil,
+                      noteTarget: c.approve.enabled && !c.approve.needsBot ? nil : "auto-approve", rows: review),
             PRSection(id: "not-approved", title: "Not approved", count: notApproved.count, folded: true, rows: notApproved),
             PRSection(id: "not-merged", title: "Not merged", count: notMerged.count, folded: true, rows: notMerged),
             PRSection(id: "errors", title: "Errors", count: errors.count, rows: errors),
@@ -338,7 +339,7 @@ public enum PRList {
                             url: a.url)
             if let info = a.info {
                 row.title = info.title
-                row.subtitle = [ref, info.author, info.reviewer, failed ? a.detail : nil].compactMap { $0 }.joined(separator: " · ")
+                row.subtitle = [ref, info.author, info.reviewer.map(ApproveSettings.name(of:)), failed ? a.detail : nil].compactMap { $0 }.joined(separator: " · ")
                 if !failed { row.reasons = info.reason.map(Chip.reasons) ?? [] }
             }
             if a.kind == .skip && !failed {

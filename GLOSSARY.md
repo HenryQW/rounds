@@ -202,6 +202,17 @@ _Avoid_: handle, badge, edge tab
 The window that slides out from the pill's edge with the filter bar and the list.
 _Avoid_: drawer, panel, popover
 
+**Rounds window**:
+The one main window of the app, with one sidebar for every page: My PRs, Activity and Merged (only while House Rules is on), the settings pages, and the pages of House Rules. Its head shows the state of House Rules. Its title is the name of the page (D69).
+_Avoid_: Settings window, Pull Requests window, Rounds Settings, House Rules window (the two windows until D69, and their names), main window
+
+**List page**:
+My PRs, Activity or Merged. It shows only while House Rules is on.
+
+**Settings page**:
+Each other page of the Rounds window: General to Keys, and the pages of House Rules. "Settings" in a text means these pages. Settings… opens the last one that showed.
+_Avoid_: preferences
+
 **Filter bar**:
 The tiles and agent toggles above the list.
 
@@ -221,11 +232,11 @@ _Avoid_: brand blue, accent (that is the system's selection colour)
 Approves teammates' PRs, merges my own when they are ready, and lists my open PRs.
 
 **House Rules**:
-The part of Rounds that approves and merges pull requests by the user's rules. A top-level name, as Last Call is; the plain words beside it are "pull request rules". It names the feature only: the section of Settings, its switch and the status row. No page and no window has this name (D54).
+The part of Rounds that approves and merges pull requests by the user's rules. A top-level name, as Last Call is; the plain words beside it are "pull request rules". It names the feature only: its section and its state in the sidebar of the Rounds window, its switch and the status row. No page and no window has this name (D54).
 _Avoid_: Auto Git (its first name, which the code and its files keep), auto-git, PR bot
 
 **Schedule**:
-The first Settings page of House Rules: the switch that turns it on, and the time between passes. Auto Approve, Auto Merge and Workflow are the other three.
+The first Settings page of House Rules: the switch that turns it on, and the time between passes. Auto Review, Auto Merge and Workflow are the other three.
 _Avoid_: House Rules page, General
 
 ## House Rules: Passes
@@ -235,24 +246,20 @@ One run of the rules that are on: one GitHub query, then the approvals and merge
 _Avoid_: job, run
 
 **Rule**:
-Auto Approve or Auto Merge, the two rules of House Rules; each has its own section in the rules (the Rounds setting `houseRules`) and its own Settings page, with an enabled switch. The two names have capitals and no hyphen in every text the user sees.
-_Avoid_: function (the code comments and the older decisions use it), auto-merge, Auto approve
+Auto Review or Auto Merge, the two rules of House Rules; each has its own section in the rules (the Rounds setting `houseRules`) and its own Settings page, with an enabled switch. The two names have capitals and no hyphen in every text the user sees.
+_Avoid_: function (the code comments and the older decisions use it), auto-merge, Auto Approve (the old name of Auto Review)
 
 **Started / Stopped**:
-Started means passes run every interval while the app is open; Stopped means no pass runs. The state line shows the words "Running" and "Stopped" with one Start or Stop button, in the status row of the session window, the head of the Pull Requests window and the Schedule page of Settings. Start asks first and says what the first pass does.
+Started means passes run every interval while the app is open; Stopped means no pass runs. The state line shows the words "Running" and "Stopped" with one Start or Stop button, in the status row of the session window and the head of the sidebar of the Rounds window. Start asks first and says what the first pass does.
 _Avoid_: running, loaded
 
 **Dry run**:
-A pass with no writes; rules that are off run too. It is the first section of Activity, which says so at the fold line of such a rule ("Auto Approve is off"); `Rounds --house-rules-dry-run` marks their lines "[rule off]". Dry Run, with capitals, is the command that runs one.
+A pass with no writes; rules that are off run too. It is the first section of Activity, which says so at the fold line of such a rule ("Auto Review is off"); `Rounds --house-rules-dry-run` marks their lines "[rule off]". Dry Run, with capitals, is the command that runs one.
 _Avoid_: Dry Run page (it is gone, D55)
 
 **Record**:
 The SQLite file of passes, their actions, the user's PRs, the PR events and the merged PRs (ADR 0002). The app is its only writer.
 _Avoid_: database, cache, history
-
-**Pull Requests window**:
-The window of House Rules: a sidebar with My PRs, Activity and Merged, and Settings… at its foot (D15, D55). Its settings are pages of Rounds Settings (D50).
-_Avoid_: House Rules window (its name until D54), main window, Settings window
 
 **Activity**:
 The page that lists the passes in the record and their actions, with the dry run of this launch as its first section. It replaces Open Log.
@@ -279,10 +286,10 @@ _Avoid_: lost notice, dead letter
 
 **Route**:
 One entry of `events.routes`: the PRs of an owner (or of one repo and base) and the recipient, an Orca bot, that gets their notices. It can be off, and it sends only the kinds in its list (EVT-3).
-_Avoid_: rule (Auto Approve and Auto Merge are the rules), subscription
+_Avoid_: rule (Auto Review and Auto Merge are the rules), subscription
 
 **Reviewer**:
-The Orca bot that Auto Approve asks to review a teammate's PR in place of the approval: one time for each head commit and base (`approve.reviewer`, SET-11, EVT-9). With no reviewer, Auto Approve approves.
+The Orca bot that Auto Review asks to review a teammate's PR in place of the approval: one time for each head commit and base (`approve.reviewer`, SET-11, EVT-9). With an empty value, Auto Review approves. With `bot:`, no bot is picked, and Auto Review approves nothing and asks nobody.
 _Avoid_: approver (a login that approved a PR), previewer (only the marker in the review body)
 
 **Needs you**:

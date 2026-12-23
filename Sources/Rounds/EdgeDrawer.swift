@@ -401,9 +401,9 @@ final class EdgeDrawer {
             pointerTimer = nil
             return
         }
-        // A menu, a sheet, Settings or the Why This State… popover keeps the window open while it
+        // A menu, a sheet, a settings page or the Why This State… popover keeps the window open while it
         // shows; so does the pointer on the hover card. The card and the popover can hang past the window's edge.
-        if menuOpen || window.attachedSheet != nil || (!isPreview && SettingsState.shared.isOpen) || PanelController.shared.state.why != nil
+        if menuOpen || window.attachedSheet != nil || (!isPreview && SettingsState.shared.holdsSessionWindow) || PanelController.shared.state.why != nil
             || HoverCard.shared.onCard || NSMouseInRect(NSEvent.mouseLocation, window.frame, false) {
             (pointerEntered, pointerLeftAt) = (true, nil)
         } else if pointerEntered {
@@ -449,7 +449,6 @@ private struct EdgePill: View {
     let hover: (Bool) -> Void
     /// Called while the pill is dragged (false) and once at the end (true).
     let drag: (_ ended: Bool) -> Void
-    @Environment(\.openSettings) private var openSettings
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -489,10 +488,7 @@ private struct EdgePill: View {
             .onEnded { _ in drag(true) })
         .onHover { hover($0 && !NSEvent.modifierFlags.contains(.command)) }
         .contextMenu {
-            Button("Settings…") {
-                NSApp.activate(ignoringOtherApps: true)
-                openSettings()
-            }
+            Button("Settings…") { SettingsState.shared.showSettings() }
             Button("Check for Updates…") { Updater.shared.check() }
             Divider()
             Button("Quit Rounds") { NSApp.terminate(nil) }

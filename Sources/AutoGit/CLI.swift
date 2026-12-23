@@ -10,7 +10,7 @@ enum CLI {
         guard CommandLine.arguments.contains("--house-rules-dry-run") else { return }
         // Off means that no `gh` runs, from the terminal too.
         guard AutoGitFeature.isEnabled else {
-            print("error House Rules is off. Turn it on in Rounds Settings, on the Schedule page.")
+            print("error House Rules is off. Turn it on in Rounds, on the Schedule page.")
             exit(1)
         }
         let done = DispatchSemaphore(value: 0)

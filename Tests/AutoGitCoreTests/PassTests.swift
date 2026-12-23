@@ -89,6 +89,12 @@ private func reviewConfig() -> ConfigFields {
     return c
 }
 
+private func noBotConfig() -> ConfigFields {
+    var c = reviewConfig()
+    c.approve.reviewer = ApproveSettings.noBot
+    return c
+}
+
 private func theirs(_ n: Int = 1, author: String = "alice", draft: Bool = false, base: String = "dev", head: String = "a1",
                     rollup: String? = "SUCCESS", title: String = "Add a widget", files: [String] = ["src/a.swift"]) -> ApproveCandidate {
     var pr = ApproveCandidate(number: n, url: URL(string: "https://github.com/o/r/pull/\(n)")!, repo: "o/r", author: author,
@@ -151,6 +157,14 @@ private func sent(_ pr: ApproveCandidate) -> [String: EventNotice] {
     }
 }
 
+@Test func withNoBotPickedALivePassPlansNothingAndADryRunNamesNoBot() {
+    let snap = GitHubData.Snapshot(user: GitHubUser(login: "me", avatarURL: nil), prs: [], approveCandidates: [theirs()])
+    #expect(Pass.plan(snap, config: noBotConfig()).isEmpty)
+    #expect(!Pass.approveRuns(noBotConfig().approve, includeOff: false))
+    #expect(Pass.plan(snap, config: noBotConfig(), includeOff: true).map { $0.line(done: false) }
+        == ["would ask a bot to review https://github.com/o/r/pull/1 (alice)"])
+}
+
 @Test func theUsersOwnPRInTheAuthorListIsNeverAsked() {
     #expect(lines([theirs(author: "Me")]) == ["skip https://github.com/o/r/pull/1 (Me): your own PR"])
 }
@@ -168,8 +182,9 @@ private func sent(_ pr: ApproveCandidate) -> [String: EventNotice] {
     var unlisted = config()
     unlisted.approve.repos = ["o/other"]
     let changes: [(ConfigFields, String?, String)] = [
-        (reviewConfig(), nil, "not approved: the reviewer bot:Checker was set during the pass"),
-        (off, nil, "not approved: Auto Approve was turned off during the pass"),
+        (reviewConfig(), nil, "not approved: Auto Review now asks a bot"),
+        (off, nil, "not approved: Auto Review was turned off during the pass"),
+        (noBotConfig(), nil, "not approved: Auto Review now asks a bot"),
         (unlisted, nil, "not approved: o/r was taken out of Repositories during the pass"),
         (ConfigFields(), "Cannot read the settings", "not approved: Cannot read the settings"),
     ]

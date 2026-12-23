@@ -68,7 +68,7 @@ struct ActivityPage: View {
     @Bindable var model: ActivityModel
     let dryRun: DryRunModel
     let list: PRListState
-    /// Opens a page of Rounds Settings by its name ("auto-approve"), which the note of a rule that is off links to.
+    /// Opens a settings page by its name ("auto-approve"), for the link in a section note.
     let openPage: (String) -> Void
 
     var body: some View {

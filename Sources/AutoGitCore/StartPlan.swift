@@ -4,9 +4,10 @@ import Foundation
 /// that does nothing says so: Start must not look as if it approves or merges when it does not.
 public enum StartPlan {
     public static func text(_ c: ConfigFields) -> String {
-        let approve = !c.approve.enabled ? "Auto Approve is off, so it approves nothing."
+        let approve = !c.approve.enabled ? "Auto Review is off, so it approves nothing."
             // With no author the approve function does not run (`Pass.approveRuns`).
-            : c.approve.authors.isEmpty ? "Auto Approve has no authors, so it approves nothing."
+            : c.approve.authors.isEmpty ? "Auto Review has no authors, so it approves nothing."
+            : c.approve.needsBot ? "Auto Review has no bot, so it approves nothing and asks nobody."
             : !c.approve.reviewer.isEmpty ? "Asks \(c.approve.reviewer) to review open PRs from \(list(c.approve.authors))."
             : "Approves open PRs from \(list(c.approve.authors))."
         let paused = c.merge.isStagingPaused

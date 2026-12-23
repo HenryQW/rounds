@@ -29,7 +29,7 @@ public enum LinearKeys {
     }
 
     /// The workspace of the issue links (SET-9): the workspace of the Linear key that is connected on the Tickets page
-    /// of Rounds Settings, else the saved `linear_workspace`. One Linear set-up: a connected key needs no second answer.
+    /// of Rounds, else the saved `linear_workspace`. One Linear set-up: a connected key needs no second answer.
     public static func workspace(connected: String?, saved: String) -> String {
         connected.flatMap { $0.isEmpty ? nil : $0 } ?? saved
     }
