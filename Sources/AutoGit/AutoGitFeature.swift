@@ -90,7 +90,7 @@ final class SharedStore: RecordStore {
     func get() throws -> ActionStore {
         if let store { return store }
         // Demo mode starts each launch from a new placeholder record in the temp folder.
-        if Demo.isOn { Demo.removeStore() }
+        if Demo.isOn { Demo.removeOldStores() }
         let opened = try ActionStore(path: path)
         if Demo.isOn { try Demo.seed(opened, now: Date()) }
         store = opened

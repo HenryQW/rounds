@@ -18,7 +18,8 @@ import AutoGitCore
 enum Demo {
     static let isOn = CommandLine.arguments.contains("--demo")
     static let activeRows = isOn && CommandLine.arguments.contains("--demo-active-rows")
-    static let store = FileManager.default.temporaryDirectory.appending(path: "auto-git-demo.sqlite")
+    /// One record for each process, so parallel demo copies do not replace each other's open file.
+    static let store = store(of: getpid(), in: FileManager.default.temporaryDirectory)
     static let user = GitHubUser(login: "alice", avatarURL: nil)
 
     private static var scene: String? { argument("--demo-scene") }
@@ -123,8 +124,16 @@ enum Demo {
         return d
     }
 
-    static func removeStore() {
-        for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: store.path + suffix) }
+    static func store(of pid: pid_t, in folder: URL) -> URL { folder.appending(path: "auto-git-demo-\(pid).sqlite") }
+
+    /// Removes the records of this process id and of the demos that no longer run. At the start and not at quit, because
+    /// scripts end a demo with a signal. A record of a process that still runs stays.
+    static func removeOldStores(in folder: URL = FileManager.default.temporaryDirectory) {
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] {
+            guard let match = name.wholeMatch(of: /auto-git-demo-(\d+)\.sqlite(-wal|-shm)?/), let pid = pid_t(match.1),
+                  pid == getpid() || (kill(pid, 0) == -1 && errno == ESRCH) else { continue }
+            try? FileManager.default.removeItem(at: folder.appending(path: name))
+        }
     }
 
     /// Live passes for Activity: one with a merge, approvals and skips; one with only skips; one that failed; two in a row
