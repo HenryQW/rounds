@@ -17,7 +17,7 @@ public enum AutoGitSettingsPage: String, CaseIterable, Sendable {
     public var title: String {
         switch self {
         case .autoGit: "Schedule"
-        case .autoApprove: "Auto Approve"
+        case .autoApprove: "Auto Review"
         case .autoMerge: "Auto Merge"
         case .workflow: "Workflow"
         }
@@ -79,14 +79,18 @@ public enum AutoGitFeature {
 /// after a failed open.
 @MainActor
 final class SharedStore: RecordStore {
+    private let path: URL
     private var store: ActionStore?
+
+    /// A test gives a file of its own.
+    init(path: URL = Paths.store) { self.path = path }
 
     /// The open store. The first open (at launch) prunes old rows and reports a damaged file that it moved aside.
     func get() throws -> ActionStore {
         if let store { return store }
         // Demo mode starts each launch from a new placeholder record in the temp folder.
         if Demo.isOn { Demo.removeStore() }
-        let opened = try ActionStore(path: Paths.store)
+        let opened = try ActionStore(path: path)
         if Demo.isOn { try Demo.seed(opened, now: Date()) }
         store = opened
         if let moved = opened.movedAside {
@@ -95,7 +99,7 @@ final class SharedStore: RecordStore {
         do {
             try opened.prune(now: Date())
         } catch {
-            alertLater("Cannot Prune the Record", "\(Paths.store.path): \(error.localizedDescription)")
+            alertLater("Cannot Prune the Record", "\(path.path): \(error.localizedDescription)")
         }
         return opened
     }
@@ -106,7 +110,7 @@ final class SharedStore: RecordStore {
         do {
             return try body(get())
         } catch {
-            alertLater("Cannot Write the Record", "\(Paths.store.path): \(error.localizedDescription)")
+            alertLater("Cannot Write the Record", "\(path.path): \(error.localizedDescription)")
             return nil
         }
     }

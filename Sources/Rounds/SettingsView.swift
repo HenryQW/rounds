@@ -151,7 +151,7 @@ struct SettingsView: View {
         // Cancel or any other close clears a key typed but not saved.
         .sheet(isPresented: $state.linearSheet, onDismiss: { state.linearKey = "" }) { linearSheet }
         .sheet(item: $state.pushSheet, onDismiss: { (state.pushValues, state.pushChecking, state.pushError) = ([:], false, nil) }) { pushSheet($0) }
-        // Auto Approve, Auto Merge and Workflow leave the sidebar when House Rules goes off.
+        // Auto Review, Auto Merge and Workflow leave the sidebar when House Rules goes off.
         .onChange(of: autoGit) { _, on in
             if !on, state.page == .autoApprove || state.page == .autoMerge || state.page == .workflow { state.page = .autoGit }
         }

@@ -100,6 +100,70 @@ import Testing
     #expect(s.fields.approve.reviewer == "" && s.fields.events.command == [])
 }
 
+/// The settings come from the user defaults again, as after a restart.
+@MainActor private func restarted(_ s: SettingsModel) -> ConfigFields {
+    let model = SettingsModel(defaults: s.defaults, importing: URL(filePath: "/nonexistent/config.json"))
+    model.load()
+    return model.fields
+}
+
+/// A review for an earlier bot has no more tries. The record is a file of this test, never the app's.
+@MainActor @Test func askABotSavesNoBotAndSendsNothing() throws {
+    let (s, cleanup) = try settings(["approve": ["review_body": "Looks good"]])
+    defer { cleanup() }
+    let folder = FileManager.default.temporaryDirectory.appending(path: "rounds-test-\(UUID())")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let shared = SharedStore(path: folder.appending(path: "auto-git.sqlite"))
+    let record = try shared.get()
+    let pr = ApproveCandidate(number: 12, url: URL(string: "https://github.com/acme/api/pull/12")!, repo: "acme/api",
+                              author: "alice", isDraft: false, base: "dev", headOid: "a1", rollupState: nil)
+    try record.apply(Events.review(pr, reviewer: "bot:Old", reasons: [], config: ConfigFields(), at: Date()), at: Date())
+    for _ in 0..<Events.maxTries {
+        _ = try record.eventFailed(try #require(try record.eventNotices().first), error: "x", at: Date())
+    }
+    let model = WorkflowModel(store: shared)
+    model.reload()
+    var sweeps = 0
+    model.sendEvents = { sweeps += 1 }
+
+    model.setAsksBot(true, settings: s)
+    #expect(s.fields.approve.reviewer == "bot:" && s.fields.events.command.isEmpty)
+    #expect(try sweeps == 0 && record.eventNotices().map(\.tries) == [Events.maxTries])
+    model.setReviewer("bot:Checker", settings: s)
+    #expect(try sweeps == 1 && record.eventNotices().map(\.tries) == [0])
+    // The same choice again keeps the bot.
+    model.setAsksBot(true, settings: s)
+    #expect(s.fields.approve.reviewer == "bot:Checker")
+    model.setAsksBot(false, settings: s)
+    #expect(s.fields.approve.reviewer == "" && s.fields.approve.reviewBody == "Looks good" && sweeps == 1)
+}
+
+@MainActor @Test func noBotPickedStaysNoBotAfterARestart() throws {
+    let (s, cleanup) = try settings([:])
+    defer { cleanup() }
+    WorkflowModel(store: SharedStore()).setAsksBot(true, settings: s)
+    let c = restarted(s)
+    #expect(c.approve.reviewer == "bot:" && c.approve.needsBot)
+    #expect(!Pass.approveRuns({ var a = c.approve; a.authors = ["bob"]; return a }(), includeOff: false))
+}
+
+@MainActor @Test func theBotMenuHasNoEmptyChoice() {
+    let bots = [Orca.Bot(name: "Checker", specialty: "")]
+    func menu(_ recipient: String) -> [String] {
+        BotPicker(title: "Bot", recipient: .constant(recipient), bots: bots).choices.map { "\($0.recipient)=\($0.text)" }
+    }
+    #expect(menu("bot:") == ["bot:=Choose a Bot", "bot:Checker=Checker"])
+    #expect(menu("bot:Checker") == ["bot:Checker=Checker"])
+}
+
+@MainActor @Test func aBotThatOrcaDoesNotListStays() {
+    for bots in [nil, [], [Orca.Bot(name: "Checker", specialty: "")]] as [[Orca.Bot]?] {
+        let choices = BotPicker(title: "Bot", recipient: .constant("bot:Gone"), bots: bots).choices
+        #expect(choices.first?.recipient == "bot:Gone" && choices.first?.text == "bot:Gone")
+    }
+}
+
 /// With `ROUNDS_RENDER_DIR` set: the Orca bots section in its four states, light and dark, for a look at the layout.
 @MainActor @Test(.enabled(if: ProcessInfo.processInfo.environment["ROUNDS_RENDER_DIR"] != nil))
 func renderWorkflow() throws {
@@ -142,14 +206,15 @@ func renderWorkflow() throws {
                                reviewer: "bot:Checker", reasons: [], config: s.fields, at: now)
     guard case .queue(let payload, let state) = review else { return }
     for (name, reviewer, command, tries) in [("none", "", Orca.command, 0), ("sent", "bot:Checker", Orca.command, 0),
-                                             ("error", "bot:Checker", Orca.command, 5), ("no-command", "bot:Checker", [], 0)] {
+                                             ("error", "bot:Checker", Orca.command, 5), ("no-bot", ApproveSettings.noBot, [], 5),
+                                             ("no-command", "bot:Checker", [], 0)] {
         let model = WorkflowModel(store: SharedStore())
         model.orca = .running
         model.notices = [EventNotice(repo: "acme/api", number: 12, state: state, payload: payload, tries: tries, at: now,
                                      error: tries > 0 ? error : nil, sentAt: tries > 0 ? nil : now)]
         try s.save { $0.approve.reviewer = reviewer; $0.events.command = command }
         for dark in [false, true] {
-            let content = Form { Section { ReviewerRow(model: model, settings: s) } }.formStyle(.grouped)
+            let content = Form { Section { ReviewerRows(model: model, settings: s) } }.formStyle(.grouped)
             try render(content, dark: dark, to: dir.appending(path: "reviewer-\(name)\(dark ? "-dark" : "").png"))
         }
     }

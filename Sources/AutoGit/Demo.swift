@@ -9,7 +9,7 @@ import AutoGitCore
 /// The settings pages are scenes of Rounds Settings: `settings-house-rules`, `settings-auto-approve`, `settings-auto-merge`,
 /// `settings-workflow`. `--demo-workflow normal|error|orca-off|empty` sets the state of the Workflow page (normal when
 /// missing): two owners with a sent notice, a notice with no more tries, Orca not running with two notices that wait, or
-/// no owner. `window-prs` has the state `error`, so Last Call shows the notice with no more tries.
+/// no owner. `--demo-review approve|bot|no-bot` turns Auto Review on: it approves, asks a bot, or needs a bot. `window-prs` has the state `error`, so Last Call shows the notice with no more tries.
 /// `--demo-key` lets the demo window take focus, so a check sees the active window's look (the toolbar and title draw
 /// differently while it is key). It takes the focus from the user's app: use it only while the user is idle.
 /// `--demo-active-rows` draws a selected row as in an active window, with no focus change.
@@ -44,6 +44,8 @@ enum Demo {
 
     enum Workflow: String { case normal, error, orcaOff = "orca-off", empty }
     static var workflow: Workflow { argument("--demo-workflow").flatMap(Workflow.init) ?? (scene == "window-prs" ? .error : .normal) }
+    private enum Review: String { case approve, bot, noBot = "no-bot" }
+    private static var review: Review? { argument("--demo-review").flatMap(Review.init) }
     static var orca: Orca.State { workflow == .orcaOff ? .notRunning : .running }
     /// The Workflow page opens the Edit Owner sheet of its first route, or Add Owner when it has none.
     static let editsRoute = isOn && CommandLine.arguments.contains("--demo-edit")
@@ -52,10 +54,15 @@ enum Demo {
                                     + "follows CI and the reviews, and asks the owner only when a decision is needed."),
                        Orca.Bot(name: "Reviewer", specialty: "Reviews the PRs of the side projects.")]
 
-    /// Approve is off, so a dry run shows its note and grey marks; merge is on.
+    /// Approve is off without `--demo-review`, so a dry run shows its note and grey marks; merge is on.
     static var config: ConfigFields {
         var c = ConfigFields()
-        c.approve.enabled = false
+        c.approve.enabled = review != nil
+        c.approve.reviewer = switch review {
+        case .bot: "bot:Reviewer"
+        case .noBot: ApproveSettings.noBot
+        case .approve, nil: ""
+        }
         c.approve.authors = ["bob", "carol"]
         c.approve.owners = ["acme"]
         c.approve.approveWithoutChecks = true

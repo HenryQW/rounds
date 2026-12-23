@@ -10,8 +10,8 @@ House Rules is off by default. While it is off, it runs nothing.
 ## Turn it on
 
 1. Install the [GitHub CLI](https://cli.github.com) and sign in with `gh auth login`.
-2. In Rounds Settings, the House Rules section has the Schedule page. Turn on House Rules there. The pages Auto Approve and Auto Merge come into the section, and the foot of the session window shows the state of House Rules: Stopped.
-3. Set the two rules on the Auto Approve and Auto Merge pages. Each rule has its own switch.
+2. In Rounds Settings, the House Rules section has the Schedule page. Turn on House Rules there. The pages Auto Review and Auto Merge come into the section, and the foot of the session window shows the state of House Rules: Stopped.
+3. Set the two rules on the Auto Review and Auto Merge pages. Each rule has its own switch.
 4. Open the session window. In the House Rules line at its foot, open the More menu (the button with three dots) and click Dry Run. Activity opens, and its first section shows what a pass would do. A dry run writes nothing to GitHub.
 5. Click Start… in the same line. House Rules says what the first pass does with your rules: the authors whose pull requests it approves, the base branches that it merges into, and the interval. Click Start. A pass runs at once, and then each time the interval ends (10 minutes at first). Dry Run First shows the same pass with no writes, and starts nothing.
 
@@ -70,9 +70,10 @@ Older versions kept the same rules as `bases` and `require_label_by_base`. Round
 
 ## Let a bot review in place of the approval
 
-On the Auto Approve page, Reviewer is a menu of your Orca bots. With None, House Rules approves the pull requests that pass your rules. With a bot, House Rules approves nothing: it asks the bot to review each of these pull requests, one time for each head commit and base branch.
+On the Auto Review page, set When a PR passes the rules. With Approve It, House Rules approves the pull requests that pass your rules. With Ask a Bot to Review It, pick one of your Orca bots in the row Bot. House Rules then approves nothing: it asks the bot to review each of these pull requests, one time for each head commit and base branch.
 
-- A match of Skip paths does not stop the pull request. The bot gets the matching files as reasons, 20 at most.
+- Until you pick a bot, House Rules approves nothing and asks nobody.
+- The list Skip paths becomes Risk paths. A match does not stop the pull request. The bot gets the matching files as reasons, 20 at most.
 - The other rules still apply: drafts, CI, excluded base branches and skip keywords.
 - House Rules never asks for your own pull requests.
 - The bot reviews with your GitHub login. When it requests changes and the last line of its review is `<!-- previewer -->`, House Rules asks it again after a new commit. A change request without that last line is yours, and House Rules leaves the pull request to you.
@@ -81,11 +82,11 @@ On the Auto Approve page, Reviewer is a menu of your Orca bots. With None, House
 
 House Rules deletes sent notices after 90 days. So a pull request that stays open at one commit for longer can be asked one more time.
 
-An older version of Rounds does not know the reviewer and approves the pull requests again. Turn Auto Approve off before you go back to one.
+An older version of Rounds does not know the reviewer and approves the pull requests again. Turn Auto Review off before you go back to one.
 
 ## Run a command after an event
 
-House Rules can run a program of yours when it merges one of your pull requests (`merged`), when one of your approved pull requests is blocked (`blocked`), and when a merge fails (`merge_failed`). The reviewer of Auto Approve gets its event (`review`) through the same command. Use it to send the event to a chat, a mail or an agent. Settings has no row for it: add a section `events` to the rules (see [Where the rules are](#where-the-rules-are)).
+House Rules can run a program of yours when it merges one of your pull requests (`merged`), when one of your approved pull requests is blocked (`blocked`), and when a merge fails (`merge_failed`). The reviewer of Auto Review gets its event (`review`) through the same command. Use it to send the event to a chat, a mail or an agent. Settings has no row for it: add a section `events` to the rules (see [Where the rules are](#where-the-rules-are)).
 
 ```json
 "events": {

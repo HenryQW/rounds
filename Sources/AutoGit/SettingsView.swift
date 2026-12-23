@@ -412,11 +412,9 @@ struct SettingsView: View {
         let verb = reviewer.isEmpty ? "Approve" : "Review", done = reviewer.isEmpty ? "approved" : "sent to the reviewer"
         Section {
             Toggle(isOn: model.binding(\.approve.enabled)) {
-                described("Approve teammates' PRs", off ? Self.offNote
-                    : reviewer.isEmpty ? "Approves PRs from the authors below."
-                    : "Asks \(reviewer) to review PRs from the authors below.")
+                described("Review teammates' PRs", off ? Self.offNote : "Checks open PRs from the authors below against these rules.")
             }
-            ReviewerRow(model: AutoGitModel.shared.workflow, settings: model).dimmed(off)
+            ReviewerRows(model: AutoGitModel.shared.workflow, settings: model).dimmed(off)
         }
         Section {
             Toggle(isOn: model.binding(\.approve.skipDrafts)) {
@@ -429,15 +427,16 @@ struct SettingsView: View {
                 described("\(verb) PRs with no checks", "A PR with no checks counts as green.")
             }
             .disabled(!model.fields.approve.requireCIGreen)
-            LabeledContent {
-                committing(TextField("Review body", text: model.text(.reviewBody), prompt: Text("None"), axis: .vertical)
-                    .lineLimit(1...3)
-                    .settingField(), .reviewBody)
-            } label: {
-                described("Review body", reviewer.isEmpty ? "A comment on each approval." : "Only for approvals, so not used with a reviewer.")
+            if reviewer.isEmpty {
+                LabeledContent {
+                    committing(TextField("Review body", text: model.text(.reviewBody), prompt: Text("None"), axis: .vertical)
+                        .lineLimit(1...3)
+                        .settingField(), .reviewBody)
+                } label: {
+                    described("Review body", "A comment on each approval.")
+                }
+                fieldError(.reviewBody)
             }
-            .disabled(!reviewer.isEmpty)
-            fieldError(.reviewBody)
         }
         .dimmed(off)
         Group {
@@ -453,7 +452,8 @@ struct SettingsView: View {
             ListEditor(title: "Skip keywords", help: "PRs with one of these in the title or body are never \(done). Any case.",
                        placeholder: "Keyword", items: model.fields.approve.skipKeywords, model: model.keywords,
                        add: Validation.add(keyword:to:), save: { try model.save(\.approve.skipKeywords, $0) })
-            ListEditor(title: "Skip paths", help: "\(reviewer.isEmpty ? "PRs that change a matching file are never approved." : "The reviewer gets the matching files as reasons, 20 at most.") **/ is any folder, * any name, ! an exception.",
+            ListEditor(title: reviewer.isEmpty ? "Skip paths" : "Risk paths",
+                       help: "\(reviewer.isEmpty ? "PRs that change a matching file are never approved." : "These files do not stop a PR. They tell the reviewer where to look, 20 at most.") **/ is any folder, * any name, ! an exception.",
                        placeholder: "**/Migrations/**", items: model.fields.approve.skipPaths, model: model.paths,
                        add: Validation.add(path:to:), save: { try model.save(\.approve.skipPaths, $0) })
         }

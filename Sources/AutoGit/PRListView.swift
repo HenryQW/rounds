@@ -195,7 +195,7 @@ struct PRListView<Empty: View>: View {
         }
     }
 
-    /// A note that is a link ("Auto Approve is off" opens Auto Approve), beside a fold button and not in it.
+    /// A note that is a link ("Auto Review is off" opens Auto Review), beside a fold button and not in it.
     private func noteLink(_ note: String, id: String, open: @escaping () -> Void) -> some View {
         let hoverID = "note " + id
         return Button(note, action: open)
@@ -207,7 +207,7 @@ struct PRListView<Empty: View>: View {
                 RoundedRectangle(cornerRadius: Radius.chip).fill(Color.primary.opacity(state.hovered == hoverID ? Fill.hover : 0)).padding(-2)
             }
             .onHover { state.hover(hoverID, $0) }
-            .help("Open the Settings page to turn it on")
+            .help("Open its Settings page")
     }
 
     /// A header whose note is a link. When both do not fit one line, the link moves under the title (D20).

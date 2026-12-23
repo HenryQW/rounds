@@ -112,19 +112,26 @@ final class WorkflowModel {
         bots = Demo.isOn ? Demo.bots : await Orca.bots(program: program, env: GitHub.environment)
     }
 
-    /// Saves the reviewer of Auto Approve; empty: none (SET-11).
+    /// Saves the reviewer of Auto Review; empty: approve (SET-11). With no bot picked there is nobody to send to.
     func setReviewer(_ recipient: String, settings: SettingsModel) {
-        guard recipient != settings.fields.approve.reviewer || (!recipient.isEmpty && settings.fields.events.command.isEmpty) else { return }
+        let isBot = !recipient.isEmpty && recipient != ApproveSettings.noBot
+        guard recipient != settings.fields.approve.reviewer || (isBot && settings.fields.events.command.isEmpty) else { return }
         do {
             try settings.save { f in
                 f.approve.reviewer = recipient
-                if !recipient.isEmpty, f.events.command.isEmpty { f.events.command = Orca.command }
+                if isBot, f.events.command.isEmpty { f.events.command = Orca.command }
             }
         } catch {
             return showAlert("Could Not Save Settings", error.localizedDescription)
         }
         let unsent = notices.filter { $0.payload.kind == .review && $0.sentAt == nil }
-        if !recipient.isEmpty, !unsent.isEmpty { sendAgain(unsent) }
+        if isBot, !unsent.isEmpty { sendAgain(unsent) }
+    }
+
+    /// The picker "When a PR passes the rules" (SET-11). The same choice again keeps the bot.
+    func setAsksBot(_ asks: Bool, settings: SettingsModel) {
+        guard asks == settings.fields.approve.reviewer.isEmpty else { return }
+        setReviewer(asks ? ApproveSettings.noBot : "", settings: settings)
     }
 
     /// Add writes `<owner>/*` and, with no command yet, Orca's command; Edit keeps an empty command, which turns the
@@ -319,8 +326,8 @@ struct WorkflowSection: View {
     }
 }
 
-/// The row Reviewer of the Auto Approve page (SET-11), with the status of its notices.
-struct ReviewerRow: View {
+/// What Auto Review does with a PR that passes, and the bot that it asks with the status of its notices (SET-11).
+struct ReviewerRows: View {
     let model: WorkflowModel
     let settings: SettingsModel
 
@@ -328,18 +335,25 @@ struct ReviewerRow: View {
         let reviewer = settings.fields.approve.reviewer
         let status = Events.status(of: model.notices.filter { $0.payload.kind == .review },
                                    orcaWaits: model.orca == .notRunning || model.orca == .notInstalled)
-        LabeledContent {
-            BotPicker(title: "Reviewer", recipient: Binding(get: { reviewer }, set: { model.setReviewer($0, settings: settings) }),
-                      bots: model.bots, allowsNone: true)
+        Picker(selection: Binding(get: { !reviewer.isEmpty }, set: { model.setAsksBot($0, settings: settings) })) {
+            Text("Approve It").tag(false)
+            Text("Ask a Bot to Review It").tag(true)
         } label: {
-            described("Reviewer", "An Orca bot that reviews each PR in place of the approval.")
+            described("When a PR passes the rules", reviewer.isEmpty ? "House Rules approves it with your GitHub login."
+                : "House Rules approves nothing. The bot reviews with your GitHub login.")
         }
         if !reviewer.isEmpty {
-            if settings.fields.events.command.isEmpty {
+            LabeledContent {
+                BotPicker(title: "Bot", recipient: Binding(get: { reviewer }, set: { model.setReviewer($0, settings: settings) }),
+                          bots: model.bots)
+            } label: {
+                described("Bot", "The Orca bot that gets the PRs.")
+            }
+            if settings.fields.approve.needsBot {
+                warning("Pick a bot. Until then, House Rules approves nothing and asks nobody.")
+            } else if settings.fields.events.command.isEmpty {
                 HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
-                    Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
-                    Text("The event command is empty, so each review waits.")
-                        .foregroundStyle(RowMark.Tone.needsUser.textColor).fixedSize(horizontal: false, vertical: true)
+                    warning("The event command is empty, so each review waits.")
                     Button("Use Orca") { model.setReviewer(reviewer, settings: settings) }
                 }
                 .font(.callout)
@@ -347,6 +361,14 @@ struct ReviewerRow: View {
                 StatusText(status: status, text: line)
             }
         }
+    }
+
+    private func warning(_ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
+            Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
+            Text(text).foregroundStyle(RowMark.Tone.needsUser.textColor).fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.callout)
     }
 }
 
@@ -427,21 +449,19 @@ private struct RouteSheet: View {
 }
 
 /// The bots of Orca. The menu shows names only; the purpose of a bot can be a paragraph, so it wraps under the picker.
-private struct BotPicker: View {
+struct BotPicker: View {
     let title: String
     @Binding var recipient: String
     let bots: [Orca.Bot]?
-    var allowsNone = false
 
     var body: some View {
         VStack(alignment: .trailing, spacing: Space.xxs) {
             Picker(title, selection: $recipient) {
-                if allowsNone { Text("None").tag("") }
                 ForEach(choices, id: \.recipient) { Text($0.text).tag($0.recipient) }
             }
             .labelsHidden()
             .fixedSize()
-            .disabled(choices.isEmpty && !allowsNone)
+            .disabled(choices.isEmpty)
             if let purpose = bots?.first(where: { $0.recipient == recipient })?.specialty, !purpose.isEmpty {
                 Text(purpose).font(.callout).foregroundStyle(.secondary)
                     .multilineTextAlignment(.trailing).lineLimit(2)
@@ -451,9 +471,9 @@ private struct BotPicker: View {
     }
 
     /// The saved recipient stays in the list when Orca does not list it, so the picker never loses it.
-    private var choices: [(recipient: String, text: String)] {
+    var choices: [(recipient: String, text: String)] {
         let listed = (bots ?? []).map { ($0.recipient, $0.name) }
         guard !recipient.isEmpty, !listed.contains(where: { $0.0 == recipient }) else { return listed }
-        return [(recipient, recipient)] + listed
+        return [(recipient, recipient == ApproveSettings.noBot ? "Choose a Bot" : recipient)] + listed
     }
 }

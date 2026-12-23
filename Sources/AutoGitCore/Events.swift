@@ -5,7 +5,7 @@ public enum EventKind: String, Codable, Sendable {
     case merged, blocked, mergeFailed = "merge_failed"
     /// Send Test in Settings only: never in a route's `events` and never in the record.
     case test
-    /// A teammate's PR for the reviewer of Auto Approve: never in a route's `events`.
+    /// A teammate's PR for the reviewer of Auto Review: never in a route's `events`.
     case review
 
     /// The kinds that a route can send, in the order that Settings shows them.

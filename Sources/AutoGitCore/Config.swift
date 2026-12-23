@@ -21,6 +21,13 @@ public struct ApproveSettings: Equatable, Sendable {
     /// The recipient (an Orca bot, "bot:<name>") that gets a review notice in place of each approval; empty: approve.
     public var reviewer = ""
     public init() {}
+
+    /// The reviewer while no bot is picked: a recipient with no name. It is not empty, so no code reads it as "approve".
+    public static let noBot = "bot:"
+    public var needsBot: Bool { reviewer == Self.noBot }
+
+    /// The reviewer in a text; "a bot" while no bot is picked.
+    static func name(of reviewer: String) -> String { reviewer == noBot ? "a bot" : reviewer }
 }
 
 /// One base branch that Auto Merge merges into, and the label that a PR into it needs besides `requireLabel`.
@@ -89,7 +96,7 @@ public struct ConfigFields: Equatable, Sendable {
     /// Who gets the notice `p` now; nil keeps it waiting.
     public func recipient(of p: EventPayload) -> String? {
         guard p.kind == .review else { return events.recipient(repo: p.repo, base: p.base, kind: p.kind) }
-        return approve.enabled && !approve.reviewer.isEmpty ? approve.reviewer : nil
+        return approve.enabled && !approve.reviewer.isEmpty && !approve.needsBot ? approve.reviewer : nil
     }
 }
 
@@ -175,7 +182,7 @@ public enum ConfigError: LocalizedError, Equatable {
         case .notANumber(let s): "\"\(s)\" is not a number of minutes. Use 1 to 1440."
         case .duplicate(let s): "\"\(s)\" is already in the list."
         case .invalidEvents(let s): s
-        case .blankReviewer: "approve.reviewer has only spaces. Use an Orca bot such as \"bot:Name\", or an empty text for no reviewer."
+        case .blankReviewer: "approve.reviewer has only spaces. Use an Orca bot such as \"bot:Name\", or an empty text to approve."
         case .notPropertyList: "It has a value that the settings cannot store, such as null."
         case .cannotRead(let source, let reason): "Cannot read \(source): \(reason)"
         }
