@@ -97,7 +97,7 @@ private func date(ms: Double) -> Date { Date(timeIntervalSince1970: ms / 1000) }
 /// also holds prompts and replies; only the fields below are read.
 public struct OrcaHomes: Sendable, Equatable {
     struct Chat: Sendable, Equatable {
-        let id: String, title: String, bot: String, cwd: String
+        let id: String, title: String?, bot: String, cwd: String
         /// Orca lists the chat in its agent list.
         let isListed: Bool
         let signals: OrcaSignals
@@ -116,8 +116,8 @@ public struct OrcaHomes: Sendable, Equatable {
         }
         struct Agent: Decodable {
             struct Main: Decodable { let outcome: String? }
-            struct Activity: Decodable { let listed: Bool?, unread: Bool?, childOf: String? }
-            let orcaSessionId: String?, parentPaneKey: String?, conversationName: String?, displayName: String?
+            struct Activity: Decodable { let listed: Bool?, unread: Bool?, childOf: String?, title: String? }
+            let orcaSessionId: String?, parentPaneKey: String?, prompt: String?
             let state: String?, workingMode: String?, stateStartedAt: Double?
             let mainAgent: Main?
             let activity: Activity?
@@ -132,7 +132,11 @@ public struct OrcaHomes: Sendable, Equatable {
                 let signals = OrcaSignals(state: a.state ?? "", outcome: a.mainAgent?.outcome, isMonitoring: a.workingMode == "monitoring",
                                           isUnread: a.activity?.unread == true, since: date(ms: startedAt))
                 if let other = chats[id], other.signals.since >= signals.since { continue }
-                let title = [a.conversationName, a.displayName].compactMap { $0 }.first { !$0.isEmpty } ?? bot
+                // The title in Orca's own list. `conversationName` is always the bot's name here. A chat with no name yet has
+                // its prompt as title, without the files at its start; the History file keeps titles, so that is no title.
+                let shown = (a.activity?.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                let isPrompt = (a.prompt ?? "").trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix(shown)
+                let title = shown.isEmpty || isPrompt ? nil : shown
                 chats[id] = Chat(id: id, title: title, bot: bot, cwd: path, isListed: a.activity?.listed == true, signals: signals)
             }
         }
@@ -235,11 +239,12 @@ public func joinOrca(_ homes: OrcaHomes?, items: [String: [OrcaItem]], times: Or
         return OrcaChat(id: id, title: title, bot: bot, cwd: cwd, signals: signals, ask: asks.count == 1 ? asks[0].item.ask : nil)
     }
     let chats = homes?.chats ?? [:]
+    func itemTitle(_ id: String) -> String? { asks[id]?.compactMap(\.item.chatTitle).first { !$0.isEmpty } }
     let listed = chats.values.filter { $0.isListed || $0.signals.prompts || asks[$0.id] != nil }
-        .map { chat($0.id, title: $0.title, bot: $0.bot, cwd: $0.cwd, $0.signals) }
+        .map { chat($0.id, title: $0.title ?? itemTitle($0.id) ?? $0.bot, bot: $0.bot, cwd: $0.cwd, $0.signals) }
     let itemOnly = asks.filter { chats[$0.key] == nil }.map { id, asks in
-        let bot = asks[0].bot, title = asks.compactMap(\.item.chatTitle).first { !$0.isEmpty }
-        return chat(id, title: title ?? bot, bot: bot, cwd: homes?.folders[bot] ?? bot, OrcaSignals(state: nil, since: asks[0].since))
+        let bot = asks[0].bot
+        return chat(id, title: itemTitle(id) ?? bot, bot: bot, cwd: homes?.folders[bot] ?? bot, OrcaSignals(state: nil, since: asks[0].since))
     }
     return (listed + itemOnly).sorted { $0.id < $1.id }
 }

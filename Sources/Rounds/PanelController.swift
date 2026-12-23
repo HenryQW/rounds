@@ -116,7 +116,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         }
     }
 
-    /// `pointerLeft`: the window slides back by itself after a click, so the chat that opens goes on.
+    /// `pointerLeft`: the window slides back by itself after a click, or because Rounds lost the focus, so the chat that opens goes on.
     func close(pointerLeft: Bool = false) {
         HoverCard.shared.close()
         state.why = nil
