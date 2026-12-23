@@ -246,7 +246,7 @@ struct WorkflowSection: View {
         } header: {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Orca bots")
-                Text("Tells a bot when House Rules merges or blocks a PR of the owner. One notice for each change of state.")
+                Text("Tells a bot when House Rules merges a PR of the owner or cannot merge it, and when your PR has a merge conflict or failing CI. One notice for each change of state.")
                     .font(.callout).foregroundStyle(.secondary)
             }
         }
@@ -403,7 +403,7 @@ private struct RouteSheet: View {
         VStack(alignment: .leading, spacing: Space.md) {
             VStack(alignment: .leading, spacing: Space.xxs) {
                 Text(draft.index == nil ? "Add Owner" : "Edit Owner").font(.headline)
-                Text("House Rules sends a notice to the bot when it merges, blocks or cannot merge a PR of this owner.")
+                Text("House Rules sends a notice to the bot when it merges or cannot merge a PR of this owner, and when your PR has a merge conflict or failing CI.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Form {

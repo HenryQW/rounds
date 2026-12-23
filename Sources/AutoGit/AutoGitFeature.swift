@@ -37,7 +37,7 @@ public enum AutoGitSettingsPage: String, CaseIterable, Sendable {
         case .autoGit: "House Rules approves and merges GitHub pull requests on a timer."
         case .autoApprove: "Approves your teammates' PRs that pass the rules, or asks a bot to review them."
         case .autoMerge: "Merges your own PRs when every condition holds."
-        case .workflow: "Tells your Orca bots what House Rules did with your PRs."
+        case .workflow: "Tells your Orca bots what happens to your PRs."
         }
     }
 }
