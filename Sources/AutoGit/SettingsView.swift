@@ -581,71 +581,99 @@ struct ListEditor: View {
 
     /// The list is as tall as its rows, from 1 (the empty state) to 6; more rows scroll (SET-4).
     private static let rowHeight: CGFloat = 24
-    private var listHeight: CGFloat { CGFloat(min(max(items.count, 1), 6)) * Self.rowHeight + (columns == nil ? 0 : Self.rowHeight + 4) }
+    private var listHeight: CGFloat { CGFloat(min(max(items.count, 1), 6)) * Self.rowHeight + (columns == nil ? 0 : Self.rowHeight + 6) }
 
     var body: some View {
         Section {
-            // No control beside it, so the explanation takes the full width.
-            described(title, help, column: false)
-            Group {
-                if let columns {
-                    Table(items.map(Row.init), selection: $model.selection) {
-                        TableColumn(columns.item) {
-                            BranchCell(name: $0.id, selected: model.selection.contains($0.id))
-                        }
-                        TableColumn(columns.detail) { columns.cell($0.id) }
-                    }
-                    .tableStyle(.bordered(alternatesRowBackgrounds: true))
-                } else {
-                    List(items, id: \.self, selection: $model.selection) { Text($0) }
-                        .listStyle(.bordered(alternatesRowBackgrounds: true))
-                        .environment(\.defaultMinListRowHeight, Self.rowHeight)
-                }
-            }
-            .frame(height: listHeight)
-                // An empty list says so (DESIGN.md P7).
-                .overlay { if items.isEmpty { Text("No \(title.lowercased())").foregroundStyle(.secondary) } }
-                .onDeleteCommand(perform: remove)
-                .accessibilityLabel(title)
-            HStack(spacing: 6) {
-                // A grouped Form lays a plain TextField out as label and value, with no room for the field.
-                TextField(placeholder, text: $model.input, prompt: Text(placeholder))
-                    .labelsHidden()
-                    .textFieldStyle(.roundedBorder)
-                    .onSubmit(addInput)
-                Button("Add", systemImage: "plus", action: addInput)
-                    .labelStyle(.iconOnly)
-                    .help("Add \(placeholder.lowercased())")
-                    .disabled(model.input.trimmingCharacters(in: .whitespaces).isEmpty)
-                Button("Remove", systemImage: "minus", action: remove)
-                    .labelStyle(.iconOnly)
-                    .help("Remove the selected items")
-                    .disabled(model.selection.isEmpty)
-            }
-            if let warning {
-                // A risk needs the user: an orange mark and orange text. A plain note stays secondary.
-                Label {
-                    Text(warning).foregroundStyle(warningIsRisk ? AnyShapeStyle(RowMark.Tone.needsUser.textColor) : AnyShapeStyle(.secondary))
-                } icon: {
-                    Image(systemName: warningIsRisk ? "exclamationmark.triangle" : "info.circle")
-                        .foregroundStyle(warningIsRisk ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
-                }
-                .font(.callout)
-            }
-            if let error = model.error { InvalidValueLine(text: error) }
-            ForEach(errors, id: \.self) { InvalidValueLine(text: $0) }
+            EmptyView()
         } header: {
             if let header { header }
+        } footer: {
+            // A grouped Form turns off the scrolling of a list in its rows, and no modifier turns it on. The footer is not
+            // a row, so the list is there, in a box that looks like one.
+            GroupBox {
+                ScrollViewReader { list in
+                    VStack(alignment: .leading, spacing: Space.sm) {
+                        // No control beside it, so the explanation takes the full width.
+                        described(title, help, column: false)
+                        editor(list)
+                    }
+                }
+                .padding(Space.xxs)
+            }
+            .font(.body)
+            // A footer is inset by 10 pt and has 20 pt under it; the rows of a Form are not and have not.
+            .padding(EdgeInsets(top: 0, leading: -10, bottom: -20, trailing: -10))
         }
     }
 
-    private func addInput() {
+    @ViewBuilder private func editor(_ list: ScrollViewProxy) -> some View {
+        Group {
+            if let columns {
+                Table(items.map(Row.init), selection: $model.selection) {
+                    TableColumn(columns.item) { BranchCell(name: $0.id, selected: model.selection.contains($0.id)) }
+                    TableColumn(columns.detail) { columns.cell($0.id) }
+                }
+                .tableStyle(.bordered(alternatesRowBackgrounds: true))
+            } else {
+                List(items, id: \.self, selection: $model.selection) { Text($0) }
+                    .listStyle(.bordered(alternatesRowBackgrounds: true))
+                    .environment(\.defaultMinListRowHeight, Self.rowHeight)
+                    // Outside a form row the bordered style of a List draws no border; that of a Table does.
+                    .border(.separator)
+            }
+        }
+        .frame(height: listHeight)
+        // An added item has no row to scroll to until the list has the new items.
+        .onChange(of: items) { if let item = items.last, model.selection == [item] { list.scrollTo(item) } }
+        // An empty list says so (DESIGN.md P7).
+        .overlay { if items.isEmpty { Text("No \(title.lowercased())").foregroundStyle(.secondary) } }
+        .onDeleteCommand(perform: remove)
+        .accessibilityLabel(title)
+        HStack(spacing: 6) {
+            TextField(placeholder, text: $model.input, prompt: Text(placeholder))
+                .labelsHidden()
+                .textFieldStyle(.roundedBorder)
+                .onSubmit { addInput(list) }
+            ControlGroup {
+                Button("Add", systemImage: "plus") { addInput(list) }
+                    .help("Add \(placeholder.lowercased())")
+                    .disabled(model.input.trimmingCharacters(in: .whitespaces).isEmpty)
+                Button("Remove", systemImage: "minus", action: remove)
+                    .help("Remove the selected items")
+                    .disabled(model.selection.isEmpty)
+            }
+            .labelStyle(.iconOnly)
+            .fixedSize()
+        }
+        if let warning {
+            // A risk needs the user: an orange mark and orange text. A plain note stays secondary.
+            Label {
+                Text(warning).foregroundStyle(warningIsRisk ? AnyShapeStyle(RowMark.Tone.needsUser.textColor) : AnyShapeStyle(.secondary))
+            } icon: {
+                Image(systemName: warningIsRisk ? "exclamationmark.triangle" : "info.circle")
+                    .foregroundStyle(warningIsRisk ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+            }
+            .font(.callout)
+        }
+        if let error = model.error { InvalidValueLine(text: error) }
+        ForEach(errors, id: \.self) { InvalidValueLine(text: $0) }
+    }
+
+    private func addInput(_ list: ScrollViewProxy) {
         do {
-            try save(add(model.input, items))
+            let new = try add(model.input, items)
+            try save(new)
             model.input = ""
             model.error = nil
+            model.selection = Set(new.suffix(1))
         } catch {
             model.error = error.localizedDescription
+            if case ConfigError.duplicate(let s) = error,
+               let item = items.first(where: { $0 == s }) ?? items.first(where: { $0.caseInsensitiveCompare(s) == .orderedSame }) {
+                model.selection = [item]
+                list.scrollTo(item)
+            }
         }
     }
 
