@@ -5,19 +5,23 @@ Live state of AI coding sessions on one Mac, from several agents, in one list be
 ## Sessions and agents
 
 **Session**:
-One unit of agent work the user can open and continue: a Claude Code session, a Codex thread, a pi session or a herdr agent pane.
+One unit of agent work the user can open and continue: a Claude Code session, a Codex thread, a pi session, a herdr agent pane or an Orca bot chat.
 _Avoid_: task, activity, conversation, convo, job
 
 **Agent**:
-The tool that runs a session and reports its state: Claude Code, Codex, pi, or herdr (for the agents in its panes: pi, Claude, droid). A pi session that runs in herdr shows once, from herdr.
+The tool that runs a session and reports its state: Claude Code, Codex, pi, herdr (for the agents in its panes: pi, Claude, droid) or Orca (for the user's chats with its bots). A pi session that runs in herdr shows once, from herdr.
 _Avoid_: source, origin, provider, platform
 
 **On** / **Off**:
-Whether an agent can report live state. Claude Code and Codex are on while their hooks are installed; pi while its extension is installed; herdr while it is running. The window shows only the sessions of agents that are on.
+Whether an agent can report live state. Claude Code and Codex are on while their hooks are installed; pi while its extension is installed; herdr while it is running; Orca while its switch is on. The window shows only the sessions of agents that are on.
 _Avoid_: enabled, connected, disabled
 
 **Thread**:
 Codex's word for a session; used only when the text is about Codex.
+
+**Orca Item**:
+A note of an Orca bot, often with a question to the user. While it is in Orca's Needs You list, its chat is Needs input.
+_Avoid_: task, ticket, notice
 
 **Child session**:
 A session that another session (its parent) started: a fork, a side session or a subagent. It shows under its parent while the parent is listed, else on its own.
@@ -130,7 +134,7 @@ The live state is unknown: the agent app is not running, or the session runs on 
 _Avoid_: stale, unknown
 
 **Seen**:
-A session the user opened, in Rounds or in its app, since its current state began. A seen result leaves Last Call; a seen wait stays in Last Call, but the pill no longer rings for it.
+A session the user opened, in Rounds or in its app, since its current state began. A result of an Orca bot chat is also seen when the user read it in Orca. A seen result leaves Last Call; a seen wait stays in Last Call, but the pill no longer rings for it.
 _Avoid_: read, clicked, acknowledged
 
 ## Groups and tiles
@@ -140,7 +144,7 @@ The place of a state in the list and the filters. Each group has a plain name, u
 _Avoid_: category, bucket, queue
 
 **Your Turn** (tile name **Last Call**):
-The group of sessions that need the user, in one of five states (Needs input, Failed, Ready, Finished, Stopped): every wait (Needs input, Failed) until the agent goes on, and every result (Ready, Finished, Stopped) until the user opens it. The pill shows its count.
+The group of sessions that need the user, in one of five states (Needs input, Failed, Ready, Finished, Stopped): every wait (Needs input, Failed) until the agent goes on, and every result (Ready, Finished, Stopped) until the user opens it. A result of an Orca bot chat is never in this group. The pill shows its count.
 _Avoid_: Need input, attention required
 
 **Running** (tile name **On Tap**):
@@ -148,7 +152,7 @@ The group of sessions at work: Working and Background.
 _Avoid_: active, busy
 
 **Quiet** (tile name **Served**):
-The group of sessions with nothing to do now: opened results (Ready, Finished, Stopped) and Offline.
+The group of sessions with nothing to do now: opened results (Ready, Finished, Stopped), every result of an Orca bot chat, and Offline.
 _Avoid_: idle, done
 
 **Older** (tile name **Aged**):

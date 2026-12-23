@@ -132,13 +132,13 @@ extension Color {
     static let roundsBlue = Color(red: 0.04, green: 0.42, blue: 0.86)
 }
 
-/// A session data error in the foot of the window (spec 6). A source that is off is a choice of the user, not an error.
+/// An Orca chat that did not open, else a session data error, in the foot of the window (spec 6). A source that is off is a choice of the user, not an error.
 struct DrawerNotice: View {
     let model: AppModel
 
     var body: some View {
-        if let banner = model.banner {
-            Label(banner, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.secondary)
+        if let notice = model.openNotice ?? model.banner {
+            Label(notice, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.secondary)
         }
     }
 }
@@ -760,8 +760,8 @@ extension Ticket {
 }
 
 extension SessionRow {
-    /// "Question · repo" for a Claude session or Codex thread; "Blocked · pi · repo" for a herdr agent. A folded parent
-    /// row adds its child sessions after the state: "Working · Bash · 1 fork · 2 subagents · repo". A Bouncer gives its
+    /// "Question · repo" for a Claude session or Codex thread; "Blocked · pi · repo" for a herdr agent; "Question · bot"
+    /// for an Orca chat. A folded parent row adds its child sessions after the state: "Working · Bash · 1 fork · 2 subagents · repo". A Bouncer gives its
     /// working Bartenders of all, and their Barbacks, in place of its tool: "Working · 3/4 Bartenders · 5 Barbacks · repo".
     func subtitle(folded: Bool, label: String) -> String {
         let bouncer = folded && hasBartenders
@@ -780,6 +780,7 @@ extension SessionRow {
             let barbacks = children.reduce(0) { $0 + $1.barbacks }
             if barbacks > 0 { parts.append("\(barbacks) Barback\(barbacks == 1 ? "" : "s")") }
         }
+        if let chat = orcaChat { return (parts + [chat.bot]).joined(separator: " · ") }
         if case .herdr(let agent) = source { parts.append(agent.agent) }
         return (parts + [URL(fileURLWithPath: cwd).lastPathComponent]).joined(separator: " · ")
     }
@@ -789,7 +790,7 @@ extension SessionRow {
         switch source {
         case .claude(let s): bouncerId != nil ? "Bartender" : s.spawnedFrom?.userFork == true ? "fork" : "session"
         case .pi(let s): s.isDelegate ? "subagent" : "fork"
-        case .codex, .herdr: "subagent"
+        case .codex, .herdr, .orca: "subagent"
         }
     }
 
@@ -799,6 +800,7 @@ extension SessionRow {
         case .codex: "Open in Codex"
         case .herdr: "Open in herdr"
         case .pi: "Open in Terminal"
+        case .orca: "Open in Orca"
         }
     }
 }

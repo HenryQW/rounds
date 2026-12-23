@@ -89,7 +89,10 @@ final class PanelController: NSObject, NSWindowDelegate {
         let panel = self.panel ?? makePanel()
         self.panel = panel
         // No row is selected at rest: a selection marks a row the user chose (↓, ↑ or a click), never one at random.
-        if !state.shown { state.selectedId = nil }
+        if !state.shown {
+            state.selectedId = nil
+            model.refreshOrca()
+        }
         // While the pill calls (orange, red or green), a hidden window opens on Last Call, where every session it counts
         // is. Demo scenes keep the filter they set.
         if !panel.isVisible, model.yourTurnCount > 0, !Demo.isOn { state.filter = .yourTurn }
@@ -118,11 +121,12 @@ final class PanelController: NSObject, NSWindowDelegate {
         if let panel { EdgeDrawer.shared.slideOut(panel) }
         state.shown = false
         model.query = ""
+        model.openNotice = nil
     }
 
+    /// The window stays while Orca opens a chat, and when it cannot.
     func open(_ row: SessionRow) {
-        model.open(row)
-        close()
+        Task { if await model.open(row), state.shown { close() } }
     }
 
     func windowDidBecomeKey(_ notification: Notification) {
@@ -139,6 +143,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         state.shown = false
         HoverCard.shared.close()
         model.query = ""
+        model.openNotice = nil
         EdgeDrawer.shared.windowWillClose()
     }
 

@@ -195,3 +195,58 @@ func orcaStates(state: String, outcome: String?, unread: Bool?, expected: Sessio
     poll.expire(at: at(9_000))
     #expect(poll.value == 2)
 }
+
+// MARK: Rows in the list
+
+private func grouped(_ chats: [OrcaChat], marks: SessionMarks = SessionMarks()) -> GroupedSessions {
+    group(chats.map(SessionRow.init(orca:)), query: "", marks: marks, rule: LastCallRule(), now: now)
+}
+
+@Test func onlyWhatNeedsTheUserCounts() throws {
+    let chats = try join(homes(home([agent("question", "waiting"), agent("failure", outcome: "failure"), agent("item"), agent("unread"), agent("stopped", outcome: "cancellation"),
+                                     agent("missing-outcome", outcome: nil), agent("missing-unread", unread: nil), agent("unknown", "new-state")])),
+                         ["Scout": items(item("1", chat: "item"))])
+    let g = grouped(chats)
+    #expect(Set(g.yourTurn.map(\.title)) == ["Chat question", "Chat failure", "Chat item"])
+    #expect((g.lastCallCount, g.waitCount, g.unseenWaitCount) == (3, 3, 3))
+    #expect(g.quiet.count == 5)
+}
+
+@Test func aResultReadInOrcaIsSeenButAWaitIsNot() throws {
+    let g = try grouped(join(homes(home([agent("read", unread: false), agent("unread"), agent("wait", "waiting", unread: false), agent("failure", outcome: "failure", unread: false)]))))
+    #expect(g.sessions.filter(\.isSeen).map(\.title) == ["Chat read"])
+}
+
+@Test func aSeenWaitStaysInLastCallAndRingsForANewQuestion() {
+    func chat(_ since: Date) -> OrcaChat {
+        OrcaChat(id: "a", title: "A", bot: "Scout", cwd: "Scout", signals: OrcaSignals(state: nil, items: 1, since: since), ask: "Which format?")
+    }
+    var marks = SessionMarks()
+    marks.markSeen("orca:a", at: ago(20))
+    let same = grouped([chat(ago(30))], marks: marks), new = grouped([chat(ago(10))], marks: marks)
+    #expect((same.lastCallCount, same.unseenWaitCount) == (1, 0))
+    #expect((new.lastCallCount, new.unseenWaitCount) == (1, 1))
+}
+
+@Test func aRowThatComesBackGivesNoSecondAlertAndAResultGivesNone() throws {
+    let rows = try grouped(join(homes(home([agent("wait", "waiting"), agent("result")])))).sessions
+    var sounds = PushQueue()
+    func check(_ rows: [SessionRow]) -> [String] { sounds.check(rows, states: [.needsInput, .failed, .ready], idle: 0, awayMinutes: 0).map(\.title) }
+    #expect(check([]).isEmpty)
+    #expect(check(rows) == ["Chat wait"])
+    #expect(check([]).isEmpty)
+    #expect(check(rows).isEmpty)
+}
+
+@Test func anOrcaChatGivesNoPushMessage() throws {
+    #expect(try join(homes(home([agent("a", "waiting")]))).map(SessionRow.init(orca:)).map(PushMessage.init) == [nil])
+}
+
+@Test func theQuestionIsNeverInHistory() throws {
+    let rows = try grouped(join(nil, ["Scout": items(item("1", chat: "a", question: "secret question"))])).sessions
+    var tracker = WaitTracker()
+    _ = tracker.check(rows, now: now) { _ in "Scout" }
+    let line = try #require(tracker.check([], now: now) { _ in "Scout" }.first).line
+    #expect(line.contains("Item chat"))
+    #expect(!line.contains("secret"))
+}

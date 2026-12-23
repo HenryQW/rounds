@@ -283,7 +283,7 @@ struct SettingsView: View {
             } label: {
                 described("Open a session with", "How a click on a row opens its session.")
             }
-            .help("Opens the session in Claude, Codex or herdr. With Double-Click, a single click only selects the row.")
+            .help("Opens the session in Claude, Codex, herdr or Orca. With Double-Click, a single click only selects the row.")
             LabeledContent {
                 ShortcutRecorder(shortcut: HotkeyManager.shared.current, state: state.recorder) { HotkeyManager.shared.register($0) }
             } label: {
@@ -416,6 +416,22 @@ struct SettingsView: View {
                 }
             }
                 .help("The agents herdr runs, from its socket. While herdr is not running, this agent is off. For pi states, run herdr integration install pi. Return focuses the agent in herdr.")
+            integrationRow("Orca", "Chats with your Orca bots.", logo: Badge.origin("orca", size: 18)) {
+                HStack(spacing: 0) {
+                    if model.orcaOn {
+                        switch model.orcaStatus {
+                        case .notFound: statusLabel("Not found", .gray)
+                        case .notRunning: statusLabel("Orca is not running.", .gray)
+                        case .checking: statusLabel("Checking", .gray)
+                        case .noAnswer: statusLabel("Orca did not answer.", .orange)
+                        case .noItems: statusLabel("Orca Items did not load.", .orange)
+                        case .connected(let n): statusLabel(n == 1 ? "1 chat" : "\(n) chats", .green)
+                        }
+                    }
+                    Toggle("Orca", isOn: Binding(get: { model.orcaOn }, set: { model.orcaOn = $0 })).labelsHidden().toggleStyle(.switch)
+                }
+            }
+                .help("Reads your bot chats and the Items that need you from the Orca app. Chats that a bot starts for its own workers do not show. Return opens the chat in Orca.")
         } footer: {
             footer(model.hookError ?? model.codexError ?? model.codexHookError)
         }

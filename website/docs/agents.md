@@ -1,9 +1,9 @@
 ---
 title: Agents
-description: "The tools Rounds reads: Claude Code, Codex, pi agents on any model, and herdr. What each agent reports, and how to turn an agent on or off."
+description: "The tools Rounds reads: Claude Code, Codex, pi agents on any model, herdr and Orca. What each agent reports, and how to turn an agent on or off."
 ---
 
-An agent is the tool that runs a session and reports its state. Rounds reads Claude Code, Codex and pi directly, and the agents that herdr runs. pi can run almost any model (Claude, GPT, Gemini, DeepSeek, Qwen, local models and more), so Rounds shows your sessions on all of them in one list. An agent is On or Off. The session window shows only sessions of agents that are On.
+An agent is the tool that runs a session and reports its state. Rounds reads Claude Code, Codex and pi directly, the agents that herdr runs, and your chats with Orca bots. pi can run almost any model (Claude, GPT, Gemini, DeepSeek, Qwen, local models and more), so Rounds shows your sessions on all of them in one list. An agent is On or Off. The session window shows only sessions of agents that are On.
 
 | Agent | On when | Off when |
 | --- | --- | --- |
@@ -11,6 +11,7 @@ An agent is the tool that runs a session and reports its state. Rounds reads Cla
 | Codex | Its hooks are installed. | Its hooks are not installed. |
 | pi | Its extension is installed. | Its extension is not installed. |
 | herdr | herdr runs and Rounds is connected to it. | herdr does not run, or is not found. |
+| Orca | You turn on its switch in Settings. | The switch is off (the default). |
 
 ## Claude Code
 
@@ -31,5 +32,9 @@ A click on a pi row brings its terminal or its herdr pane to the front. A pi ses
 Rounds shows each agent that runs in herdr (pi, Claude, droid and more), from your local herdr server, through herdr's socket. A click on an agent row brings its pane to the front. A pi session in herdr shows once, as the herdr agent; when herdr does not run, it shows as a pi session.
 
 Rounds works best with [Henry Pi Harness](https://pi.henry.wang). One script installs pi, herdr and the harness, so the pi agents show in Rounds with their states.
+
+## Orca
+
+Rounds shows your chats with the bots of the Orca app on this Mac. Turn on Orca in Settings, on the Agents page. A chat that asks you a question or a permission, a chat that failed, and a chat with an Item that needs you are in Last Call. A finished chat stays in the list, but it is not in Last Call and the pill does not count it. Chats that a bot starts for its own workers do not show. A click opens the chat in Orca. No data of these chats leaves your Mac.
 
 To turn an agent Off, open its status menu in Settings, on the Agents page, and choose Remove Hooks or Remove Extension. If the row needs repair or an update, use its secondary actions menu to remove it.

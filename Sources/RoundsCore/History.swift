@@ -12,7 +12,7 @@ public struct WaitInterval: Sendable, Equatable {
     public var start: Date
     public var end: Date
     public var state: SessionState
-    /// `SessionRow.sourceName`: claude, codex, pi or a herdr agent's name.
+    /// `SessionRow.sourceName`: claude, codex, pi, orca or a herdr agent's name.
     public var source: String
     public var rowId: String
     /// The project folder's name.
