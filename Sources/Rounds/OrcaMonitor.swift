@@ -97,10 +97,8 @@ final class OrcaMonitor {
     private func tick() {
         guard timer != nil else { return }
         let now = Date()
-        var dropped = false
         if isInstalled(), isRunning() {
-            dropped = homes.expire(at: now)
-            for bot in items.keys where items[bot]?.expire(at: now) == true { dropped = true }
+            dropOldValues(now)
             poll(\.homes, ["worktree", "ps", "--environment", "local", "--limit", "1000", "--json"], parse: { try OrcaHomes(json: $0) }) { self.workers = $0.workers }
             poll(\.bots, ["bot", "list", "--json"], parse: parseOrcaBots) { names in
                 self.items = Dictionary(names.map { ($0, self[itemsOf: $0]) }) { first, _ in first }
@@ -113,12 +111,20 @@ final class OrcaMonitor {
         } else {
             reset()
         }
-        publish(now, dropped: dropped)
+        publish(now)
+    }
+
+    /// Its own report, before a new reply comes in, so only the rows that fall back are muted.
+    private func dropOldValues(_ now: Date) {
+        var dropped = homes.expire(at: now)
+        for bot in items.keys where items[bot]?.expire(at: now) == true { dropped = true }
+        if dropped { publish(now, dropped: true) }
     }
 
     private subscript(itemsOf bot: String) -> OrcaPoll<[OrcaItem]> {
         get { items[bot] ?? OrcaPoll(every: 15) }
-        set { items[bot] = newValue }
+        // A reply for a bot that left the list is dropped.
+        set { items[bot]? = newValue }
     }
 
     private func poll<Value: Sendable>(_ path: ReferenceWritableKeyPath<OrcaMonitor, OrcaPoll<Value>>, _ arguments: [String],
@@ -130,6 +136,7 @@ final class OrcaMonitor {
             let value = await answer(arguments, parse: parse)
             calls.remove(arguments)
             if generation == started {
+                dropOldValues(Date())
                 if let value {
                     self[keyPath: path].succeeded(value, at: Date())
                     then(value)
@@ -156,7 +163,7 @@ final class OrcaMonitor {
         }
     }
 
-    private func publish(_ now: Date, dropped: Bool) {
+    private func publish(_ now: Date, dropped: Bool = false) {
         let chats = mutes.apply(to: joinOrca(homes.value, workers: workers, items: items.compactMapValues(\.value), times: times, now: now),
                                 before: lastReport?.0 ?? [], dropped: dropped)
         let status: Status = if !isInstalled() { .notFound } else if !isRunning() { .notRunning }
