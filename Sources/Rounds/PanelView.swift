@@ -132,6 +132,17 @@ extension Color {
     static let roundsBlue = Color(red: 0.04, green: 0.42, blue: 0.86)
 }
 
+/// A session data error in the foot of the window (spec 6). A source that is off is a choice of the user, not an error.
+struct DrawerNotice: View {
+    let model: AppModel
+
+    var body: some View {
+        if let banner = model.banner {
+            Label(banner, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.secondary)
+        }
+    }
+}
+
 /// The session window's content: one section per project, a status filter and search in the toolbar; actions are in
 /// the row menu. Session details are read in Claude. The rows are a plain stack in a scroll view, so SwiftUI knows
 /// their real height and the window fits it (spec 5.7).
@@ -192,7 +203,7 @@ struct PanelView: View {
         .safeAreaBar(edge: .bottom) {
             VStack(alignment: .leading, spacing: 8) {
                 // The House Rules line has the place of the brand mark, so a notice goes above the line.
-                if autoGit, let notice { noticeLabel(notice) }
+                if autoGit { DrawerNotice(model: model) }
                 HStack(alignment: .center, spacing: 8) {
                     if autoGit {
                         // The state and the commands of House Rules (spec 5.2, 8): Rounds has no menu bar item. The
@@ -204,7 +215,7 @@ struct PanelView: View {
                             Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 16, height: 16)
                         }
                         .font(.caption)
-                        if let notice { noticeLabel(notice) }
+                        DrawerNotice(model: model)
                         Spacer()
                     }
                     SettingsLink { Image(systemName: "gearshape") }
@@ -322,16 +333,6 @@ struct PanelView: View {
         case .quiet: return "Nothing Served"
         case .older: return "Nothing Aged"
         }
-    }
-
-    private func noticeLabel(_ text: String) -> some View {
-        Label(text, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.secondary)
-    }
-
-    private var notice: String? {
-        if let banner = model.banner { return banner }
-        if !model.claudeOn { return "Claude Code is off. Install its hooks in Settings to turn it on." }
-        return nil
     }
 
     @ViewBuilder
