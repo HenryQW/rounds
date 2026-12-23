@@ -92,18 +92,20 @@ public enum Events {
 
     enum Decision: Equatable, Sendable { case notify([MergeBlock]), wait, clear }
 
-    /// What a PR that does not merge tells. A PR that is not for auto merge (not approved, a draft, a base out of the merge
-    /// bases, no required label) clears its notice. Work in progress (CI running, merge state not known yet) waits and
-    /// keeps the stored state, also next to a reason that notifies, so a rerun of CI is not a new state. A missing label
-    /// of the base never notifies, so adding it is not a new state. Each other reason notifies.
+    /// What an open PR tells. A draft clears. Running CI or a merge state not known yet waits and keeps the stored state,
+    /// also next to a reason that notifies, so a rerun of CI is not a new state. Failing CI and a merge conflict notify
+    /// for each PR. Each other reason notifies only for a PR for Auto Merge (rule on, approved, merge base, required
+    /// label). A missing label of the base never notifies, so adding it is not a new state.
     static func decision(_ pr: PullRequest, blocks: [MergeBlock], settings s: MergeSettings) -> Decision {
-        if pr.reviewDecision != "APPROVED" || pr.isDraft || !s.bases.contains(pr.base)
-            || (!s.requireLabel.isEmpty && !pr.labels.contains(s.requireLabel)) { return .clear }
+        if pr.isDraft { return .clear }
         if blocks.contains(where: { $0 == .ciRunning || $0 == .mergeState("UNKNOWN") }) { return .wait }
+        let forAutoMerge = s.enabled && pr.reviewDecision == "APPROVED" && s.bases.contains(pr.base)
+            && (s.requireLabel.isEmpty || pr.labels.contains(s.requireLabel))
         let notifying = blocks.filter {
             switch $0 {
+            case .ciFailing, .mergeState("DIRTY"): true
             case .draft, .base, .notApproved, .missingLabel, .missingBaseLabel: false
-            default: true
+            default: forAutoMerge
             }
         }
         return notifying.isEmpty ? .clear : .notify(notifying)
@@ -127,8 +129,8 @@ public enum Events {
         }
     }
 
-    /// The notices of one pass: each merge (`error` nil) or failed merge, and, with Auto Merge on, each blocked PR of
-    /// `prs`. A PR that no route names gets no notice. With no command, nothing.
+    /// The notices of one pass: each merge (`error` nil) or failed merge, and what each other PR of `prs`
+    /// tells (`decision`), also with Auto Merge off. A PR that no route names gets no notice. With no command, nothing.
     public static func changes(prs: [PullRequest], merges: [(PullRequest, error: String?)], config c: ConfigFields,
                                at: Date) -> [EventChange] {
         guard !c.events.command.isEmpty else { return [] }
@@ -137,11 +139,9 @@ public enum Events {
             guard let p = payload(error == nil ? .merged : .mergeFailed, pr, config: c, reasons: [], error: error, at: at) else { continue }
             out.append(.queue(p, state: error.map { "merge_failed \(pr.headOid) \($0)" } ?? "merged"))
         }
-        guard c.merge.enabled else { return out }
         let merged = Set(merges.map(\.0.url))
         for pr in prs where !merged.contains(pr.url) {
             let blocks = MergeRules.blocks(pr, settings: c.merge).filter { $0 != .stagingPaused }
-            guard !blocks.isEmpty else { continue }
             switch decision(pr, blocks: blocks, settings: c.merge) {
             case .notify(let reasons):
                 guard let p = payload(.blocked, pr, config: c, reasons: reasons.map(\.text), error: nil, at: at) else { continue }

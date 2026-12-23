@@ -51,18 +51,21 @@ private func queued(_ c: EventChange?) -> EventPayload? {
 // MARK: 1. Event from a rule result
 
 @Test func decisionFollowsTheTableOfBlockReasons() {
-    func decide(_ settings: MergeSettings = MergeSettings(), _ change: (inout PullRequest) -> Void) -> Events.Decision {
+    var on = MergeSettings()
+    on.enabled = true
+    func decide(_ settings: MergeSettings? = nil, _ change: (inout PullRequest) -> Void) -> Events.Decision {
+        let settings = settings ?? on
         var p = pr()
         change(&p)
         return Events.decision(p, blocks: MergeRules.blocks(p, settings: settings), settings: settings)
     }
     #expect(decide { $0.isDraft = true } == .clear)
     #expect(decide { $0.base = "staging" } == .clear)
-    #expect(decide { $0.reviewDecision = "REVIEW_REQUIRED"; $0.rollupState = "FAILURE" } == .clear)
     #expect(decide { $0.reviewDecision = "CHANGES_REQUESTED" } == .clear)
-    var label = MergeSettings()
+    #expect(decide { _ in } == .clear)
+    var label = on
     label.requireLabel = "automerge"
-    #expect(decide(label) { $0.rollupState = "FAILURE" } == .clear)
+    #expect(decide(label) { _ in } == .clear)
     #expect(decide { $0.rollupState = "PENDING" } == .wait)
     #expect(decide { $0.mergeStateStatus = "UNKNOWN" } == .wait)
     #expect(decide { $0.rollupState = "FAILURE" } == .notify([.ciFailing]))
@@ -73,6 +76,38 @@ private func queued(_ c: EventChange?) -> EventPayload? {
     #expect(decide { $0.unresolvedThreads = 2 } == .notify([.unresolvedThreads(2)]))
     #expect(decide { $0.defaultMergeMethod = "FAST_FORWARD" } == .notify([.unknownMethod("FAST_FORWARD")]))
     #expect(decide { $0.rollupState = "PENDING"; $0.mergeStateStatus = "DIRTY" } == .wait)
+}
+
+private let notForAutoMerge: [(String, @Sendable (inout PullRequest, inout MergeSettings) -> Void)] = [
+    ("not approved", { p, _ in p.reviewDecision = "REVIEW_REQUIRED" }),
+    ("no review rule", { p, _ in p.reviewDecision = nil }),
+    ("changes requested", { p, _ in p.reviewDecision = "CHANGES_REQUESTED" }),
+    ("another base", { p, _ in p.base = "feature/export" }),
+    ("no required label", { _, s in s.requireLabel = "automerge" }),
+    ("Auto Merge off", { _, s in s.enabled = false }),
+]
+
+@Test(arguments: notForAutoMerge.indices)
+func onlyAConflictAndFailingCINotifyForAPRNotForAutoMerge(_ i: Int) {
+    let (name, scope) = notForAutoMerge[i]
+    func lines(_ change: (inout PullRequest) -> Void) -> [String] {
+        var c = config(), p = pr()
+        scope(&p, &c.merge)
+        change(&p)
+        return Events.changes(prs: [p], merges: [], config: c, at: t0).map(line)
+    }
+    let clear = ["clear acme/widgets#7"]
+    #expect(lines { $0.mergeStateStatus = "DIRTY" } == ["blocked acme/widgets#7: blocked abc123 merge_state:DIRTY"], "\(name)")
+    #expect(lines { $0.rollupState = "FAILURE" } == ["blocked acme/widgets#7: blocked abc123 ci_failing"], "\(name)")
+    #expect(lines { $0.rollupState = "FAILURE"; $0.unresolvedThreads = 2 } == ["blocked acme/widgets#7: blocked abc123 ci_failing"], "\(name)")
+    #expect(lines { $0.rollupState = "PENDING"; $0.mergeStateStatus = "DIRTY" } == [], "\(name)")
+    #expect(lines { $0.mergeStateStatus = "UNKNOWN" } == [], "\(name)")
+    #expect(lines { $0.rollupState = "FAILURE"; $0.mergeStateStatus = "DIRTY"; $0.isDraft = true } == clear, "\(name)")
+    #expect(lines { _ in } == clear, "\(name)")
+    #expect(lines { $0.rollupState = nil } == clear, "\(name)")
+    for s in ["BEHIND", "BLOCKED", "UNSTABLE"] { #expect(lines { $0.mergeStateStatus = s } == clear, "\(name), \(s)") }
+    #expect(lines { $0.unresolvedThreads = 2 } == clear, "\(name)")
+    #expect(lines { $0.defaultMergeMethod = "FAST_FORWARD" } == clear, "\(name)")
 }
 
 @Test func baseLabelNeverNotifies() {
@@ -94,7 +129,7 @@ private func queued(_ c: EventChange?) -> EventPayload? {
     c.merge.stagingPaused = true
     var staging = pr()
     staging.base = "staging"
-    #expect(Events.changes(prs: [staging], merges: [], config: c, at: t0).isEmpty)
+    #expect(Events.changes(prs: [staging], merges: [], config: c, at: t0).map(line) == ["clear acme/widgets#7"])
     staging.mergeStateStatus = "BLOCKED"
     let events = Events.changes(prs: [staging], merges: [], config: c, at: t0)
     #expect(queued(events.first)?.reasons == ["blocked by branch protection"])
@@ -130,6 +165,8 @@ private func queued(_ c: EventChange?) -> EventPayload? {
     #expect(Events.changes(prs: prs, merges: merges, config: config(merge: false), at: t0).map(line) == [
         "merged acme/widgets#7: merged",
         "merge_failed acme/widgets#12: merge_failed abc123 status 1: Pull request is not mergeable",
+        "blocked acme/widgets#8: blocked abc123 ci_failing",
+        "clear acme/widgets#10",
     ])
 }
 
@@ -225,9 +262,59 @@ private final class Record {
     var p = pr()
     p.mergeStateStatus = "DIRTY"
     #expect(try r.pass([p]) == 1)
-    p.reviewDecision = "CHANGES_REQUESTED"
+    p.mergeStateStatus = "CLEAN"
     #expect(try r.pass([p]) == 0)
+    p.mergeStateStatus = "DIRTY"
+    #expect(try r.pass([p]) == 1)
+}
+
+@Test func aFaultOnALaterCommitSendsAgain() throws {
+    let r = try Record()
+    var p = pr()
+    p.reviewDecision = "REVIEW_REQUIRED"
+    var sent: [Int] = []
+    for (head, ci) in [("abc123", "FAILURE"), ("def456", "PENDING"), ("def456", "SUCCESS"), ("fed789", "FAILURE")] {
+        (p.headOid, p.rollupState) = (head, ci)
+        sent.append(try r.pass([p]))
+    }
+    #expect(sent == [1, 0, 0, 1])
+}
+
+@Test func aConflictWaitsForCIAndARerunIsNotANewState() throws {
+    let r = try Record()
+    var p = pr()
+    p.reviewDecision = "REVIEW_REQUIRED"
+    p.mergeStateStatus = "DIRTY"
+    var sent: [Int] = []
+    for ci in ["PENDING", "FAILURE", "PENDING", "FAILURE"] {
+        p.rollupState = ci
+        sent.append(try r.pass([p]))
+    }
+    #expect(sent == [0, 1, 0, 0])
+}
+
+@Test func anApprovalSendsOnlyANewReason() throws {
+    let r = try Record()
+    var p = pr()
+    p.reviewDecision = "REVIEW_REQUIRED"
+    p.rollupState = "FAILURE"
+    p.mergeStateStatus = "BLOCKED"
+    #expect(try r.pass([p]) == 1)
     p.reviewDecision = "APPROVED"
+    #expect(try r.pass([p]) == 0)
+    p.unresolvedThreads = 1
+    #expect(try r.pass([p]) == 1)
+}
+
+@Test func aDraftSendsNothingAndClears() throws {
+    let r = try Record()
+    var p = pr()
+    p.reviewDecision = "REVIEW_REQUIRED"
+    p.mergeStateStatus = "DIRTY"
+    #expect(try r.pass([p]) == 1)
+    p.isDraft = true
+    #expect(try r.pass([p]) == 0)
+    p.isDraft = false
     #expect(try r.pass([p]) == 1)
 }
 
@@ -238,7 +325,7 @@ private final class Record {
     var p = pr()
     p.mergeStateStatus = "DIRTY"
     #expect(try r.pass([p]) == 0)
-    p.reviewDecision = "REVIEW_REQUIRED"
+    p.mergeStateStatus = "CLEAN"
     #expect(try r.pass([p]) == 0)
     let again = try #require(Events.changes(prs: [], merges: [(merged, nil)], config: config(), at: t0).first)
     #expect(try !r.store.apply(again, at: t0))
@@ -249,7 +336,6 @@ private final class Record {
     try r.apply([], merges: [(pr(), "status 1: not mergeable")])
     var p = pr()
     p.reviewDecision = "REVIEW_REQUIRED"
-    p.mergeStateStatus = "DIRTY"
     #expect(try r.pass([p]) == 1)
 }
 

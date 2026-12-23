@@ -98,7 +98,7 @@ An older version of Rounds does not know the reviewer and approves the pull requ
 
 ## Run a command after an event
 
-House Rules can run a program of yours when it merges one of your pull requests (`merged`), when one of your approved pull requests is blocked (`blocked`), and when a merge fails (`merge_failed`). The reviewer of Auto Review gets its event (`review`) through the same command. Use it to send the event to a chat, a mail or an agent. Settings has no row for it: add a section `events` to the rules (see [Where the rules are](#where-the-rules-are)).
+House Rules can run a program of yours when it merges one of your pull requests (`merged`), when one of your open pull requests has a merge conflict or failing CI, or is blocked from Auto Merge (`blocked`), and when a merge fails (`merge_failed`). The reviewer of Auto Review gets its event (`review`) through the same command. Use it to send the event to a chat, a mail or an agent. Settings has no row for it: add a section `events` to the rules (see [Where the rules are](#where-the-rules-are)).
 
 ```json
 "events": {
@@ -140,4 +140,4 @@ The program gets the event as JSON on stdin:
 
 For a `review`, `merge_method` is `null` and `reasons` has what Skip paths found.
 
-House Rules sends one event for each change of state of a pull request. A pull request that stays blocked for the same reasons sends nothing more, and CI that is still running sends nothing. A draft, a pull request that Auto Merge does not merge, and a pull request without the required label send nothing. A pull request that waits only for the label of its base (`label` in `branches`) sends nothing, and that label is never one of the `reasons`. An event is sent when the program exits with status 0. Else House Rules tries it again after the next passes, 5 times at most. A program that runs longer than 30 seconds is stopped. Each try writes a line to `~/Library/Logs/auto-git.log`. A dry run sends nothing.
+House Rules sends one event for each change of state of a pull request. A pull request that stays blocked for the same reasons sends nothing more, and CI that is still running sends nothing. A merge conflict or failing CI sends `blocked` for each of your open pull requests, also when Auto Merge is off or the pull request has no approval. The other reasons, for example unresolved review threads, send it only when Auto Merge is on and the pull request has the approval, a base of Auto Merge and the required label. A draft sends nothing. A pull request that waits only for the label of its base (`label` in `branches`) sends nothing, and that label is never one of the `reasons`. An event is sent when the program exits with status 0. Else House Rules tries it again after the next passes, 5 times at most. A program that runs longer than 30 seconds is stopped. Each try writes a line to `~/Library/Logs/auto-git.log`. A dry run sends nothing.

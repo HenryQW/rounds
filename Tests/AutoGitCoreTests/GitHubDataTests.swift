@@ -75,7 +75,7 @@ private let outdatedThread = #"{"isResolved": false, "isOutdated": true}"#
     let notices = Events.changes(prs: snap.prs, merges: [], config: c, at: .now).map { change -> [String] in
         if case .queue(let p, _) = change { p.reasons } else { [] }
     }
-    #expect(notices == (reasons.isEmpty ? [] : [reasons]))
+    #expect(notices == [reasons])
 }
 
 @Test func archivedReposDropAndNewestFirst() throws {

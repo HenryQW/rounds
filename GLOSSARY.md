@@ -269,7 +269,7 @@ The one summary notification of a fetch or a pass ("2 PRs changed"), NTF-1.
 _Avoid_: alert, banner
 
 **Event command**:
-The local program that House Rules runs, with no shell, when it merges a PR, when an approved PR is blocked, when a merge fails and when the Reviewer is to review a PR: one run for each change of state, with the JSON payload on stdin (EVT, D56). It is not a Notice: a Notice is a macOS notification on this Mac, and the event command lets another tool tell the user.
+The local program that House Rules runs, with no shell, when it merges a PR, when an open PR of the user has a merge conflict or failing CI or is blocked from Auto Merge, when a merge fails and when the Reviewer is to review a PR: one run for each change of state, with the JSON payload on stdin (EVT, D56). It is not a Notice: a Notice is a macOS notification on this Mac, and the event command lets another tool tell the user.
 _Avoid_: webhook, hook (the Rounds hook is another thing), notification
 
 **Workflow**:

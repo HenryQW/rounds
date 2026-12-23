@@ -595,3 +595,15 @@ Append only. One entry per decision: `D<n>`, date, the question, the options, th
 - No bot picked is the saved value `bot:` in `approve.reviewer`, a recipient with no name. An empty value means "approve", so it cannot also mean "no bot yet": a pass would approve each PR before the user picks a bot.
 - No migration: the keys `approve.*`, the page value `auto-approve` and the scene `settings-auto-approve` keep their names, and an empty or named reviewer works as before.
 - Known limit: a Rounds with D64 but without this change reads `bot:` as a bot. It approves nothing, but it can show failed notices to "bot:". An older Rounds does not know the reviewer and approves.
+
+## D70: A notice for each merge conflict and CI failure
+
+- Question (2026-12-23): `blocked` told a bot only about an approved PR in the scope of Auto Merge, and only with Auto Merge on. A merge conflict or failing CI on another open PR of the user told nobody. Which PRs send it?
+- Choice (the owner decided, 2026-12-23): a bot hears of each merge conflict and each CI failure on the user's own open PRs that are not drafts, whatever the approval, the base or the labels, also with Auto Merge off. The other reasons of EVT-5 still need a PR for Auto Merge.
+- The wait stays, now for each PR: while CI runs or the merge state is not known, nothing is sent and the stored state stays. Without it, a rerun of CI after a notice for a conflict and failing CI makes a state with the conflict only, and the bot gets two more notices for no news.
+- Cost: a conflict is told only after CI ends, so a check that never ends delays its notice with no limit.
+- The approval is not in the state, so an approval alone sends nothing. A change in the set of reasons is a new notice: after the approval, unresolved review threads can join failing CI.
+- A PR with no fault now clears its stored state, so the same fault later sends again.
+- The passes must be started (JOB-1): with House Rules stopped, no pass looks at the PRs and no notice goes out.
+- This replaces the part of D56 that sends `blocked` only for an approved PR, and its rule that a PR out of the scope of Auto Merge sends nothing. It also changes D57: a missing required label no longer clears the stored state of a conflict or a CI failure. The rest of D56 stays: the draft, the command, the record and the tries.
+- Check: `Tests/AutoGitCoreTests/EventsTests.swift` covers each way to be out of the scope of Auto Merge, the draft, the wait, a rerun, an approval after a notice and a fault on a later commit. Not checked: a live pass.
