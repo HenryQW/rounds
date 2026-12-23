@@ -572,6 +572,14 @@ Append only. One entry per decision: `D<n>`, date, the question, the options, th
 - The owner chose the staging-only Pause and Resume row in Item 158. Keep staging configured and retain both optional label rules. The saved pause applies until Resume Staging.
 - Recheck the saved settings before each automatic write into `staging` (MRG-5). The command may finish if Rounds has already launched its process.
 
+## D68: A repository list for Auto Approve
+
+- Question (2026-12-23): Auto Approve had limits for author, owner and base, but not for the repository. The reviewer bot got PRs of a repository that it cannot review, and each one became a hold that asks the owner.
+- Choice (the owner decided, 2026-12-23): a list "Repositories" (`approve.repos`, SET-12) of `owner/name` and `owner/*`, with the matcher of the event routes. A PR outside the list is skipped. It never falls back to the approval.
+- Empty means every repository, so an update changes nothing.
+- The check is in Rounds, not in the search on GitHub, so Activity and Dry Run show the skipped PRs with the reason. It runs again before each approval and each send of a review notice, so a notice that waits is not sent after its repository goes out of the list.
+- Check: `Tests/AutoGitCoreTests` covers the match, the plan with and without a reviewer, a change during a pass, the queue with a new try, and the load and save.
+
 ## D69: One window with one sidebar, and Auto Review
 
 - Question (2026-12-23): the owner asked for one main window beside the pill. Rounds had two: Rounds Settings, and the Pull Requests window. Which layout holds the pages of both?

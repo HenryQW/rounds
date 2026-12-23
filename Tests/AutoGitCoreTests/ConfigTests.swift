@@ -199,6 +199,23 @@ func aStoredStagingPauseControlsTheNextWrite(value: String) async throws {
     #expect(recorded == [line])
 }
 
+@Test func repositoriesAreSavedCheckedAndEmptyByDefault() throws {
+    let old = try ConfigDocument(data: Data(sectioned.utf8))
+    #expect(old.fields.approve.repos.isEmpty && old.fields.approve.allows(repo: "any/repo"))
+    var f = old.fields
+    f.approve.repos = [" Acme/api ", "acme-labs/*"]
+    #expect(try ConfigDocument(dictionary: old.dictionary(with: f)).fields.approve.repos == ["Acme/api", "acme-labs/*"])
+    #expect(throws: ConfigError.duplicate("acme/API")) { try Validation.add(repo: "acme/API", to: ["Acme/api"]) }
+    for bad in ["acme", "acme/", "acme/a/b", "*/api", "acme/a*"] {
+        #expect(throws: ConfigError.invalidRepo(bad)) { try Validation.add(repo: bad, to: []) }
+        #expect(throws: ConfigError.invalidRepo(bad)) { try ConfigDocument(dictionary: ["approve": ["repos": [bad]]]) }
+    }
+    // A flat value keeps the list when the save moves it into the section.
+    let moved = try ConfigDocument(dictionary: ["repos": ["acme/api"]])
+    let out = try moved.dictionary(with: moved.fields)
+    #expect(out["repos"] == nil && (out["approve"] as? [String: Any])?["repos"] as? [String] == ["acme/api"])
+}
+
 @Test func settingsSetsAndClearsTheLabelOfABase() throws {
     let doc = try ConfigDocument(data: Data(#"{"merge": {"branches": [{"base": "dev"}, {"base": "staging"}], "keep": 1}}"#.utf8))
     var f = doc.fields
