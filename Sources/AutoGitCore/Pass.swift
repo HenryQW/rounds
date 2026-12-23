@@ -48,7 +48,7 @@ public enum Pass {
                 action = .skip(url: pr.url, who: "merge", reason: reason, title: pr.title)
             }
             var error: String?
-            if case .approve = action { error = refusal(settings()) }
+            if case .approve(let pr) = action { error = refusal(pr, settings()) }
             if error == nil, let args = action.arguments(reviewBody: reviewBody) { error = await write(args) }
             guard await record(action, error) else { return "cannot write the record" }
         }
@@ -57,9 +57,10 @@ public enum Pass {
 
     /// Why an approval of the plan must not go out now; nil when it can. A pass takes minutes, and the user can change the
     /// rules in that time. The PR stays a candidate, so the next pass uses the new rules for it.
-    static func refusal(_ now: (config: ConfigFields, error: String?)) -> String? {
+    static func refusal(_ pr: ApproveCandidate, _ now: (config: ConfigFields, error: String?)) -> String? {
         if let error = now.error { return "not approved: \(error)" }
         if !now.config.approve.enabled { return "not approved: Auto Approve was turned off during the pass" }
+        if !now.config.approve.allows(repo: pr.repo) { return "not approved: \(pr.repo) was taken out of Repositories during the pass" }
         let reviewer = now.config.approve.reviewer
         return reviewer.isEmpty ? nil : "not approved: the reviewer \(reviewer) was set during the pass"
     }

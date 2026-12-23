@@ -81,6 +81,7 @@ public enum ApproveRules {
 
     /// Every rule but Skip paths: the reason to skip, also for a PR that goes to the reviewer.
     public static func block(_ pr: ApproveCandidate, settings s: ApproveSettings) -> String? {
+        if !s.allows(repo: pr.repo) { return "repository not in the list" }
         if s.skipDrafts && pr.isDraft { return "draft" }
         if s.excludeBases.contains(pr.base) { return "base \(pr.base) excluded" }
         // Any case, anywhere in the text: "wip" also finds "[WIP]".

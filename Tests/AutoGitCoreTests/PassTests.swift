@@ -155,12 +155,22 @@ private func sent(_ pr: ApproveCandidate) -> [String: EventNotice] {
     #expect(lines([theirs(author: "Me")]) == ["skip https://github.com/o/r/pull/1 (Me): your own PR"])
 }
 
+@Test(arguments: ["", "bot:Checker"]) func aPRInARepositoryOutsideTheListIsNotAskedAndNotApproved(reviewer: String) {
+    var c = reviewConfig()
+    c.approve.reviewer = reviewer
+    c.approve.repos = ["o/other"]
+    #expect(lines([theirs()], c) == ["skip https://github.com/o/r/pull/1 (alice): repository not in the list"])
+}
+
 @Test func aRuleThatChangesDuringAPassStopsTheApprovalsLeft() async {
     var off = config(approve: false)
     off.approve.authors = ["alice"]
+    var unlisted = config()
+    unlisted.approve.repos = ["o/other"]
     let changes: [(ConfigFields, String?, String)] = [
         (reviewConfig(), nil, "not approved: the reviewer bot:Checker was set during the pass"),
         (off, nil, "not approved: Auto Approve was turned off during the pass"),
+        (unlisted, nil, "not approved: o/r was taken out of Repositories during the pass"),
         (ConfigFields(), "Cannot read the settings", "not approved: Cannot read the settings"),
     ]
     for (after, error, why) in changes {

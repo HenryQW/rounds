@@ -29,6 +29,7 @@ final class SettingsModel {
     @ObservationIgnored var onStagingPauseChange: (MergeSettings) -> Void = { _ in }
     let authors = ListEditorModel()
     let owners = ListEditorModel()
+    let repos = ListEditorModel()
     let bases = ListEditorModel()
     let keywords = ListEditorModel()
     let paths = ListEditorModel()
@@ -447,6 +448,9 @@ struct SettingsView: View {
             ListEditor(title: "Owners", help: "Only PRs in repos of these organizations. Empty: all.",
                        placeholder: "Organization", items: model.fields.approve.owners, model: model.owners,
                        add: Validation.add(login:to:), save: { try model.save(\.approve.owners, $0) })
+            ListEditor(title: "Repositories", help: "Only PRs in these repositories, owner/name or owner/*. Empty: all. Owners applies too.",
+                       placeholder: "owner/name", items: model.fields.approve.repos, model: model.repos,
+                       add: Validation.add(repo:to:), save: { try model.save(\.approve.repos, $0) })
             ListEditor(title: "Excluded base branches", help: "PRs into these branches are never \(done).",
                        placeholder: "Branch name", items: model.fields.approve.excludeBases, model: model.bases,
                        add: Validation.add(branch:to:), save: { try model.save(\.approve.excludeBases, $0) })
