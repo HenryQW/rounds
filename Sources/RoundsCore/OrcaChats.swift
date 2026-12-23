@@ -35,6 +35,8 @@ public struct OrcaChat: Sendable, Equatable, Identifiable {
     public let signals: OrcaSignals
     /// The question of the one Item that waits, or its title when it has none. Only for the row: never saved or logged.
     public let ask: String?
+    /// The state shows only because a call of Rounds failed (`OrcaMutes`), so it starts no alert.
+    public var isMuted = false
 
     public init(id: String, title: String, bot: String, cwd: String, signals: OrcaSignals, ask: String? = nil) {
         (self.id, self.title, self.bot, self.cwd, self.signals, self.ask) = (id, title, bot, cwd, signals, ask)
@@ -103,6 +105,8 @@ public struct OrcaHomes: Sendable, Equatable {
 
     /// By chat id: `/clear` can leave two entries with one id, and the one with the newest state wins.
     let chats: [String: Chat]
+    /// The chats that another chat started for its work, in any workspace: an Item of one makes no row.
+    let workers: Set<String>
     /// Bot name to its home folder.
     let folders: [String: String]
 
@@ -120,12 +124,15 @@ public struct OrcaHomes: Sendable, Equatable {
             let mainAgent: Main?
             let activity: Activity?
         }
+        func isWorker(_ a: Agent) -> Bool { !(a.parentPaneKey ?? "").isEmpty || !(a.activity?.childOf ?? "").isEmpty }
+        let worktrees = try OrcaReply<Result>.read(json).worktrees
+        workers = Set(worktrees.flatMap { $0.agents ?? [] }.filter(isWorker).compactMap(\.orcaSessionId))
         var chats: [String: Chat] = [:], folders: [String: String] = [:]
-        for home in try OrcaReply<Result>.read(json).worktrees where home.botHome == true && home.hostId == "local" {
+        for home in worktrees where home.botHome == true && home.hostId == "local" {
             guard let bot = home.bot, let path = home.path else { throw OrcaReplyError.missingField }
             folders[bot] = path
             for a in home.agents ?? [] {
-                guard let id = a.orcaSessionId, (a.parentPaneKey ?? "").isEmpty, (a.activity?.childOf ?? "").isEmpty else { continue }
+                guard let id = a.orcaSessionId, !isWorker(a) else { continue }
                 guard let startedAt = a.stateStartedAt else { throw OrcaReplyError.missingField }
                 let signals = OrcaSignals(state: a.state ?? "", outcome: a.mainAgent?.outcome, isMonitoring: a.workingMode == "monitoring",
                                           isUnread: a.activity?.unread == true, since: date(ms: startedAt))
@@ -151,7 +158,8 @@ public func parseOrcaBots(_ json: Data) throws -> [String] {
 public struct OrcaItem: Sendable, Equatable {
     let chatId: String
     let chatTitle: String?
-    /// The question, or the title of an Item with none, in one line.
+    /// The start of the question, or of the title of an Item with none, in one line: a question can have thousands of
+    /// characters, and the row also names the bot.
     let ask: String
     let snoozedUntil: Date?
     let lastActivityAt: Date
@@ -174,8 +182,8 @@ public func parseOrcaItems(_ json: Data) throws -> [OrcaItem] {
     return try OrcaReply<Result>.read(json).items.compactMap { i in
         // An Item with no chat has nothing to open.
         guard i.status == "needs_you", let chat = i.chat else { return nil }
-        let text = [i.question?.text ?? "", i.title].map { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
-        return OrcaItem(chatId: chat.id, chatTitle: chat.title, ask: text.first { !$0.isEmpty } ?? "", snoozedUntil: i.snoozedUntil.map(date),
+        let text = [i.question?.text ?? "", i.title].map { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") }.first { !$0.isEmpty } ?? ""
+        return OrcaItem(chatId: chat.id, chatTitle: chat.title, ask: text.count > 60 ? text.prefix(59) + "…" : text, snoozedUntil: i.snoozedUntil.map(date),
                         lastActivityAt: date(ms: i.lastActivityAt), key: i.question?.eventId ?? i.uid)
     }
 }
@@ -225,11 +233,33 @@ public func joinOrca(_ homes: OrcaHomes?, items: [String: [OrcaItem]], times: Or
     let chats = homes?.chats ?? [:]
     let listed = chats.values.filter { $0.isListed || $0.signals.prompts || asks[$0.id] != nil }
         .map { chat($0.id, title: $0.title, bot: $0.bot, cwd: $0.cwd, $0.signals) }
-    let itemOnly = asks.filter { chats[$0.key] == nil }.map { id, asks in
+    let itemOnly = asks.filter { chats[$0.key] == nil && homes?.workers.contains($0.key) != true }.map { id, asks in
         let bot = asks[0].bot, title = asks.compactMap(\.item.chatTitle).first { !$0.isEmpty }
         return chat(id, title: title ?? bot, bot: bot, cwd: homes?.folders[bot] ?? bot, OrcaSignals(state: nil, since: asks[0].since))
     }
     return (listed + itemOnly).sorted { $0.id < $1.id }
+}
+
+/// When the old value of a failed call is dropped, a chat can fall back to its other state: from its Item to a failed
+/// turn, or from its prompt to its Item. That is no news for the user, so the row is muted while it shows that state.
+public struct OrcaMutes: Sendable {
+    private var muted: [String: SessionStatus] = [:]
+
+    public init() {}
+
+    /// `dropped`: a value was dropped since `before`, the rows of the last report.
+    public mutating func apply(to chats: [OrcaChat], before: [OrcaChat], dropped: Bool) -> [OrcaChat] {
+        let old = Dictionary(before.map { ($0.id, $0.status) }) { first, _ in first }
+        muted = Dictionary(chats.compactMap { chat in
+            let fellBack = dropped && old[chat.id].map { $0 != chat.status } ?? false
+            return fellBack || muted[chat.id] == chat.status ? (chat.id, chat.status) : nil
+        }) { first, _ in first }
+        return chats.map { chat in
+            var chat = chat
+            chat.isMuted = muted[chat.id] != nil
+            return chat
+        }
+    }
 }
 
 // MARK: - Polling
@@ -257,7 +287,10 @@ public struct OrcaPoll<Value: Sendable>: Sendable {
         due = now.addingTimeInterval(min(10 * pow(2, Double(failures - 1)), 60))
     }
 
-    public mutating func expire(at now: Date) {
-        if failures > 0, now.timeIntervalSince(lastGood) >= 60 { value = nil }
+    /// True when it drops the value now.
+    public mutating func expire(at now: Date) -> Bool {
+        guard value != nil, failures > 0, now.timeIntervalSince(lastGood) >= 60 else { return false }
+        value = nil
+        return true
     }
 }

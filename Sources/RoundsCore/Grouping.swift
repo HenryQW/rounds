@@ -152,7 +152,7 @@ public struct SessionMarks: Codable, Equatable, Sendable {
     /// Opened, here or in Claude desktop, since the current state began; a new wait makes the session unseen again. A
     /// result of an Orca chat is also seen once the user read it in Orca.
     public func isSeen(_ r: SessionRow) -> Bool {
-        if let chat = r.orcaChat, [.ready, .finished, .stopped].contains(r.status.state), !chat.signals.isUnread { return true }
+        if let chat = r.orcaChat, chat.isMuted || [.ready, .finished, .stopped].contains(r.status.state) && !chat.signals.isUnread { return true }
         return [seen[r.openId], seen[r.id], r.session?.lastFocusedAt].compactMap { $0 }.contains { $0 >= r.status.since }
     }
 

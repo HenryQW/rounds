@@ -28,6 +28,7 @@ final class OrcaMonitor {
     private var bots = OrcaPoll<[String]>(every: 300)
     private var items: [String: OrcaPoll<[OrcaItem]>] = [:]
     private var times = OrcaAskTimes()
+    private var mutes = OrcaMutes()
     /// The arguments of the calls that run now: a call never overlaps itself.
     private var calls: Set<[String]> = []
     /// Moves when the monitor stops or Orca quits; a reply from before is dropped.
@@ -94,10 +95,10 @@ final class OrcaMonitor {
     private func tick() {
         guard timer != nil else { return }
         let now = Date()
+        var dropped = false
         if isInstalled(), isRunning() {
-            homes.expire(at: now)
-            bots.expire(at: now)
-            for bot in items.keys { items[bot]?.expire(at: now) }
+            dropped = homes.expire(at: now)
+            for bot in items.keys where items[bot]?.expire(at: now) == true { dropped = true }
             poll(\.homes, ["worktree", "ps", "--environment", "local", "--limit", "1000", "--json"], parse: { try OrcaHomes(json: $0) })
             poll(\.bots, ["bot", "list", "--json"], parse: parseOrcaBots) { names in
                 self.items = Dictionary(names.map { ($0, self[itemsOf: $0]) }) { first, _ in first }
@@ -109,7 +110,7 @@ final class OrcaMonitor {
         } else {
             reset()
         }
-        publish(now)
+        publish(now, dropped: dropped)
     }
 
     private subscript(itemsOf bot: String) -> OrcaPoll<[OrcaItem]> {
@@ -152,8 +153,9 @@ final class OrcaMonitor {
         }
     }
 
-    private func publish(_ now: Date) {
-        let chats = joinOrca(homes.value, items: items.compactMapValues(\.value), times: times, now: now)
+    private func publish(_ now: Date, dropped: Bool) {
+        let chats = mutes.apply(to: joinOrca(homes.value, items: items.compactMapValues(\.value), times: times, now: now),
+                                before: lastReport?.0 ?? [], dropped: dropped)
         let status: Status = if !isInstalled() { .notFound } else if !isRunning() { .notRunning }
             else if homes.failures > 0 { .noAnswer }
             else if bots.failures > 0 || items.values.contains(where: { $0.failures > 0 }) { .noItems }

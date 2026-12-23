@@ -157,14 +157,14 @@ Orca is an agent app with bots. A bot has a home workspace, and the user talks w
 - When: only while the switch is on and Orca (`com.stablyai.orca`) runs. The first calls start at most 5 s after Orca starts. All calls also run when the session window opens. A call never overlaps itself, and a slow Items call does not delay the chats.
 - Delay: a change shows after at most 5 s for a chat and 15 s for an Item, not after the 2 s of the other agents (section 1), plus the time of the call.
 - Rows: a chat with an `orcaSessionId`, on this Mac (`hostId` is `local`), in the home of a bot (`botHome`), that no other chat started (`parentPaneKey` and `activity.childOf` are empty). Orca must list it (`activity.listed`), or it must wait, or an Item of it needs the user. So the chats that a bot starts for its workers never show. The chat ID stays the same after `/clear`; when Orca gives two entries with one ID, the entry with the newest state wins.
-- Items: an Item belongs to the chat in `chat.id`. A snoozed Item does not count until its snooze ends. An Item whose chat is not in the first reply makes a row of its own. The Items of one chat are one row.
+- Items: an Item belongs to the chat in `chat.id`. A snoozed Item does not count until its snooze ends. An Item whose chat is not in the first reply makes a row of its own; an Item of a worker chat makes none. The Items of one chat are one row.
 - Row id: `orca:` + chat ID. Title: the chat name, else the bot name, never a prompt. Folder: the home of the bot; if it is not known, the bot name.
 
 | Orca (first match wins) | State | Detail |
 |---|---|---|
 | `waiting` | Needs input | "Question" |
 | `blocked` | Needs input | "Permission or question" |
-| An Item needs the user | Needs input | The question, or the Item title when it has no question, or "2 questions" |
+| An Item needs the user | Needs input | The first 60 characters of the question, or of the Item title when it has no question, or "2 questions" |
 | `working` | Working, or Background when `workingMode` is `monitoring` | |
 | `done`, `failure` | Failed | |
 | `done`, `cancellation` | Stopped | |
@@ -172,7 +172,7 @@ Orca is an agent app with bots. A bot has a home workspace, and the user talks w
 | Any other or missing value | Finished | |
 
 - Time: a chat state began at `stateStartedAt`. An Item has no question time, so Rounds takes its last activity when it first sees the question and keeps that time while the question is the same. A later comment on the Item then does not ring again. With two Items, the newest time counts, so a new question rings. The times are only in memory: after a restart of Rounds, a question can ring one more time.
-- Failure: a call that fails, takes more than 5 s, or gives a reply that is not valid or is cut (`truncated`) keeps its last rows. Rounds then waits 10, 20, 40, then 60 s. After 60 s without a good reply, the rows of that call go. `orca bot item` is a hidden command of Orca, so its failure does not stop the chat rows, and a reply with no `items` is a failure, never zero Items. When Orca quits, all rows go at once.
+- Failure: a call that fails, takes more than 5 s, or gives a reply that is not valid or is cut (`truncated`) keeps its last rows. Rounds then waits 10, 20, 40, then 60 s. After 60 s without a good reply, the rows of that call go. A chat that then falls back to its other state (from its Item to a failed turn, for example) still counts, but it starts no alert. `orca bot item` is a hidden command of Orca, so its failure does not stop the chat rows, and a reply with no `items` is a failure, never zero Items. When Orca quits, all rows go at once.
 - Open: `orca bot chats open <chat ID> --bot <name> --focus --json`. The chat is open when the reply has `ok`, the same `chatId` and `focused`; the `sessionId` is not compared, because it changes after `/clear`. Only then the row becomes seen, Orca comes to the front, and the session window closes. Else the window stays open, the row stays unseen, and the foot of the window (or the Longest waits section of the History page) says "Orca could not open this chat. Open Orca and try again." until the next open or until the window closes.
 - Privacy: the replies also hold prompts and answers. Rounds reads only the fields above and drops the rest at once. The question text is only in memory and in the row, never in a file, a report or a log. Logs have the command name and the exit status. No data of an Orca chat leaves the Mac: it has no ticket lookup (2.8) and no Telegram or Bark message (2.9), and its folder is not in Organizations (2.7.1).
 - Out of scope: worker chats, Orca terminals, chats outside a bot home, other hosts, and an answer to an Item from Rounds.

@@ -95,6 +95,11 @@ func orcaStates(state: String, outcome: String?, unread: Bool?, expected: Sessio
     #expect(rows.map(\.status) == [SessionStatus(.needsInput, "Permission or question", since: ago(60))])
 }
 
+@Test func aLongQuestionIsCutSoTheRowCanNameTheBot() throws {
+    let ask = try #require(join(nil, ["Scout": items(item("1", chat: "a", question: String(repeating: "word ", count: 400)))]).first?.ask)
+    #expect(ask.count == 60 && ask.hasSuffix("…"))
+}
+
 @Test func anItemWithNoChatRowMakesARow() throws {
     let list = try ["Scout": items(item("1", chat: "gone")), "Maple": items(item("2", chat: "untitled", title: NSNull(), question: nil))]
     let rows = try join(homes(home([])), list)
@@ -104,6 +109,11 @@ func orcaStates(state: String, outcome: String?, unread: Bool?, expected: Sessio
         OrcaChat(id: "untitled", title: "Maple", bot: "Maple", cwd: "Maple", signals: OrcaSignals(state: nil, items: 1, since: ago(30)), ask: "Item 2"),
     ])
     #expect(join(nil, list).map(\.cwd) == ["Scout", "Maple"])
+}
+
+@Test func anItemOfAWorkerChatMakesNoRow() throws {
+    let list = try ["Scout": items(item("1", chat: "child"), item("2", chat: "side"))]
+    #expect(try join(homes(home([agent("child", with: ["parentPaneKey": "p:1"]), agent("side", with: ["activity": ["listed": true, "childOf": "x"]])])), list).isEmpty)
 }
 
 @Test func anItemOfAnotherBotOpensWithTheBotOfTheChat() throws {
@@ -185,14 +195,16 @@ func orcaStates(state: String, outcome: String?, unread: Bool?, expected: Sessio
         #expect(poll.isDue(at(time + wait)))
         time += wait
     }
-    poll.expire(at: at(60))
+    let early = poll.expire(at: at(60))
+    #expect(!early)
     #expect(poll.value == 1)
-    poll.expire(at: at(61))
+    let dropped = poll.expire(at: at(61))
+    #expect(dropped)
     #expect(poll.value == nil)
     poll.succeeded(2, at: at(200))
     #expect(poll.failures == 0)
     // No failure since the last good reply (the Mac slept): the value stays.
-    poll.expire(at: at(9_000))
+    _ = poll.expire(at: at(9_000))
     #expect(poll.value == 2)
 }
 
@@ -236,6 +248,25 @@ private func grouped(_ chats: [OrcaChat], marks: SessionMarks = SessionMarks()) 
     #expect(check(rows) == ["Chat wait"])
     #expect(check([]).isEmpty)
     #expect(check(rows).isEmpty)
+}
+
+/// The Items of a bot are dropped after a minute of failures: its failed turn shows again, which is no new alert.
+@Test func aRowThatFallsBackAfterAFailedCallGivesNoAlert() throws {
+    let list = try homes(home([agent("a", outcome: "failure")])), items = try ["Scout": items(item("1", chat: "a"))]
+    var mutes = OrcaMutes(), sounds = PushQueue()
+    func alerts(_ chats: [OrcaChat]) -> [Int] {
+        let g = grouped(chats)
+        return [g.lastCallCount, g.unseenWaitCount, sounds.check(g.sessions, states: [.needsInput, .failed], idle: 0, awayMinutes: 0).count]
+    }
+    _ = alerts([])
+    let before = join(list, items), after = join(list)
+    #expect(alerts(mutes.apply(to: before, before: [], dropped: false)) == [1, 1, 1])
+    #expect(alerts(mutes.apply(to: after, before: before, dropped: true)) == [1, 0, 0])
+    // It stays muted at the next polls, and the wait itself comes back as it was.
+    #expect(alerts(mutes.apply(to: after, before: after, dropped: false)) == [1, 0, 0])
+    #expect(alerts(mutes.apply(to: before, before: after, dropped: false)) == [1, 1, 0])
+    // A real change is not muted.
+    #expect(alerts(mutes.apply(to: after, before: before, dropped: false)) == [1, 1, 0])
 }
 
 @Test func anOrcaChatGivesNoPushMessage() throws {
