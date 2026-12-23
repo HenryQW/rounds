@@ -44,13 +44,16 @@ final class SettingsState {
     var pushChecking = false
     var pushError: String?
     @ObservationIgnored private let defaults: UserDefaults
+    /// Releases the History data. A test gives its own, so no test reaches the app's stores.
+    @ObservationIgnored private let closeHistory: @MainActor () -> Void
 
     static let windowID = "rounds"
     static let pageKey = "windowPage"
     static let settingsPageKey = "windowSettingsPage"
 
-    init(defaults: UserDefaults = appDefaults, houseRules: Bool = AutoGitFeature.isEnabled) {
-        self.defaults = defaults
+    init(defaults: UserDefaults = appDefaults, houseRules: Bool = AutoGitFeature.isEnabled,
+         closeHistory: @escaping @MainActor () -> Void = { HistoryState.shared.close() }) {
+        (self.defaults, self.closeHistory) = (defaults, closeHistory)
         page = .saved(defaults.string(forKey: Self.pageKey), houseRules: houseRules)
         lastSettingsPage = .savedSettings(defaults.string(forKey: Self.settingsPageKey), houseRules: houseRules)
     }
@@ -72,7 +75,7 @@ final class SettingsState {
         (installTarget, linearSheet, pushSheet) = (nil, false, nil)
         linearKey = ""
         pushValues = [:]
-        HistoryState.shared.close()
+        closeHistory()
     }
 }
 

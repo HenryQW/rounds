@@ -37,11 +37,11 @@ private func withDefaults(_ body: (UserDefaults) throws -> Void) rethrows {
 
 @MainActor @Test func theLastPagesComeBackAfterARestart() {
     withDefaults { defaults in
-        let state = SettingsState(defaults: defaults, houseRules: true)
+        let state = SettingsState(defaults: defaults, houseRules: true, closeHistory: {})
         state.page = .tickets
         state.page = .merged
         #expect(state.lastSettingsPage == .tickets)
-        let restarted = SettingsState(defaults: defaults, houseRules: true)
+        let restarted = SettingsState(defaults: defaults, houseRules: true, closeHistory: {})
         #expect(restarted.page == .merged)
         #expect(restarted.lastSettingsPage == .tickets)
     }
@@ -49,7 +49,7 @@ private func withDefaults(_ body: (UserDefaults) throws -> Void) rethrows {
 
 @MainActor @Test func theSessionWindowStaysOpenOnlyWhileASettingsPageShows() {
     withDefaults { defaults in
-        let state = SettingsState(defaults: defaults, houseRules: true)
+        let state = SettingsState(defaults: defaults, houseRules: true, closeHistory: {})
         state.page = .pill
         #expect(!state.holdsSessionWindow)
         state.isOpen = true
@@ -61,14 +61,15 @@ private func withDefaults(_ body: (UserDefaults) throws -> Void) rethrows {
 
 @MainActor @Test func aListPageClearsTypedSecretsAndASettingsPageKeepsThem() {
     withDefaults { defaults in
-        let state = SettingsState(defaults: defaults, houseRules: true)
+        var closed = 0
+        let state = SettingsState(defaults: defaults, houseRules: true, closeHistory: { closed += 1 })
         state.page = .tickets
         (state.linearKey, state.linearSheet, state.pushValues) = ("typed", true, ["token": "typed"])
         state.recorder.recording = true
         state.page = .notifications
-        #expect(state.linearKey == "typed")
+        #expect(state.linearKey == "typed" && closed == 0)
         state.page = .myPRs
-        #expect(state.linearKey.isEmpty && !state.linearSheet && state.pushValues.isEmpty && !state.recorder.recording)
+        #expect(state.linearKey.isEmpty && !state.linearSheet && state.pushValues.isEmpty && !state.recorder.recording && closed == 1)
     }
 }
 
