@@ -68,12 +68,24 @@ Each label is in the entry of its branch, so a label for a branch that Auto Merg
 
 Older versions kept the same rules as `bases` and `require_label_by_base`. Rounds changes rules in that form to `branches` when it reads them, and saves the result one time. When Rounds reads the rules, it also makes them as strict as they say, and saves the result one time. Base names compare trimmed and without case, so `staging` and `Staging` are one base, and their entries become one entry. If one of the entries has a label, the base needs that label. A base with two different labels does not merge. A label whose base is not a base branch goes, because Auto Merge does not merge into that base. An empty label means no label. Each removal writes a warning to the system log (subsystem `com.henryqw.rounds`, category `house-rules`). A pass does not fail because of these rules.
 
+## Limit Auto Approve to some repositories
+
+On the Auto Approve page, Repositories is a list of `owner/name`, or `owner/*` for each repository of the owner. Upper and lower case are the same. With an empty list, Auto Approve looks at every repository. With entries, a pull request in another repository gets no approval and no review by a bot. Activity and Dry Run show it with the reason "Repository not in the list". The Owners list still applies: a pull request must pass both lists.
+
+In the rules, the list is `repos` in the `approve` section:
+
+```json
+"approve": {
+  "repos": ["acme/api", "acme-labs/*"]
+}
+```
+
 ## Let a bot review in place of the approval
 
 On the Auto Approve page, Reviewer is a menu of your Orca bots. With None, House Rules approves the pull requests that pass your rules. With a bot, House Rules approves nothing: it asks the bot to review each of these pull requests, one time for each head commit and base branch.
 
 - A match of Skip paths does not stop the pull request. The bot gets the matching files as reasons, 20 at most.
-- The other rules still apply: drafts, CI, excluded base branches and skip keywords.
+- The other rules still apply: owners, repositories, drafts, CI, excluded base branches and skip keywords.
 - House Rules never asks for your own pull requests.
 - The bot reviews with your GitHub login. When it requests changes and the last line of its review is `<!-- previewer -->`, House Rules asks it again after a new commit. A change request without that last line is yours, and House Rules leaves the pull request to you.
 - While Orca is not running, the reviews wait.

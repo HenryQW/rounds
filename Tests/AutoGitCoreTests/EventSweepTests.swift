@@ -123,6 +123,21 @@ private func pr(_ n: Int, head: String = "a1", rollup: String = "SUCCESS") -> Ap
     #expect(app.log.filter { $0.hasSuffix("status 1: x; no more tries after 5") }.count == 3)
 }
 
+@MainActor @Test func aQueuedReviewOfARepositoryOutsideTheListIsNotSentOrTriedAgain() async throws {
+    let app = try App()
+    try await app.pass([pr(1)])
+    app.config.approve.repos = ["acme/web"]
+    await app.sweep.run()
+    #expect(app.sent.isEmpty)
+    app.config.approve.repos = ["acme/*"]
+    app.sendError = "timed out"
+    await app.sweep.run()
+    #expect(app.sent.count == 1)
+    app.config.approve.repos = ["acme/web"]
+    await app.sweep.run()
+    #expect(app.sent.count == 1 && app.approvals == 0)
+}
+
 @MainActor @Test func reviewsWaitForOrcaAndTheLogSaysSoOnce() async throws {
     let app = try App()
     try await app.pass([pr(1)])
