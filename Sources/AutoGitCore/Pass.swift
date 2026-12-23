@@ -16,8 +16,8 @@ public enum Pass {
         public func line(done: Bool) -> String {
             switch self {
             case .approve(let pr): "\(done ? "approved" : "would approve") \(pr.url) (\(pr.author))"
-            case .review(let pr, let reviewer, _): done ? "queued a review by \(reviewer) of \(pr.url) (\(pr.author))"
-                : "would ask \(reviewer) to review \(pr.url) (\(pr.author))"
+            case .review(let pr, let reviewer, _): done ? "queued a review by \(ApproveSettings.name(of: reviewer)) of \(pr.url) (\(pr.author))"
+                : "would ask \(ApproveSettings.name(of: reviewer)) to review \(pr.url) (\(pr.author))"
             case .merge(let pr, _): "\(done ? "merged" : "would merge") \(pr.url) (merge)"
             case .close(let pr): "closed \(pr.url) (close)"
             case .skip(let url, let who, let reason, _): "skip \(url) (\(who)): \(reason)"
@@ -59,10 +59,9 @@ public enum Pass {
     /// rules in that time. The PR stays a candidate, so the next pass uses the new rules for it.
     static func refusal(_ pr: ApproveCandidate, _ now: (config: ConfigFields, error: String?)) -> String? {
         if let error = now.error { return "not approved: \(error)" }
-        if !now.config.approve.enabled { return "not approved: Auto Approve was turned off during the pass" }
+        if !now.config.approve.enabled { return "not approved: Auto Review was turned off during the pass" }
         if !now.config.approve.allows(repo: pr.repo) { return "not approved: \(pr.repo) was taken out of Repositories during the pass" }
-        let reviewer = now.config.approve.reviewer
-        return reviewer.isEmpty ? nil : "not approved: the reviewer \(reviewer) was set during the pass"
+        return now.config.approve.reviewer.isEmpty ? nil : "not approved: Auto Review now asks a bot"
     }
 
     /// Why a merge into staging of the plan must not go out now; nil when it can.
@@ -73,9 +72,10 @@ public enum Pass {
         return blocks.isEmpty ? nil : MergeBlock.joined(blocks)
     }
 
-    /// The approve function runs when it is on and has authors (an empty author list would search every PR).
+    /// The approve function runs when it is on and has authors (an empty author list would search every PR). While no bot
+    /// is picked (SET-11) only a dry run runs it.
     public static func approveRuns(_ s: ApproveSettings, includeOff: Bool) -> Bool {
-        (s.enabled || includeOff) && !s.authors.isEmpty
+        (includeOff || (s.enabled && !s.needsBot)) && !s.authors.isEmpty
     }
 
     /// `includeOff` plans a function that is off too, for a dry run that shows what it would do. `asked`: the review

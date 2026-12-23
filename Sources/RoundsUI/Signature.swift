@@ -1,8 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// The author's picture and line at the foot of the Settings sidebar; "Henry" is a link to henry.wang in the site's
-/// cobalt (Evidence Blue in dark mode, for contrast on a dark sidebar).
+/// The author's picture and line at the foot of the General page; "Henry" is a link to henry.wang in the site's
+/// cobalt (Evidence Blue in dark mode, for contrast on a dark page).
 public struct Signature: View {
     /// henry.wang's Decisive Cobalt, oklch(0.488 0.217 264.4); in dark mode its Evidence Blue, oklch(0.77 0.116 264.4).
     private static let cobalt = NSColor(name: nil) { appearance in
@@ -20,8 +20,5 @@ public struct Signature: View {
                 .tint(Color(nsColor: Self.cobalt))
             Spacer(minLength: 0)
         }
-        .padding(8)
-        .overlay(RoundedRectangle(cornerRadius: Radius.box).strokeBorder(.separator, lineWidth: 0.5))
-        .padding(8)
     }
 }

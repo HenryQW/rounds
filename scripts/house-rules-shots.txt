@@ -5,23 +5,29 @@
 my-prs-light --demo-scene my-prs --demo-appearance light
 my-prs-dark --demo-scene my-prs --demo-appearance dark
 my-prs-min --demo-scene my-prs --demo-appearance light --demo-size 600x456
-my-prs-tall --demo-scene my-prs --demo-appearance light --demo-size 880x1200 --demo-open
+my-prs-tall --demo-scene my-prs --demo-appearance light --demo-size 960x1200 --demo-open
 dry-run-light --demo-scene dry-run --demo-appearance light
 dry-run-dark --demo-scene dry-run --demo-appearance dark
 dry-run-min --demo-scene dry-run --demo-appearance light --demo-size 600x456
-dry-run-tall --demo-scene dry-run --demo-appearance light --demo-size 880x1200 --demo-open
+dry-run-tall --demo-scene dry-run --demo-appearance light --demo-size 960x1200 --demo-open
 activity-light --demo-scene activity --demo-appearance light
 activity-dark --demo-scene activity --demo-appearance dark
 activity-min --demo-scene activity --demo-appearance light --demo-size 600x456
-activity-tall --demo-scene activity --demo-appearance light --demo-size 880x1200 --demo-open
+activity-tall --demo-scene activity --demo-appearance light --demo-size 960x1200 --demo-open
 merged-light --demo-scene merged --demo-appearance light
 merged-dark --demo-scene merged --demo-appearance dark
 merged-min --demo-scene merged --demo-appearance light --demo-size 600x456
-merged-tall --demo-scene merged --demo-appearance light --demo-size 880x1200 --demo-open
+merged-tall --demo-scene merged --demo-appearance light --demo-size 960x1200 --demo-open
 settings-house-rules-light --demo-scene settings-house-rules --demo-appearance light
 settings-house-rules-dark --demo-scene settings-house-rules --demo-appearance dark
 settings-auto-approve-light --demo-scene settings-auto-approve --demo-appearance light
 settings-auto-approve-dark --demo-scene settings-auto-approve --demo-appearance dark
+settings-auto-approve-on --demo-scene settings-auto-approve --demo-review approve --demo-appearance light
+settings-auto-approve-bot --demo-scene settings-auto-approve --demo-review bot --demo-appearance light
+settings-auto-approve-bot-dark --demo-scene settings-auto-approve --demo-review bot --demo-appearance dark
+settings-auto-approve-no-bot --demo-scene settings-auto-approve --demo-review no-bot --demo-appearance light
+settings-auto-approve-no-bot-dark --demo-scene settings-auto-approve --demo-review no-bot --demo-appearance dark
+dry-run-no-bot --demo-scene dry-run --demo-review no-bot --demo-appearance light
 settings-auto-merge-light --demo-scene settings-auto-merge --demo-appearance light
 settings-auto-merge-dark --demo-scene settings-auto-merge --demo-appearance dark
 settings-workflow-light --demo-scene settings-workflow --demo-appearance light
@@ -36,10 +42,10 @@ settings-tickets-on --demo-scene settings-tickets --demo-house-rules --demo-appe
 settings-notifications-on --demo-scene settings-notifications --demo-house-rules --demo-appearance light
 
 # States with their own look.
-my-prs-details --demo-scene my-prs --demo-appearance light --demo-select 0 --demo-details --demo-size 880x760
-my-prs-details-dark --demo-scene my-prs --demo-appearance dark --demo-select 1 --demo-details --demo-size 880x760
+my-prs-details --demo-scene my-prs --demo-appearance light --demo-select 0 --demo-details --demo-size 960x760
+my-prs-details-dark --demo-scene my-prs --demo-appearance dark --demo-select 1 --demo-details --demo-size 960x760
 my-prs-details-min --demo-scene my-prs --demo-appearance light --demo-select 0 --demo-details --demo-size 600x560
-my-prs-active --demo-scene my-prs --demo-appearance light --demo-select 0 --demo-details --demo-active-rows --demo-size 880x760
+my-prs-active --demo-scene my-prs --demo-appearance light --demo-select 0 --demo-details --demo-active-rows --demo-size 960x760
 my-prs-active-dark --demo-scene my-prs --demo-appearance dark --demo-select 0 --demo-active-rows
 my-prs-active-min --demo-scene my-prs --demo-appearance light --demo-select 0 --demo-active-rows --demo-size 600x456
 my-prs-inactive --demo-scene my-prs --demo-appearance dark --demo-select 0 --demo-hover 1
@@ -48,7 +54,7 @@ my-prs-select --demo-scene my-prs --demo-appearance light --demo-select 0
 my-prs-hover-min --demo-scene my-prs --demo-appearance light --demo-hover 0 --demo-size 600x456 --demo-active-rows
 my-prs-search --demo-scene my-prs --demo-appearance light --demo-search billing
 my-prs-search-none --demo-scene my-prs --demo-appearance light --demo-search zzzz
-dry-run-open-dark --demo-scene dry-run --demo-appearance dark --demo-open --demo-size 880x900
+dry-run-open-dark --demo-scene dry-run --demo-appearance dark --demo-open --demo-size 960x900
 dry-run-hover --demo-scene dry-run --demo-appearance light --demo-hover 0 --demo-active-rows
 activity-dry --demo-scene activity --demo-appearance light --demo-scope dry-runs --demo-open
 activity-open-min --demo-scene activity --demo-appearance light --demo-open --demo-size 600x560

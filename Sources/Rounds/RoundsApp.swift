@@ -3,8 +3,13 @@ import SwiftUI
 
 // No @State here: Command Line Tools ship no SwiftUIMacros plugin, so view state lives in @Observable objects.
 final class RoundsDelegate: NSObject, NSApplicationDelegate {
-    // Rounds stays open when its last window (Settings or the Pull Requests window) closes.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    // SwiftUI opens no window here, because the scene opens none at launch. The pill counts as a visible window, so `flag` says nothing.
+    @MainActor func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        SettingsState.shared.show()
+        return false
+    }
 
     @MainActor func applicationWillTerminate(_ notification: Notification) { AutoGitFeature.willTerminate() }
 }
@@ -17,7 +22,7 @@ struct RoundsApp: App {
     init() {
         AutoGitFeature.runCommandLine()
         AutoGitAttention.changed = { AppModel.shared.pullRequestsChanged() }
-        AutoGitFeature.selectSettingsPage = { SettingsState.shared.page = SettingsPage(rawValue: $0.rawValue) }
+        AutoGitFeature.showPage = { if let page = SettingsPage(rawValue: $0) { SettingsState.shared.show(page) } }
         // Hover hints (`.help`) show after 0.5 s: the system default (key not set) felt slower than 1 s.
         UserDefaults.standard.register(defaults: ["NSInitialToolTipDelay": 500])
         HotkeyManager.shared.onPress = { PanelController.shared.toggle() }
@@ -34,10 +39,17 @@ struct RoundsApp: App {
     }
 
     var body: some Scene {
-        Settings {
+        Window("Rounds", id: SettingsState.windowID) {
             SettingsView(model: model, state: SettingsState.shared)
         }
+        .defaultSize(width: 960, height: 780)
         .windowResizability(.contentMinSize)
-        AutoGitScenes()
+        .defaultLaunchBehavior(.suppressed)
+        .commands {
+            CommandGroup(replacing: .appSettings) {
+                Button("Settings…") { SettingsState.shared.showSettings() }.keyboardShortcut(",")
+            }
+            AutoGitCommands()
+        }
     }
 }

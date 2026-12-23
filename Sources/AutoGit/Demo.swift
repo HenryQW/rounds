@@ -4,28 +4,28 @@ import AutoGitCore
 /// Demo mode, for screenshots and UI checks with no user and no real data. `--demo` shows fixed placeholder data (owner
 /// acme; alice is the user, bob and carol are teammates), runs no `gh`, writes nothing to GitHub, and reads or saves no
 /// real data or settings: the record is a new placeholder file in the temp folder, and the settings are not read.
-/// `--demo-scene <my-prs|activity|merged>` opens the Pull Requests window on that page after launch; it stays open.
+/// `--demo-scene <my-prs|activity|merged>` opens the Rounds window at that page after launch; it stays open.
 /// `--demo-scene dry-run` opens Activity and runs a dry run, which is its first section.
-/// The settings pages are scenes of Rounds Settings: `settings-house-rules`, `settings-auto-approve`, `settings-auto-merge`,
+/// The settings pages are scenes of Rounds: `settings-house-rules`, `settings-auto-approve`, `settings-auto-merge`,
 /// `settings-workflow`. `--demo-workflow normal|error|orca-off|empty` sets the state of the Workflow page (normal when
 /// missing): two owners with a sent notice, a notice with no more tries, Orca not running with two notices that wait, or
 /// no owner. `window-prs` has the state `error`, so Last Call shows the notice with no more tries.
+/// `--demo-review approve|bot|no-bot` turns Auto Review on: it approves, asks a bot, or needs a bot.
 /// `--demo-key` lets the demo window take focus, so a check sees the active window's look (the toolbar and title draw
 /// differently while it is key). It takes the focus from the user's app: use it only while the user is idle.
 /// `--demo-active-rows` draws a selected row as in an active window, with no focus change.
 /// `--demo-appearance light|dark` sets the appearance (`-AppleInterfaceStyle Light` does not override a dark system).
 enum Demo {
     static let isOn = CommandLine.arguments.contains("--demo")
-    static let takesFocus = CommandLine.arguments.contains("--demo-key")
     static let activeRows = isOn && CommandLine.arguments.contains("--demo-active-rows")
     static let store = FileManager.default.temporaryDirectory.appending(path: "auto-git-demo.sqlite")
     static let user = GitHubUser(login: "alice", avatarURL: nil)
 
     private static var scene: String? { argument("--demo-scene") }
-    /// Rounds has its own demo scenes. House Rules shows in a demo only for one of its pages (a list page, or a page of
-    /// Rounds Settings: `settings-house-rules`, `settings-auto-approve`, `settings-auto-merge`), or for the scene of the
-    /// session window with its pull requests (`window-prs`). `--demo-house-rules` turns it on in every other scene: the
-    /// Tickets and Notifications pages of Rounds Settings have rows that show only while it is on (WIN-4).
+    /// Rounds has its own demo scenes. House Rules shows in a demo only for one of its pages (a list page or a
+    /// settings page), or for the scene of the session window with its pull requests (`window-prs`).
+    /// `--demo-house-rules` turns it on in every other scene: the Tickets and Notifications pages have rows that show
+    /// only while it is on (WIN-4).
     static var showsAutoGit: Bool {
         let settings = scene.map { $0.hasPrefix("settings-") && AutoGitSettingsPage(rawValue: String($0.dropFirst("settings-".count))) != nil }
         return isOn && (page != nil || settings == true || scene == "window-prs"
@@ -34,7 +34,6 @@ enum Demo {
 
     /// The scene of a dry run: Activity, with the dry run as its first section.
     private static let dryRunScene = "dry-run"
-    /// The page of the Pull Requests window that the scene opens.
     private static var page: Page? { scene == dryRunScene ? .activity : scene.flatMap(Page.init(rawValue:)) }
 
     private static func argument(_ name: String) -> String? {
@@ -44,6 +43,8 @@ enum Demo {
 
     enum Workflow: String { case normal, error, orcaOff = "orca-off", empty }
     static var workflow: Workflow { argument("--demo-workflow").flatMap(Workflow.init) ?? (scene == "window-prs" ? .error : .normal) }
+    private enum Review: String { case approve, bot, noBot = "no-bot" }
+    private static var review: Review? { argument("--demo-review").flatMap(Review.init) }
     static var orca: Orca.State { workflow == .orcaOff ? .notRunning : .running }
     /// The Workflow page opens the Edit Owner sheet of its first route, or Add Owner when it has none.
     static let editsRoute = isOn && CommandLine.arguments.contains("--demo-edit")
@@ -52,10 +53,15 @@ enum Demo {
                                     + "follows CI and the reviews, and asks the owner only when a decision is needed."),
                        Orca.Bot(name: "Reviewer", specialty: "Reviews the PRs of the side projects.")]
 
-    /// Approve is off, so a dry run shows its note and grey marks; merge is on.
+    /// Approve is off without `--demo-review`, so a dry run shows its note and grey marks; merge is on.
     static var config: ConfigFields {
         var c = ConfigFields()
-        c.approve.enabled = false
+        c.approve.enabled = review != nil
+        c.approve.reviewer = switch review {
+        case .bot: "bot:Reviewer"
+        case .noBot: ApproveSettings.noBot
+        case .approve, nil: ""
+        }
         c.approve.authors = ["bob", "carol"]
         c.approve.owners = ["acme"]
         c.approve.approveWithoutChecks = true
@@ -221,7 +227,6 @@ enum Demo {
                     return
                 }
                 menu.performActionForItem(at: index)
-                model.window.page = page
             }
         }
         // The list states that a check needs and cannot click to (no Accessibility for the terminal).
@@ -231,7 +236,7 @@ enum Demo {
     }
 
     /// `--demo-scope dry-runs` (Activity), `--demo-open` (every fold line open), `--demo-select <n>` and
-    /// `--demo-hover <n>` (the nth visible row), `--demo-search <text>`, `--demo-size <width>x<height>` (the window; else 880 x 560),
+    /// `--demo-hover <n>` (the nth visible row), `--demo-search <text>`,
     /// `--demo-details` (the selected row opens, PRS-9).
     /// `--demo-merged-repo <n>` (Merged: the nth repo row, from 0, is the filter).
     @MainActor private static func listState(_ page: Page, _ model: AutoGitModel) {
@@ -240,13 +245,9 @@ enum Demo {
             let repos = model.merged.stats.repos
             if repos.indices.contains(n), let name = repos[n].repo { model.merged.repo = name }
         }
-        // The first window size unless asked: AppKit keeps the last size, so screenshots would differ between runs.
-        let size = argument("--demo-size")?.split(separator: "x").compactMap { Double($0) } ?? []
-        NSApp.windows.first { $0.identifier?.rawValue.hasPrefix(WindowModel.id) == true }?
-            .setContentSize(size.count == 2 ? NSSize(width: size[0], height: size[1]) : NSSize(width: 880, height: 560))
         let lists: [Page: (PRListState, [PRSection])] = [
-            .myPRs: (model.window.myPRs, PRList.myPRs(model.prs.prs, config: model.prs.config)),
-            .activity: (model.window.activity, ActivityPage.sections(model.activity, model.dryRun)),
+            .myPRs: (model.lists.myPRs, PRList.myPRs(model.prs.prs, config: model.prs.config)),
+            .activity: (model.lists.activity, ActivityPage.sections(model.activity, model.dryRun)),
         ]
         guard let (list, sections) = lists[page] else { return }
         // Open: every fold line that is closed at first (Not approved, Not merged), and every section that is folded at

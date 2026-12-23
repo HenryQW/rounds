@@ -85,12 +85,50 @@ private func pr(_ n: Int, head: String = "a1", rollup: String = "SUCCESS") -> Ap
     app.config.approve.reviewer = ""
     let lines = try await app.pass([pr(1), pr(2)]) { app.config.approve.reviewer = "bot:Checker" }
     #expect(app.approvals == 1)
-    #expect(lines.last == "not approved: the reviewer bot:Checker was set during the pass")
+    #expect(lines.last == "not approved: Auto Review now asks a bot")
     #expect(try app.store.pendingEvents().isEmpty)
     // GitHub's search leaves out PR 1, which got the approval.
     try await app.pass([pr(2)])
     #expect(app.approvals == 1)
     #expect(try app.store.pendingEvents().map(\.number) == [2])
+}
+
+@MainActor @Test func withNoBotPickedAPassNeitherApprovesNorAsks() async throws {
+    let app = try App()
+    app.config.approve.reviewer = ApproveSettings.noBot
+    #expect(try await app.pass([pr(1)]).isEmpty)
+    await app.sweep.run()
+    #expect(try app.store.eventNotices().isEmpty)
+    #expect(app.approvals == 0 && app.sent.isEmpty)
+}
+
+@MainActor @Test func withNoBotPickedDuringAPassTheApprovalsLeftStop() async throws {
+    let app = try App()
+    app.config.approve.reviewer = ""
+    try await app.pass([pr(1), pr(2), pr(3)]) { app.config.approve.reviewer = ApproveSettings.noBot }
+    await app.sweep.run()
+    #expect(app.approvals == 1 && app.sent.isEmpty)
+}
+
+@MainActor @Test func aWaitingReviewHasNoRecipientWithNoBotPicked() async throws {
+    let app = try App()
+    // PR 1 has a try at an earlier bot, PR 2 has none.
+    try await app.pass([pr(1)])
+    app.sendError = "status 1: x"
+    await app.sweep.run()
+    try await app.pass([pr(1), pr(2)])
+    app.config.approve.reviewer = ApproveSettings.noBot
+    app.sendError = nil
+    await app.sweep.run()
+    #expect(app.sent.map(\.number) == [1])
+    try await app.pass([pr(1), pr(2)])
+    await app.sweep.run()
+    #expect(try app.store.eventNotices().map(\.number) == [1] && app.sent.count == 1)
+    app.config.approve.reviewer = "bot:Other"
+    try await app.pass([pr(1), pr(2)])
+    await app.sweep.run()
+    #expect(app.sent.dropFirst().map(\.recipient) == ["bot:Other", "bot:Other"])
+    #expect(Set(app.sent.dropFirst().map(\.number)) == [1, 2] && app.approvals == 0)
 }
 
 @MainActor @Test func aPassDeletesOnlyTheUnsentReviewsThatItDoesNotWant() async throws {

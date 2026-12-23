@@ -3,7 +3,7 @@ import AutoGitCore
 import Foundation
 import Synchronization
 
-/// A plain alert. Without the Pull Requests window the app has no Dock icon, so it comes to the front first.
+/// A plain alert. Without the Rounds window the app has no Dock icon, so it comes to the front first.
 @MainActor func showAlert(_ title: String, _ message: String) {
     NSApp.activate(ignoringOtherApps: true)
     let alert = NSAlert()

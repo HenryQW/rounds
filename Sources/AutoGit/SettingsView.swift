@@ -202,7 +202,7 @@ final class ListEditorModel {
     var error: String?
 }
 
-/// One House Rules page of Rounds Settings (D50). While House Rules is off, it is the switch alone, on the Schedule page,
+/// One House Rules settings page (D50). While House Rules is off, it is the switch alone, on the Schedule page,
 /// and no model is made.
 public struct AutoGitSettings: View {
     private let page: AutoGitSettingsPage
@@ -219,7 +219,7 @@ public struct AutoGitSettings: View {
     }
 }
 
-/// The House Rules group of the Tickets page of Rounds Settings (SET-9): the Linear workspace and teams of the pull
+/// The House Rules group of the Tickets page (SET-9): the Linear workspace and teams of the pull
 /// request links, under the Linear row, so Linear has one set-up. Nothing while House Rules is off, and no model then.
 public struct AutoGitLinearSettings: View {
     private let connected: String?
@@ -235,7 +235,7 @@ public struct AutoGitLinearSettings: View {
     }
 }
 
-/// The House Rules group of the Notifications page of Rounds Settings (NTF-1): the switch of the pull request notice.
+/// The House Rules group of the Notifications page (NTF-1): the switch of the pull request notice.
 /// On by default, applies at once and is kept across launches; demo mode shows it on and saves nothing. Nothing while
 /// House Rules is off.
 public struct AutoGitNotificationSettings: View {
@@ -271,8 +271,6 @@ struct EnableSection: View {
             })) {
                 described("House Rules", "Your PRs that need you show in Last Call. Nothing runs until you click Start.")
             }
-            // The state with Start or Stop, only while the switch is on: no model is made before (D53).
-            if Demo.isOn ? Demo.showsAutoGit : stored { AutoGitStateLine(model: AutoGitModel.shared) }
         }
     }
 }
@@ -310,7 +308,7 @@ struct SettingsView: View {
         self.content = content
     }
 
-    /// One House Rules page of Rounds Settings (D50), or the House Rules rows of the Tickets page. Each change saves at
+    /// One House Rules settings page (D50), or the House Rules rows of the Tickets page. Each change saves at
     /// once (SET-5).
     var body: some View {
         switch content {
@@ -413,11 +411,9 @@ struct SettingsView: View {
         let verb = reviewer.isEmpty ? "Approve" : "Review", done = reviewer.isEmpty ? "approved" : "sent to the reviewer"
         Section {
             Toggle(isOn: model.binding(\.approve.enabled)) {
-                described("Approve teammates' PRs", off ? Self.offNote
-                    : reviewer.isEmpty ? "Approves PRs from the authors below."
-                    : "Asks \(reviewer) to review PRs from the authors below.")
+                described("Review teammates' PRs", off ? Self.offNote : "Checks open PRs from the authors below against these rules.")
             }
-            ReviewerRow(model: AutoGitModel.shared.workflow, settings: model).dimmed(off)
+            ReviewerRows(model: AutoGitModel.shared.workflow, settings: model).dimmed(off)
         }
         Section {
             Toggle(isOn: model.binding(\.approve.skipDrafts)) {
@@ -430,15 +426,16 @@ struct SettingsView: View {
                 described("\(verb) PRs with no checks", "A PR with no checks counts as green.")
             }
             .disabled(!model.fields.approve.requireCIGreen)
-            LabeledContent {
-                committing(TextField("Review body", text: model.text(.reviewBody), prompt: Text("None"), axis: .vertical)
-                    .lineLimit(1...3)
-                    .settingField(), .reviewBody)
-            } label: {
-                described("Review body", reviewer.isEmpty ? "A comment on each approval." : "Only for approvals, so not used with a reviewer.")
+            if reviewer.isEmpty {
+                LabeledContent {
+                    committing(TextField("Review body", text: model.text(.reviewBody), prompt: Text("None"), axis: .vertical)
+                        .lineLimit(1...3)
+                        .settingField(), .reviewBody)
+                } label: {
+                    described("Review body", "A comment on each approval.")
+                }
+                fieldError(.reviewBody)
             }
-            .disabled(!reviewer.isEmpty)
-            fieldError(.reviewBody)
         }
         .dimmed(off)
         Group {
@@ -457,7 +454,8 @@ struct SettingsView: View {
             ListEditor(title: "Skip keywords", help: "PRs with one of these in the title or body are never \(done). Any case.",
                        placeholder: "Keyword", items: model.fields.approve.skipKeywords, model: model.keywords,
                        add: Validation.add(keyword:to:), save: { try model.save(\.approve.skipKeywords, $0) })
-            ListEditor(title: "Skip paths", help: "\(reviewer.isEmpty ? "PRs that change a matching file are never approved." : "The reviewer gets the matching files as reasons, 20 at most.") **/ is any folder, * any name, ! an exception.",
+            ListEditor(title: reviewer.isEmpty ? "Skip paths" : "Risk paths",
+                       help: "\(reviewer.isEmpty ? "PRs that change a matching file are never approved." : "These files do not stop a PR. They tell the reviewer where to look, 20 at most.") **/ is any folder, * any name, ! an exception.",
                        placeholder: "**/Migrations/**", items: model.fields.approve.skipPaths, model: model.paths,
                        add: Validation.add(path:to:), save: { try model.save(\.approve.skipPaths, $0) })
         }

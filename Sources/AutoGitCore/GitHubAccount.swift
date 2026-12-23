@@ -41,7 +41,7 @@ public enum GitHubState: Equatable, Sendable {
     public static let installCommand = "brew install gh"
     public static let loginCommand = "gh auth login"
 
-    /// The words of a gh problem (GH-2). Every place that names one uses them: the Tickets page of Rounds Settings, the
+    /// The words of a gh problem (GH-2). Every place that names one uses them: the Tickets page, the
     /// hover card, the status row, My PRs and the alerts.
     public static let notFoundText = "gh not found"
     public static let notSignedInText = "gh not signed in"

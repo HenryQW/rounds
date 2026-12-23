@@ -5,22 +5,21 @@ import SwiftUI
 
 /// The state of House Rules and its one Start or Stop button (D53): the dot, the state word and the detail of
 /// `StatusLine`. Every place that shows the state uses this view, so the words and the colours are the same: the foot
-/// of the session window (ATT-3), the head of the Pull Requests window and the Schedule page of Settings (WIN-2).
+/// of the session window (ATT-3) and the head of the sidebar of the Rounds window (WIN-2).
 struct AutoGitStateLine: View {
     enum Layout {
         /// One line with the name, for the foot of the session window: "House Rules · Stopped" and the short detail.
         case line
-        /// The state word, and under it the next pass and the last pass. The place names House Rules itself.
+        /// The name, and under it the state word with the next pass, then the last pass.
         case block
     }
 
     let model: AutoGitModel
     var layout = Layout.block
-    /// Runs after a command of the line opened the Pull Requests window.
+    /// Runs after a command of the line opened the Rounds window.
     var opened: () -> Void = {}
     /// A click on the text of the one line, where it is a button.
     var textAction: (() -> Void)?
-    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         let status = model.statusLine
@@ -42,15 +41,15 @@ struct AutoGitStateLine: View {
         case .block:
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
-                    // The dot centres on the middle of the state word's capitals, as the dot of a session row does.
+                    // The dot centres on the middle of the name's capitals, as the dot of a session row does.
                     dot(status)
                         .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + NSFont.preferredFont(forTextStyle: .body).capHeight / 2 }
-                    Text(status.state).fontWeight(.medium).frame(maxWidth: .infinity, alignment: .leading)
+                    Text("House Rules").fontWeight(.medium).frame(maxWidth: .infinity, alignment: .leading)
                     button
                 }
-                // Under the state word, and under the button, so the last pass has the full width.
+                // Under the name, and under the button, so the last pass has the full width.
                 Group {
-                    if let next = status.next { Text(next) }
+                    Text([status.state, status.next].compactMap(\.self).joined(separator: " · "))
                     Text(status.last)
                 }
                 .font(.caption).foregroundStyle(.secondary).padding(.leading, 8 + Space.xs)
@@ -75,7 +74,7 @@ struct AutoGitStateLine: View {
             Button("Stop") { model.stop() }.help("Stop the passes")
         } else {
             // No gh or no gh login: a pass would fail, so it does not start (GH-3).
-            Button("Start…") { model.askToStart(openWindow, opened: opened) }
+            Button("Start…") { model.askToStart(opened: opened) }
                 .disabled(model.prs.github?.blocksJob ?? false)
                 .help("Asks first. Then a pass runs now, and on the timer.")
         }

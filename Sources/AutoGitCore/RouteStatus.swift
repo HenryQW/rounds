@@ -71,7 +71,7 @@ extension Events {
     }
 
     /// The notices of the PRs that route `index` takes: the first route that matches each PR is that route. No route
-    /// takes a review: the reviewer of Auto Approve does.
+    /// takes a review: the reviewer of Auto Review does.
     public static func notices(of index: Int, routes: [EventRoute], _ notices: [EventNotice]) -> [EventNotice] {
         notices.filter { n in n.payload.kind != .review && routes.firstIndex { $0.matches(repo: n.payload.repo, base: n.payload.base) } == index }
     }

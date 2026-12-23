@@ -7,8 +7,8 @@ import SwiftUI
 // Command Line Tools have no SwiftUI macro plugin: no @State, @Entry or #Preview (ADR 0001).
 // View state lives in @Observable models that the app owns; views bind them with @Bindable.
 
-/// The House Rules pages of Rounds Settings (spec 5.4, 8). The raw value is the page's name in a `--demo-scene`
-/// (`settings-house-rules`). House Rules owns their names and their forms; Rounds puts them in its Settings sidebar.
+/// The House Rules settings pages of the Rounds window (spec 5.4, 8). The raw value is the page's name in a `--demo-scene`
+/// (`settings-house-rules`). House Rules owns their names and their forms; Rounds puts them in its sidebar.
 /// "House Rules" names the feature and the sidebar section only: the first page is Schedule (D54). Its raw value stays,
 /// so no scene and no saved value moves.
 public enum AutoGitSettingsPage: String, CaseIterable, Sendable {
@@ -17,7 +17,7 @@ public enum AutoGitSettingsPage: String, CaseIterable, Sendable {
     public var title: String {
         switch self {
         case .autoGit: "Schedule"
-        case .autoApprove: "Auto Approve"
+        case .autoApprove: "Auto Review"
         case .autoMerge: "Auto Merge"
         case .workflow: "Workflow"
         }
@@ -43,8 +43,8 @@ public enum AutoGitSettingsPage: String, CaseIterable, Sendable {
 }
 
 /// House Rules as a part of Rounds: the calls that Rounds makes. The user sees the name House Rules (D52); the code, the
-/// user defaults and the files keep the first name, Auto Git. House Rules is off until the user turns it on in Rounds
-/// Settings; while it is off, it shows nothing, runs no `gh` and makes no model.
+/// user defaults and the files keep the first name, Auto Git. House Rules is off until the user turns it on, on
+/// the Schedule page; while it is off, it shows nothing, runs no `gh` and makes no model.
 public enum AutoGitFeature {
     /// The user default of the setting "House Rules".
     public static let enabledKey = "autoGitEnabled"
@@ -68,8 +68,10 @@ public enum AutoGitFeature {
     /// Quit does not end the editing of a text field, so a typed value that is valid saves here (SET-6).
     @MainActor public static func willTerminate() { settings?.commitDrafts() }
 
-    /// Rounds sets it: selects a page of Rounds Settings. The caller then opens the Settings window.
-    @MainActor public static var selectSettingsPage: @MainActor (AutoGitSettingsPage) -> Void = { _ in }
+    /// Rounds sets it: opens the Rounds window at the page with this raw value (`Page`, `AutoGitSettingsPage`).
+    @MainActor public static var showPage: @MainActor (String) -> Void = { _ in }
+
+    @MainActor public static var myPRsCount: Int { isEnabled ? AutoGitModel.shared.prs.prs.count : 0 }
 
     /// The text of an action or a pass that stopped because the user turned House Rules off.
     static let turnedOff = "House Rules was turned off"
@@ -79,14 +81,17 @@ public enum AutoGitFeature {
 /// after a failed open.
 @MainActor
 final class SharedStore: RecordStore {
+    private let path: URL
     private var store: ActionStore?
+
+    init(path: URL = Paths.store) { self.path = path }
 
     /// The open store. The first open (at launch) prunes old rows and reports a damaged file that it moved aside.
     func get() throws -> ActionStore {
         if let store { return store }
         // Demo mode starts each launch from a new placeholder record in the temp folder.
         if Demo.isOn { Demo.removeStore() }
-        let opened = try ActionStore(path: Paths.store)
+        let opened = try ActionStore(path: path)
         if Demo.isOn { try Demo.seed(opened, now: Date()) }
         store = opened
         if let moved = opened.movedAside {
@@ -95,7 +100,7 @@ final class SharedStore: RecordStore {
         do {
             try opened.prune(now: Date())
         } catch {
-            alertLater("Cannot Prune the Record", "\(Paths.store.path): \(error.localizedDescription)")
+            alertLater("Cannot Prune the Record", "\(path.path): \(error.localizedDescription)")
         }
         return opened
     }
@@ -106,7 +111,7 @@ final class SharedStore: RecordStore {
         do {
             return try body(get())
         } catch {
-            alertLater("Cannot Write the Record", "\(Paths.store.path): \(error.localizedDescription)")
+            alertLater("Cannot Write the Record", "\(path.path): \(error.localizedDescription)")
             return nil
         }
     }
@@ -159,7 +164,8 @@ final class AutoGitModel {
     let merged: MergedModel
     let workflow: WorkflowModel
     let settings = SettingsModel()
-    let window = WindowModel()
+    /// Kept while the window is closed.
+    let lists = (myPRs: PRListState(), activity: PRListState())
 
     init() {
         AutoGitFeature.settings = settings
@@ -194,8 +200,8 @@ final class AutoGitModel {
 
     /// Start from Stopped asks first (JOB-1, D53): a pass approves and merges real PRs, so the alert says what the first
     /// pass does with the current settings. Dry Run First shows the same pass with no writes, and the state stays Stopped.
-    /// `opened` runs after the Pull Requests window opened.
-    func askToStart(_ openWindow: OpenWindowAction, opened: () -> Void = {}) {
+    /// `opened` runs only when Dry Run First opened the Rounds window.
+    func askToStart(opened: () -> Void = {}) {
         while true {
             let (config, error) = loadConfig()
             let text = error.map { "\($0)\n\nNo pass runs until House Rules can read its settings." } ?? StartPlan.text(config)
@@ -204,7 +210,7 @@ final class AutoGitModel {
                 if loadConfig() != (config, error) { continue }
                 start()
             case .second:
-                runDryRun(openWindow)
+                runDryRun()
                 opened()
             case .cancel: break
             }
@@ -225,25 +231,19 @@ final class AutoGitModel {
     }
 
     /// The Dry Run command: runs one dry run and opens Activity, where it is the first section (D55).
-    func runDryRun(_ openWindow: OpenWindowAction) {
+    func runDryRun() {
         dryRun.run()
-        show(.activity, openWindow)
+        show(.activity)
     }
 
-    /// Opens the Pull Requests window on a page. The status row of the session window and the View menu come here.
-    func show(_ page: Page, _ openWindow: OpenWindowAction) {
-        window.page = page
-        // Demo windows open behind the user's work, so a screenshot check never takes keystrokes.
-        if !Demo.isOn { NSApp.activate(ignoringOtherApps: true) }
-        openWindow(id: WindowModel.id)
-    }
+    func show(_ page: Page) { AutoGitFeature.showPage(page.rawValue) }
 
     func runNow() {
         Task { await pass(.runNow) }
     }
 
     private func tick() async {
-        // Turned off in Rounds Settings: no pass and no fetch until it is on again.
+        // Turned off by the user: no pass and no fetch until it is on again.
         guard AutoGitFeature.isEnabled else { return }
         now = Date()
         intervalMinutes = loadConfig().0.intervalMinutes
@@ -410,47 +410,17 @@ final class AutoGitModel {
     }
 }
 
-/// The scene of House Rules in Rounds: the Pull Requests window (D54: "House Rules" names the feature, not a window).
-/// House Rules has no menu bar item: the pull requests that need the user and its commands are in the session window of
-/// Rounds (`AutoGitAttention`, D51).
-public struct AutoGitScenes: Scene {
+/// The View menu's pages: each opens the Rounds window at its page.
+public struct AutoGitCommands: Commands {
     @AppStorage(AutoGitFeature.enabledKey) private var stored = false
 
     public init() {}
 
-    private var on: Bool { Demo.isOn ? Demo.showsAutoGit : stored }
-
-    public var body: some Scene {
-        // The lists are in one window with a sidebar (D15). The settings are pages of Rounds Settings (D50).
-        Window("Pull Requests", id: WindowModel.id) {
-            // One container for both states, so the window counts as open (a Dock icon, Command-Tab) in each of them.
-            ZStack {
-                if on {
-                    MainView(model: AutoGitModel.shared, window: AutoGitModel.shared.window)
-                } else {
-                    ContentUnavailableView("House Rules Is Off", systemImage: "seal", description: Text("Turn it on in Rounds Settings, on the \(AutoGitSettingsPage.autoGit.title) page."))
-                }
-            }
-            .onAppear { AppWindows.opened(WindowModel.id) }
-            .onDisappear { AppWindows.closed(WindowModel.id) }
-        }
-        .defaultSize(width: 880, height: 560)
-        // Rounds opens no window at launch.
-        .defaultLaunchBehavior(.suppressed)
-        .commands { AppCommands() }
-    }
-}
-
-/// The View menu's pages: each opens the Pull Requests window on its page.
-struct AppCommands: Commands {
-    @AppStorage(AutoGitFeature.enabledKey) private var stored = false
-    @Environment(\.openWindow) private var openWindow
-
-    var body: some Commands {
+    public var body: some Commands {
         CommandGroup(before: .sidebar) {
             if Demo.isOn ? Demo.showsAutoGit : stored {
                 ForEach(Page.allCases) { page in
-                    Button(page.title) { AutoGitModel.shared.show(page, openWindow) }.keyboardShortcut(page.key.map { KeyboardShortcut($0) })
+                    Button(page.title) { AutoGitModel.shared.show(page) }.keyboardShortcut(page.key.map { KeyboardShortcut($0) })
                 }
                 Divider()
             }

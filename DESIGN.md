@@ -70,7 +70,7 @@ components:
   row-selected: { fill: "{colors.selection}", text: white }
   settings-integration-row: { logo-tile: "28pt, logo 18pt, corner 7pt, {colors.hairline} 0.5pt, no fill or shadow", content: "two lines 2pt apart: the name, one callout line in secondary, or a wrapping orange explanation when action is needed", end: "right-aligned, centred: a status menu (7pt state dot and borderless menu), a native button, a repair or update button with a secondary removal menu, or the dot and word only", width: "full, no label column (Agents and Tickets pages)" }
   keycap: { padding: "6 by 2pt", min-width: 20pt, rounded: "{rounded.xs}", hairline: "{colors.hairline} 0.5pt" }
-  settings-sidebar: { width: 230pt, head: "app icon 32pt, name, version", foot: "Report a Bug, author signature" }
+  settings-sidebar: { width: 230pt, head: "while House Rules is on: a state dot, House Rules, Start or Stop, and two caption lines", sections: "Pull requests, Settings, House Rules" }
 ---
 
 ## Overview

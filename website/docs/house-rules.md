@@ -10,24 +10,24 @@ House Rules is off by default. While it is off, it runs nothing.
 ## Turn it on
 
 1. Install the [GitHub CLI](https://cli.github.com) and sign in with `gh auth login`.
-2. In Rounds Settings, the House Rules section has the Schedule page. Turn on House Rules there. The pages Auto Approve and Auto Merge come into the section, and the foot of the session window shows the state of House Rules: Stopped.
-3. Set the two rules on the Auto Approve and Auto Merge pages. Each rule has its own switch.
+2. Right-click the pill and choose Settings…. In the sidebar, the House Rules section has the Schedule page. Turn on House Rules there. The pages Auto Review, Auto Merge and Workflow come into the section, the section Pull requests comes into the sidebar, and the foot of the session window shows the state of House Rules: Stopped.
+3. Set the two rules on the Auto Review and Auto Merge pages. Each rule has its own switch.
 4. Open the session window. In the House Rules line at its foot, open the More menu (the button with three dots) and click Dry Run. Activity opens, and its first section shows what a pass would do. A dry run writes nothing to GitHub.
 5. Click Start… in the same line. House Rules says what the first pass does with your rules: the authors whose pull requests it approves, the base branches that it merges into, and the interval. Click Start. A pass runs at once, and then each time the interval ends (10 minutes at first). Dry Run First shows the same pass with no writes, and starts nothing.
 
-Stop turns the timer off, and asks nothing. The state (Running or Stopped) with Start and Stop is also at the top of the Pull Requests window and on the Schedule page of Settings. To take House Rules away, turn the setting off.
+Stop turns the timer off, and asks nothing. The state (Running or Stopped) with Start and Stop is also at the top of the sidebar of the Rounds window, on every page. To take House Rules away, turn the setting off.
 
 ## What you see
 
 - **Last Call:** your pull requests that need you (failing CI, conflicts, requested changes) are rows of Last Call, and the pill counts them. A click opens one on GitHub.
-- **The Pull Requests window:** three pages.
+- **The Rounds window:** three pages in the section Pull requests, above the settings pages.
   - **My PRs:** your open pull requests, in sections by what they wait for.
   - **Activity:** each pass and each action, with its reason. A dry run, one pass with no writes, is its first section.
   - **Merged:** your merges by week and by repository.
 
 ## Linear, GitHub and notices
 
-House Rules uses the set-up that Rounds has for each service. While House Rules is on, the pages of Rounds Settings have its rows:
+House Rules uses the set-up that Rounds has for each service. While House Rules is on, the settings pages of Rounds have its rows:
 
 - **Tickets, Linear:** a pull request row shows the Linear keys of its title, branch and body. With a connected Linear key, the keys open in the workspace of that key. Without a key, type the workspace in the group under the Linear row. Team keys limits the keys to your teams.
 - **Tickets, GitHub:** the GitHub row shows the `gh` sign-in. A `gh` problem has the same words there and in House Rules: "gh not found" or "gh not signed in".
@@ -68,9 +68,9 @@ Each label is in the entry of its branch, so a label for a branch that Auto Merg
 
 Older versions kept the same rules as `bases` and `require_label_by_base`. Rounds changes rules in that form to `branches` when it reads them, and saves the result one time. When Rounds reads the rules, it also makes them as strict as they say, and saves the result one time. Base names compare trimmed and without case, so `staging` and `Staging` are one base, and their entries become one entry. If one of the entries has a label, the base needs that label. A base with two different labels does not merge. A label whose base is not a base branch goes, because Auto Merge does not merge into that base. An empty label means no label. Each removal writes a warning to the system log (subsystem `com.henryqw.rounds`, category `house-rules`). A pass does not fail because of these rules.
 
-## Limit Auto Approve to some repositories
+## Limit Auto Review to some repositories
 
-On the Auto Approve page, Repositories is a list of `owner/name`, or `owner/*` for each repository of the owner. Upper and lower case are the same. With an empty list, Auto Approve looks at every repository. With entries, a pull request in another repository gets no approval and no review by a bot. Activity and Dry Run show it with the reason "Repository not in the list". The Owners list still applies: a pull request must pass both lists.
+On the Auto Review page, Repositories is a list of `owner/name`, or `owner/*` for each repository of the owner. Upper and lower case are the same. With an empty list, Auto Review looks at every repository. With entries, a pull request in another repository gets no approval and no review by a bot. Activity and Dry Run show it with the reason "Repository not in the list". The Owners list still applies: a pull request must pass both lists.
 
 In the rules, the list is `repos` in the `approve` section:
 
@@ -82,9 +82,10 @@ In the rules, the list is `repos` in the `approve` section:
 
 ## Let a bot review in place of the approval
 
-On the Auto Approve page, Reviewer is a menu of your Orca bots. With None, House Rules approves the pull requests that pass your rules. With a bot, House Rules approves nothing: it asks the bot to review each of these pull requests, one time for each head commit and base branch.
+On the Auto Review page, set When a PR passes the rules. With Approve It, House Rules approves the pull requests that pass your rules. With Ask a Bot to Review It, pick one of your Orca bots in the row Bot. House Rules then approves nothing: it asks the bot to review each of these pull requests, one time for each head commit and base branch.
 
-- A match of Skip paths does not stop the pull request. The bot gets the matching files as reasons, 20 at most.
+- Until you pick a bot, House Rules approves nothing and asks nobody.
+- The list Skip paths becomes Risk paths. A match does not stop the pull request. The bot gets the matching files as reasons, 20 at most.
 - The other rules still apply: owners, repositories, drafts, CI, excluded base branches and skip keywords.
 - House Rules never asks for your own pull requests.
 - The bot reviews with your GitHub login. When it requests changes and the last line of its review is `<!-- previewer -->`, House Rules asks it again after a new commit. A change request without that last line is yours, and House Rules leaves the pull request to you.
@@ -93,11 +94,11 @@ On the Auto Approve page, Reviewer is a menu of your Orca bots. With None, House
 
 House Rules deletes sent notices after 90 days. So a pull request that stays open at one commit for longer can be asked one more time.
 
-An older version of Rounds does not know the reviewer and approves the pull requests again. Turn Auto Approve off before you go back to one.
+An older version of Rounds does not know the reviewer and approves the pull requests again. Turn Auto Review off before you go back to one.
 
 ## Run a command after an event
 
-House Rules can run a program of yours when it merges one of your pull requests (`merged`), when one of your approved pull requests is blocked (`blocked`), and when a merge fails (`merge_failed`). The reviewer of Auto Approve gets its event (`review`) through the same command. Use it to send the event to a chat, a mail or an agent. Settings has no row for it: add a section `events` to the rules (see [Where the rules are](#where-the-rules-are)).
+House Rules can run a program of yours when it merges one of your pull requests (`merged`), when one of your approved pull requests is blocked (`blocked`), and when a merge fails (`merge_failed`). The reviewer of Auto Review gets its event (`review`) through the same command. Use it to send the event to a chat, a mail or an agent. Settings has no row for it: add a section `events` to the rules (see [Where the rules are](#where-the-rules-are)).
 
 ```json
 "events": {

@@ -71,7 +71,7 @@ private func pr(_ n: Int, draft: Bool = false, rollup: String? = "SUCCESS", revi
     let sections = PRList.dryRun(plan, config: c, error: nil, at: t0)
     // A skip is under the rule that skipped it (D45).
     #expect(sections.map(\.title) == ["Would merge", "Would approve", "Not approved", "Not merged"])
-    #expect(sections.map(\.note) == [nil, "Auto Approve is off", nil, nil])
+    #expect(sections.map(\.note) == [nil, "Auto Review is off", nil, nil])
     // The note of a rule that is off opens its Settings page.
     #expect(sections.map(\.noteTarget) == [nil, "auto-approve", nil, nil])
     #expect(sections[0].rows[0].mark == .wouldMerge && sections[0].rows[0].subtitle == "o/r #1 · into dev · squash, delete branch")
@@ -90,7 +90,7 @@ private func pr(_ n: Int, draft: Bool = false, rollup: String? = "SUCCESS", revi
     #expect(one.id == "dry-run 7" && one.title == "Dry run · Today at 10:00" && one.note == nil && one.rows.isEmpty)
     #expect(one.folds.map(\.label) == ["1 would merge", "1 would approve", "1 not approved", "1 not merged"])
     #expect(one.folds.map(\.open) == [true, true, false, false])
-    #expect(one.folds.map(\.note) == [nil, "Auto Approve is off", nil, nil] && one.folds[1].noteTarget == "auto-approve")
+    #expect(one.folds.map(\.note) == [nil, "Auto Review is off", nil, nil] && one.folds[1].noteTarget == "auto-approve")
     #expect(one.footnote == "Nothing is approved or merged in a dry run. Rules that are off run too.")
     let running = PRList.dryRunSection([], id: 8, finished: nil)
     #expect(running.title == "Dry run" && running.note == "Checking PRs")
@@ -273,6 +273,21 @@ private func pass(_ id: Int64, minute: Double, running: Bool = false, error: Str
     #expect(StatusLine(isOn: true, passRunning: false, due: due, now: now, problem: nil, recordError: "locked", last: nil).last == "Cannot read the record: locked")
 }
 
+@Test func aDryRunSaysThatABotIsNeeded() {
+    var c = ConfigFields()
+    c.approve.reviewer = ApproveSettings.noBot
+    let pr = ApproveCandidate(number: 5, url: URL(string: "https://github.com/acme/web/pull/5")!, repo: "acme/web", author: "bob",
+                              isDraft: false, base: "dev", rollupState: "SUCCESS", title: "Fix typo")
+    let action = Pass.Action.review(pr, reviewer: ApproveSettings.noBot, reasons: [])
+    let dry = PRList.dryRun([action], config: c, error: nil, at: t0)
+    #expect(dry.map(\.title) == ["Would ask a bot to review"])
+    #expect(dry[0].note == "Auto Review needs a bot" && dry[0].noteTarget == "auto-approve")
+    let earlier = PRList.activity(summary(1, dryRun: true, counts: [.wouldAsk: 1]), actions: [record(action)], when: "Today 10:00")
+    #expect(earlier.rows[0].subtitle == "acme/web #5 · bob · a bot")
+    c.approve.enabled = false
+    #expect(PRList.dryRun([action], config: c, error: nil, at: t0)[0].note == "Auto Review is off")
+}
+
 @Test func aReviewShowsItsReviewerAndReasons() {
     var c = ConfigFields()
     c.approve.reviewer = "bot:Checker"
@@ -289,7 +304,7 @@ private func pass(_ id: Int64, minute: Double, running: Bool = false, error: Str
     #expect(fold.label == "1 would ask bot:Checker to review" && fold.open)
     c.approve.enabled = false
     let off = PRList.dryRun([action], config: c, error: nil, at: t0)[0]
-    #expect(off.rows[0].mark == .wouldAskOff && off.note == "Auto Approve is off" && off.noteTarget == "auto-approve")
+    #expect(off.rows[0].mark == .wouldAskOff && off.note == "Auto Review is off" && off.noteTarget == "auto-approve")
 
     let live = PRList.activity(summary(1, counts: [.queued: 2]), actions: [record(action)], when: "Today 10:00")
     #expect(live.note == "2 queued for review" && live.rows[0].mark == .queued)

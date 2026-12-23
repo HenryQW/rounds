@@ -45,9 +45,8 @@ import SwiftUI
 public struct FailedNoticeRowContent: View {
     private let notice: EventNotice
     private let opened: () -> Void
-    @Environment(\.openSettings) private var openSettings
 
-    /// - Parameter opened: Rounds closes its session window when Settings opens.
+    /// - Parameter opened: Rounds closes its session window when the Rounds window opens.
     public init(_ notice: EventNotice, onOpenSettings opened: @escaping () -> Void = {}) {
         self.notice = notice
         self.opened = opened
@@ -67,8 +66,8 @@ public struct FailedNoticeRowContent: View {
                     Button("Send Again") { AutoGitModel.shared.workflow.sendAgain([notice]) }
                     Button("Dismiss") { AutoGitModel.shared.workflow.dismiss(notice) }
                     Button("Settings…") {
-                        AutoGitFeature.selectSettingsPage(notice.payload.kind == .review ? .autoApprove : .workflow)
-                        openSettings()
+                        let page: AutoGitSettingsPage = notice.payload.kind == .review ? .autoApprove : .workflow
+                        AutoGitFeature.showPage(page.rawValue)
                         opened()
                     }
                 }
@@ -116,8 +115,7 @@ public struct PullRequestRowContent: View {
 /// Activity, where the last pass is in full. Rounds puts its Settings button after it.
 public struct AutoGitStatusRow: View {
     @AppStorage(AutoGitFeature.enabledKey) private var stored = false
-    @Environment(\.openWindow) private var openWindow
-    /// Rounds closes its session window when a command opens the Pull Requests window.
+    /// Rounds closes its session window when a command opens the Rounds window.
     private let opened: () -> Void
 
     public init(onOpenWindow opened: @escaping () -> Void = {}) { self.opened = opened }
@@ -139,11 +137,11 @@ public struct AutoGitStatusRow: View {
             Button(Page.myPRs.title, systemImage: Page.myPRs.symbol) { show(.myPRs, model) }
                 .labelStyle(.titleAndIcon)
                 .fixedSize()
-                .help("Open My PRs in the Pull Requests window.")
+                .help("Open My PRs.")
             Menu {
                 Button("Run Now") { model.runNow() }.disabled(!model.isOn || model.passRunning || blocked)
                 Button("Dry Run") {
-                    model.runDryRun(openWindow)
+                    model.runDryRun()
                     opened()
                 }
                 .disabled(model.dryRun.running)
@@ -162,7 +160,7 @@ public struct AutoGitStatusRow: View {
     }
 
     private func show(_ page: Page, _ model: AutoGitModel) {
-        model.show(page, openWindow)
+        model.show(page)
         opened()
     }
 }
