@@ -37,12 +37,16 @@ public enum Pass {
 
     /// Runs the actions of a live pass in order: the GitHub write of each one that writes, then `record` with the
     /// write's error. A record that fails stops the pass, so no approve or merge runs without its record. Returns the
-    /// error that stopped the pass, or nil. `settings` is read again before each approval (`refusal`).
-    public static func perform(_ plan: [Action], reviewBody: String, settings: () -> (ConfigFields, String?),
-                               write: ([String]) async -> String?,
-                               record: (Action, String?) async -> Bool,
-                               isolation: isolated (any Actor)? = #isolation) async -> String? {
-        for action in plan {
+    /// error that stopped the pass, or nil. `settings` is read again before each approval (`refusal`) and before each merge
+    /// into staging (`stagingSkip`, MRG-5): the main actor starts the write with no suspension after that read.
+    @MainActor public static func perform(_ plan: [Action], reviewBody: String, settings: () -> (ConfigFields, String?),
+                                          write: @MainActor ([String]) async -> String?,
+                                          record: (Action, String?) async -> Bool) async -> String? {
+        for planned in plan {
+            var action = planned
+            if case .merge(let pr, _) = planned, pr.base == MergeSettings.stagingBase, let reason = stagingSkip(pr, settings()) {
+                action = .skip(url: pr.url, who: "merge", reason: reason, title: pr.title)
+            }
             var error: String?
             if case .approve = action { error = refusal(settings()) }
             if error == nil, let args = action.arguments(reviewBody: reviewBody) { error = await write(args) }
@@ -58,6 +62,14 @@ public enum Pass {
         if !now.config.approve.enabled { return "not approved: Auto Approve was turned off during the pass" }
         let reviewer = now.config.approve.reviewer
         return reviewer.isEmpty ? nil : "not approved: the reviewer \(reviewer) was set during the pass"
+    }
+
+    /// Why a merge into staging of the plan must not go out now; nil when it can.
+    private static func stagingSkip(_ pr: PullRequest, _ now: (config: ConfigFields, error: String?)) -> String? {
+        guard now.error == nil else { return "cannot read current Auto Merge settings" }
+        guard now.config.merge.enabled else { return "Auto Merge is off" }
+        let blocks = MergeRules.blocks(pr, settings: now.config.merge)
+        return blocks.isEmpty ? nil : MergeBlock.joined(blocks)
     }
 
     /// The approve function runs when it is on and has authors (an empty author list would search every PR).

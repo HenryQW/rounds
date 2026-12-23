@@ -220,6 +220,7 @@ struct PanelView: View {
                     }
                     SettingsLink { Image(systemName: "gearshape") }
                         .buttonStyle(.borderless)
+                        .fixedSize()
                         .help("Settings (⌘,)")
                         .accessibilityLabel("Settings")
                 }

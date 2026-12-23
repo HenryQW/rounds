@@ -167,6 +167,7 @@ final class AutoGitModel {
         activity = ActivityModel(store: store)
         dryRun = DryRunModel(store: store, activity: activity)
         prs = PRsModel(store: store)
+        settings.onStagingPauseChange = { [weak prs] in prs?.config.merge = $0 }
         merged = MergedModel(store: store)
         workflow = WorkflowModel(store: store)
         do {

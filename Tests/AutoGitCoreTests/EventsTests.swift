@@ -88,6 +88,18 @@ private func queued(_ c: EventChange?) -> EventPayload? {
     #expect(Events.changes(prs: [staging], merges: [], config: c, at: t0).map(line) == without.map(line))
 }
 
+@Test func pauseAloneDoesNotEmitABlockedEvent() {
+    var c = config()
+    c.merge.bases.append("staging")
+    c.merge.stagingPaused = true
+    var staging = pr()
+    staging.base = "staging"
+    #expect(Events.changes(prs: [staging], merges: [], config: c, at: t0).isEmpty)
+    staging.mergeStateStatus = "BLOCKED"
+    let events = Events.changes(prs: [staging], merges: [], config: c, at: t0)
+    #expect(queued(events.first)?.reasons == ["blocked by branch protection"])
+}
+
 @Test func changesQueueMergesFailuresAndBlockedPRs() throws {
     var failing = pr(8)
     failing.rollupState = "FAILURE"

@@ -28,12 +28,14 @@ private func contrast(_ a: NSColor, _ b: NSColor, over: NSColor? = nil) -> Doubl
 }
 
 @MainActor @Test func tagColoursAreReadableOnTheirRows() {
-    for name in [NSAppearance.Name.aqua, .darkAqua] {
+    for name in [NSAppearance.Name.aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua] {
         NSAppearance(named: name)!.performAsCurrentDrawingAppearance {
+            #expect(contrast(NSColor(BranchCell.emphasizedText), .selectedContentBackgroundColor) >= 4.5, "\(name.rawValue) accent selection")
+            #expect(contrast(NSColor.labelColor, .unemphasizedSelectedContentBackgroundColor) >= 4.5, "\(name.rawValue) grey selection")
             for tag in TagColor.allCases {
-                let symbol = NSColor(tag.symbol).usingColorSpace(.sRGB)!
+                let text = NSColor(tag.branchText)
                 for row in NSColor.alternatingContentBackgroundColors {
-                    #expect(contrast(symbol, row, over: .controlBackgroundColor) >= 3, "\(name.rawValue) \(tag) symbol")
+                    #expect(contrast(text, row, over: .controlBackgroundColor) >= 4.5, "\(name.rawValue) \(tag) branch text")
                 }
                 let fill = NSColor.controlBackgroundColor.usingColorSpace(.sRGB)!.blended(withFraction: 0.15, of: tag.nsColor.usingColorSpace(.sRGB)!)!
                 #expect(contrast(NSColor.labelColor, fill, over: fill) >= 4.5, "\(name.rawValue) \(tag) pill text")
@@ -61,7 +63,7 @@ func renderBaseBranches() throws {
     }
     // An offscreen table draws only the grey selection of an inactive window, so the selected look is drawn on the accent too.
     let accentRow = HStack {
-        BranchCell(name: "staging").frame(maxWidth: .infinity, alignment: .leading)
+        BranchCell(name: "staging", selected: true).frame(maxWidth: .infinity, alignment: .leading)
         BaseLabelCell(label: "merge-now", editing: false) { TextField("Label", text: .constant("merge-now")).labelsHidden().textFieldStyle(.plain) }
             .frame(maxWidth: .infinity, alignment: .leading)
     }

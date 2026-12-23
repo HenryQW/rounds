@@ -473,6 +473,7 @@ struct RowMarkView: View {
 
 /// The text of a row, the same code in every list and in the session window of Rounds (D55): the title (body, medium),
 /// then the subtitle (caption, secondary) with the reasons as chips, or with the action that runs.
+/// The reasons follow the subtitle when all fit on its line, else they wrap on the lines under it, each in full (D66).
 struct PRRowText: View {
     let row: PRRow
     @Environment(\.backgroundProminence) private var prominence
@@ -483,26 +484,40 @@ struct PRRowText: View {
                 .fontWeight(.medium)
                 .lineLimit(1)
                 .foregroundStyle(row.dimmed ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
-            if !row.subtitle.isEmpty || !row.reasons.isEmpty || row.progress != nil {
+            if let progress = row.progress {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    if !row.subtitle.isEmpty {
-                        Text(row.subtitle)
-                            .font(.caption)
-                            .foregroundStyle(prominence.quiet)
-                            .lineLimit(row.wraps ? 2 : 1)
-                            .fixedSize(horizontal: false, vertical: true)
-                            // The repo and number stay whole; the reasons fold first.
-                            .layoutPriority(1)
+                    subtitle
+                    ProgressChip(text: progress)
+                }
+            } else if !row.subtitle.isEmpty || !row.reasons.isEmpty {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        subtitle
+                        ForEach(row.reasons, id: \.text) { ChipView(chip: $0) }
                     }
-                    if let progress = row.progress {
-                        ProgressChip(text: progress)
-                    } else if !row.reasons.isEmpty {
-                        ReasonChips(chips: row.reasons)
+                    VStack(alignment: .leading, spacing: 2) {
+                        subtitle
+                        if !row.reasons.isEmpty {
+                            // A chip wider than the row is cut; its tooltip keeps the full text.
+                            Flow(spacing: 6) { ForEach(row.reasons, id: \.text) { ChipView(chip: $0).help($0.text) } }
+                        }
                     }
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder private var subtitle: some View {
+        if !row.subtitle.isEmpty {
+            Text(row.subtitle)
+                .font(.caption)
+                .foregroundStyle(prominence.quiet)
+                .lineLimit(row.wraps ? 2 : 1)
+                .fixedSize(horizontal: false, vertical: true)
+                // The repo and number stay whole.
+                .layoutPriority(1)
+        }
     }
 }
 
@@ -686,40 +701,6 @@ private struct RowCommandButton: View {
     }
 }
 
-/// A reason or a count as a chip (LST-4, ACT-1): caption, semibold, the tone's text colour on the tone at 15 %. A grey
-/// chip is quiet: the secondary colour and no fill, because waiting is normal. In a selected row (accent fill) the text
-/// is white on white at 20 %.
-/// A row's reasons (D30): every chip that fits, then "+N" for the rest, whose tooltip names them. The first chips are
-/// the ones to act on first, so a fold hides only the later ones.
-struct ReasonChips: View {
-    let chips: [Chip]
-    @Environment(\.backgroundProminence) private var prominence
-
-    var body: some View {
-        ViewThatFits(in: .horizontal) {
-            ForEach(Array(stride(from: chips.count, through: 1, by: -1)), id: \.self) { shown in
-                HStack(spacing: 6) {
-                    ForEach(chips.prefix(shown), id: \.text) { ChipView(chip: $0) }
-                    if shown < chips.count { more(Array(chips.dropFirst(shown))) }
-                }
-                .fixedSize()
-            }
-            more(chips).fixedSize()
-        }
-    }
-
-    private func more(_ hidden: [Chip]) -> some View {
-        Text("+\(hidden.count)")
-            .font(.caption.weight(.semibold))
-            .monospacedDigit()
-            .foregroundStyle(prominence == .increased ? AnyShapeStyle(.white) : AnyShapeStyle(.secondary))
-            .padding(.horizontal, 5)
-            .background(prominence == .increased ? Color.white.opacity(0.2) : Color.primary.opacity(Fill.hover), in: .rect(cornerRadius: Radius.chip))
-            .help(hidden.map(\.text).joined(separator: "\n"))
-            .accessibilityLabel(hidden.map(\.text).joined(separator: ", "))
-    }
-}
-
 /// A row action that runs now (NTF-2): a small spinner and the text in a blue chip, as a running reason (LST-4).
 private struct ProgressChip: View {
     let text: String
@@ -740,6 +721,9 @@ private struct ProgressChip: View {
     }
 }
 
+/// A reason or a count as a chip (LST-4, ACT-1): caption, semibold, the tone's text colour on the tone at 15 %. A grey
+/// chip is quiet: the secondary colour and no fill, because waiting is normal. In a selected row (accent fill) the text
+/// is white on white at 20 %.
 struct ChipView: View {
     let chip: Chip
     @Environment(\.backgroundProminence) private var prominence

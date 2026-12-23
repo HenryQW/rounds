@@ -52,15 +52,14 @@ extension View {
 }
 
 extension Color {
-    /// A system colour for small text on its own 15 % fill: 40 % toward black in the light appearance, 20 % toward
-    /// white in the dark one, so it reads at 4.5:1 or more. It starts from the colour of the appearance, so Increase
-    /// Contrast works. A thin mark (a symbol on a row, not text on its fill) can ask for a larger `light` step.
-    public static func readable(_ base: NSColor, light lightStep: CGFloat = 0.40) -> Color {
+    /// A system colour for small text on its own 15 % fill: 40 % toward black in light appearance and 20 % toward
+    /// white in dark appearance by default. The base colour respects Increase Contrast.
+    public static func readable(_ base: NSColor, light lightStep: CGFloat = 0.40, dark darkStep: CGFloat = 0.20) -> Color {
         Color(nsColor: NSColor(name: nil) { appearance in
             var resolved = base
             appearance.performAsCurrentDrawingAppearance { resolved = base.usingColorSpace(.sRGB) ?? base }
             let light = appearance.bestMatch(from: [.aqua, .darkAqua]) == .aqua
-            return resolved.blended(withFraction: light ? lightStep : 0.20, of: light ? .black : .white) ?? resolved
+            return resolved.blended(withFraction: light ? lightStep : darkStep, of: light ? .black : .white) ?? resolved
         })
     }
 }

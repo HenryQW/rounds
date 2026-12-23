@@ -26,3 +26,13 @@ import Testing
     c.approve.reviewer = "bot:Checker"
     #expect(StartPlan.text(c) == "Asks bot:Checker to review open PRs from bob. Auto Merge is off, so it merges nothing. A pass runs now, then every 10 min.")
 }
+
+@Test func startTextOmitsPausedStagingFromTheMergeBases() {
+    var c = ConfigFields()
+    c.merge.enabled = true
+    c.merge.bases = ["dev", "staging"]
+    c.merge.stagingPaused = true
+    #expect(StartPlan.text(c).contains("Merges your PRs into dev. Staging automatic merges are paused."))
+    c.merge.bases = ["staging"]
+    #expect(StartPlan.text(c).contains("Auto Merge merges nothing. Staging automatic merges are paused."))
+}

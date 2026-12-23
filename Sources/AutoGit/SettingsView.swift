@@ -1,4 +1,5 @@
 import AppKit
+import CoreFoundation
 import Observation
 import AutoGitCore
 import RoundsUI
@@ -17,7 +18,7 @@ final class SettingsModel {
     @ObservationIgnored let defaults: UserDefaults
     @ObservationIgnored let importURL: URL
     private var doc: ConfigDocument?
-    @ObservationIgnored private var storedAtLastLoadOrSave: NSDictionary?
+    @ObservationIgnored private var storedAtLastLoadOrSave: Any?
     var loadError: String?
     /// The text of a field that the user edits and that is not saved yet; nil shows the saved value.
     var drafts: [TextSetting: String] = [:]
@@ -25,6 +26,7 @@ final class SettingsModel {
     var fieldErrors: [TextSetting: String] = [:]
     /// The window's undo manager: Undo and Redo step through the saved changes. The view sets it.
     @ObservationIgnored weak var undoManager: UndoManager?
+    @ObservationIgnored var onStagingPauseChange: (MergeSettings) -> Void = { _ in }
     let authors = ListEditorModel()
     let owners = ListEditorModel()
     let bases = ListEditorModel()
@@ -38,7 +40,7 @@ final class SettingsModel {
         self.importURL = importURL
     }
 
-    private var stored: NSDictionary? { defaults.object(forKey: ConfigDocument.defaultsKey) as? NSDictionary }
+    private var stored: Any? { defaults.object(forKey: ConfigDocument.defaultsKey) }
 
     /// Reads the settings again, so a change made outside the app shows when the window opens. Such a change clears
     /// Undo: an undo would write over it. Demo mode reads nothing.
@@ -86,29 +88,55 @@ final class SettingsModel {
         try save(f)
     }
 
-    /// Validates `new`, writes it to the settings (sectioned, unknown keys kept; demo mode writes nothing) and registers
-    /// its undo. A value that is not valid throws and changes nothing.
     func save(_ new: ConfigFields) throws {
-        let valid = try Validation.validate(new)
+        let paused = new.merge.stagingPaused
+        var pauseOnly = fields
+        pauseOnly.merge.stagingPaused = paused
+        let changesOnlyStagingPause = paused != fields.merge.stagingPaused && new == pauseOnly
+        let valid = changesOnlyStagingPause ? new : try Validation.validate(new)
         guard valid != fields else { return }
         if !Demo.isOn {
             guard let doc else { return }
-            self.doc = try doc.save(valid, to: defaults)
+            self.doc = try changesOnlyStagingPause ? doc.saveStagingPause(paused, to: defaults) : doc.save(valid, to: defaults)
             storedAtLastLoadOrSave = stored
         }
         let old = fields
         fields = valid
         // An undo saves the fields before the change; the undo of that undo is the redo.
         undoManager?.registerUndo(withTarget: self) { $0.restore(old) }
+        if old.merge.stagingPaused != valid.merge.stagingPaused { onStagingPauseChange(valid.merge) }
     }
 
     /// True when the settings changed outside the app since the last load or save. The fields then take the new value,
     /// and Undo clears: its snapshots are older and would write over the change (SET-5).
     private func changedOutside() -> Bool {
-        guard !Demo.isOn, stored != storedAtLastLoadOrSave else { return false }
+        guard !Demo.isOn else { return false }
+        guard !Self.samePropertyList(stored, storedAtLastLoadOrSave) else { return false }
         load()
         undoManager?.removeAllActions(withTarget: self)
         return true
+    }
+
+    /// Property-list values can compare equal in Foundation even when their stored types differ.
+    private static func samePropertyList(_ lhs: Any?, _ rhs: Any?) -> Bool {
+        guard let lhs, let rhs else { return lhs == nil && rhs == nil }
+        let left = lhs as CFTypeRef
+        let right = rhs as CFTypeRef
+        let type = CFGetTypeID(left)
+        guard type == CFGetTypeID(right) else { return false }
+
+        if let left = lhs as? NSDictionary, let right = rhs as? NSDictionary {
+            return left.count == right.count && left.allKeys.allSatisfy { key in
+                samePropertyList(left.object(forKey: key), right.object(forKey: key))
+            }
+        }
+        if let left = lhs as? [Any], let right = rhs as? [Any] {
+            return left.count == right.count && zip(left, right).allSatisfy { samePropertyList($0.0, $0.1) }
+        }
+        if type == CFNumberGetTypeID(), let left = lhs as? NSNumber, let right = rhs as? NSNumber {
+            guard CFNumberIsFloatType(left as CFNumber) == CFNumberIsFloatType(right as CFNumber) else { return false }
+        }
+        return CFEqual(left, right)
     }
 
     /// Undo and Redo: saves `old` again and drops the drafts, so each field shows the value that it saves. After a
@@ -249,12 +277,17 @@ struct EnableSection: View {
 }
 
 struct SettingsView: View {
-    /// Names every base branch, so the note never claims a branch that is not in the list; a base with a label does
-    /// not merge without the user, so the note gives its label instead.
-    static func mergeBasesNote(_ m: MergeSettings) -> String {
+    private static func activeMergeBranches(_ m: MergeSettings) -> [MergeBranch] {
+        guard m.isStagingPaused else { return m.branches }
+        return m.branches.filter { $0.base != MergeSettings.stagingBase }
+    }
+
+    static func mergeBasesNote(_ m: MergeSettings) -> String? {
         guard !m.bases.isEmpty else { return "Auto Merge merges nothing until you add a base branch." }
-        let open = m.branches.filter(\.label.isEmpty).map(\.base)
-        let labelled = m.branches.filter { !$0.label.isEmpty }.map { "\($0.base) needs the label \($0.label)." }
+        let active = activeMergeBranches(m)
+        guard !active.isEmpty else { return nil }
+        let open = active.filter(\.label.isEmpty).map(\.base)
+        let labelled = active.filter { !$0.label.isEmpty }.map { "\($0.base) needs the label \($0.label)." }
         let head = open.isEmpty ? [] : ["Auto Merge merges PRs into \(ListFormatter.localizedString(byJoining: open)) without you."]
         return (head + labelled).joined(separator: " ")
     }
@@ -431,12 +464,27 @@ struct SettingsView: View {
     private static let offNote = "Off: the settings below have no effect."
 
     @ViewBuilder private var merge: some View {
-        let off = !model.fields.merge.enabled
+        let settings = model.fields.merge
+        let off = !settings.enabled
         Section {
             Toggle(isOn: model.binding(\.merge.enabled)) {
                 described("Merge my PRs", off ? Self.offNote : "Merges the PRs in Ready to merge.")
             }
             .help("Merge when not a draft, CI is green, approvals are met, the merge state is clean and no review thread on the current code is open.")
+            if settings.bases.contains(MergeSettings.stagingBase) {
+                let paused = settings.stagingPaused
+                LabeledContent {
+                    HStack(spacing: 8) {
+                        Text(paused ? "Paused" : "Active").foregroundStyle(.secondary)
+                        Button(paused ? "Resume Staging" : "Pause Staging") {
+                            model.change(\.merge.stagingPaused, !paused)
+                        }
+                    }
+                } label: {
+                    described("Staging automatic merges", "Applies only to the staging base branch.")
+                }
+                .dimmed(off)
+            }
         }
         Section {
             Toggle(isOn: model.binding(\.merge.allowWithoutChecks)) {
@@ -456,8 +504,8 @@ struct SettingsView: View {
         ListEditor(title: "Base branches", help: "Merge only PRs into these branches. A branch with a label merges only PRs with that label.",
                    placeholder: "Branch name", items: model.fields.merge.bases, model: model.mergeBases,
                    add: Validation.add(branch:to:), save: { try model.save(\.merge.bases, $0) },
-                   warning: Self.mergeBasesNote(model.fields.merge),
-                   warningIsRisk: model.fields.merge.branches.contains { MergeSettings.protectedBases.contains($0.base) && $0.label.isEmpty },
+                   warning: Self.mergeBasesNote(settings),
+                   warningIsRisk: Self.activeMergeBranches(settings).contains { MergeSettings.protectedBases.contains($0.base) && $0.label.isEmpty },
                    columns: ListEditor.Columns(item: "Branch", detail: "Label") { base in
                        AnyView(BaseLabelCell(label: model.text(.baseLabel(base)).wrappedValue, editing: focus == .baseLabel(base)) {
                            committing(TextField("Label for \(base)", text: model.text(.baseLabel(base)), prompt: Text("No label").foregroundStyle(.tertiary))
@@ -563,7 +611,7 @@ struct ListEditor: View {
         Group {
             if let columns {
                 Table(items.map(Row.init), selection: $model.selection) {
-                    TableColumn(columns.item) { BranchCell(name: $0.id) }
+                    TableColumn(columns.item) { BranchCell(name: $0.id, selected: model.selection.contains($0.id)) }
                     TableColumn(columns.detail) { columns.cell($0.id) }
                 }
                 .tableStyle(.bordered(alternatesRowBackgrounds: true))

@@ -132,7 +132,10 @@ final class PRsModel {
     /// Takes the result of a fetch: from a refresh, or from a pass, which asks for the same PRs. A refresh posts its
     /// notice here; a pass posts one notice with its actions (NTF-1).
     func apply(_ f: GitHub.Fetch, config c: ConfigFields, notify: Bool = true) {
-        config = c
+        let (current, configError) = loadConfig()
+        var shown = c
+        if configError == nil { shown.merge = current.merge }
+        config = shown
         fetched = Date()
         if let state = f.state { github = state }
         if let snap = f.snapshot {
@@ -142,7 +145,7 @@ final class PRsModel {
             prs = snap.prs
             bodies = snap.bodies
             updated = now
-            error = loadConfig().1
+            error = configError
             store.write { try $0.savePRs(snap.prs, at: now) }
         } else if let e = f.error {
             error = e

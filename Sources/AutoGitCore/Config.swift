@@ -1,3 +1,4 @@
+import CoreFoundation
 import Foundation
 import os
 
@@ -39,6 +40,7 @@ public struct MergeSettings: Equatable, Sendable {
     public var enabled = false
     /// Merges into staging and production branches still need the user, so they are never a default.
     public var branches = [MergeBranch(base: "dev"), MergeBranch(base: "develop")]
+    public var stagingPaused = false
     public var allowWithoutChecks = false
     public var requireLabel = ""
     /// Repo (owner/name) to merge, squash or rebase. Repos not listed use the repo's default method.
@@ -63,8 +65,12 @@ public struct MergeSettings: Equatable, Sendable {
         branches[i].label = input.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    public static let stagingBase = "staging"
+
+    public var isStagingPaused: Bool { stagingPaused && bases.contains(Self.stagingBase) }
+
     /// Bases that need a warning in Settings.
-    public static let protectedBases: Set<String> = ["staging", "master", "main", "production"]
+    public static let protectedBases: Set<String> = [stagingBase, "master", "main", "production"]
 }
 
 /// Everything the app reads from the House Rules settings.
@@ -190,7 +196,7 @@ private struct Reader {
 
 /// The rules as read from the settings. Keeps keys the app does not know, so a save does not remove them.
 /// A flat dictionary (the keys of the approve function at the top level, the old format) reads as the approve section;
-/// a save writes the sectioned format.
+/// a whole-settings save writes the sectioned format.
 public struct ConfigDocument {
     public private(set) var raw: [String: Any]
     public private(set) var fields: ConfigFields
@@ -244,6 +250,7 @@ public struct ConfigDocument {
             let r = Reader(dict: d, prefix: "merge.")
             try r("enabled") { f.merge.enabled = $0 }
             if let b = try Self.branches(r) { f.merge.branches = b }
+            f.merge.stagingPaused = try Self.stagingPause(in: d)
             try r("allow_without_checks") { f.merge.allowWithoutChecks = $0 }
             try r("require_label") { f.merge.requireLabel = $0 }
             try r("method") { f.merge.method = $0 }
@@ -257,6 +264,14 @@ public struct ConfigDocument {
             f.events = try Self.events(d)
         }
         fields = f
+    }
+
+    private static func stagingPause(in merge: [String: Any]) throws -> Bool {
+        guard let value = merge["staging_paused"] else { return false }
+        guard let flag = value as? NSNumber, CFGetTypeID(flag) == CFBooleanGetTypeID() else {
+            throw ConfigError.wrongType("merge.staging_paused")
+        }
+        return flag.boolValue
     }
 
     /// The settings with the merge bases in their strictest form, or nil when they are already in it. The old
@@ -389,6 +404,7 @@ public struct ConfigDocument {
         var merge = (raw["merge"] as? [String: Any]) ?? [:]
         merge["enabled"] = f.merge.enabled
         merge["branches"] = f.merge.branches.map(Self.dictionary)
+        merge["staging_paused"] = f.merge.stagingPaused
         merge["allow_without_checks"] = f.merge.allowWithoutChecks
         merge["require_label"] = f.merge.requireLabel
         merge["method"] = f.merge.method
@@ -447,6 +463,16 @@ public struct ConfigDocument {
         let d = try dictionary(with: fields)
         defaults.set(d, forKey: Self.defaultsKey)
         return try ConfigDocument(dictionary: d)
+    }
+
+    package func saveStagingPause(_ paused: Bool, to defaults: UserDefaults) throws -> ConfigDocument {
+        var updated = raw
+        var merge = (raw["merge"] as? [String: Any]) ?? [:]
+        merge["staging_paused"] = paused
+        updated["merge"] = merge
+        let document = try ConfigDocument(dictionary: updated)
+        defaults.set(document.raw, forKey: Self.defaultsKey)
+        return document
     }
 }
 

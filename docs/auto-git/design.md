@@ -17,7 +17,7 @@ A quiet switch. One line at the foot of the session window of Rounds says if Hou
    - Small coloured text uses the role colour made darker in the light appearance, so it stays readable; marks use the plain system colour.
    - Interaction: the system accent marks the selection; hover is a grey fill (primary at 8 %). The two never look alike.
    - Actions (menu items, buttons) have no colour.
-   - Identity (D60): a base branch and its label in Settings show one of the Finder tag colours (red, orange, yellow, green, blue, purple, grey), from the name, so one name has one colour at each launch. It names the thing, not a state, and it goes only with the branch symbol or the tag dot.
+   - Identity (D60): a base branch and its label in Settings show one of the Finder tag colours (red, orange, yellow, green, blue, purple, grey), from the name, so one name has one colour at each launch. The colour identifies the branch or label. It appears on the branch name or the tag dot. A selected row uses selection text for the branch name.
    Colour is never the only cue; a shape or text goes with it.
 5. **Overview first, details on demand.** The main view gives the shape at a glance; a selection shows details; a double-click goes one level deeper.
 6. **Stable.** The window never resizes itself, controls do not jump, numbers keep their column.
@@ -47,6 +47,7 @@ A quiet switch. One line at the foot of the session window of Rounds says if Hou
 
 ## Mac citizen
 
+- Auto Merge uses a native button beside the plain staging status. A paused reason in My PRs and Activity uses the grey waiting tone.
 - Menus: the standard App, File, Edit, View, Window and Help menus that apply. Settings is in the App menu with ⌘,. For workspace apps, route both to the sidebar Settings page after History or the bottom-left gear. Menu items enable and disable with the selection.
 - Standard shortcuts work (⌘N, ⌘O, ⌘F, ⌘C, ⌘V, ⌘Z) where they apply. Undo and redo work where the user edits.
 - Text uses system text components, so selection, Services and the context menu work.

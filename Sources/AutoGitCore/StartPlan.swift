@@ -9,11 +9,15 @@ public enum StartPlan {
             : c.approve.authors.isEmpty ? "Auto Approve has no authors, so it approves nothing."
             : !c.approve.reviewer.isEmpty ? "Asks \(c.approve.reviewer) to review open PRs from \(list(c.approve.authors))."
             : "Approves open PRs from \(list(c.approve.authors))."
+        let paused = c.merge.isStagingPaused
+        let bases = paused ? c.merge.bases.filter { $0 != MergeSettings.stagingBase } : c.merge.bases
         let merge = !c.merge.enabled ? "Auto Merge is off, so it merges nothing."
             // A PR merges only into a base of the list (`MergeRules.blocks`).
             : c.merge.bases.isEmpty ? "Auto Merge has no base branch, so it merges nothing."
-            : "Merges your PRs into \(list(c.merge.bases))."
-        return "\(approve) \(merge) A pass runs now, then every \(c.intervalMinutes) min."
+            : bases.isEmpty ? "Auto Merge merges nothing."
+            : "Merges your PRs into \(list(bases))."
+        let pause = c.merge.enabled && paused ? " Staging automatic merges are paused." : ""
+        return "\(approve) \(merge)\(pause) A pass runs now, then every \(c.intervalMinutes) min."
     }
 
     /// "a", "a and b", "a, b and c": the same text in every locale, as the rest of the sentence is.

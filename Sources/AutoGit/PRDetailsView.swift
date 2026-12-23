@@ -152,8 +152,8 @@ private struct DetailLink<Label: View>: View {
     }
 }
 
-/// Items in lines that wrap at the proposed width, 12 pt apart; an item wider than a line gets the line's width.
-private struct Flow: Layout {
+/// Items in lines that wrap at the proposed width, 12 pt apart by default; an item wider than a line gets the line's width.
+struct Flow: Layout {
     var spacing: CGFloat = 12
     var lineSpacing: CGFloat = 3
 

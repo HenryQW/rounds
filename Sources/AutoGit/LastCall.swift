@@ -112,7 +112,7 @@ public struct PullRequestRowContent: View {
 }
 
 /// The status row, the one foot line of the session window while House Rules is on (ATT-3, D53): the state and the last
-/// pass with Start or Stop (`AutoGitStateLine`), then the menu of the other commands. A click on the text opens
+/// pass with Start or Stop (`AutoGitStateLine`), My PRs, then the menu of the other commands. A click on the text opens
 /// Activity, where the last pass is in full. Rounds puts its Settings button after it.
 public struct AutoGitStatusRow: View {
     @AppStorage(AutoGitFeature.enabledKey) private var stored = false
@@ -136,6 +136,10 @@ public struct AutoGitStatusRow: View {
         return HStack(spacing: Space.xs) {
             AutoGitStateLine(model: model, layout: .line, opened: opened) { show(.activity, model) }
                 .help("\(status.state). \(status.next.map { "\($0). " } ?? "")\(status.last). Click to open Activity.")
+            Button(Page.myPRs.title, systemImage: Page.myPRs.symbol) { show(.myPRs, model) }
+                .labelStyle(.titleAndIcon)
+                .fixedSize()
+                .help("Open My PRs in the Pull Requests window.")
             Menu {
                 Button("Run Now") { model.runNow() }.disabled(!model.isOn || model.passRunning || blocked)
                 Button("Dry Run") {

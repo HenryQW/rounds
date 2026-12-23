@@ -219,7 +219,7 @@ Append only. One entry per decision: `D<n>`, date, the question, the options, th
 ## D30: Every reason on a row
 
 - Question (2026-12-08): Henry asked to see several reasons on a row (mockups A, B, C in `.context/mockups/reasons.html`).
-- Choice: A (Henry picked it). Every blocking condition is a chip after the subtitle, the one to act on first first (D29), grey ones as quiet text; chips that do not fit fold into "+N" with a tooltip. Dry Run and Activity merge skips show the same chips: the skip stores its reasons as one text joined with "; " in `actions.data`, so the record needs no new column, and a row from before has one reason. GitHub's BLOCKED and UNSTABLE merge states sum up the review and check rules, so they show only alone (AGENTS.md: say each fact once). Approve skips keep one reason: their rules stop at the first. Rejected: B (first reason and a count; a second problem needs a hover), C (a fixed strip of four check marks; new symbols, and green on most rows says nothing, D26).
+- Choice: A (Henry picked it). Every blocking condition is a chip after the subtitle, the one to act on first first (D29), grey ones as quiet text; chips that do not fit fold into "+N" with a tooltip (D66 replaces this fold). Dry Run and Activity merge skips show the same chips: the skip stores its reasons as one text joined with "; " in `actions.data`, so the record needs no new column, and a row from before has one reason. GitHub's BLOCKED and UNSTABLE merge states sum up the review and check rules, so they show only alone (AGENTS.md: say each fact once). Approve skips keep one reason: their rules stop at the first. Rejected: B (first reason and a count; a second problem needs a hover), C (a fixed strip of four check marks; new symbols, and green on most rows says nothing, D26).
 
 ## D31: Open PRs in the menu
 
@@ -560,3 +560,14 @@ Append only. One entry per decision: `D<n>`, date, the question, the options, th
 - Choice (the owner decided, 2026-12-17): only PRs created in the last 72 hours, in the search on GitHub (GH-8). No setting was added.
 - The limit is in both searches (D64), so a PR that the reviewer sent back does not come back to it after 72 hours.
 - Check: `Tests/AutoGitCoreTests/GitHubDataTests.swift` covers the cutoff of both searches.
+
+## D66: Reasons wrap, no +N
+
+- Question (2026-12-17): Henry (Item 180) could not read the reasons of a PR row without a hover on "+2".
+- Choice: the chips follow the subtitle when the subtitle and all chips fit on one line. Else the subtitle keeps its line and the chips wrap onto the lines under it, each in full (MRG-3, LST-4). This replaces the "+N" fold of D30. A chip wider than the row is cut, and its tooltip has the full text. The change is in `PRRowText`, so My PRs, Activity and the session window of Rounds change together (D55). The wrap uses the `Flow` layout of the details panel (PRS-9).
+- Rejected: one line of text with the reasons joined by " · " (it cuts the later reasons again); a setting (the user cannot make a better choice than the wrap).
+
+## D67: Pause automatic staging merges
+
+- The owner chose the staging-only Pause and Resume row in Item 158. Keep staging configured and retain both optional label rules. The saved pause applies until Resume Staging.
+- Recheck the saved settings before each automatic write into `staging` (MRG-5). The command may finish if Rounds has already launched its process.
