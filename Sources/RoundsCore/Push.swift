@@ -195,7 +195,8 @@ public struct PushQueue: Sendable {
     public init() {}
 
     public mutating func check(_ rows: [SessionRow], states: Set<SessionState>, idle: TimeInterval, awayMinutes: Int) -> [SessionRow] {
-        let events = rows.filter { $0.status.group == .yourTurn && states.contains($0.status.state) }
+        // A muted Orca chat is not learned either: it alerts if it still waits when the mute ends.
+        let events = rows.filter { $0.status.group == .yourTurn && $0.orcaChat?.isMuted != true && states.contains($0.status.state) }
             .map { (row: $0, event: Event($0)) }
         let current = Set(events.map(\.event))
         defer { known = (known ?? []).union(current) }

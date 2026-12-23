@@ -62,11 +62,12 @@ final class PanelController: NSObject, NSWindowDelegate {
     static let shared = PanelController()
     let state = PanelState()
 
-    override init() {
+    init(model: AppModel = .shared) {
+        self.model = model
         super.init()
         model.includeOlder = state.filter == .older
     }
-    private let model = AppModel.shared
+    private let model: AppModel
     private(set) var panel: NSWindow?
     private var keyMonitor: Any?
     private static let frameName = "RoundsWindow"
@@ -115,13 +116,14 @@ final class PanelController: NSObject, NSWindowDelegate {
         }
     }
 
-    func close() {
+    /// `pointerLeft`: the window slides back by itself after a click, so the chat that opens goes on.
+    func close(pointerLeft: Bool = false) {
         HoverCard.shared.close()
         state.why = nil
         if let panel { EdgeDrawer.shared.slideOut(panel) }
         state.shown = false
         model.query = ""
-        model.openNotice = nil
+        if pointerLeft { model.openNotice = nil } else { model.cancelOpen() }
     }
 
     /// The window stays while Orca opens a chat, and when it cannot.
@@ -143,7 +145,7 @@ final class PanelController: NSObject, NSWindowDelegate {
         state.shown = false
         HoverCard.shared.close()
         model.query = ""
-        model.openNotice = nil
+        model.cancelOpen()
         EdgeDrawer.shared.windowWillClose()
     }
 

@@ -48,7 +48,7 @@ final class HistoryState {
         isOpen = false
         generation += 1
         (summary, selectedBar, hoveredWait) = (nil, nil, nil)
-        AppModel.shared.openNotice = nil
+        AppModel.shared.cancelOpen()
     }
 
     private func load() {

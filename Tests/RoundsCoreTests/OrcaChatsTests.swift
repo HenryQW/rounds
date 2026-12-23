@@ -37,7 +37,7 @@ private func item(_ uid: String, chat: String, title: Any = "Item chat", questio
 private func items(_ list: [String: Any]...) throws -> [OrcaItem] { try parseOrcaItems(json(["items": list])) }
 
 private func join(_ homes: OrcaHomes?, _ items: [String: [OrcaItem]] = [:], times: OrcaAskTimes = OrcaAskTimes(), now: Date = now) -> [OrcaChat] {
-    joinOrca(homes, workers: homes?.workers ?? [], items: items, times: times, now: now)
+    joinOrca(homes, items: items, times: times, now: now)
 }
 
 // MARK: Which rows
@@ -111,17 +111,13 @@ func orcaStates(state: String, outcome: String?, unread: Bool?, expected: Sessio
     #expect(join(nil, list).map(\.cwd) == ["Scout", "Maple"])
 }
 
-@Test func anItemOfAWorkerChatMakesNoRow() throws {
-    let list = try ["Scout": items(item("1", chat: "child"), item("2", chat: "side"))]
-    #expect(try join(homes(home([agent("child", with: ["parentPaneKey": "p:1"]), agent("side", with: ["activity": ["listed": true, "childOf": "x"]])])), list).isEmpty)
-}
-
-/// The chat calls fail: at the start no worker is known, and later the known ones stay out.
-@Test func anItemOfAWorkerChatMakesNoRowWhileTheChatsAreMissing() throws {
-    let list = try ["Scout": items(item("1", chat: "child"), item("2", chat: "a"))]
-    func ids(_ workers: Set<String>?) -> [String] { joinOrca(nil, workers: workers, items: list, times: OrcaAskTimes(), now: now).map(\.id) }
-    #expect(ids(nil).isEmpty)
-    #expect(ids(["child"]) == ["a"])
+/// An Item is an explicit question to the user; without one the same chats never show.
+@Test func anItemOfAWorkerOrOutsideABotHomeMakesARow() throws {
+    let chats = try homes(home([agent("child", "waiting", with: ["parentPaneKey": "p:1"]), agent("side", with: ["activity": ["listed": true, "childOf": "x"]])]),
+                          home([agent("git", "waiting")], with: ["botHome": false]))
+    #expect(join(chats).isEmpty)
+    let list = try ["Scout": items(item("1", chat: "child"), item("2", chat: "side"), item("3", chat: "git"))]
+    #expect(join(chats, list).map(\.id) == ["child", "git", "side"])
 }
 
 @Test func anItemOfAnotherBotOpensWithTheBotOfTheChat() throws {
@@ -142,7 +138,7 @@ func orcaStates(state: String, outcome: String?, unread: Bool?, expected: Sessio
 @Test func onlyANewQuestionMovesTheTimeOfAWait() throws {
     var times = OrcaAskTimes()
     func since(_ list: [OrcaItem]) -> Date? {
-        times.update(bot: "Scout", list)
+        times.update(bot: "Scout", list, now: now)
         return join(nil, ["Scout": list], times: times).first?.signals.since
     }
     #expect(try since(items(item("1", chat: "a", event: "q1", active: 50))) == ago(50))
@@ -150,16 +146,37 @@ func orcaStates(state: String, outcome: String?, unread: Bool?, expected: Sessio
     #expect(try since(items(item("1", chat: "a", event: "q1", active: 5))) == ago(50))
     #expect(try since(items(item("1", chat: "a", event: "q2", active: 4))) == ago(4))
     // The Item leaves a good reply, so its time is forgotten; another bot's reply forgets nothing.
-    times.update(bot: "Maple", [])
+    times.update(bot: "Maple", [], now: now)
     #expect(try since(items(item("1", chat: "a", event: "q2", active: 3))) == ago(4))
-    times.update(bot: "Scout", [])
+    times.update(bot: "Scout", [], now: now)
     #expect(try since(items(item("1", chat: "a", event: "q2", active: 2))) == ago(2))
     // With no question the Item itself is the wait.
     #expect(try since(items(item("1", chat: "a", question: nil, active: 2))) == ago(2))
     #expect(try since(items(item("1", chat: "a", question: nil, active: 1))) == ago(2))
 }
 
+/// An opened or done question comes back as a new wait when its snooze ends, also when Orca then clears the time.
+@Test(arguments: [true, false])
+func aQuestionRingsAgainWhenItsSnoozeEnds(cleared: Bool) throws {
+    let end = now.addingTimeInterval(100), later = now.addingTimeInterval(110)
+    var times = OrcaAskTimes(), marks = SessionMarks()
+    times.update(bot: "Scout", try items(item("1", chat: "a", snoozed: end)), now: now)
+    let list = try ["Scout": items(item("1", chat: "a", snoozed: cleared ? nil : end))]
+    marks.markSeen("orca:a", at: now)
+    marks.markDone("orca:a", at: now)
+    let g = grouped(join(nil, list, times: times, now: later), marks: marks)
+    #expect((g.lastCallCount, g.unseenWaitCount) == (1, 1))
+    // The time stays at the next replies.
+    times.update(bot: "Scout", list["Scout"]!, now: later)
+    #expect(try join(nil, ["Scout": items(item("1", chat: "a"))], times: times, now: later.addingTimeInterval(60)).map(\.signals.since) == [end])
+}
+
 // MARK: Bad replies
+
+@Test func aCutListOfItemsThrows() {
+    #expect(throws: OrcaReplyError.truncated) { try parseOrcaItems(json(["items": [], "nextCursor": "x"])) }
+}
+
 
 @Test func badRepliesThrow() {
     let good: [String: Any] = ["worktrees": [], "bots": [], "items": []]
@@ -269,13 +286,30 @@ func aRowThatFallsBackAfterAFailedCallGivesNoAlert(trackSeen: Bool) throws {
     }
     _ = alerts([])
     let before = join(list, items), after = join(list)
-    #expect(alerts(mutes.apply(to: before, before: [], dropped: false)) == [1, 1, 1])
-    #expect(alerts(mutes.apply(to: after, before: before, dropped: true)) == [1, 0, 0])
+    #expect(alerts(mutes.apply(to: before, before: [])) == [1, 1, 1])
+    #expect(alerts(mutes.apply(to: after, before: before, dropped: "items")) == [1, 0, 0])
     // It stays muted at the next polls, and the wait itself comes back as it was.
-    #expect(alerts(mutes.apply(to: after, before: after, dropped: false)) == [1, 0, 0])
-    #expect(alerts(mutes.apply(to: before, before: after, dropped: false)) == [1, 1, 0])
+    #expect(alerts(mutes.apply(to: after, before: after)) == [1, 0, 0])
+    #expect(alerts(mutes.apply(to: before, before: after)) == [1, 1, 0])
     // A real change is not muted.
-    #expect(alerts(mutes.apply(to: after, before: before, dropped: false)) == [1, 1, 0])
+    #expect(alerts(mutes.apply(to: after, before: before)) == [1, 1, 1])
+}
+
+@Test func aRowThatStillWaitsWhenTheCallRecoversAlerts() throws {
+    let list = try ["Scout": items(item("1", chat: "a"))]
+    let before = try join(homes(home([agent("a", "waiting")])), list), after = try join(homes(home([agent("a")])), list)
+    var mutes = OrcaMutes(), sounds = PushQueue()
+    func sound(_ chats: [OrcaChat]) -> Int { sounds.check(grouped(chats).sessions, states: [.needsInput], idle: 0, awayMinutes: 0).count }
+    _ = sound([])
+    #expect(sound(mutes.apply(to: before, before: [])) == 1)
+    #expect(sound(mutes.apply(to: after, before: before, dropped: "chats")) == 0)
+    // Another call says nothing about this one.
+    mutes.recovered("items")
+    #expect(sound(mutes.apply(to: after, before: after)) == 0)
+    mutes.recovered("chats")
+    let rows = mutes.apply(to: after, before: after)
+    #expect(grouped(rows).unseenWaitCount == 1)
+    #expect(sound(rows) == 1)
 }
 
 @Test func anOrcaChatGivesNoPushMessage() throws {

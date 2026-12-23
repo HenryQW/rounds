@@ -1,6 +1,7 @@
 import Foundation
 import Synchronization
 import Testing
+@testable import AutoGitCore
 @testable import Rounds
 @testable import RoundsCore
 
@@ -36,6 +37,52 @@ private let chat = OrcaChat(id: "a", title: "Plan the photo import", bot: "Scout
     #expect(model.openNotice == nil)
 }
 
+/// The user closed the window or opened another row before Orca replied.
+@Test @MainActor func aCanceledOpenDoesNothing() async {
+    let model = AppModel(banner: nil), row = SessionRow(orca: chat)
+    for opened in [true, false] {
+        model.openInOrca = { [unowned model] _ in
+            model.cancelOpen()
+            return opened
+        }
+        #expect(await model.open(row) == false)
+        #expect(model.marks.seen.isEmpty && model.openNotice == nil)
+    }
+}
+
+@Test @MainActor func theNextOpenOfAnySourceClearsTheNotice() async {
+    let model = AppModel(banner: nil)
+    #expect(await model.open(SessionRow(orca: chat)) == false)
+    #expect(model.openNotice != nil)
+    // herdr has no monitor here, so nothing opens.
+    #expect(await model.open(Demo.rows().herdr[0]))
+    #expect(model.openNotice == nil)
+}
+
+@Test @MainActor func theWindowStaysOpenUntilOrcaConfirms() async {
+    let model = AppModel(banner: nil), controller = PanelController(model: model), reports = Reports()
+    controller.state.shown = true
+    controller.open(SessionRow(orca: chat))
+    #expect(await reports.reaches { model.openNotice != nil })
+    try? await Task.sleep(for: .milliseconds(50))
+    #expect(controller.state.shown && model.openNotice != nil)
+    model.openInOrca = { _ in true }
+    controller.open(SessionRow(orca: chat))
+    #expect(await reports.reaches { !controller.state.shown })
+}
+
+@Test @MainActor func orcaIsOffUntilTheUserTurnsItOn() async {
+    let model = AppModel(banner: nil), orca = FakeOrca(), monitor = Reports().monitor(orca)
+    #expect(!model.orcaOn)
+    model.connect(monitor)
+    monitor.refresh()
+    try? await Task.sleep(for: .milliseconds(100))
+    #expect(orca.calls.isEmpty)
+    model.orcaOn = true
+    #expect(await Reports().reaches { !orca.calls.isEmpty })
+    model.orcaOn = false
+}
+
 @Test func anOrcaRowNamesItsBot() {
     #expect(SessionRow(orca: chat).subtitle(folded: true, label: "Question") == "Question · Scout")
 }
@@ -47,49 +94,51 @@ private let chat = OrcaChat(id: "a", title: "Plan the photo import", bot: "Scout
 
 /// A made-up `orca` command: each call takes the reply of its first two words.
 private final class FakeOrca: Sendable {
-    private struct State { var replies: [String: String] = [:], calls: [[String]] = [], running = 0, most = 0 }
-    private let state = Mutex(State())
-    /// Items calls wait here while it is closed.
-    let gate = DispatchSemaphore(value: 0)
-    let blocksItems: Bool
+    private struct State { var replies: [String: String] = [:], calls: [[String]] = [], running = 0, most = 0, blocked: String? }
+    private let state: Mutex<State>
 
-    init(blocksItems: Bool = false, bots: [String] = ["Scout"]) {
-        self.blocksItems = blocksItems
+    /// `blocked`: the calls with these two words wait until `release`.
+    init(blocked: String? = nil, bots: [String] = ["Scout"]) {
         let names = bots.map { #"{"name":"\#($0)"}"# }.joined(separator: ",")
-        state.withLock {
-            $0.replies = [
-                "worktree ps": #"{"ok":true,"result":{"truncated":false,"worktrees":[{"hostId":"local","botHome":true,"bot":"Scout","path":"/Users/demo/Bots/Scout","agents":[{"orcaSessionId":"a","conversationName":"A","state":"waiting","stateStartedAt":100000,"activity":{"listed":true}}]}]}}"#,
-                "bot list": #"{"ok":true,"result":{"bots":[\#(names)]}}"#,
-                "bot item": #"{"ok":true,"result":{"items":[{"uid":"1","title":"Pick","status":"needs_you","chat":{"id":"b","title":"B"},"question":null,"snoozedUntil":null,"lastActivityAt":100000}]}}"#,
-                "bot chats": #"{"ok":true,"result":{"chatId":"a","sessionId":"after-clear","focused":true}}"#,
-            ]
-        }
+        state = Mutex(State(replies: [
+            "worktree ps": Self.chat("waiting"),
+            "bot list": #"{"ok":true,"result":{"bots":[\#(names)]}}"#,
+            "bot item": Self.item(chat: "b"),
+            "bot chats": #"{"ok":true,"result":{"chatId":"a","sessionId":"after-clear","focused":true}}"#,
+        ], blocked: blocked))
+    }
+
+    static func chat(_ state: String) -> String {
+        #"{"ok":true,"result":{"truncated":false,"worktrees":[{"hostId":"local","botHome":true,"bot":"Scout","path":"/Users/demo/Bots/Scout","agents":[{"orcaSessionId":"a","conversationName":"A","state":"\#(state)","stateStartedAt":100000,"activity":{"listed":true}}]}]}}"#
+    }
+    static func item(chat: String, active: Int = 100_000) -> String {
+        #"{"ok":true,"result":{"items":[{"uid":"1","title":"Pick","status":"needs_you","chat":{"id":"\#(chat)","title":"B"},"question":null,"snoozedUntil":null,"lastActivityAt":\#(active)}]}}"#
     }
 
     func reply(_ words: String, _ text: String?) { state.withLock { $0.replies[words] = text } }
+    func release() { state.withLock { $0.blocked = nil } }
+    func calls(_ words: String) -> Int { state.withLock { $0.calls.count { $0.prefix(2).joined(separator: " ") == words } } }
     var calls: [[String]] { state.withLock { $0.calls } }
     var mostItemsCalls: Int { state.withLock { $0.most } }
 
-    func run(_ arguments: [String]) -> CommandOutput? {
-        let isItems = arguments[1] == "item"
+    func run(_ arguments: [String]) async -> CommandResult {
+        let words = arguments.prefix(2).joined(separator: " "), isItems = words == "bot item"
         let text = state.withLock { s in
             s.calls.append(arguments)
             if isItems { s.running += 1; s.most = max(s.most, s.running) }
-            return s.replies[arguments.prefix(2).joined(separator: " ")]
+            return s.replies[words]
         }
-        if isItems {
-            if blocksItems { gate.wait() }
-            state.withLock { $0.running -= 1 }
-        }
-        return CommandOutput(status: text == nil ? 1 : 0, stdout: Data((text ?? "").utf8), stderr: Data(), timedOut: false)
+        while state.withLock({ $0.blocked == words }) { try? await Task.sleep(for: .milliseconds(5)) }
+        if isItems { state.withLock { $0.running -= 1 } }
+        return CommandResult(status: text == nil ? 1 : 0, out: text ?? "", err: "")
     }
 }
 
 @MainActor private final class Reports {
-    var isRunning = true
+    var isRunning = true, now = Date()
     var chats: [OrcaChat] = [], status = OrcaMonitor.Status.checking
     func monitor(_ orca: FakeOrca) -> OrcaMonitor {
-        OrcaMonitor(run: orca.run, isInstalled: { true }, isRunning: { self.isRunning }) { (self.chats, self.status) = ($0, $1) }
+        OrcaMonitor(run: orca.run, isInstalled: { true }, isRunning: { self.isRunning }, now: { self.now }) { (self.chats, self.status) = ($0, $1) }
     }
     /// Waits at most 5 s.
     func reaches(_ condition: () -> Bool) async -> Bool {
@@ -99,7 +148,7 @@ private final class FakeOrca: Sendable {
 }
 
 @Test @MainActor func aSlowItemsCallDoesNotDelayTheChatsAndAtMostThreeRun() async {
-    let orca = FakeOrca(blocksItems: true, bots: ["Scout", "Maple", "Birch", "Cedar"]), reports = Reports(), monitor = reports.monitor(orca)
+    let orca = FakeOrca(blocked: "bot item", bots: ["Scout", "Maple", "Birch", "Cedar"]), reports = Reports(), monitor = reports.monitor(orca)
     monitor.start()
     #expect(await reports.reaches { orca.mostItemsCalls == 3 })
     #expect(await reports.reaches { reports.chats.map(\.id) == ["a"] })
@@ -107,8 +156,8 @@ private final class FakeOrca: Sendable {
     monitor.refresh()
     #expect(await reports.reaches { orca.calls.count { $0[0] == "worktree" } == 2 })
     #expect(orca.calls.count { $0[1] == "item" } == 3)
-    for _ in 0..<20 { orca.gate.signal() }
-    #expect(await reports.reaches { reports.status == .connected(2) && orca.calls.contains { $0.contains("Cedar") } })
+    orca.release()
+    #expect(await reports.reaches { reports.status == .connected(2) && orca.calls.contains { $0.contains("--bot=Cedar") } })
     #expect(orca.mostItemsCalls == 3)
     monitor.stop()
 }
@@ -128,29 +177,68 @@ private final class FakeOrca: Sendable {
 }
 
 @Test @MainActor func anItemsReplyOfARemovedBotIsDropped() async {
-    let orca = FakeOrca(blocksItems: true, bots: ["Maple"]), reports = Reports(), monitor = reports.monitor(orca)
+    let orca = FakeOrca(blocked: "bot item", bots: ["Maple"]), reports = Reports(), monitor = reports.monitor(orca)
     monitor.start()
     #expect(await reports.reaches { orca.mostItemsCalls == 1 && !reports.chats.isEmpty })
     orca.reply("bot list", #"{"ok":true,"result":{"bots":[]}}"#)
     monitor.refresh()
     #expect(await reports.reaches { orca.calls.count { $0[1] == "list" } == 2 })
     try? await Task.sleep(for: .milliseconds(200))
-    orca.gate.signal()
+    orca.release()
     try? await Task.sleep(for: .milliseconds(200))
     #expect(reports.chats.map(\.id) == ["a"])
     monitor.stop()
 }
 
-@Test @MainActor func aReplyFromBeforeOrcaQuitIsDropped() async {
-    let orca = FakeOrca(blocksItems: true), reports = Reports(), monitor = reports.monitor(orca)
+@Test(arguments: [true, false]) @MainActor
+func aReplyFromBeforeAQuitOrStopIsDropped(quit: Bool) async {
+    let orca = FakeOrca(blocked: "worktree ps"), reports = Reports(), monitor = reports.monitor(orca)
+    orca.reply("bot list", nil)
     monitor.start()
-    #expect(await reports.reaches { orca.mostItemsCalls == 1 && !reports.chats.isEmpty })
-    reports.isRunning = false
+    #expect(await reports.reaches { orca.calls("worktree ps") == 1 && reports.status == .noItems })
+    if quit { reports.isRunning = false; monitor.refresh(); reports.isRunning = true } else { monitor.stop(); monitor.start() }
+    // Only the first reply has a chat.
+    orca.reply("worktree ps", nil)
+    var seen = false
+    orca.release()
+    #expect(await reports.reaches { seen = seen || !reports.chats.isEmpty; return reports.status == .noAnswer })
+    #expect(!seen && reports.chats.isEmpty)
+    monitor.stop()
+}
+
+/// The chat waits, and an Item of it too. After a minute without a chat reply only the Item is known, which is no alert;
+/// when the chats load again and the Item still waits, it is one.
+@Test @MainActor func oldRowsGoAfterAMinuteAndTheMuteEndsWithTheNextGoodReply() async {
+    let orca = FakeOrca(), reports = Reports(), monitor = reports.monitor(orca)
+    orca.reply("bot item", FakeOrca.item(chat: "a"))
+    monitor.start()
+    #expect(await reports.reaches { reports.chats.map(\.signals.items) == [1] })
+    orca.reply("worktree ps", nil)
     monitor.refresh()
-    #expect(reports.chats.isEmpty && reports.status == .notRunning)
-    orca.gate.signal()
-    try? await Task.sleep(for: .milliseconds(200))
-    #expect(reports.chats.isEmpty && reports.status == .notRunning)
+    #expect(await reports.reaches { reports.status == .noAnswer })
+    #expect(reports.chats.map(\.signals.state) == ["waiting"])
+    reports.now += 61
+    monitor.refresh()
+    #expect(await reports.reaches { orca.calls("worktree ps") == 3 && reports.chats.map(\.signals.state) == [nil] })
+    #expect(reports.chats.map(\.isMuted) == [true])
+    orca.reply("worktree ps", FakeOrca.chat("done"))
+    monitor.refresh()
+    #expect(await reports.reaches { reports.chats.map(\.signals.state) == ["done"] })
+    #expect(reports.chats.map(\.status.state) == [.needsInput] && reports.chats.map(\.isMuted) == [false])
+    monitor.stop()
+}
+
+@Test @MainActor func aLaterCommentOnAQuestionIsNoNewWait() async {
+    let orca = FakeOrca(), reports = Reports(), monitor = reports.monitor(orca)
+    orca.reply("worktree ps", FakeOrca.chat("done"))
+    orca.reply("bot item", FakeOrca.item(chat: "a"))
+    monitor.start()
+    #expect(await reports.reaches { reports.chats.map(\.signals.items) == [1] })
+    orca.reply("bot item", FakeOrca.item(chat: "a", active: 900_000))
+    monitor.refresh()
+    #expect(await reports.reaches { orca.calls("bot item") == 2 })
+    try? await Task.sleep(for: .milliseconds(100))
+    #expect(reports.chats.map(\.signals.since) == [Date(timeIntervalSince1970: 100)])
     monitor.stop()
 }
 
@@ -158,7 +246,7 @@ private final class FakeOrca: Sendable {
     let orca = FakeOrca(), monitor = Reports().monitor(orca)
     // The session id is new after /clear; the chat id is the same.
     #expect(await monitor.open(chat))
-    #expect(orca.calls == [["bot", "chats", "open", "a", "--bot", "Scout", "--focus", "--json"]])
+    #expect(orca.calls == [["bot", "chats", "open", "a", "--bot=Scout", "--focus", "--json"]])
     orca.reply("bot chats", #"{"ok":true,"result":{"chatId":"other","focused":true}}"#)
     #expect(await monitor.open(chat) == false)
     orca.reply("bot chats", nil)

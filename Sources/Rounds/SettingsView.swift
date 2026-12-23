@@ -431,7 +431,7 @@ struct SettingsView: View {
                     Toggle("Orca", isOn: Binding(get: { model.orcaOn }, set: { model.orcaOn = $0 })).labelsHidden().toggleStyle(.switch)
                 }
             }
-                .help("Reads your bot chats and the Items that need you from the Orca app. Chats that a bot starts for its own workers do not show. Return opens the chat in Orca.")
+                .help("Reads your bot chats and the Items that need you from the Orca app. A chat that a bot starts for a worker shows only while an Item of it needs you. Return opens the chat in Orca.")
         } footer: {
             footer(model.hookError ?? model.codexError ?? model.codexHookError)
         }

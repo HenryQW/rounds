@@ -105,8 +105,6 @@ public struct OrcaHomes: Sendable, Equatable {
 
     /// By chat id: `/clear` can leave two entries with one id, and the one with the newest state wins.
     let chats: [String: Chat]
-    /// The chats that another chat started for its work, in any workspace: an Item of one makes no row.
-    public let workers: Set<String>
     /// Bot name to its home folder.
     let folders: [String: String]
 
@@ -124,15 +122,12 @@ public struct OrcaHomes: Sendable, Equatable {
             let mainAgent: Main?
             let activity: Activity?
         }
-        func isWorker(_ a: Agent) -> Bool { !(a.parentPaneKey ?? "").isEmpty || !(a.activity?.childOf ?? "").isEmpty }
-        let worktrees = try OrcaReply<Result>.read(json).worktrees
-        workers = Set(worktrees.flatMap { $0.agents ?? [] }.filter(isWorker).compactMap(\.orcaSessionId))
         var chats: [String: Chat] = [:], folders: [String: String] = [:]
-        for home in worktrees where home.botHome == true && home.hostId == "local" {
+        for home in try OrcaReply<Result>.read(json).worktrees where home.botHome == true && home.hostId == "local" {
             guard let bot = home.bot, let path = home.path else { throw OrcaReplyError.missingField }
             folders[bot] = path
             for a in home.agents ?? [] {
-                guard let id = a.orcaSessionId, !isWorker(a) else { continue }
+                guard let id = a.orcaSessionId, (a.parentPaneKey ?? "").isEmpty, (a.activity?.childOf ?? "").isEmpty else { continue }
                 guard let startedAt = a.stateStartedAt else { throw OrcaReplyError.missingField }
                 let signals = OrcaSignals(state: a.state ?? "", outcome: a.mainAgent?.outcome, isMonitoring: a.workingMode == "monitoring",
                                           isUnread: a.activity?.unread == true, since: date(ms: startedAt))
@@ -169,7 +164,7 @@ public struct OrcaItem: Sendable, Equatable {
 /// `orca bot item list --status needs_you --json`. The command is hidden in Orca, so a reply with no `items` is an
 /// error, never zero Items.
 public func parseOrcaItems(_ json: Data) throws -> [OrcaItem] {
-    struct Result: Decodable { let items: [Item] }
+    struct Result: Decodable { let items: [Item], nextCursor: String? }
     struct Item: Decodable {
         struct Chat: Decodable { let id: String, title: String? }
         struct Question: Decodable { let eventId: String, text: String }
@@ -178,7 +173,10 @@ public func parseOrcaItems(_ json: Data) throws -> [OrcaItem] {
         let question: Question?
         let snoozedUntil: Double?, lastActivityAt: Double
     }
-    return try OrcaReply<Result>.read(json).items.compactMap { i in
+    let result = try OrcaReply<Result>.read(json)
+    // This list has no `truncated`: a cursor says that more Items follow.
+    guard result.nextCursor == nil else { throw OrcaReplyError.truncated }
+    return result.items.compactMap { i in
         // An Item with no chat has nothing to open.
         guard i.status == "needs_you", let chat = i.chat else { return nil }
         let text = [i.question?.text ?? "", i.title].map { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") }.first { !$0.isEmpty } ?? ""
@@ -197,31 +195,36 @@ public func orcaOpened(_ json: Data, chatId: String) -> Bool {
 
 // MARK: - Rows
 
-/// Each question's time: the Item's last activity when Rounds first saw it. Orca gives no question time, and later
-/// comments must not ring again. The times stay through failed calls and Orca restarts.
+/// Each question's time: the Item's last activity when Rounds first saw it, or the end of its snooze when that is later.
+/// Orca gives no question time, and later comments must not ring again. The times stay through failed calls and Orca restarts.
 public struct OrcaAskTimes: Sendable, Equatable {
-    private var times: [String: [String: Date]] = [:]
+    private struct Ask: Equatable { let since: Date, snoozedUntil: Date? }
+    private var asks: [String: [String: Ask]] = [:]
 
     public init() {}
 
     /// Call only with a good reply of the bot: the questions that are not in it are forgotten.
-    public mutating func update(bot: String, _ items: [OrcaItem]) {
-        let old = times[bot] ?? [:]
-        times[bot] = Dictionary(items.map { ($0.key, old[$0.key] ?? $0.lastActivityAt) }, uniquingKeysWith: max)
+    public mutating func update(bot: String, _ items: [OrcaItem], now: Date) {
+        asks[bot] = Dictionary(items.map { ($0.key, Ask(since: since(bot: bot, $0, now: now), snoozedUntil: $0.snoozedUntil)) }) { first, _ in first }
     }
 
-    func since(bot: String, _ item: OrcaItem) -> Date { times[bot]?[item.key] ?? item.lastActivityAt }
+    func since(bot: String, _ item: OrcaItem, now: Date) -> Date {
+        let old = asks[bot]?[item.key]
+        // The last reply had the snooze when Orca clears it at its end.
+        let woke = [old?.snoozedUntil, item.snoozedUntil].compactMap { $0 }.filter { $0 <= now }.max() ?? .distantPast
+        return max(old?.since ?? item.lastActivityAt, woke)
+    }
 }
 
 /// The rows: the listed chats, the chats that wait, and the chats with an Item in Needs You, which `worktree ps` often
 /// does not list. The Items of one chat are one row. Without a prompt, it takes the newest question's time, so a new
-/// question rings again. `workers` is from the last good reply, also when `homes` is dropped; nil before the first one:
-/// then no Item makes a row, because its chat can be a worker's.
-public func joinOrca(_ homes: OrcaHomes?, workers: Set<String>?, items: [String: [OrcaItem]], times: OrcaAskTimes, now: Date) -> [OrcaChat] {
+/// question rings again. An Item is an explicit question to the user, so it makes a row also when its chat is a
+/// worker's or is outside a bot home.
+public func joinOrca(_ homes: OrcaHomes?, items: [String: [OrcaItem]], times: OrcaAskTimes, now: Date) -> [OrcaChat] {
     var asks: [String: [(bot: String, item: OrcaItem, since: Date)]] = [:]
     for (bot, list) in items.sorted(by: { $0.key < $1.key }) {
         for item in list where item.snoozedUntil.map({ $0 <= now }) ?? true {
-            asks[item.chatId, default: []].append((bot, item, times.since(bot: bot, item)))
+            asks[item.chatId, default: []].append((bot, item, times.since(bot: bot, item, now: now)))
         }
     }
     func chat(_ id: String, title: String, bot: String, cwd: String, _ signals: OrcaSignals) -> OrcaChat {
@@ -234,7 +237,7 @@ public func joinOrca(_ homes: OrcaHomes?, workers: Set<String>?, items: [String:
     let chats = homes?.chats ?? [:]
     let listed = chats.values.filter { $0.isListed || $0.signals.prompts || asks[$0.id] != nil }
         .map { chat($0.id, title: $0.title, bot: $0.bot, cwd: $0.cwd, $0.signals) }
-    let itemOnly = asks.filter { chats[$0.key] == nil && workers?.contains($0.key) == false }.map { id, asks in
+    let itemOnly = asks.filter { chats[$0.key] == nil }.map { id, asks in
         let bot = asks[0].bot, title = asks.compactMap(\.item.chatTitle).first { !$0.isEmpty }
         return chat(id, title: title ?? bot, bot: bot, cwd: homes?.folders[bot] ?? bot, OrcaSignals(state: nil, since: asks[0].since))
     }
@@ -242,25 +245,26 @@ public func joinOrca(_ homes: OrcaHomes?, workers: Set<String>?, items: [String:
 }
 
 /// When the old value of a failed call is dropped, a chat can fall back to its other state: from its Item to a failed
-/// turn, or from its prompt to its Item. That is no news for the user, so the row is muted while it shows that state.
-public struct OrcaMutes: Sendable {
-    private var muted: [String: SessionStatus] = [:]
+/// turn, or from its prompt to its Item. That is no news for the user, so the row is muted while it shows that state,
+/// until the call recovers: what still waits then is true.
+public struct OrcaMutes {
+    private var muted: [String: (status: SessionStatus, call: AnyHashable)] = [:]
 
     public init() {}
 
-    /// `dropped`: a value was dropped since `before`, the rows of the last report.
-    public mutating func apply(to chats: [OrcaChat], before: [OrcaChat], dropped: Bool) -> [OrcaChat] {
+    /// `dropped`: the call whose value was dropped since `before`, the rows of the last report.
+    public mutating func apply(to chats: [OrcaChat], before: [OrcaChat], dropped: AnyHashable? = nil) -> [OrcaChat] {
         let old = Dictionary(before.map { ($0.id, $0.status) }) { first, _ in first }
-        muted = Dictionary(chats.compactMap { chat in
-            let fellBack = dropped && old[chat.id].map { $0 != chat.status } ?? false
-            return fellBack || muted[chat.id] == chat.status ? (chat.id, chat.status) : nil
-        }) { first, _ in first }
         return chats.map { chat in
+            if let dropped, let status = old[chat.id], status != chat.status { muted[chat.id] = (chat.status, dropped) }
+            if muted[chat.id]?.status != chat.status { muted[chat.id] = nil }
             var chat = chat
             chat.isMuted = muted[chat.id] != nil
             return chat
         }
     }
+
+    public mutating func recovered(_ call: AnyHashable) { muted = muted.filter { $0.value.call != call } }
 }
 
 // MARK: - Polling

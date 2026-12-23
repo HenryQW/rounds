@@ -17,20 +17,19 @@ final class OrcaMonitor {
         case connected(Int)
     }
 
-    typealias Run = @Sendable ([String]) -> CommandOutput?
+    typealias Run = @Sendable ([String]) async throws -> CommandResult
     nonisolated static let bundleId = "com.stablyai.orca"
 
     private let run: Run
     private let isInstalled: () -> Bool
     private let isRunning: () -> Bool
+    private let now: () -> Date
     private let onUpdate: ([OrcaChat], Status) -> Void
     private var homes = OrcaPoll<OrcaHomes>(every: 5)
     private var bots = OrcaPoll<[String]>(every: 300)
     private var items: [String: OrcaPoll<[OrcaItem]>] = [:]
     private var times = OrcaAskTimes()
     private var mutes = OrcaMutes()
-    /// The worker chats of the last good reply; they stay when the reply is dropped.
-    private var workers: Set<String>?
     /// The arguments of the calls that run now: a call never overlaps itself.
     private var calls: Set<[String]> = []
     /// Moves when the monitor stops or Orca quits; a reply from before is dropped.
@@ -39,11 +38,12 @@ final class OrcaMonitor {
     private var observer: (any NSObjectProtocol)?
     private var lastReport: ([OrcaChat], Status)?
 
-    init(run: @escaping Run = { runCommand(Orca.program, $0, timeout: 5) },
+    init(run: @escaping Run = { try await Shell.run(Orca.program, $0, timeout: .seconds(5)) },
          isInstalled: @escaping () -> Bool = { FileManager.default.isExecutableFile(atPath: Orca.program) },
          isRunning: @escaping () -> Bool = { NSRunningApplication.runningApplications(withBundleIdentifier: bundleId).contains { !$0.isTerminated } },
+         now: @escaping () -> Date = Date.init,
          onUpdate: @escaping ([OrcaChat], Status) -> Void) {
-        (self.run, self.isInstalled, self.isRunning, self.onUpdate) = (run, isInstalled, isRunning, onUpdate)
+        (self.run, self.isInstalled, self.isRunning, self.now, self.onUpdate) = (run, isInstalled, isRunning, now, onUpdate)
     }
 
     func start() {
@@ -76,14 +76,14 @@ final class OrcaMonitor {
 
     /// Opens the chat in Orca; true only when Orca confirms it. Call `show` to bring Orca to the front.
     func open(_ chat: OrcaChat) async -> Bool {
-        await answer(["bot", "chats", "open", chat.id, "--bot", chat.bot, "--focus", "--json"]) { reply in
+        await answer(["bot", "chats", "open", chat.id, "--bot=" + chat.bot, "--focus", "--json"]) { reply in
             guard orcaOpened(reply, chatId: chat.id) else { throw OrcaReplyError.notOK }
             return true
         } ?? false
     }
 
     /// Brings Orca to the front, also when it is hidden.
-    static func show() {
+    func show() {
         NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: Orca.app), configuration: NSWorkspace.OpenConfiguration())
     }
 
@@ -96,29 +96,28 @@ final class OrcaMonitor {
     /// Every 5 s and after each reply: drops old values, starts the calls that are due and joins again (a snooze can end).
     private func tick() {
         guard timer != nil else { return }
-        let now = Date()
+        let time = now()
         if isInstalled(), isRunning() {
-            dropOldValues(now)
-            poll(\.homes, ["worktree", "ps", "--environment", "local", "--limit", "1000", "--json"], parse: { try OrcaHomes(json: $0) }) { self.workers = $0.workers }
+            dropOldValues(time)
+            poll(\.homes, ["worktree", "ps", "--environment", "local", "--limit", "1000", "--json"], parse: { try OrcaHomes(json: $0) })
             poll(\.bots, ["bot", "list", "--json"], parse: parseOrcaBots) { names in
                 self.items = Dictionary(names.map { ($0, self[itemsOf: $0]) }) { first, _ in first }
             }
             // The longest due first, so many slow bots do not keep one from its turn.
             for bot in items.sorted(by: { ($0.value.due, $0.key) < ($1.value.due, $1.key) }).map(\.key) where calls.count(where: { $0[1] == "item" }) < 3 {
-                poll(\.[itemsOf: bot], ["bot", "item", "list", "--bot", bot, "--status", "needs_you", "--limit", "100", "--json"],
-                     parse: parseOrcaItems) { self.times.update(bot: bot, $0) }
+                poll(\.[itemsOf: bot], ["bot", "item", "list", "--bot=" + bot, "--status", "needs_you", "--limit", "100", "--json"],
+                     parse: parseOrcaItems) { self.times.update(bot: bot, $0, now: self.now()) }
             }
         } else {
             reset()
         }
-        publish(now)
+        publish(time)
     }
 
     /// Its own report, before a new reply comes in, so only the rows that fall back are muted.
     private func dropOldValues(_ now: Date) {
-        var dropped = homes.expire(at: now)
-        for bot in items.keys where items[bot]?.expire(at: now) == true { dropped = true }
-        if dropped { publish(now, dropped: true) }
+        if homes.expire(at: now) { publish(now, dropped: \OrcaMonitor.homes) }
+        for bot in items.keys where items[bot]?.expire(at: now) == true { publish(now, dropped: \OrcaMonitor.[itemsOf: bot]) }
     }
 
     private subscript(itemsOf bot: String) -> OrcaPoll<[OrcaItem]> {
@@ -129,19 +128,20 @@ final class OrcaMonitor {
 
     private func poll<Value: Sendable>(_ path: ReferenceWritableKeyPath<OrcaMonitor, OrcaPoll<Value>>, _ arguments: [String],
                                        parse: @escaping @Sendable (Data) throws -> Value, then: @escaping (Value) -> Void = { _ in }) {
-        guard self[keyPath: path].isDue(Date()), calls.insert(arguments).inserted else { return }
-        self[keyPath: path].started(at: Date())
+        guard self[keyPath: path].isDue(now()), calls.insert(arguments).inserted else { return }
+        self[keyPath: path].started(at: now())
         let started = generation
         Task {
             let value = await answer(arguments, parse: parse)
             calls.remove(arguments)
             if generation == started {
-                dropOldValues(Date())
+                dropOldValues(now())
                 if let value {
-                    self[keyPath: path].succeeded(value, at: Date())
+                    self[keyPath: path].succeeded(value, at: now())
+                    mutes.recovered(path)
                     then(value)
                 } else {
-                    self[keyPath: path].failed(at: Date())
+                    self[keyPath: path].failed(at: now())
                 }
             }
             tick()
@@ -151,20 +151,22 @@ final class OrcaMonitor {
     /// The parsed reply, or nil when the call failed. The log has the command and the exit status, never a reply.
     private func answer<Value: Sendable>(_ arguments: [String], parse: @escaping @Sendable (Data) throws -> Value) async -> Value? {
         let run = run
-        return await withCheckedContinuation { continuation in
-            DispatchQueue.global(qos: .utility).async {
-                let out = run(arguments)
-                let value = out.flatMap { $0.status == 0 && !$0.timedOut ? try? parse($0.stdout) : nil }
-                if value == nil {
-                    log.error("orca \(arguments[0], privacy: .public) \(arguments[1], privacy: .public) failed: exit \(out?.status ?? -1), timed out \(out?.timedOut ?? false)")
-                }
-                continuation.resume(returning: value)
+        return await Task.detached(priority: .utility) {
+            var status: Int32?
+            do {
+                let result = try await run(arguments)
+                status = result.status
+                if result.status == 0 { return try parse(Data(result.out.utf8)) }
+            } catch {
+                // Not logged: a parse error can hold text of the reply.
             }
-        }
+            log.error("orca \(arguments[0], privacy: .public) \(arguments[1], privacy: .public) failed: exit \(status ?? -1)")
+            return nil
+        }.value
     }
 
-    private func publish(_ now: Date, dropped: Bool = false) {
-        let chats = mutes.apply(to: joinOrca(homes.value, workers: workers, items: items.compactMapValues(\.value), times: times, now: now),
+    private func publish(_ now: Date, dropped: AnyKeyPath? = nil) {
+        let chats = mutes.apply(to: joinOrca(homes.value, items: items.compactMapValues(\.value), times: times, now: now),
                                 before: lastReport?.0 ?? [], dropped: dropped)
         let status: Status = if !isInstalled() { .notFound } else if !isRunning() { .notRunning }
             else if homes.failures > 0 { .noAnswer }
