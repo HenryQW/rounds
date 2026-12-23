@@ -568,7 +568,7 @@ struct ListEditor: View {
                 }
                 .tableStyle(.bordered(alternatesRowBackgrounds: true))
             } else {
-                List(items, id: \.self, selection: $model.selection) { Text($0).foregroundStyle(.primary) }
+                List(items, id: \.self, selection: $model.selection) { Text($0) }
                     .listStyle(.bordered(alternatesRowBackgrounds: true))
                     .environment(\.defaultMinListRowHeight, Self.rowHeight)
             }
