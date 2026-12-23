@@ -5,8 +5,12 @@ import SwiftUI
 import Testing
 @testable import AutoGit
 
-/// Settings in a defaults suite of a temp folder, never the app's. The model never opens the record here: no test
-/// changes the bot of a route, which is the one save that writes to the record.
+/// A record in the temp folder, never the app's. No file is made until a test opens it.
+@MainActor private func tempStore() -> SharedStore {
+    SharedStore(path: FileManager.default.temporaryDirectory.appending(path: "rounds-test-\(UUID())/auto-git.sqlite"))
+}
+
+/// Settings in a defaults suite of a temp folder, never the app's.
 @MainActor private func settings(_ rules: [String: Any]) throws -> (SettingsModel, cleanup: () -> Void) {
     let folder = FileManager.default.temporaryDirectory.appending(path: "rounds-test-\(UUID())")
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -21,7 +25,7 @@ import Testing
 @MainActor @Test func addOwnerWritesAnOwnerRouteAndOrcasCommand() throws {
     let (s, cleanup) = try settings([:])
     defer { cleanup() }
-    let model = WorkflowModel(store: SharedStore())
+    let model = WorkflowModel(store: tempStore())
     let draft = RouteDraft(index: nil, route: nil)
     draft.owner = " acme "
     draft.recipient = "bot:Builder"
@@ -45,7 +49,7 @@ import Testing
     let (s, cleanup) = try settings(["events": ["command": ["/usr/local/bin/notify"],
                                                 "routes": [["repo": "acme/api", "base": "dev", "recipient": "bot:A"]]]])
     defer { cleanup() }
-    let model = WorkflowModel(store: SharedStore())
+    let model = WorkflowModel(store: tempStore())
     let draft = RouteDraft(index: 0, route: s.fields.events.routes[0])
     #expect(draft.fixed?.name == "acme/api, base dev")
     draft.kinds = [.mergeFailed]
@@ -58,7 +62,7 @@ import Testing
     let rules: [String: Any] = ["events": ["routes": [["repo": "acme/*", "recipient": "bot:A"]]]]
     let (s, cleanup) = try settings(rules)
     defer { cleanup() }
-    let model = WorkflowModel(store: SharedStore())
+    let model = WorkflowModel(store: tempStore())
     let draft = RouteDraft(index: 0, route: s.fields.events.routes[0])
     draft.kinds = [.merged]
     // Another writer adds a route after Settings loaded.
@@ -73,7 +77,7 @@ import Testing
 @MainActor @Test func editOfARouteRemovedOutsideChangesNothing() throws {
     let (s, cleanup) = try settings(["events": ["routes": [["repo": "acme/*", "recipient": "bot:A"]]]])
     defer { cleanup() }
-    let model = WorkflowModel(store: SharedStore())
+    let model = WorkflowModel(store: tempStore())
     let draft = RouteDraft(index: 0, route: s.fields.events.routes[0])
     s.defaults.set(["events": ["routes": [] as [Any]]], forKey: "houseRules")
     model.save(draft, settings: s)
@@ -85,7 +89,7 @@ import Testing
 @MainActor @Test func aReviewerWritesOrcasCommandOnlyWhenThereIsNone() throws {
     let (s, cleanup) = try settings([:])
     defer { cleanup() }
-    let model = WorkflowModel(store: SharedStore())
+    let model = WorkflowModel(store: tempStore())
     model.setReviewer("bot:Checker", settings: s)
     #expect(s.fields.approve.reviewer == "bot:Checker" && s.fields.events.command == Orca.command)
     try s.save { $0.events.command = ["/usr/local/bin/notify"] }
@@ -141,10 +145,22 @@ import Testing
 @MainActor @Test func noBotPickedStaysNoBotAfterARestart() throws {
     let (s, cleanup) = try settings([:])
     defer { cleanup() }
-    WorkflowModel(store: SharedStore()).setAsksBot(true, settings: s)
+    WorkflowModel(store: tempStore()).setAsksBot(true, settings: s)
     let c = restarted(s)
     #expect(c.approve.reviewer == "bot:" && c.approve.needsBot)
     #expect(!Pass.approveRuns({ var a = c.approve; a.authors = ["bob"]; return a }(), includeOff: false))
+}
+
+@MainActor @Test func theCommandLineDryRunSaysThatNoBotIsPicked() {
+    let pr = ApproveCandidate(number: 12, url: URL(string: "https://github.com/acme/api/pull/12")!, repo: "acme/api",
+                              author: "alice", isDraft: false, base: "dev", headOid: "a1", rollupState: nil)
+    func line(_ reviewer: String) -> String {
+        var c = ConfigFields()
+        (c.approve.enabled, c.approve.reviewer) = (true, reviewer)
+        return CLI.line(.review(pr, reviewer: reviewer, reasons: []), c)
+    }
+    #expect(line(ApproveSettings.noBot) == "would ask a bot to review https://github.com/acme/api/pull/12 (alice) [no bot picked]")
+    #expect(line("bot:Checker") == "would ask bot:Checker to review https://github.com/acme/api/pull/12 (alice)")
 }
 
 @MainActor @Test func theBotMenuHasNoEmptyChoice() {
@@ -191,7 +207,7 @@ func renderWorkflow() throws {
         ("empty", [], .running, true),
     ]
     for (name, notices, orca, empty) in states {
-        let model = WorkflowModel(store: SharedStore())
+        let model = WorkflowModel(store: tempStore())
         model.notices = notices
         model.orca = orca
         if empty { try s.save { $0.events.routes = [] } } else { try s.save { $0.events = try! ConfigDocument(dictionary: rules).fields.events } }
@@ -207,7 +223,7 @@ func renderWorkflow() throws {
     for (name, reviewer, command, tries) in [("none", "", Orca.command, 0), ("sent", "bot:Checker", Orca.command, 0),
                                              ("error", "bot:Checker", Orca.command, 5), ("no-bot", ApproveSettings.noBot, [], 5),
                                              ("no-command", "bot:Checker", [], 0)] {
-        let model = WorkflowModel(store: SharedStore())
+        let model = WorkflowModel(store: tempStore())
         model.orca = .running
         model.notices = [EventNotice(repo: "acme/api", number: 12, state: state, payload: payload, tries: tries, at: now,
                                      error: tries > 0 ? error : nil, sentAt: tries > 0 ? nil : now)]

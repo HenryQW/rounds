@@ -212,7 +212,7 @@ public struct AutoGitSettings: View {
 
     public var body: some View {
         if Demo.isOn ? Demo.showsAutoGit : stored {
-            SettingsView(model: AutoGitModel.shared.settings, content: .page(page))
+            SettingsView(model: AutoGitModel.shared.settings, workflow: AutoGitModel.shared.workflow, content: .page(page))
         } else {
             SettingsPageForm(AutoGitSettingsPage.autoGit.title, AutoGitSettingsPage.autoGit.summary) { EnableSection() }
         }
@@ -230,7 +230,7 @@ public struct AutoGitLinearSettings: View {
 
     public var body: some View {
         if Demo.isOn ? Demo.showsAutoGit : stored {
-            SettingsView(model: AutoGitModel.shared.settings, content: .linear(connected: connected))
+            SettingsView(model: AutoGitModel.shared.settings, workflow: AutoGitModel.shared.workflow, content: .linear(connected: connected))
         }
     }
 }
@@ -298,13 +298,15 @@ struct SettingsView: View {
     }
 
     @Bindable var model: SettingsModel
+    let workflow: WorkflowModel
     let content: Content
     @Environment(\.undoManager) private var undoManager
     /// The text field that has focus; when it loses focus, its draft saves.
     @FocusState private var focus: TextSetting?
 
-    init(model: SettingsModel, content: Content) {
+    init(model: SettingsModel, workflow: WorkflowModel, content: Content) {
         _model = Bindable(model)
+        self.workflow = workflow
         self.content = content
     }
 
@@ -325,9 +327,11 @@ struct SettingsView: View {
                         }
                     }
                 } else {
-                    form(page).id(page)
+                    form(page)
                 }
             })
+            // Each page is a new view: `lifecycle` saves the drafts and clears Undo when the page changes, not only when House Rules goes.
+            .id(page)
         case .linear(let connected): linear(connected)
         }
     }
@@ -356,14 +360,14 @@ struct SettingsView: View {
                 general
             case .autoApprove: approve
             case .autoMerge: merge
-            case .workflow: WorkflowSection(model: AutoGitModel.shared.workflow, settings: model)
+            case .workflow: WorkflowSection(model: workflow, settings: model)
             }
         }
         switch page {
-        case .workflow: form.workflowPage(AutoGitModel.shared.workflow, settings: model)
+        case .workflow: form.workflowPage(workflow, settings: model)
         case .autoApprove:
-            form.task { await AutoGitModel.shared.workflow.loadBots() }
-                .task { await AutoGitModel.shared.workflow.watch() }
+            form.task { await workflow.loadBots() }
+                .task { await workflow.watch() }
         case .autoGit, .autoMerge: form
         }
     }
@@ -413,7 +417,7 @@ struct SettingsView: View {
             Toggle(isOn: model.binding(\.approve.enabled)) {
                 described("Review teammates' PRs", off ? Self.offNote : "Checks open PRs from the authors below against these rules.")
             }
-            ReviewerRows(model: AutoGitModel.shared.workflow, settings: model).dimmed(off)
+            ReviewerRows(model: workflow, settings: model).dimmed(off)
         }
         Section {
             Toggle(isOn: model.binding(\.approve.skipDrafts)) {

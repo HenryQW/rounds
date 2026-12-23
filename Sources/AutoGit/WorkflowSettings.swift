@@ -221,6 +221,8 @@ extension View {
                     model.edit(routes.isEmpty ? nil : 0, routes: routes)
                 }
             }
+            // The model outlives the page, so an open sheet would come back with it.
+            .onDisappear { model.draft = nil }
     }
 }
 
@@ -335,9 +337,13 @@ struct ReviewerRows: View {
         let reviewer = settings.fields.approve.reviewer
         let status = Events.status(of: model.notices.filter { $0.payload.kind == .review },
                                    orcaWaits: model.orca == .notRunning || model.orca == .notInstalled)
-        Picker(selection: Binding(get: { !reviewer.isEmpty }, set: { model.setAsksBot($0, settings: settings) })) {
-            Text("Approve It").tag(false)
-            Text("Ask a Bot to Review It").tag(true)
+        LabeledContent {
+            Picker("When a PR passes the rules", selection: Binding(get: { !reviewer.isEmpty }, set: { model.setAsksBot($0, settings: settings) })) {
+                Text("Approve It").tag(false)
+                Text("Ask a Bot to Review It").tag(true)
+            }
+            .labelsHidden()
+            .fixedSize()
         } label: {
             described("When a PR passes the rules", reviewer.isEmpty ? "House Rules approves it with your GitHub login."
                 : "House Rules approves nothing. The bot reviews with your GitHub login.")

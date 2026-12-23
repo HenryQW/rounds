@@ -588,7 +588,7 @@ Append only. One entry per decision: `D<n>`, date, the question, the options, th
 - This replaces the window of D15 and the two windows of D50. The colour roles of D15 and the shared looks of D50 (`RoundsUI`) stay. It also changes D53 (the state shows in two places: the sidebar head and the session window) and D54 (no window has the name Pull Requests).
 - Cost: the sidebar is long. It needs 780 pt of height to show each row, so the first size is 960 x 780, and it scrolls in a lower window. The foot of the sidebar (the version, Check for Updates…, Report a Bug, the author line) is now on the General page.
 - The session window stays open only while a settings page shows, not while the window is open: a user can keep My PRs open all day.
-- Leaving the settings pages for a list page runs the clean-up of a closed window, so a typed key does not stay in memory.
+- Each page change runs the clean-up of a closed window, so a typed key does not stay in memory and the shortcut recorder does not stay on.
 - The new window has a new frame, so the size and place of the two old windows are not used.
 - Merged and Auto Merge keep the same symbol, now in one sidebar: they mean the same action, and the sections tell them apart.
 - Auto Review: the rule and its page had the name Auto Approve. The page can ask a bot to review in place of the approval (D64), so the old name was wrong for half of it. The picker "When a PR passes the rules" has Approve It and Ask a Bot to Review It (SET-11).

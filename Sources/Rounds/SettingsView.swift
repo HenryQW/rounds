@@ -19,9 +19,8 @@ final class SettingsState {
         didSet {
             guard page != oldValue else { return }
             defaults.set(page.rawValue, forKey: Self.pageKey)
-            if page.isList {
-                leaveSettings()
-            } else {
+            leavePage()
+            if !page.isList {
                 lastSettingsPage = page
                 defaults.set(page.rawValue, forKey: Self.settingsPageKey)
             }
@@ -30,7 +29,7 @@ final class SettingsState {
     private(set) var lastSettingsPage: SettingsPage
     /// While a settings page shows, the session window stays open, so changes show in it as they are made.
     var holdsSessionWindow: Bool { isOpen && !page.isList }
-    /// The sidebar button or status menu under the pointer, which then shows the grey hover fill.
+    /// The borderless button or menu under the pointer (a play button, a status menu, More actions), which then shows the grey hover fill.
     var hoveredButton: String?
     /// The Linear key as the user types it; cleared once saved (the key itself lives only in the Keychain).
     var linearKey = ""
@@ -65,8 +64,8 @@ final class SettingsState {
 
     func showSettings() { show(lastSettingsPage) }
 
-    /// The settings pages go: a list page shows, or the window closed. A key typed but not saved does not stay in memory.
-    func leaveSettings() {
+    /// A page goes: another page shows, or the window closed. A key typed but not saved does not stay in memory.
+    func leavePage() {
         recorder.stop()
         // View menu keys change the page under an open sheet.
         (installTarget, linearSheet, pushSheet) = (nil, false, nil)
@@ -181,16 +180,21 @@ struct SettingsView: View {
             VStack(spacing: 0) {
                 if houseRules { AutoGitSidebarHead().padding(.bottom, 8) }
                 // A click on the empty part of the list keeps the page.
-                List(selection: Binding<SettingsPage?>(get: { shown }, set: { if let page = $0 { state.page = page } })) {
-                    if houseRules {
-                        Section("Pull requests") {
-                            ForEach(SettingsPage.lists) { row($0).badge($0 == .myPRs ? AutoGitFeature.myPRsCount : 0) }
+                ScrollViewReader { scroll in
+                    List(selection: Binding<SettingsPage?>(get: { shown }, set: { if let page = $0 { state.page = page } })) {
+                        if houseRules {
+                            Section("Pull requests") {
+                                ForEach(SettingsPage.lists) { row($0).badge($0 == .myPRs ? AutoGitFeature.myPRsCount : 0) }
+                            }
                         }
+                        Section("Settings") { ForEach(SettingsPage.rounds) { row($0) } }
+                        Section("House Rules") { ForEach(SettingsPage.autoGit(on: houseRules)) { row($0) } }
                     }
-                    Section("Settings") { ForEach(SettingsPage.rounds) { row($0) } }
-                    Section("House Rules") { ForEach(SettingsPage.autoGit(on: houseRules)) { row($0) } }
+                    .focused($sidebarFocused)
+                    // In a low window, the row of a page that opens from a menu or the pill can be out of view.
+                    .onChange(of: shown) { _, page in scroll.scrollTo(page) }
+                    .onGeometryChange(for: CGFloat.self, of: \.size.height) { _ in scroll.scrollTo(shown) }
                 }
-                .focused($sidebarFocused)
             }
             .navigationSplitViewColumnWidth(230)
         } detail: {
@@ -231,7 +235,7 @@ struct SettingsView: View {
         .onDisappear {
             NSApp.setActivationPolicy(.accessory)
             state.isOpen = false
-            state.leaveSettings()
+            state.leavePage()
             if state.page == .history { model.cancelOpen() }
         }
     }
@@ -257,7 +261,6 @@ struct SettingsView: View {
                     model.cancelOpen()
                 }
         case .keys: page(.keys) { keys }
-        // One branch for the House Rules pages, so a change of page keeps the view and its undo.
         case .autoGit, .autoApprove, .autoMerge, .workflow: AutoGitSettings(page: shown.autoGitPage ?? .autoGit)
         }
     }
@@ -688,9 +691,9 @@ struct SettingsView: View {
             logoTile(logo)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                // A long workspace or account name ends in "…".
+                // Two lines, for a narrow window. A long workspace or account name ends in "…".
                 Text(line).font(.callout).foregroundStyle(problem ? Color.orange : .secondary)
-                    .lineLimit(problem ? nil : 1).fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(problem ? nil : 2).fixedSize(horizontal: false, vertical: true)
             }
             // The words take the room before the gap, so they stay on one line next to the control.
             .layoutPriority(1)
