@@ -571,3 +571,19 @@ Append only. One entry per decision: `D<n>`, date, the question, the options, th
 
 - The owner chose the staging-only Pause and Resume row in Item 158. Keep staging configured and retain both optional label rules. The saved pause applies until Resume Staging.
 - Recheck the saved settings before each automatic write into `staging` (MRG-5). The command may finish if Rounds has already launched its process.
+
+## D69: One window with one sidebar, and Auto Review
+
+- Question (2026-12-23): the owner asked for one main window beside the pill. Rounds had two: Rounds Settings, and the Pull Requests window. Which layout holds the pages of both?
+- Options: A, one sidebar with every page in the sections Pull requests, Settings and House Rules. B, a switch "Pull Requests / Settings" at the top of the sidebar, which changes the list under it.
+- Choice (the owner decided, 2026-12-23): A. My PRs is always one click away with its count, and the state of House Rules shows on every page. Rejected: B, because it is two windows in one frame, and the user must know which side a page is on.
+- This replaces the window of D15 and the two windows of D50. The colour roles of D15 and the shared looks of D50 (`RoundsUI`) stay. It also changes D53 (the state shows in two places: the sidebar head and the session window) and D54 (no window has the name Pull Requests).
+- Cost: the sidebar is long. It needs 780 pt of height to show each row, so the first size is 960 x 780, and it scrolls in a lower window. The foot of the sidebar (the version, Check for Updates…, Report a Bug, the author line) is now on the General page.
+- The session window stays open only while a settings page shows, not while the window is open: a user can keep My PRs open all day.
+- Leaving the settings pages for a list page runs the clean-up of a closed window, so a typed key does not stay in memory.
+- The new window has a new frame, so the size and place of the two old windows are not used.
+- Merged and Auto Merge keep the same symbol, now in one sidebar: they mean the same action, and the sections tell them apart.
+- Auto Review: the rule and its page had the name Auto Approve. The page can ask a bot to review in place of the approval (D64), so the old name was wrong for half of it. The picker "When a PR passes the rules" has Approve It and Ask a Bot to Review It (SET-11).
+- No bot picked is the saved value `bot:` in `approve.reviewer`, a recipient with no name. An empty value means "approve", so it cannot also mean "no bot yet": a pass would approve each PR before the user picks a bot.
+- No migration: the keys `approve.*`, the page value `auto-approve` and the scene `settings-auto-approve` keep their names, and an empty or named reviewer works as before.
+- Known limit: a Rounds with D64 but without this change reads `bot:` as a bot. It approves nothing, but it can show failed notices to "bot:". An older Rounds does not know the reviewer and approves.

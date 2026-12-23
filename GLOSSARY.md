@@ -198,6 +198,17 @@ _Avoid_: handle, badge, edge tab
 The window that slides out from the pill's edge with the filter bar and the list.
 _Avoid_: drawer, panel, popover
 
+**Rounds window**:
+The one main window of the app, with one sidebar for every page: My PRs, Activity and Merged (only while House Rules is on), the settings pages, and the pages of House Rules. Its head shows the state of House Rules. Its title is the name of the page (D69).
+_Avoid_: Settings window, Pull Requests window, Rounds Settings, House Rules window (the two windows until D69, and their names), main window
+
+**List page**:
+My PRs, Activity or Merged. It shows only while House Rules is on.
+
+**Settings page**:
+Each other page of the Rounds window: General to Keys, and the pages of House Rules. "Settings" in a text means these pages. Settings… opens the last one that showed.
+_Avoid_: preferences
+
 **Filter bar**:
 The tiles and agent toggles above the list.
 
@@ -217,7 +228,7 @@ _Avoid_: brand blue, accent (that is the system's selection colour)
 Approves teammates' PRs, merges my own when they are ready, and lists my open PRs.
 
 **House Rules**:
-The part of Rounds that approves and merges pull requests by the user's rules. A top-level name, as Last Call is; the plain words beside it are "pull request rules". It names the feature only: the section of Settings, its switch and the status row. No page and no window has this name (D54).
+The part of Rounds that approves and merges pull requests by the user's rules. A top-level name, as Last Call is; the plain words beside it are "pull request rules". It names the feature only: its section and its state in the sidebar of the Rounds window, its switch and the status row. No page and no window has this name (D54).
 _Avoid_: Auto Git (its first name, which the code and its files keep), auto-git, PR bot
 
 **Schedule**:
@@ -235,7 +246,7 @@ Auto Review or Auto Merge, the two rules of House Rules; each has its own sectio
 _Avoid_: function (the code comments and the older decisions use it), auto-merge, Auto Approve (the old name of Auto Review)
 
 **Started / Stopped**:
-Started means passes run every interval while the app is open; Stopped means no pass runs. The state line shows the words "Running" and "Stopped" with one Start or Stop button, in the status row of the session window, the head of the Pull Requests window and the Schedule page of Settings. Start asks first and says what the first pass does.
+Started means passes run every interval while the app is open; Stopped means no pass runs. The state line shows the words "Running" and "Stopped" with one Start or Stop button, in the status row of the session window and the head of the sidebar of the Rounds window. Start asks first and says what the first pass does.
 _Avoid_: running, loaded
 
 **Dry run**:
@@ -245,10 +256,6 @@ _Avoid_: Dry Run page (it is gone, D55)
 **Record**:
 The SQLite file of passes, their actions, the user's PRs, the PR events and the merged PRs (ADR 0002). The app is its only writer.
 _Avoid_: database, cache, history
-
-**Pull Requests window**:
-The window of House Rules: a sidebar with My PRs, Activity and Merged, and Settings… at its foot (D15, D55). Its settings are pages of Rounds Settings (D50).
-_Avoid_: House Rules window (its name until D54), main window, Settings window
 
 **Activity**:
 The page that lists the passes in the record and their actions, with the dry run of this launch as its first section. It replaces Open Log.
