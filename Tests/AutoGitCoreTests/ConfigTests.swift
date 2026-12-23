@@ -178,8 +178,9 @@ func aStoredStagingPauseControlsTheNextWrite(value: String) async throws {
     s.defaults.set(try JSONSerialization.jsonObject(with: data), forKey: ConfigDocument.defaultsKey)
     var writes = 0
     var recorded: [String] = []
-    let stopped = await Pass.perform(plan, reviewBody: "", currentMergeSettings: {
-        (try? ConfigDocument.load(from: s.defaults, importing: s.file))?.fields.merge
+    let stopped = await Pass.perform(plan, reviewBody: "", settings: {
+        do { return (try ConfigDocument.load(from: s.defaults, importing: s.file).fields, nil) }
+        catch { return (ConfigFields(), error.localizedDescription) }
     }, write: { _ in
         writes += 1
         return nil
