@@ -71,6 +71,17 @@ private let chat = OrcaChat(id: "a", title: "Plan the photo import", bot: "Scout
     #expect(await reports.reaches { !controller.state.shown })
 }
 
+/// Any close of the window cancels an open, but not the window that slides back by itself.
+@Test(arguments: [false, true]) @MainActor func onlyAWindowThatSlidesBackKeepsTheOpen(pointerLeft: Bool) async {
+    let model = AppModel(banner: nil), controller = PanelController(model: model), row = SessionRow(orca: chat)
+    model.openInOrca = { _ in
+        controller.close(pointerLeft: pointerLeft)
+        return true
+    }
+    #expect(await model.open(row) == pointerLeft)
+    #expect(model.marks.seen.isEmpty != pointerLeft)
+}
+
 @Test @MainActor func orcaIsOffUntilTheUserTurnsItOn() async {
     let model = AppModel(banner: nil), orca = FakeOrca(), monitor = Reports().monitor(orca)
     #expect(!model.orcaOn)
@@ -109,7 +120,7 @@ private final class FakeOrca: Sendable {
     }
 
     static func chat(_ state: String) -> String {
-        #"{"ok":true,"result":{"truncated":false,"worktrees":[{"hostId":"local","botHome":true,"bot":"Scout","path":"/Users/demo/Bots/Scout","agents":[{"orcaSessionId":"a","conversationName":"A","state":"\#(state)","stateStartedAt":100000,"activity":{"listed":true}}]}]}}"#
+        #"{"ok":true,"result":{"truncated":false,"worktrees":[{"hostId":"local","botHome":true,"bot":"Scout","path":"/Users/demo/Bots/Scout","agents":[{"orcaSessionId":"a","conversationName":"Scout","state":"\#(state)","stateStartedAt":100000,"activity":{"listed":true,"title":"A"}}]}]}}"#
     }
     static func item(chat: String, active: Int = 100_000) -> String {
         #"{"ok":true,"result":{"items":[{"uid":"1","title":"Pick","status":"needs_you","chat":{"id":"\#(chat)","title":"B"},"question":null,"snoozedUntil":null,"lastActivityAt":\#(active)}]}}"#

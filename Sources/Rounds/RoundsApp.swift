@@ -49,6 +49,10 @@ struct RoundsApp: App {
             CommandGroup(replacing: .appSettings) {
                 Button("Settings…") { SettingsState.shared.showSettings() }.keyboardShortcut(",")
             }
+            // SwiftUI lists the window in the Window menu only when the app has more than one `Window` scene.
+            CommandGroup(after: .singleWindowList) {
+                Button("Rounds") { SettingsState.shared.show() }
+            }
             AutoGitCommands()
         }
     }

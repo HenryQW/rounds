@@ -10,13 +10,16 @@ private func json(_ result: [String: Any], ok: Bool = true) -> Data {
     try! JSONSerialization.data(withJSONObject: ["ok": ok, "result": result])
 }
 
+/// The shape of a real reply (Orca 1.4.319): in a bot home `conversationName` is always the name of the bot, `activity`
+/// has the title, and a chat that Orca does not list has none.
 private func agent(_ id: String, _ state: String = "done", outcome: String? = "success", unread: Bool? = true, listed: Bool = true,
-                   ago seconds: Double = 60, with more: [String: Any] = [:]) -> [String: Any] {
+                   title: String? = nil, ago seconds: Double = 60, with more: [String: Any] = [:]) -> [String: Any] {
     var activity: [String: Any] = ["listed": listed]
     activity["unread"] = unread
+    if listed { activity["title"] = title ?? "Chat \(id)" }
     var main: [String: Any] = [:]
     main["outcome"] = outcome
-    return ["orcaSessionId": id, "parentPaneKey": NSNull(), "conversationName": "Chat \(id)", "displayName": NSNull(), "state": state, "mainAgent": main,
+    return ["orcaSessionId": id, "parentPaneKey": NSNull(), "conversationName": "Scout", "displayName": NSNull(), "state": state, "mainAgent": main,
             "stateStartedAt": ms(seconds), "activity": activity, "prompt": "secret prompt", "lastAssistantMessage": "secret reply"]
         .merging(more) { $1 }
 }
@@ -55,8 +58,27 @@ private func join(_ homes: OrcaHomes?, _ items: [String: [OrcaItem]] = [:], time
                                    signals: OrcaSignals(state: "done", outcome: "success", isUnread: true, since: ago(60))))
 }
 
-@Test func aChatWithNoNameTakesTheBotsNameNeverAPrompt() throws {
-    #expect(try join(homes(home([agent("a", with: ["conversationName": NSNull()])]))).map(\.title) == ["Scout"])
+@Test func aChatWithNoTitleTakesItsItemsTitleThenTheBotsName() throws {
+    let h = try homes(home([agent("a", "waiting", listed: false), agent("b", listed: false), agent("c")]))
+    #expect(try join(h, ["Scout": items(item("1", chat: "b"), item("2", chat: "c"))]).map(\.title) == ["Scout", "Item chat", "Chat c"])
+}
+
+/// Orca titles a chat that has no name yet with its prompt, without the files at its start.
+@Test(arguments: ["Compare the two trips", "[Attached file: a.pdf]\n\nCompare the two trips\n"]) func aPromptIsNoTitle(prompt: String) throws {
+    let h = try homes(home([agent("a", title: "Compare the two trips", with: ["prompt": prompt])]))
+    #expect(join(h).map(\.title) == ["Scout"])
+}
+
+@Test func aPartOfAChatTitleFindsItsRow() throws {
+    let rows = try join(homes(home([agent("a", title: "Plan the photo import"), agent("b")]))).map(SessionRow.init(orca:))
+    #expect(group(rows, query: "PHOTO imp", now: now).sessions.map(\.title) == ["Plan the photo import"])
+}
+
+/// A report holds the signals, so no text of the chat may get into them.
+@Test(arguments: ["success", nil]) func noTextOfTheChatIsInTheSignals(outcome: String?) throws {
+    let signals = try #require(try join(homes(home([agent("a", outcome: outcome, title: "secret title", with: ["conversationName": "secret name"])]))).first).signals
+    #expect(signals.outcome == outcome)
+    #expect(!String(decoding: try JSONEncoder().encode(signals), as: UTF8.self).contains("secret"))
 }
 
 /// `/clear` keeps the id of the chat, so Orca can list the chat before and after it.

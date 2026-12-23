@@ -33,7 +33,7 @@ public struct SettingsPageForm<Content: View>: View {
             Section {} header: {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.system(size: 20, weight: .semibold)).tracking(-0.4).foregroundStyle(.primary) // style-ok: the page title (spec 5.4)
-                    Text(summary).font(.callout).foregroundStyle(.secondary)
+                    Text(summary).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
             content
