@@ -9,6 +9,8 @@ public struct ApproveSettings: Equatable, Sendable {
     public var enabled = true
     public var authors: [String] = []
     public var owners: [String] = []
+    /// `owner/name` or `owner/*`; empty: every repository.
+    public var repos: [String] = []
     public var skipDrafts = true
     public var requireCIGreen = true
     public var approveWithoutChecks = false
@@ -21,6 +23,11 @@ public struct ApproveSettings: Equatable, Sendable {
     /// The recipient (an Orca bot, "bot:<name>") that gets a review notice in place of each approval; empty: approve.
     public var reviewer = ""
     public init() {}
+
+    /// Whether `repos` lets a PR of `repo` through: to the reviewer, or to the approval.
+    public func allows(repo: String) -> Bool {
+        repos.isEmpty || repos.contains { EventRoute.matches($0, repo: repo) }
+    }
 }
 
 /// One base branch that Auto Merge merges into, and the label that a PR into it needs besides `requireLabel`.
@@ -89,7 +96,7 @@ public struct ConfigFields: Equatable, Sendable {
     /// Who gets the notice `p` now; nil keeps it waiting.
     public func recipient(of p: EventPayload) -> String? {
         guard p.kind == .review else { return events.recipient(repo: p.repo, base: p.base, kind: p.kind) }
-        return approve.enabled && !approve.reviewer.isEmpty ? approve.reviewer : nil
+        return approve.enabled && !approve.reviewer.isEmpty && approve.allows(repo: p.repo) ? approve.reviewer : nil
     }
 }
 
@@ -138,10 +145,13 @@ public struct EventRoute: Equatable, Sendable {
     }
 
     func matches(repo r: String, base b: String) -> Bool {
-        let owner = repo.dropLast(2)
-        let repoMatches = repo.hasSuffix("/*") ? r.lowercased().hasPrefix(owner.lowercased() + "/")
-            : repo.caseInsensitiveCompare(r) == .orderedSame
-        return repoMatches && (base == nil || base == b)
+        Self.matches(repo, repo: r) && (base == nil || base == b)
+    }
+
+    /// Whether `pattern` (`owner/name` or `owner/*`) matches the repository `r`, without case.
+    static func matches(_ pattern: String, repo r: String) -> Bool {
+        pattern.hasSuffix("/*") ? r.lowercased().hasPrefix(pattern.dropLast(2).lowercased() + "/")
+            : pattern.caseInsensitiveCompare(r) == .orderedSame
     }
 }
 
@@ -151,6 +161,7 @@ public enum ConfigError: LocalizedError, Equatable {
     case empty
     case invalidLogin(String)
     case invalidBranch(String)
+    case invalidRepo(String)
     case invalidTeamKey(String)
     case invalidWorkspace(String)
     case invalidInterval(Int)
@@ -169,6 +180,7 @@ public enum ConfigError: LocalizedError, Equatable {
         case .empty: "Type a value first."
         case .invalidLogin(let s): "\"\(s)\" is not a valid GitHub login. Use letters, digits and single hyphens, at most 39 characters, with no hyphen at the start or end."
         case .invalidBranch(let s): "\"\(s)\" is not a valid branch name."
+        case .invalidRepo(let s): "\"\(s)\" is not owner/name or owner/*."
         case .invalidTeamKey(let s): "\"\(s)\" is not a valid Linear team key. Use 2 to 10 letters or digits, starting with a letter."
         case .invalidWorkspace(let s): "\"\(s)\" is not a valid Linear workspace. Use lower-case letters, digits and hyphens."
         case .invalidInterval(let n): "\(n) minutes is not a valid interval. Use 1 to 1440."
@@ -203,7 +215,7 @@ public struct ConfigDocument {
     /// True when `migrated(_:)` changed the merge bases of the stored value; `load` then stores `raw` one time.
     public let migrated: Bool
 
-    static let approveKeys = ["authors", "owners", "skip_drafts", "require_ci_green", "approve_without_checks",
+    static let approveKeys = ["authors", "owners", "repos", "skip_drafts", "require_ci_green", "approve_without_checks",
                               "exclude_bases", "skip_keywords", "skip_paths", "review_body", "reviewer"]
 
     /// The defaults key that holds the rules: a dictionary with the keys of the old config.json.
@@ -236,6 +248,9 @@ public struct ConfigDocument {
         try a("enabled") { f.approve.enabled = $0 }
         try a("authors") { f.approve.authors = $0 }
         try a("owners") { f.approve.owners = $0 }
+        try a("repos") { f.approve.repos = $0 }
+        // An entry that can match nothing would skip PRs with no error.
+        if let bad = f.approve.repos.first(where: { !Validation.isValidRepo($0) }) { throw ConfigError.invalidRepo(bad) }
         try a("skip_drafts") { f.approve.skipDrafts = $0 }
         try a("require_ci_green") { f.approve.requireCIGreen = $0 }
         try a("approve_without_checks") { f.approve.approveWithoutChecks = $0 }
@@ -367,9 +382,7 @@ public struct ConfigDocument {
                     return kind
                 }
             }
-            let parts = route.repo.split(separator: "/", omittingEmptySubsequences: false)
-            guard parts.count == 2, Validation.isValidLogin(String(parts[0])),
-                  parts[1] == "*" || parts[1].wholeMatch(of: /[A-Za-z0-9._-]+/) != nil else {
+            guard Validation.isValidRepo(route.repo) else {
                 throw ConfigError.invalidEvents("events.routes[\(i)].repo \"\(route.repo)\" is not owner/name or owner/*.")
             }
             guard !route.recipient.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
@@ -392,6 +405,7 @@ public struct ConfigDocument {
         approve["enabled"] = f.approve.enabled
         approve["authors"] = f.approve.authors
         approve["owners"] = f.approve.owners
+        approve["repos"] = f.approve.repos
         approve["skip_drafts"] = f.approve.skipDrafts
         approve["require_ci_green"] = f.approve.requireCIGreen
         approve["approve_without_checks"] = f.approve.approveWithoutChecks
@@ -488,6 +502,13 @@ public enum Validation {
             && s.rangeOfCharacter(from: CharacterSet(charactersIn: " ~^:?*[\\").union(.controlCharacters)) == nil
     }
 
+    /// `owner/name`, or `owner/*` for each repository of the owner.
+    static func isValidRepo(_ s: String) -> Bool {
+        let parts = s.split(separator: "/", omittingEmptySubsequences: false)
+        return parts.count == 2 && isValidLogin(String(parts[0]))
+            && (parts[1] == "*" || parts[1].wholeMatch(of: /[A-Za-z0-9._-]+/) != nil)
+    }
+
     /// Returns `list` with `input` added, trimmed. Logins compare without case, as GitHub does.
     public static func add(login input: String, to list: [String]) throws -> [String] {
         let s = input.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -502,6 +523,15 @@ public enum Validation {
         guard !s.isEmpty else { throw ConfigError.empty }
         guard isValidBranch(s) else { throw ConfigError.invalidBranch(s) }
         guard !list.contains(s) else { throw ConfigError.duplicate(s) }
+        return list + [s]
+    }
+
+    /// Repositories compare without case, as GitHub does.
+    public static func add(repo input: String, to list: [String]) throws -> [String] {
+        let s = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !s.isEmpty else { throw ConfigError.empty }
+        guard isValidRepo(s) else { throw ConfigError.invalidRepo(s) }
+        guard !list.contains(where: { $0.caseInsensitiveCompare(s) == .orderedSame }) else { throw ConfigError.duplicate(s) }
         return list + [s]
     }
 
@@ -557,6 +587,7 @@ public enum Validation {
         var f = fields
         f.approve.authors = try f.approve.authors.reduce([]) { try add(login: $1, to: $0) }
         f.approve.owners = try f.approve.owners.reduce([]) { try add(login: $1, to: $0) }
+        f.approve.repos = try f.approve.repos.reduce([]) { try add(repo: $1, to: $0) }
         f.approve.excludeBases = try f.approve.excludeBases.reduce([]) { try add(branch: $1, to: $0) }
         f.approve.skipKeywords = try f.approve.skipKeywords.reduce([]) { try add(keyword: $1, to: $0) }
         f.approve.skipPaths = try f.approve.skipPaths.reduce([]) { try add(path: $1, to: $0) }

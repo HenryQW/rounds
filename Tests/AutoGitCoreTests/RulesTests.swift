@@ -25,6 +25,14 @@ private var approveSettings: ApproveSettings {
     return s
 }
 
+@Test func onlyAListedRepositoryPasses() {
+    var s = approveSettings
+    for (repos, passes) in [([], true), (["O/R"], true), (["O/*"], true), (["x/y", "o/r"], true), (["o/r2"], false), (["ox/*"], false)] {
+        s.repos = repos
+        #expect(ApproveRules.decide(candidate(), settings: s) == (passes ? nil : "repository not in the list"), "\(repos)")
+    }
+}
+
 @Test func greenPRIsApproved() {
     #expect(ApproveRules.decide(candidate(), settings: approveSettings) == nil)
 }
