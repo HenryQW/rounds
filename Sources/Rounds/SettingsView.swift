@@ -232,6 +232,7 @@ struct SettingsView: View {
             NSApp.setActivationPolicy(.accessory)
             state.isOpen = false
             state.leaveSettings()
+            if state.page == .history { model.cancelOpen() }
         }
     }
 
@@ -251,7 +252,10 @@ struct SettingsView: View {
             // The data loads when the page opens and goes when it closes.
             page(.history) { HistorySections(model: model, state: HistoryState.shared) }
                 .onAppear { HistoryState.shared.open() }
-                .onDisappear { HistoryState.shared.close() }
+                .onDisappear {
+                    HistoryState.shared.close()
+                    model.cancelOpen()
+                }
         case .keys: page(.keys) { keys }
         // One branch for the House Rules pages, so a change of page keeps the view and its undo.
         case .autoGit, .autoApprove, .autoMerge, .workflow: AutoGitSettings(page: shown.autoGitPage ?? .autoGit)
