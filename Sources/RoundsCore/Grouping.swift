@@ -150,9 +150,9 @@ public struct SessionMarks: Codable, Equatable, Sendable {
     public func isStarred(_ r: SessionRow) -> Bool { starred.contains(r.id) || r.session?.isStarred == true }
     public mutating func markSeen(_ id: String, at date: Date) { seen[id] = date }
     /// Opened, here or in Claude desktop, since the current state began; a new wait makes the session unseen again. A
-    /// result of an Orca chat is also seen once the user read it in Orca. A muted Orca chat counts as seen.
+    /// result of an Orca chat is also seen once the user read it in Orca.
     public func isSeen(_ r: SessionRow) -> Bool {
-        if let chat = r.orcaChat, chat.isMuted || [.ready, .finished, .stopped].contains(r.status.state) && !chat.signals.isUnread { return true }
+        if let chat = r.orcaChat, [.ready, .finished, .stopped].contains(r.status.state), !chat.signals.isUnread { return true }
         return [seen[r.openId], seen[r.id], r.session?.lastFocusedAt].compactMap { $0 }.contains { $0 >= r.status.since }
     }
 
@@ -245,7 +245,8 @@ public func group(_ rows: [SessionRow], query: String, marks: SessionMarks = Ses
     let rows = waitingRows.map { row in
         var r = row
         let ownerSeen = r.bouncerId.flatMap { focus[$0] }.map { $0 >= r.status.since } ?? false
-        r.isSeen = trackSeen && (marks.isSeen(r) || ownerSeen)
+        // A muted Orca chat starts no alert, also when opened sessions keep theirs.
+        r.isSeen = r.orcaChat?.isMuted == true || trackSeen && (marks.isSeen(r) || ownerSeen)
         return rule?.place(r, seen: r.isSeen, now: now) ?? r
     }
     let q = query.trimmingCharacters(in: .whitespaces)

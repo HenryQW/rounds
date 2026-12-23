@@ -157,7 +157,7 @@ Orca is an agent app with bots. A bot has a home workspace, and the user talks w
 - When: only while the switch is on and Orca (`com.stablyai.orca`) runs. The first calls start at most 5 s after Orca starts. All calls also run when the session window opens. A call never overlaps itself, and a slow Items call does not delay the chats.
 - Delay: a change shows after at most 5 s for a chat and 15 s for an Item, not after the 2 s of the other agents (section 1), plus the time of the call.
 - Rows: a chat with an `orcaSessionId`, on this Mac (`hostId` is `local`), in the home of a bot (`botHome`), that no other chat started (`parentPaneKey` and `activity.childOf` are empty). Orca must list it (`activity.listed`), or it must wait, or an Item of it needs the user. So the chats that a bot starts for its workers never show. The chat ID stays the same after `/clear`; when Orca gives two entries with one ID, the entry with the newest state wins.
-- Items: an Item belongs to the chat in `chat.id`. A snoozed Item does not count until its snooze ends. An Item whose chat is not in the first reply makes a row of its own; an Item of a worker chat makes none. The Items of one chat are one row.
+- Items: an Item belongs to the chat in `chat.id`. A snoozed Item does not count until its snooze ends. An Item whose chat is not in the first reply makes a row of its own; an Item of a worker chat makes none, and before the first good reply of `orca worktree ps` no Item makes one. The Items of one chat are one row.
 - Row id: `orca:` + chat ID. Title: the chat name, else the bot name, never a prompt. Folder: the home of the bot; if it is not known, the bot name.
 
 | Orca (first match wins) | State | Detail |

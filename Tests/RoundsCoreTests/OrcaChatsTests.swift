@@ -37,7 +37,7 @@ private func item(_ uid: String, chat: String, title: Any = "Item chat", questio
 private func items(_ list: [String: Any]...) throws -> [OrcaItem] { try parseOrcaItems(json(["items": list])) }
 
 private func join(_ homes: OrcaHomes?, _ items: [String: [OrcaItem]] = [:], times: OrcaAskTimes = OrcaAskTimes(), now: Date = now) -> [OrcaChat] {
-    joinOrca(homes, items: items, times: times, now: now)
+    joinOrca(homes, workers: homes?.workers ?? [], items: items, times: times, now: now)
 }
 
 // MARK: Which rows
@@ -114,6 +114,14 @@ func orcaStates(state: String, outcome: String?, unread: Bool?, expected: Sessio
 @Test func anItemOfAWorkerChatMakesNoRow() throws {
     let list = try ["Scout": items(item("1", chat: "child"), item("2", chat: "side"))]
     #expect(try join(homes(home([agent("child", with: ["parentPaneKey": "p:1"]), agent("side", with: ["activity": ["listed": true, "childOf": "x"]])])), list).isEmpty)
+}
+
+/// The chat calls fail: at the start no worker is known, and later the known ones stay out.
+@Test func anItemOfAWorkerChatMakesNoRowWhileTheChatsAreMissing() throws {
+    let list = try ["Scout": items(item("1", chat: "child"), item("2", chat: "a"))]
+    func ids(_ workers: Set<String>?) -> [String] { joinOrca(nil, workers: workers, items: list, times: OrcaAskTimes(), now: now).map(\.id) }
+    #expect(ids(nil).isEmpty)
+    #expect(ids(["child"]) == ["a"])
 }
 
 @Test func anItemOfAnotherBotOpensWithTheBotOfTheChat() throws {
@@ -210,8 +218,8 @@ func orcaStates(state: String, outcome: String?, unread: Bool?, expected: Sessio
 
 // MARK: Rows in the list
 
-private func grouped(_ chats: [OrcaChat], marks: SessionMarks = SessionMarks()) -> GroupedSessions {
-    group(chats.map(SessionRow.init(orca:)), query: "", marks: marks, rule: LastCallRule(), now: now)
+private func grouped(_ chats: [OrcaChat], marks: SessionMarks = SessionMarks(), trackSeen: Bool = true) -> GroupedSessions {
+    group(chats.map(SessionRow.init(orca:)), query: "", marks: marks, trackSeen: trackSeen, rule: LastCallRule(), now: now)
 }
 
 @Test func onlyWhatNeedsTheUserCounts() throws {
@@ -251,11 +259,12 @@ private func grouped(_ chats: [OrcaChat], marks: SessionMarks = SessionMarks()) 
 }
 
 /// The Items of a bot are dropped after a minute of failures: its failed turn shows again, which is no new alert.
-@Test func aRowThatFallsBackAfterAFailedCallGivesNoAlert() throws {
+@Test(arguments: [true, false])
+func aRowThatFallsBackAfterAFailedCallGivesNoAlert(trackSeen: Bool) throws {
     let list = try homes(home([agent("a", outcome: "failure")])), items = try ["Scout": items(item("1", chat: "a"))]
     var mutes = OrcaMutes(), sounds = PushQueue()
     func alerts(_ chats: [OrcaChat]) -> [Int] {
-        let g = grouped(chats)
+        let g = grouped(chats, trackSeen: trackSeen)
         return [g.lastCallCount, g.unseenWaitCount, sounds.check(g.sessions, states: [.needsInput, .failed], idle: 0, awayMinutes: 0).count]
     }
     _ = alerts([])

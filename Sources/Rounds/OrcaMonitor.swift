@@ -29,6 +29,8 @@ final class OrcaMonitor {
     private var items: [String: OrcaPoll<[OrcaItem]>] = [:]
     private var times = OrcaAskTimes()
     private var mutes = OrcaMutes()
+    /// The worker chats of the last good reply; they stay when the reply is dropped.
+    private var workers: Set<String>?
     /// The arguments of the calls that run now: a call never overlaps itself.
     private var calls: Set<[String]> = []
     /// Moves when the monitor stops or Orca quits; a reply from before is dropped.
@@ -99,11 +101,12 @@ final class OrcaMonitor {
         if isInstalled(), isRunning() {
             dropped = homes.expire(at: now)
             for bot in items.keys where items[bot]?.expire(at: now) == true { dropped = true }
-            poll(\.homes, ["worktree", "ps", "--environment", "local", "--limit", "1000", "--json"], parse: { try OrcaHomes(json: $0) })
+            poll(\.homes, ["worktree", "ps", "--environment", "local", "--limit", "1000", "--json"], parse: { try OrcaHomes(json: $0) }) { self.workers = $0.workers }
             poll(\.bots, ["bot", "list", "--json"], parse: parseOrcaBots) { names in
                 self.items = Dictionary(names.map { ($0, self[itemsOf: $0]) }) { first, _ in first }
             }
-            for bot in items.keys.sorted() where calls.count(where: { $0[1] == "item" }) < 3 {
+            // The longest due first, so many slow bots do not keep one from its turn.
+            for bot in items.sorted(by: { ($0.value.due, $0.key) < ($1.value.due, $1.key) }).map(\.key) where calls.count(where: { $0[1] == "item" }) < 3 {
                 poll(\.[itemsOf: bot], ["bot", "item", "list", "--bot", bot, "--status", "needs_you", "--limit", "100", "--json"],
                      parse: parseOrcaItems) { self.times.update(bot: bot, $0) }
             }
@@ -154,7 +157,7 @@ final class OrcaMonitor {
     }
 
     private func publish(_ now: Date, dropped: Bool) {
-        let chats = mutes.apply(to: joinOrca(homes.value, items: items.compactMapValues(\.value), times: times, now: now),
+        let chats = mutes.apply(to: joinOrca(homes.value, workers: workers, items: items.compactMapValues(\.value), times: times, now: now),
                                 before: lastReport?.0 ?? [], dropped: dropped)
         let status: Status = if !isInstalled() { .notFound } else if !isRunning() { .notRunning }
             else if homes.failures > 0 { .noAnswer }

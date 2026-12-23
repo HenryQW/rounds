@@ -106,7 +106,7 @@ public struct OrcaHomes: Sendable, Equatable {
     /// By chat id: `/clear` can leave two entries with one id, and the one with the newest state wins.
     let chats: [String: Chat]
     /// The chats that another chat started for its work, in any workspace: an Item of one makes no row.
-    let workers: Set<String>
+    public let workers: Set<String>
     /// Bot name to its home folder.
     let folders: [String: String]
 
@@ -215,8 +215,9 @@ public struct OrcaAskTimes: Sendable, Equatable {
 
 /// The rows: the listed chats, the chats that wait, and the chats with an Item in Needs You, which `worktree ps` often
 /// does not list. The Items of one chat are one row. Without a prompt, it takes the newest question's time, so a new
-/// question rings again.
-public func joinOrca(_ homes: OrcaHomes?, items: [String: [OrcaItem]], times: OrcaAskTimes, now: Date) -> [OrcaChat] {
+/// question rings again. `workers` is from the last good reply, also when `homes` is dropped; nil before the first one:
+/// then no Item makes a row, because its chat can be a worker's.
+public func joinOrca(_ homes: OrcaHomes?, workers: Set<String>?, items: [String: [OrcaItem]], times: OrcaAskTimes, now: Date) -> [OrcaChat] {
     var asks: [String: [(bot: String, item: OrcaItem, since: Date)]] = [:]
     for (bot, list) in items.sorted(by: { $0.key < $1.key }) {
         for item in list where item.snoozedUntil.map({ $0 <= now }) ?? true {
@@ -233,7 +234,7 @@ public func joinOrca(_ homes: OrcaHomes?, items: [String: [OrcaItem]], times: Or
     let chats = homes?.chats ?? [:]
     let listed = chats.values.filter { $0.isListed || $0.signals.prompts || asks[$0.id] != nil }
         .map { chat($0.id, title: $0.title, bot: $0.bot, cwd: $0.cwd, $0.signals) }
-    let itemOnly = asks.filter { chats[$0.key] == nil && homes?.workers.contains($0.key) != true }.map { id, asks in
+    let itemOnly = asks.filter { chats[$0.key] == nil && workers?.contains($0.key) == false }.map { id, asks in
         let bot = asks[0].bot, title = asks.compactMap(\.item.chatTitle).first { !$0.isEmpty }
         return chat(id, title: title ?? bot, bot: bot, cwd: homes?.folders[bot] ?? bot, OrcaSignals(state: nil, since: asks[0].since))
     }
@@ -271,7 +272,7 @@ public struct OrcaPoll<Value: Sendable>: Sendable {
     public private(set) var failures = 0
     private let interval: TimeInterval
     private var lastGood = Date.distantPast
-    private var due = Date.distantPast
+    public private(set) var due = Date.distantPast
 
     public init(every interval: TimeInterval) { self.interval = interval }
 
