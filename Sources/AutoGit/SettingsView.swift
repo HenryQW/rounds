@@ -201,7 +201,7 @@ final class ListEditorModel {
     var error: String?
 }
 
-/// One House Rules page of Rounds Settings (D50). While House Rules is off, it is the switch alone, on the Schedule page,
+/// One House Rules settings page (D50). While House Rules is off, it is the switch alone, on the Schedule page,
 /// and no model is made.
 public struct AutoGitSettings: View {
     private let page: AutoGitSettingsPage
@@ -218,7 +218,7 @@ public struct AutoGitSettings: View {
     }
 }
 
-/// The House Rules group of the Tickets page of Rounds Settings (SET-9): the Linear workspace and teams of the pull
+/// The House Rules group of the Tickets page (SET-9): the Linear workspace and teams of the pull
 /// request links, under the Linear row, so Linear has one set-up. Nothing while House Rules is off, and no model then.
 public struct AutoGitLinearSettings: View {
     private let connected: String?
@@ -234,7 +234,7 @@ public struct AutoGitLinearSettings: View {
     }
 }
 
-/// The House Rules group of the Notifications page of Rounds Settings (NTF-1): the switch of the pull request notice.
+/// The House Rules group of the Notifications page (NTF-1): the switch of the pull request notice.
 /// On by default, applies at once and is kept across launches; demo mode shows it on and saves nothing. Nothing while
 /// House Rules is off.
 public struct AutoGitNotificationSettings: View {
@@ -270,8 +270,6 @@ struct EnableSection: View {
             })) {
                 described("House Rules", "Your PRs that need you show in Last Call. Nothing runs until you click Start.")
             }
-            // The state with Start or Stop, only while the switch is on: no model is made before (D53).
-            if Demo.isOn ? Demo.showsAutoGit : stored { AutoGitStateLine(model: AutoGitModel.shared) }
         }
     }
 }
@@ -309,7 +307,7 @@ struct SettingsView: View {
         self.content = content
     }
 
-    /// One House Rules page of Rounds Settings (D50), or the House Rules rows of the Tickets page. Each change saves at
+    /// One House Rules settings page (D50), or the House Rules rows of the Tickets page. Each change saves at
     /// once (SET-5).
     var body: some View {
         switch content {

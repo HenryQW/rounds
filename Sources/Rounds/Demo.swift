@@ -22,7 +22,13 @@ enum Demo {
     /// check from a terminal that has no Screen Recording permission (the app needs none to draw itself). The scene
     /// then takes no focus, so it never takes the user's keystrokes; the window has the look of an inactive window.
     static let snapshot = argument("--demo-snapshot")
-    /// `--demo-size <width>x<height>`: the content size in points of the window that the snapshot draws.
+    /// `--demo-key` lets the Rounds window take the focus from the user's app (see the Demo of House Rules).
+    static let takesFocus = CommandLine.arguments.contains("--demo-key")
+    /// The content size of the Rounds window: `--demo-size`, else both columns and both demo organizations, else the first size.
+    static var windowSize: NSSize {
+        snapshotSize ?? (scene == "settings-organizations" ? NSSize(width: 1180, height: 900) : NSSize(width: 960, height: 780))
+    }
+    /// `--demo-size <width>x<height>`: the content size in points of the Rounds window, and of the window that the snapshot draws.
     private static let snapshotSize: NSSize? = argument("--demo-size").flatMap { text in
         let parts = text.split(separator: "x").compactMap { Double($0) }
         return parts.count == 2 ? NSSize(width: parts[0], height: parts[1]) : nil
@@ -38,7 +44,8 @@ enum Demo {
     }
 
     /// Called once the app has finished launching. Pill scenes need no window: the drawer shows the pill. `settings` opens
-    /// the Settings window; `settings-<page>` opens it at that page (`settings-agents`, `settings-tickets`, `settings-organizations`).
+    /// the Rounds window at General; `settings-<page>` opens it at that page (`settings-agents`, `settings-tickets`,
+    /// `settings-organizations`). House Rules is off there, unless the page is one of its own or `--demo-house-rules` is given.
     @MainActor static func start() {
         guard isOn else { return }
         switch argument("--demo-appearance") {
@@ -56,16 +63,9 @@ enum Demo {
                 if let scene, scene.hasPrefix("settings") {
                     // settings-agents opens the Agents page, and so on.
                     SettingsState.shared.page = SettingsPage(rawValue: String(scene.dropFirst("settings-".count))) ?? .general
-                    if snapshot == nil { NSApp.activate(ignoringOtherApps: true) }
-                    // The app menu's Settings… item (⌘,), which SwiftUI's Settings scene adds.
+                    // The app menu's Settings… item (⌘,).
                     if let menu = NSApp.mainMenu?.items.first?.submenu, let item = menu.items.firstIndex(where: { $0.keyEquivalent == "," }) {
                         menu.performActionForItem(at: item)
-                    }
-                    // Wide enough for both columns and tall enough for both demo organizations.
-                    if scene == "settings-organizations" {
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
-                            SettingsState.shared.window?.setContentSize(NSSize(width: 1180, height: 900))
-                        }
                     }
                 }
                 if scene?.hasPrefix("window") == true {

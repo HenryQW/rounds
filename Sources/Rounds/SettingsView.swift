@@ -13,10 +13,25 @@ final class SettingsState {
     var installTarget: HookTarget?
     var error: String?
     let recorder = RecorderState()
-    /// While Settings shows, the session window stays open, so changes show in it as they are made.
+    /// The Rounds window is open.
     var isOpen = false
-    /// The page the sidebar shows; optional, as `List` selection is.
-    var page: SettingsPage? = .general
+    /// The page that the Rounds window shows. The last page and the last settings page stay across launches.
+    var page: SettingsPage {
+        didSet {
+            guard page != oldValue else { return }
+            defaults.set(page.rawValue, forKey: Self.pageKey)
+            if page.isList {
+                leaveSettings()
+            } else {
+                lastSettingsPage = page
+                defaults.set(page.rawValue, forKey: Self.settingsPageKey)
+            }
+        }
+    }
+    /// The page that Settings… opens.
+    private(set) var lastSettingsPage: SettingsPage
+    /// While a settings page shows, the session window stays open, so changes show in it as they are made.
+    var holdsSessionWindow: Bool { isOpen && !page.isList }
     /// The sidebar button or status menu under the pointer, which then shows the grey hover fill.
     var hoveredButton: String?
     /// The Linear key as the user types it; cleared once saved (the key itself lives only in the Keychain).
@@ -30,24 +45,79 @@ final class SettingsState {
     /// The Connect sheet checks the values with the service before it saves them.
     var pushChecking = false
     var pushError: String?
-    @ObservationIgnored weak var window: NSWindow?
+    @ObservationIgnored private let defaults: UserDefaults
+
+    static let windowID = "rounds"
+    static let pageKey = "windowPage"
+    static let settingsPageKey = "windowSettingsPage"
+
+    init(defaults: UserDefaults = appDefaults, houseRules: Bool = AutoGitFeature.isEnabled) {
+        self.defaults = defaults
+        page = .saved(defaults.string(forKey: Self.pageKey), houseRules: houseRules)
+        lastSettingsPage = .savedSettings(defaults.string(forKey: Self.settingsPageKey), houseRules: houseRules)
+    }
+
+    /// Opens the Rounds window, or brings it forward, at a page; with none, at the page it showed last.
+    func show(_ page: SettingsPage? = nil) {
+        self.page = (page ?? self.page).shown(houseRules: AutoGitFeature.isEnabled)
+        // A demo window opens behind the user's work, so a screenshot check never takes keystrokes.
+        if !Demo.isOn || Demo.takesFocus { NSApp.activate(ignoringOtherApps: true) }
+        EnvironmentValues().openWindow(id: Self.windowID)
+    }
+
+    /// Settings…, from every place.
+    func showSettings() { show(lastSettingsPage) }
+
+    /// The settings pages go: a list page shows, or the window closed. A key typed but not saved does not stay in memory.
+    func leaveSettings() {
+        recorder.stop()
+        // View menu keys change the page under an open sheet.
+        (installTarget, linearSheet, pushSheet) = (nil, false, nil)
+        linearKey = ""
+        pushValues = [:]
+        HistoryState.shared.close()
+    }
 }
 
-/// The Settings pages in the sidebar (spec 5.4), each with a title and one line on what it is for.
+/// The pages of the Rounds window in the sidebar (spec 5.4), each with a title; a settings page has one line on what it is for.
 enum SettingsPage: String, CaseIterable, Identifiable {
+    /// The pull request lists (spec 8). The House Rules module owns their names and views; the raw values are the same.
+    case myPRs = "my-prs", activity, merged
     case general, pill, filters, agents, organizations, tickets, notifications, history, keys
     /// The House Rules pages (spec 8). The House Rules module owns their names and forms; the raw values are the same.
     case autoGit = "house-rules", autoApprove = "auto-approve", autoMerge = "auto-merge", workflow
     var id: Self { self }
 
-    /// The pages of Rounds itself, in sidebar order.
+    static let lists: [SettingsPage] = [.myPRs, .activity, .merged]
+    var isList: Bool { listPage != nil }
+    var listPage: Page? { Page(rawValue: rawValue) }
+
+    /// The settings pages of Rounds itself, in sidebar order.
     static let rounds: [SettingsPage] = [.general, .pill, .filters, .agents, .organizations, .tickets, .notifications, .history, .keys]
     /// The House Rules section of the sidebar: its first page (Schedule) has the switch, and the others show while House Rules is on.
     static func autoGit(on: Bool) -> [SettingsPage] { on ? [.autoGit, .autoApprove, .autoMerge, .workflow] : [.autoGit] }
     var autoGitPage: AutoGitSettingsPage? { AutoGitSettingsPage(rawValue: rawValue) }
 
+    /// The page itself, or the nearest page that the sidebar has: with House Rules off, it has no list and no rule page.
+    func shown(houseRules on: Bool) -> SettingsPage {
+        if on || Self.rounds.contains(self) { return self }
+        return isList ? .general : .autoGit
+    }
+
+    /// The page that the window opens at, from its saved name. The first page is My PRs, or General with House Rules off.
+    static func saved(_ name: String?, houseRules on: Bool) -> SettingsPage {
+        (name.flatMap(Self.init) ?? .myPRs).shown(houseRules: on)
+    }
+
+    /// The page that Settings… opens, from its saved name.
+    static func savedSettings(_ name: String?, houseRules on: Bool) -> SettingsPage {
+        guard let page = name.flatMap(Self.init), !page.isList else { return .general }
+        return page.shown(houseRules: on)
+    }
+
     var title: String {
         switch self {
+        case .myPRs, .activity, .merged: listPage?.title ?? ""
         case .general: "General"
         case .pill: "Pill"
         case .filters: "Filters"
@@ -63,6 +133,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
 
     var symbol: String {
         switch self {
+        case .myPRs, .activity, .merged: listPage?.symbol ?? ""
         case .general: "gearshape"
         case .pill: "sidebar.right"
         case .filters: "line.3.horizontal.decrease.circle"
@@ -78,6 +149,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
 
     var summary: String {
         switch self {
+        case .myPRs, .activity, .merged: ""
         case .general: "How Rounds starts, opens sessions and opens its window."
         case .pill: "The pill at the screen edge and the window it opens."
         case .filters: "What Last Call counts, and when a session is Aged."
@@ -100,130 +172,104 @@ struct SettingsView: View {
     @Bindable private var push = PushStore.shared
     /// House Rules is off until the user turns it on, on its page (spec 8). Read here so that the sidebar follows the switch.
     @AppStorage(AutoGitFeature.enabledKey) private var autoGit = false
+    @FocusState private var sidebarFocused: Bool
 
-    /// Settings pages in a sidebar (spec 5.4).
+    /// Demo mode reads no setting: House Rules is on there only for one of its scenes.
+    private var houseRules: Bool { Demo.isOn ? AutoGitFeature.isEnabled : autoGit }
+
+    /// Every page in one sidebar (spec 5.4).
     var body: some View {
+        let shown = state.page.shown(houseRules: houseRules)
         NavigationSplitView {
-            // A stack, not safe-area insets: the list draws its rows under a transparent inset, so a long list ran under the footer.
+            // A stack, not safe-area insets: the list draws its rows under a transparent inset.
             VStack(spacing: 0) {
-                appHeader.padding(.bottom, 8)
-                List(selection: $state.page) {
-                    ForEach(SettingsPage.rounds) { Label($0.title, systemImage: $0.symbol).tag($0) }
-                    // Demo mode reads no setting: House Rules is on there only for one of its scenes.
-                    Section("House Rules") {
-                        ForEach(SettingsPage.autoGit(on: Demo.isOn ? AutoGitFeature.isEnabled : autoGit)) {
-                            Label($0.title, systemImage: $0.symbol).tag($0)
+                if houseRules { AutoGitSidebarHead().padding(.bottom, 8) }
+                // A click on the empty part of the list keeps the page.
+                List(selection: Binding<SettingsPage?>(get: { shown }, set: { if let page = $0 { state.page = page } })) {
+                    if houseRules {
+                        Section("Pull requests") {
+                            ForEach(SettingsPage.lists) { row($0).badge($0 == .myPRs ? AutoGitFeature.myPRsCount : 0) }
                         }
                     }
+                    Section("Settings") { ForEach(SettingsPage.rounds) { row($0) } }
+                    Section("House Rules") { ForEach(SettingsPage.autoGit(on: houseRules)) { row($0) } }
                 }
-                checkForUpdates
-                reportBug
-                Signature()
+                .focused($sidebarFocused)
             }
-                .navigationSplitViewColumnWidth(230)
-                .toolbar(removing: .sidebarToggle)
+            .navigationSplitViewColumnWidth(230)
         } detail: {
-            switch state.page ?? .general {
-            case .general: page(.general) { general }
-            case .pill: page(.pill) { pill }
-            case .filters: page(.filters) { filters }
-            case .agents: page(.agents) { sources }
-            case .organizations: OrganizationSettingsView(model: model)
-            case .tickets: page(.tickets) { tickets }
-            case .notifications: page(.notifications) { notifications }
-            case .history:
-                // The data loads when the page opens and goes when it closes.
-                page(.history) { HistorySections(model: model, state: HistoryState.shared) }
-                    .onAppear { HistoryState.shared.open() }
-                    .onDisappear { HistoryState.shared.close() }
-            case .keys: page(.keys) { keys }
-            // One branch for the House Rules pages, so a change of page keeps the view and its undo.
-            case .autoGit, .autoApprove, .autoMerge, .workflow: AutoGitSettings(page: state.page?.autoGitPage ?? .autoGit)
+            Group {
+                if let list = shown.listPage {
+                    AutoGitListPage(page: list)
+                } else {
+                    // The window title names the page for Mission Control; the page shows its own title.
+                    settings(shown).navigationTitle(shown.title).toolbar(removing: .title)
+                }
             }
+            // The active window draws the toolbar background over the page from 5 pt left of the sidebar edge (macOS 27),
+            // a step at the corner (WIN-5). Without it, the page runs up under the title, as the sidebar does.
+            .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         }
-        // The page title names the page; the window title stays for Mission Control.
-        .navigationTitle("Rounds Settings")
-        .toolbar(removing: .title)
-        // The form scrolls; the window resizes from this minimum (the Settings scene uses .contentMinSize).
-        .frame(minWidth: 560, minHeight: 360)
-        .background(ResizableWindow())
+        // The window resizes from this minimum (its scene uses .contentMinSize).
+        .frame(minWidth: 600, minHeight: 456)
+        .background { if Demo.isOn { DemoWindow() } }
         .sheet(item: $state.installTarget) { installSheet($0) }
         // Cancel or any other close clears a key typed but not saved.
         .sheet(isPresented: $state.linearSheet, onDismiss: { state.linearKey = "" }) { linearSheet }
         .sheet(item: $state.pushSheet, onDismiss: { (state.pushValues, state.pushChecking, state.pushError) = ([:], false, nil) }) { pushSheet($0) }
-        // Auto Review, Auto Merge and Workflow leave the sidebar when House Rules goes off.
-        .onChange(of: autoGit) { _, on in
-            if !on, state.page == .autoApprove || state.page == .autoMerge || state.page == .workflow { state.page = .autoGit }
-        }
+        // The lists and the rule pages leave the sidebar when House Rules goes off.
+        .onChange(of: houseRules, initial: true) { _, on in state.page = state.page.shown(houseRules: on) }
         .onAppear {
-            // A regular app while Settings is open: the menu bar shows Rounds, with a Dock icon (spec 5.4).
-            AppWindows.opened("settings")
-            if Demo.snapshot == nil { NSApp.activate() }
+            // A regular app while the window is open: the menu bar shows Rounds, with a Dock icon (spec 5.4).
+            NSApp.setActivationPolicy(.regular)
+            if !Demo.isOn || Demo.takesFocus { NSApp.activate(ignoringOtherApps: true) }
+            state.isOpen = true
+            // Else a window that opens at a settings page puts the keyboard focus in the page's first text field.
+            sidebarFocused = true
+        }
+        .onChange(of: state.holdsSessionWindow) { _, settings in
+            guard settings else { return }
             model.refreshHookStatus()
             // gh may be installed or signed in since the last check.
             if case .signedIn = TicketStore.shared.githubStatus {} else { TicketStore.shared.checkGitHub() }
-            state.isOpen = true
-            // Each time it opens, at the centre of the screen; it keeps the size the user gave it.
-            DispatchQueue.main.async { state.window?.center() }
         }
         .onDisappear {
-            AppWindows.closed("settings")
-            state.recorder.stop()
+            NSApp.setActivationPolicy(.accessory)
             state.isOpen = false
-            // A key typed but not saved does not stay in memory.
-            state.linearKey = ""
-            state.pushValues = [:]
-            HistoryState.shared.close()
+            state.leaveSettings()
         }
     }
 
-    /// The sidebar's head (spec 5.4): the app icon, name and version.
-    private var appHeader: some View {
-        HStack(spacing: 8) {
-            Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 32, height: 32)
-            VStack(alignment: .leading, spacing: 0) {
-                Text("Rounds").font(.headline)
-                Text("Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 0)
+    private func row(_ page: SettingsPage) -> some View { Label(page.title, systemImage: page.symbol).tag(page) }
+
+    @ViewBuilder private func settings(_ shown: SettingsPage) -> some View {
+        switch shown {
+        case .myPRs, .activity, .merged: EmptyView()
+        case .general: page(.general) { general }
+        case .pill: page(.pill) { pill }
+        case .filters: page(.filters) { filters }
+        case .agents: page(.agents) { sources }
+        case .organizations: OrganizationSettingsView(model: model)
+        case .tickets: page(.tickets) { tickets }
+        case .notifications: page(.notifications) { notifications }
+        case .history:
+            // The data loads when the page opens and goes when it closes.
+            page(.history) { HistorySections(model: model, state: HistoryState.shared) }
+                .onAppear { HistoryState.shared.open() }
+                .onDisappear { HistoryState.shared.close() }
+        case .keys: page(.keys) { keys }
+        // One branch for the House Rules pages, so a change of page keeps the view and its undo.
+        case .autoGit, .autoApprove, .autoMerge, .workflow: AutoGitSettings(page: shown.autoGitPage ?? .autoGit)
         }
-        .padding(.horizontal, 16)
     }
 
     /// Opens a new GitHub issue with the versions filled in (spec 5.4).
-    private var reportBug: some View {
-        sidebarButton("Report a Bug", "ladybug", help: "Open a new GitHub issue with the versions filled in") {
-            // herdr can hang; ask it off the main thread.
-            DispatchQueue.global(qos: .userInitiated).async {
-                let herdr = Self.version(of: URL.homeDirectory.appending(path: ".local/bin/herdr").path)
-                DispatchQueue.main.async { MainActor.assumeIsolated { NSWorkspace.shared.open(Self.bugReportURL(herdr: herdr)) } }
-            }
+    private func reportBug() {
+        // herdr can hang; ask it off the main thread.
+        DispatchQueue.global(qos: .userInitiated).async {
+            let herdr = Self.version(of: URL.homeDirectory.appending(path: ".local/bin/herdr").path)
+            DispatchQueue.main.async { MainActor.assumeIsolated { NSWorkspace.shared.open(Self.bugReportURL(herdr: herdr)) } }
         }
-    }
-
-    /// Sparkle's check for a new version (spec 5.8).
-    private var checkForUpdates: some View {
-        sidebarButton("Check for Updates…", "arrow.down.circle", help: "Look for a new version of Rounds now", action: Updater.shared.check)
-    }
-
-    /// A plain sidebar button with the grey hover fill, like the rows. The symbol has the signature picture's width
-    /// and spacing, so the symbols, the picture and the titles line up whatever each symbol's own width.
-    private func sidebarButton(_ title: String, _ symbol: String, help: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 8) {
-                Image(systemName: symbol).frame(width: 24)
-                Text(title)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 8).padding(.vertical, 6)
-            .hoverFill(state.hoveredButton == title)
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .onHover { if $0 { state.hoveredButton = title } else if state.hoveredButton == title { state.hoveredButton = nil } }
-        .help(help)
-        .padding(.horizontal, 8)
     }
 
     /// github.com/HenryQW/rounds/issues/new with the Rounds, macOS, Claude, Codex and herdr versions in the body.
@@ -294,6 +340,11 @@ struct SettingsView: View {
             footer(state.error ?? state.recorder.message)
         }
         Section {
+            LabeledContent {
+                Button("Check for Updates…", action: Updater.shared.check)
+            } label: {
+                described("Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")", "Look for a new version now.")
+            }
             Toggle(isOn: $updater.automaticChecks) {
                 described("Check for updates automatically", "Look for a new version once a day.")
             }
@@ -311,6 +362,14 @@ struct SettingsView: View {
         } header: {
             Text("Updates")
         }
+        Section {
+            LabeledContent {
+                Button("Report a Bug", action: reportBug)
+            } label: {
+                described("Problem reports", "Opens a GitHub issue with the versions.")
+            }
+        }
+        Section { Signature() }
     }
 
     private var pill: some View {
@@ -881,21 +940,18 @@ struct SettingsView: View {
     }
 }
 
-/// SwiftUI's Settings window has no resizable style, whatever the scene's resizability; add it, as in a normal window.
-/// It first opens at 640 x 660 (room for every sidebar row), then keeps the size the user gives it; it opens at the centre of
-/// the screen. The frame name is new with the sidebar, so a frame saved for the narrow tab window does not come back.
-private struct ResizableWindow: NSViewRepresentable {
+/// Demo mode neither reads nor saves the window frame, and each run has the same size, so its pictures compare.
+private struct DemoWindow: NSViewRepresentable {
     final class View: NSView {
         override func viewDidMoveToWindow() {
             guard let window else { return }
-            window.styleMask.insert(.resizable)
-            // Demo mode neither reads nor saves the frame.
-            if Demo.isOn || !window.setFrameUsingName("RoundsSettingsSidebar") {
-                window.setContentSize(NSSize(width: 640, height: 660))
+            window.setFrameAutosaveName("")
+            window.isRestorable = false
+            // SwiftUI places the window after this call.
+            DispatchQueue.main.async {
+                window.setContentSize(Demo.windowSize)
                 window.center()
             }
-            if !Demo.isOn { window.setFrameAutosaveName("RoundsSettingsSidebar") }
-            SettingsState.shared.window = window
         }
     }
 

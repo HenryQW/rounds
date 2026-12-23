@@ -218,7 +218,7 @@ struct PanelView: View {
                         DrawerNotice(model: model)
                         Spacer()
                     }
-                    SettingsLink { Image(systemName: "gearshape") }
+                    Button { SettingsState.shared.showSettings() } label: { Image(systemName: "gearshape") }
                         .buttonStyle(.borderless)
                         .fixedSize()
                         .help("Settings (⌘,)")
