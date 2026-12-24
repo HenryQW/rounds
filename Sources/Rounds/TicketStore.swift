@@ -364,22 +364,16 @@ final class TicketStore {
 
     private func sendGitHub(_ gh: String, batch: [Lookup], sources: [Lookup: [SessionRow]], destination: OrganizationDestination, login: String) {
         github.busy = true
-        DispatchQueue.global(qos: .utility).async {
+        Task {
             // Use one credential for the account check and lookup; do not refresh it in the background.
             let environment = ProcessInfo.processInfo.environment
-            let inherited = environment["GH_TOKEN"] ?? environment["GITHUB_TOKEN"]
-            let token = inherited ?? runCommand(gh, ["auth", "token", "--hostname", "github.com", "--no-refresh"])
-                .flatMap { $0.status == 0 ? String(decoding: $0.stdout, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines) : nil }
+            var token = environment["GH_TOKEN"] ?? environment["GITHUB_TOKEN"]
+            if token == nil { token = await runGH(gh, ["auth", "token", "--hostname", "github.com", "--no-refresh"]).flatMap(ghAnswer) }
             guard let token, !token.isEmpty else {
-                DispatchQueue.main.async {
-                    MainActor.assumeIsolated {
-                        self.github.busy = false
-                        // The backoff stops a fetch loop while `gh` gives no token.
-                        self.github.failed()
-                        self.checkGitHub()
-                    }
-                }
-                return
+                github.busy = false
+                // The backoff stops a fetch loop while `gh` gives no token.
+                github.failed()
+                return checkGitHub()
             }
             var account = URLRequest(url: URL(string: "https://api.github.com/user")!)
             account.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
@@ -421,8 +415,7 @@ final class TicketStore {
                             request.timeoutInterval = 30
                             OutboundSession.noRedirects.dataTask(with: request) { data, response, _ in
                                 let status = (response as? HTTPURLResponse)?.statusCode
-                                let out = status.map { CommandOutput(status: $0 == 200 ? 0 : 2, stdout: data ?? Data(), stderr: Data(), timedOut: false) }
-                                DispatchQueue.main.async { MainActor.assumeIsolated { self.githubDone(out, aliases: aliases) } }
+                                DispatchQueue.main.async { MainActor.assumeIsolated { self.githubDone(data, status: status, aliases: aliases) } }
                             }.resume()
                             return true
                         }) ?? false
@@ -433,27 +426,25 @@ final class TicketStore {
         }
     }
 
-    /// Exit 1 with JSON is a partial answer (an alias not found).
-    private func githubDone(_ out: CommandOutput?, aliases: [String: Lookup]) {
+    private func githubDone(_ data: Data?, status: Int?, aliases: [String: Lookup]) {
         github.busy = false
         let size = aliases.count
-        if let out, out.status == 0 || out.status == 1, let result = try? decodeGitHub(out.stdout, aliases: aliases) {
+        if let data, status == 200, let result = try? decodeGitHub(data, aliases: aliases) {
             github.succeeded()
             log.info("tickets: github, \(size) lookups, ok, \(aliases.values.count { result[$0] == nil }) failed")
             if case .signedIn = githubStatus {} else { checkGitHub() }
             storeAnswer(result, for: Array(aliases.values), .github)
         } else {
             github.failed()
-            githubStatus = signInProblem(out) ? .notSignedIn : .offline
-            if out?.timedOut == true { log.info("tickets: github, timeout") }
-            else { log.info("tickets: github, \(size) lookups, failed (exit \(out?.status ?? -1))") }
+            githubStatus = .offline
+            log.info("tickets: github, \(size) lookups, failed (HTTP \(status ?? 0))")
         }
         fetch(listed, hover: false)
     }
 
-    /// `gh api user` at launch, when Settings opens while not signed in, and after a good answer that came while signed
-    /// out: the login for Settings. A change to signed in makes the GitHub lookups due that waited for it. One check
-    /// at a time.
+    /// `gh api user` at launch, when Settings opens while not signed in, and after a good
+    /// answer that came while signed out: the login for Settings. A change to signed in makes the GitHub lookups due that
+    /// waited for it. One check at a time.
     func checkGitHub() {
         // An app started from Finder has no shell PATH. House Rules searches the same folders (one answer on "gh not found").
         gh = GitHubState.findGH(path: ProcessInfo.processInfo.environment["PATH"] ?? "", home: URL.homeDirectory.path,
@@ -462,36 +453,26 @@ final class TicketStore {
         guard OrganizationSettingsState.shared.hasLease else { return githubStatus = .offline }
         guard !checkingGitHub else { return }
         checkingGitHub = true
-        DispatchQueue.global(qos: .utility).async {
-            let out = runCommand(gh, ["api", "--hostname", "github.com", "user", "--jq", ".login"])
-            if out?.timedOut == true { log.info("tickets: github, timeout") }
-            DispatchQueue.main.async {
-                MainActor.assumeIsolated {
-                    self.checkingGitHub = false
-                    let login = out.flatMap { $0.status == 0 ? String(decoding: $0.stdout, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines) : nil }
-                    var status: GitHubStatus = login.flatMap { $0.isEmpty ? nil : .signedIn($0) } ?? (self.signInProblem(out) ? .notSignedIn : .offline)
-                    if case .signedIn(let account) = status,
-                       let destination = makeOrganizationDestination(service: "ticket-github", fields: ["endpoint": "https://api.github.com", "account": account], title: "GitHub", detail: "github.com · \(account)"),
-                       !OrganizationSettingsState.shared.reconcilePermissions(service: destination.service, destinationIdentity: destination.identity) {
-                        status = .offline
-                    } else if status == .notSignedIn,
-                              !OrganizationSettingsState.shared.resetPermissions(service: "ticket-github") {
-                        status = .offline
-                    }
-                    let was = self.githubStatus
-                    self.githubStatus = status
-                    if case .signedIn = status, status != was {
-                        self.github.succeeded()
-                        self.fetch(self.listed, hover: false)
-                    }
-                }
+        Task {
+            let out = await runGH(gh, ["api", "--hostname", "github.com", "user", "--jq", ".login"])
+            checkingGitHub = false
+            let signedOut = out.map { $0.err.contains("auth login") || $0.err.contains("not logged") } ?? false
+            var status: GitHubStatus = out.flatMap(ghAnswer).map { .signedIn($0) } ?? (signedOut ? .notSignedIn : .offline)
+            if case .signedIn(let account) = status,
+               let destination = makeOrganizationDestination(service: "ticket-github", fields: ["endpoint": "https://api.github.com", "account": account], title: "GitHub", detail: "github.com · \(account)"),
+               !OrganizationSettingsState.shared.reconcilePermissions(service: destination.service, destinationIdentity: destination.identity) {
+                status = .offline
+            } else if status == .notSignedIn,
+                      !OrganizationSettingsState.shared.resetPermissions(service: "ticket-github") {
+                status = .offline
+            }
+            let was = githubStatus
+            githubStatus = status
+            if case .signedIn = status, status != was {
+                github.succeeded()
+                fetch(listed, hover: false)
             }
         }
-    }
-
-    private func signInProblem(_ out: CommandOutput?) -> Bool {
-        let text = String(decoding: out?.stderr ?? Data(), as: UTF8.self)
-        return text.contains("auth login") || text.contains("not logged")
     }
 
     /// A lookup without a result had an error on its alias: not stored (a GitHub ref keeps its placeholder), and asked
@@ -649,13 +630,6 @@ private struct PromptKey: Hashable, Sendable {
     let file: PromptFile
 }
 
-struct CommandOutput: Sendable {
-    var status: Int32
-    var stdout: Data
-    var stderr: Data
-    var timedOut: Bool
-}
-
 /// File reads and writes of the store, in order, off the main thread.
 private let ticketIO = DispatchQueue(label: "com.henryqw.rounds.tickets")
 /// Keychain reads and writes, in order, apart from `ticketIO`, so a Keychain prompt stops no scan or save.
@@ -694,26 +668,16 @@ private func writeCache(_ data: Data) {
           rename(temp.path, ticketCacheURL.path) == 0 else { return log.error("tickets: cache not saved") }
 }
 
-/// Exit status, stdout and stderr of a command; nil when it does not start. A command that runs past `timeout` is stopped
-/// (`timedOut`; a crash is not a timeout). A child of the command can keep a pipe open after the command ends, so the
-/// pipes get at most 2 s after the exit; output not read by then is empty.
-func runCommand(_ path: String, _ arguments: [String], timeout: TimeInterval = 30) -> CommandOutput? {
-    let process = Process(), out = Pipe(), err = Pipe()
-    (process.executableURL, process.arguments, process.standardOutput, process.standardError) = (URL(fileURLWithPath: path), arguments, out, err)
-    guard (try? process.run()) != nil else { return nil }
-    nonisolated(unsafe) var stopped = false, stdout = Data(), stderr = Data()
-    let stop = DispatchWorkItem {
-        guard process.isRunning else { return }
-        stopped = true
-        process.terminate()
+/// nil when `gh` does not start or takes longer than 30 s.
+private func runGH(_ gh: String, _ arguments: [String]) async -> CommandResult? {
+    do { return try await Shell.run(gh, arguments, timeout: .seconds(30)) } catch {
+        log.info("tickets: github, \(error.localizedDescription, privacy: .public)")
+        return nil
     }
-    DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeout, execute: stop)
-    // Each pipe on its own thread, so a full pipe cannot block the command.
-    let pipes = DispatchGroup()
-    DispatchQueue.global(qos: .utility).async(group: pipes) { stdout = out.fileHandleForReading.readDataToEndOfFile() }
-    DispatchQueue.global(qos: .utility).async(group: pipes) { stderr = err.fileHandleForReading.readDataToEndOfFile() }
-    process.waitUntilExit()
-    stop.cancel()
-    let read = pipes.wait(timeout: .now() + 2) == .success
-    return CommandOutput(status: process.terminationStatus, stdout: read ? stdout : Data(), stderr: read ? stderr : Data(), timedOut: stopped)
+}
+
+/// The text `gh` printed; nil after a failure or with no text.
+private func ghAnswer(_ out: CommandResult) -> String? {
+    let text = out.out.trimmingCharacters(in: .whitespacesAndNewlines)
+    return out.status == 0 && !text.isEmpty ? text : nil
 }
