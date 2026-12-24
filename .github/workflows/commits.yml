@@ -46,4 +46,5 @@ jobs:
           bash scripts/tests/check-style.sh
           sh scripts/tests/install.sh
           sh scripts/tests/newest-version.sh
+          sh scripts/tests/release-beta.sh
           bash scripts/check-style.sh
