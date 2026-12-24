@@ -31,10 +31,22 @@ export const run: Run = (argv, options = {}) => new Promise(resolve => {
 	child.stdin.end(options.stdin ?? "");
 });
 
-// shortcut: Scan direct commands and substitutions. Use a full parser if aliases, scripts, or eval must be inspected.
-function* shellCommands(source: string, cursor = { index: 0 }, end?: string): Generator<string[]> {
-	let words: string[] = [], word = "", inWord = false, quote = "";
-	const finishWord = () => { if (inWord) words.push(word); inWord = false; word = ""; };
+const SHELLS = new Set(["bash", "dash", "fish", "ksh", "sh", "su", "zsh"]);
+type Heredoc = { end: string; tabs: boolean; raw: boolean; words: string[] };
+type Cursor = { index: number; heredocs: Heredoc[] };
+const atTop = (): Cursor => ({ index: 0, heredocs: [] });
+
+// shortcut: The words of each simple command, substitutions and heredocs for a shell included, redirections left out. Use a
+// full parser if a script file, an alias, a variable or text that a pipe gives a shell must be inspected.
+// quote "<<" reads the body of a heredoc: only its substitutions run.
+function* shellCommands(source: string, cursor = atTop(), end?: string, quote = ""): Generator<string[]> {
+	let words: string[] = [], word = "", inWord = false, redirect = false;
+	const finishWord = () => {
+		if (!inWord) return;
+		if (!redirect) words.push(word);
+		redirect = inWord = false; word = "";
+	};
+	const finishCommand = () => { finishWord(); redirect = false; const done = words; words = []; return done; };
 	while (cursor.index < source.length) {
 		const char = source[cursor.index++]!;
 		if (quote === "'") { if (char === quote) quote = ""; else word += char; }
@@ -43,36 +55,79 @@ function* shellCommands(source: string, cursor = { index: 0 }, end?: string): Ge
 			if (escaped === "\n") continue;
 			if (quote && !'"`$\\'.includes(escaped)) word += "\\";
 			word += escaped; inWord = true;
-		} else if (!quote && char === end) break;
+		} else if (quote === "$'") { if (char === "'") quote = ""; else word += char; }
+		else if (!quote && char === end) break;
 		else if (char === "`" || (char === "$" && source[cursor.index] === "(")) {
 			if (char === "$") cursor.index++;
 			yield* shellCommands(source, cursor, char === "$" ? ")" : "`");
 			word += "$"; inWord = true;
 		} else if (quote) { if (char === quote) quote = ""; else word += char; }
+		else if (char === "$" && source[cursor.index] === "'") { cursor.index++; quote = "$'"; inWord = true; }
 		else if (char === "'" || char === '"') { quote = char; inWord = true; }
 		else if (char === "#" && !inWord) { const nl = source.indexOf("\n", cursor.index); cursor.index = nl < 0 ? source.length : nl; }
-		else if (char === "(") { finishWord(); if (words.length) yield words; words = []; yield* shellCommands(source, cursor, ")"); }
-		else if (";&|\n)".includes(char)) { finishWord(); if (words.length) yield words; words = []; }
-		else if (/\s/.test(char)) finishWord();
+		else if (char === "<" || char === ">") {
+			const heredoc = /<<(-?)[ \t]*((?:'[^'\n]*'|"[^"\n]*"|\\.|[^\s;&|<>()'"\\])+)/y;
+			heredoc.lastIndex = cursor.index - 1;
+			const found = heredoc.exec(source);
+			if (found) {
+				finishWord();
+				cursor.heredocs.push({ end: found[2]!.replace(/['"\\]/g, ""), tabs: found[1] === "-", raw: /['"\\]/.test(found[2]!), words });
+				cursor.index = heredoc.lastIndex;
+				continue;
+			}
+			if (/^\d+$/.test(word)) { word = ""; inWord = false; }   // 2>: a file descriptor, not a PR number
+			finishWord();
+			let operator = char;
+			while (/[<>&|]/.test(source[cursor.index] ?? "")) operator += source[cursor.index++];
+			if (operator === "<<<") words.push(operator); else redirect = true;
+		} else if (char === "(") { yield finishCommand(); yield* shellCommands(source, cursor, ")"); }
+		else if (";&|\n)".includes(char)) {
+			yield finishCommand();
+			if (char === "\n") yield* heredocCommands(source, cursor);
+		} else if (/\s/.test(char)) finishWord();
 		else { word += char; inWord = true; }
 	}
-	finishWord();
-	if (words.length) yield words;
+	yield finishCommand();
 }
 
-const wrapperOptions = new Map<string, readonly string[]>([
-	["env", ["-u", "--unset", "-C", "--chdir"]], ["command", []], ["exec", ["-a"]],
-	["sudo", ["-C", "-D", "-g", "-h", "-p", "-R", "-T", "-u", "--close-from", "--chdir", "--group", "--host", "--prompt", "--chroot", "--command-timeout", "--user"]],
-]);
+/** Moves past the heredoc bodies that start at the cursor. One with no end line (a shift such as 1<<2) is no heredoc. */
+function* heredocCommands(source: string, cursor: Cursor): Generator<string[]> {
+	for (const { end, tabs, raw, words } of cursor.heredocs.splice(0)) {
+		for (let line = cursor.index; line < source.length;) {
+			const nl = source.indexOf("\n", line), next = nl < 0 ? source.length : nl + 1;
+			const text = source.slice(line, nl < 0 ? next : nl);
+			if ((tabs ? text.replace(/^\t+/, "") : text) === end) {
+				const body = source.slice(cursor.index, line);
+				cursor.index = next;
+				if (words.some(w => SHELLS.has(basename(w)))) yield* shellCommands(body);
+				else if (!raw) yield* shellCommands(body, atTop(), undefined, "<<");
+				break;
+			}
+			line = next;
+		}
+	}
+}
+
+// The words after these are text or the names of files, never a command.
+const READERS = new Set(["ag", "echo", "egrep", "fgrep", "grep", "man", "printf", "rg", "type", "whereis", "which"]);
+// These run their arguments as shell text.
+const EVALS = new Set(["eval", "ssh", "trap", "watch"]);
 const gitOptions = ["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env"];
 const ghOptions = ["-R", "--repo"];
 // What other people read or what changes shared state: only the Bouncer runs it, under the ticket's grant (SKILL.md
-// "The Bouncer routes ticket work to Bartenders"). A Bartender keeps every read (gh pr view, gh pr checks, gh run).
-const GH_WRITES: Record<string, readonly string[]> = {
-	pr: ["create", "merge", "close", "comment", "review", "edit", "ready", "reopen"],
-	issue: ["create", "comment", "close", "edit", "reopen", "delete", "transfer", "lock"],
-	release: ["create", "delete", "edit", "upload"], repo: ["create", "delete", "edit", "rename", "archive"],
-};
+// "The Bouncer routes ticket work to Bartenders"). A Bartender keeps every read (gh pr view, gh pr checks, gh run view).
+const GH_WRITES = new Map(Object.entries({
+	pr: ["create", "new", "merge", "close", "comment", "review", "edit", "ready", "reopen", "lock", "unlock", "revert", "update-branch"],
+	issue: ["create", "new", "comment", "close", "edit", "reopen", "delete", "transfer", "lock", "unlock", "pin", "unpin", "develop", "artifact create", "artifact delete"],
+	release: ["create", "new", "delete", "delete-asset", "edit", "upload"],
+	repo: ["create", "new", "delete", "edit", "rename", "archive", "unarchive", "fork", "sync", "deploy-key add", "deploy-key delete", "autolink create", "autolink delete"],
+	workflow: ["run", "enable", "disable"], run: ["rerun", "cancel", "delete"], cache: ["delete"],
+	secret: ["set", "delete", "remove"], variable: ["set", "delete", "remove"], label: ["create", "edit", "delete", "clone"],
+	gist: ["create", "new", "edit", "delete", "rename"], discussion: ["create", "comment", "edit"], "agent-task": ["create"], skill: ["publish"],
+	project: ["create", "close", "copy", "delete", "edit", "link", "unlink", "mark-template", "field-create", "field-delete", "item-add", "item-archive", "item-create", "item-delete", "item-edit"],
+	codespace: ["create", "delete", "edit", "rebuild", "stop"], "ssh-key": ["add", "delete"], "gpg-key": ["add", "delete"],
+	search: [] as string[],
+}));
 function skipOptions(words: string[], index: number, withValue: readonly string[]): number {
 	while (words[index]?.startsWith("-")) {
 		const option = words[index++]!;
@@ -83,39 +138,47 @@ function skipOptions(words: string[], index: number, withValue: readonly string[
 }
 
 /** The grant action (bouncer-grants) of each outward command in a bash command: push, pr, merge, comment, close, status,
- *  or message for any other write, with the words of that command and, for `gh pr <verb> <number or URL>`, that PR.
+ *  or message for any other write to a PR, an issue, a release or a repo; other (a deploy, a secret, a label) is in no
+ *  grant, so the user confirms each. With the words of that command and, for `gh pr <verb> <number or URL>`, that PR.
  *  Empty: the command only reads. */
 export type Outward = { action: string; text: string; words: string[]; pr?: string; repo?: string };
 export function outwardActions(command: string): Outward[] {
 	const out: Outward[] = [];
-	commands: for (const words of shellCommands(command)) {
-		let index = 0, name = "";
-		while (index < words.length) {
-			const word = words[index++]!;
-			if (/^[A-Za-z_]\w*=/.test(word)) continue;
-			name = basename(word);
-			const options = wrapperOptions.get(name);
-			if (!options) break;
-			const next = skipOptions(words, index, options);
-			if (name === "command" && words.slice(index, next).some(w => /^-[p]*[vV]/.test(w))) continue commands;
-			index = next;
+	// Each word can be the command: a shell word (then, do) or a wrapper (timeout, xargs) before it cannot hide a write.
+	for (const words of shellCommands(command)) for (let at = 0; at < words.length; at++) {
+		const name = basename(words[at]!), rest = words.slice(at + 1);
+		if (READERS.has(name) || name === "command" && /^-p*[vV]/.test(rest[0] ?? "")) break;
+		if (EVALS.has(name)) { out.push(...outwardActions(rest.join(" "))); break; }
+		if (SHELLS.has(name)) {
+			const option = rest.findIndex(w => /^-[a-z]*c[a-z]*$/.test(w) || w === "<<<");
+			if (option >= 0) out.push(...outwardActions(rest[option + 1] ?? ""));
+			break;
 		}
-		if (name === "git" && words[skipOptions(words, index, gitOptions)] === "push") out.push({ action: "push", text: "git push", words });
+		if (name === "git") {
+			const verb = words[skipOptions(words, at + 1, gitOptions)] ?? "";
+			if (["push", "send-pack"].includes(verb) || ["subtree", "lfs"].includes(verb) && rest.includes("push")) out.push({ action: "push", text: "git push", words });
+			// Their options and arguments hold a command: foreach 'git push', -x 'git push'.
+			else if (["bisect", "rebase", "submodule"].includes(verb)) out.push(...outwardActions(rest.slice(rest.indexOf(verb) + 1).join(" ")));
+			break;
+		}
 		if (name === "gh") {
 			// The first command group after gh, whatever options come before it: an unknown option cannot hide a write.
-			const found = words.findIndex((w, i) => i >= index && (w in GH_WRITES || w === "api"));
-			const group = found < 0 ? skipOptions(words, index, ghOptions) : found;
-			const verb = words[skipOptions(words, group + 1, ghOptions)] ?? "";
-			// gh api writes with a field, an input, or a method other than GET (-X POST, -XPOST, --method=POST).
-			const api = words[group] === "api" && words.slice(group + 1).some((w, i, rest) => /^(-f|-F|--field|--raw-field|--input)(=|$)/.test(w)
-				|| /^(-X|--method)$/.test(w) && !/^GET$/i.test(rest[i + 1] ?? "") || /^(-X|--method=)(?!GET$).+/i.test(w));
-			if (GH_WRITES[words[group] ?? ""]?.includes(verb) || api) {
-				const action = api ? "message" : words[group] === "pr" && verb === "create" ? "pr" : verb === "merge" ? "merge"
+			const found = words.findIndex((w, i) => i > at && (GH_WRITES.has(w) || w === "api"));
+			const group = found < 0 ? skipOptions(words, at + 1, ghOptions) : found, kind = words[group] ?? "";
+			const next = skipOptions(words, group + 1, ghOptions), verb = words[next] ?? "", writes = GH_WRITES.get(kind) ?? [];
+			// gh api writes with a method other than GET or HEAD (-X POST, -XPOST, --method=POST), else with a field or an input.
+			const args = words.slice(group + 1);
+			const method = args.map((w, i) => /^(-i*X|--method)$/.test(w) ? args[i + 1] : /^(?:-i*X=?|--method=)(.+)$/.exec(w)?.[1]).filter(Boolean).at(-1);
+			const api = kind === "api" && (method ? !/^(GET|HEAD)$/i.test(method) : args.some(w => /^(-i*[fF]|--(raw-)?field(=|$)|--input(=|$))/.test(w)));
+			if (api || writes.includes(verb) || writes.includes(`${verb} ${words[next + 1]}`)) {
+				const action = api ? (args.some(w => /\/(merges?|dispatches)$/.test(w)) ? "other" : "message") : !["pr", "issue", "release", "repo"].includes(kind) ? "other"
+					: kind === "pr" && ["create", "new", "revert"].includes(verb) ? "pr" : verb === "merge" ? "merge" : verb === "update-branch" ? "push"
 					: verb === "comment" || verb === "review" ? "comment" : verb === "close" ? "close" : verb === "edit" ? "status" : "message";
-				const pr = words[group] === "pr" ? words.slice(group + 2).find(w => /^(\d+|https?:\/\/\S+\/pull\/\d+)$/.test(w)) : undefined;
+				const pr = kind === "pr" ? words.slice(group + 2).find(w => /^(\d+|https?:\/\/\S+\/pull\/\d+)$/.test(w)) : undefined;
 				const repo = words.map((w, i) => ghOptions.includes(words[i - 1] ?? "") ? w : /^(?:--repo=|-R)(.+)$/.exec(w)?.[1]).find(Boolean);
-				out.push({ action, text: `gh ${words[group]}${api ? "" : ` ${verb}`}`, words, ...(pr ? { pr } : {}), ...(repo ? { repo } : {}) });
+				out.push({ action, text: `gh ${kind}${api ? "" : ` ${verb}`}`, words, ...(pr ? { pr } : {}), ...(repo ? { repo } : {}) });
 			}
+			break;
 		}
 	}
 	return out;
