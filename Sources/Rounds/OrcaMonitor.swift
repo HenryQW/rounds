@@ -38,12 +38,16 @@ final class OrcaMonitor {
     private var observer: (any NSObjectProtocol)?
     private var lastReport: ([OrcaChat], Status)?
 
-    init(run: @escaping Run = { try await Shell.run(Orca.program, $0, timeout: .seconds(5)) },
+    init(run: @escaping Run = OrcaMonitor.command(),
          isInstalled: @escaping () -> Bool = { FileManager.default.isExecutableFile(atPath: Orca.program) },
          isRunning: @escaping () -> Bool = { NSRunningApplication.runningApplications(withBundleIdentifier: bundleId).contains { !$0.isTerminated } },
          now: @escaping () -> Date = Date.init,
          onUpdate: @escaping ([OrcaChat], Status) -> Void) {
         (self.run, self.isInstalled, self.isRunning, self.now, self.onUpdate) = (run, isInstalled, isRunning, now, onUpdate)
+    }
+
+    nonisolated static func command(_ program: String = Orca.program) -> Run {
+        { try await Shell.run(program, $0, env: Events.environment(nil), timeout: .seconds(5)) }
     }
 
     func start() {

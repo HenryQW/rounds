@@ -187,6 +187,31 @@ private final class FakeOrca: Sendable {
     monitor.stop()
 }
 
+/// An agent started Rounds, and its Orca session is gone: `orca bot item` refuses a dead session ID.
+@Test @MainActor func theItemsLoadWhenRoundsInheritedADeadSession() async throws {
+    let program = FileManager.default.temporaryDirectory.appending(path: "orca-\(UUID().uuidString)").path, reports = Reports()
+    let script = """
+    #!/bin/sh
+    case "$1 $2" in
+    "worktree ps") echo '\(FakeOrca.chat("done"))' ;;
+    "bot list") echo '{"ok":true,"result":{"bots":[{"name":"Scout"}]}}' ;;
+    "bot item") test -z "$ORCA_AGENT_SESSION_ID" && echo '\(FakeOrca.item(chat: "b"))' ;;
+    esac
+    """
+    #expect(FileManager.default.createFile(atPath: program, contents: Data(script.utf8), attributes: [.posixPermissions: 0o700]))
+    let inherited = ProcessInfo.processInfo.environment["ORCA_AGENT_SESSION_ID"]
+    setenv("ORCA_AGENT_SESSION_ID", "dead", 1)
+    let monitor = OrcaMonitor(run: OrcaMonitor.command(program), isInstalled: { true }, isRunning: { true }) { (reports.chats, reports.status) = ($0, $1) }
+    defer {
+        monitor.stop()
+        if let inherited { setenv("ORCA_AGENT_SESSION_ID", inherited, 1) } else { unsetenv("ORCA_AGENT_SESSION_ID") }
+        try? FileManager.default.removeItem(atPath: program)
+    }
+    monitor.start()
+    #expect(await reports.reaches { [.noItems, .connected(2)].contains(reports.status) })
+    #expect(reports.status == .connected(2) && reports.chats.contains { $0.id == "b" })
+}
+
 @Test @MainActor func anItemsReplyOfARemovedBotIsDropped() async {
     let orca = FakeOrca(blocked: "bot item", bots: ["Maple"]), reports = Reports(), monitor = reports.monitor(orca)
     monitor.start()

@@ -19,7 +19,8 @@ pid=$!
 sleep 12
 kill "$pid"
 wait 2>/dev/null
-if [ "$RUNNING" = 1 ]; then open /Applications/Rounds.app; fi
+# env -i: plain open gives the app the environment of the caller, an agent's tokens included.
+if [ "$RUNNING" = 1 ]; then env -i open /Applications/Rounds.app; fi
 # Content BOUNCE and FLIP alone are SwiftUI's own layout passes; a flag on a resize or a slide is a fault the user sees.
 if grep '<<' "$LOG" | grep -qE 'resized|slideIn'; then echo "RED"; cat "$LOG"; rm -f "$LOG"; exit 1; fi
 RESIZES=$(grep -c resized "$LOG")

@@ -146,7 +146,7 @@ herdr is a terminal workspace manager for coding agents. Its own integrations (f
 
 ### 2.5.1 Orca bot chats (the `orca` command, off by default)
 
-Orca is an agent app with bots. A bot has a home workspace, and the user talks with it in chats. With the Orca switch on (Settings > Agents, `orcaChats`, default off), each chat of the user with a bot on this Mac is a session (decided 2026-12-23). Checked with Orca 1.4.319. Rounds runs the program in `/Applications/Orca.app/Contents/Resources/bin/orca` with a 5 s limit and never starts Orca. A call that does not end 2 s after the limit is killed.
+Orca is an agent app with bots. A bot has a home workspace, and the user talks with it in chats. With the Orca switch on (Settings > Agents, `orcaChats`, default off), each chat of the user with a bot on this Mac is a session (decided 2026-12-23). Checked with Orca 1.4.319. Rounds runs the program in `/Applications/Orca.app/Contents/Resources/bin/orca` with a 5 s limit and never starts Orca. A call that does not end 2 s after the limit is killed. Each call gets the environment of the app less each variable whose name starts with `ORCA_`, as in House Rules (EVT-1): an app that an agent started has the Orca session of that agent, and Orca refuses the Items when that session is gone.
 
 | Call | When | Gives |
 |---|---|---|

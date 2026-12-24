@@ -12,7 +12,7 @@ Rounds: a native macOS 27 background app that shows the live state of AI coding 
 ## Build and test
 
 - `scripts/test.sh` runs the tests. `scripts/check-docs.sh` and `scripts/check-commits.sh <range>` run the text and commit checks that CI runs.
-- `scripts/bundle.sh --install` builds and installs `Rounds.app`; relaunch with `pkill -x Rounds; open /Applications/Rounds.app`.
+- `scripts/bundle.sh --install` builds and installs `Rounds.app`; relaunch with `pkill -x Rounds; env -i open /Applications/Rounds.app`.
 - `bash scripts/check-style.sh` checks the House Rules views and the shared looks (its default folders: `Sources/AutoGit`, `Sources/RoundsUI`) against `docs/auto-git/design.md`. A look that Rounds and House Rules both use lives in `RoundsUI`, one time.
 - Linker "search path ... not found" warnings are harmless.
 
@@ -27,6 +27,7 @@ Rounds: a native macOS 27 background app that shows the live state of AI coding 
 
 ## Running the app
 
+- An agent opens the installed app only with `env -i open`. Plain `open` gives the app the environment of the agent, its Orca session and tokens included.
 - Screenshots: the window only (`screencapture -x -o -l <window id>`), never the full screen; delete them after review.
 - Never send keys or move the pointer while the user is active (`HIDIdleTime`).
 - The global shortcut may be empty on purpose (a stored `null`); restore it after a temporary change.
