@@ -22,7 +22,7 @@ mkdir -p "$2/Rounds.app"; echo new > "$2/Rounds.app/version"'
     stub shasum "echo $cert"
     stub osascript 'echo quit >> "$LOG"'
     stub env 'echo open >> "$LOG"'
-    stub ditto 'mkdir -p "$2"; [ "$FAIL" != copy ] || { echo "No space left on device" >&2; exit 1; }; cp -R "$1/" "$2/"'
+    stub ditto 'mkdir -p "$2"; [ "$FAIL" != copy ] || { echo "No space left on device" >&2; exit 1; }; cp -R "$1/." "$2/"'
     # The second rename puts the new app in place: it fails, or the user presses Control-C there.
     stub mv 'case "$FAIL $1" in "swap "*/.Rounds.*/Rounds.app) exit 1 ;; "stop "*/.Rounds.*/Rounds.app) kill -INT "$PPID"; exit 1 ;; esac; exec /bin/mv "$@"'
 }
