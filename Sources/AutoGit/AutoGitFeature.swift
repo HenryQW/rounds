@@ -95,12 +95,12 @@ final class SharedStore: RecordStore {
         if Demo.isOn { try Demo.seed(opened, now: Date()) }
         store = opened
         if let moved = opened.movedAside {
-            alertLater("Record Was Damaged", "House Rules moved the damaged record to \(moved.path) and started a new one.")
+            showAlert("Record Was Damaged", "House Rules moved the damaged record to \(moved.path) and started a new one.")
         }
         do {
             try opened.prune(now: Date())
         } catch {
-            alertLater("Cannot Prune the Record", "\(path.path): \(error.localizedDescription)")
+            showAlert("Cannot Prune the Record", "\(path.path): \(error.localizedDescription)")
         }
         return opened
     }
@@ -111,14 +111,9 @@ final class SharedStore: RecordStore {
         do {
             return try body(get())
         } catch {
-            alertLater("Cannot Write the Record", "\(path.path): \(error.localizedDescription)")
+            showAlert("Cannot Write the Record", "\(path.path): \(error.localizedDescription)")
             return nil
         }
-    }
-
-    /// NSApp is nil while the app starts, so the alert waits for the run loop.
-    private func alertLater(_ title: String, _ message: String) {
-        DispatchQueue.main.async { showAlert(title, message) }
     }
 }
 
