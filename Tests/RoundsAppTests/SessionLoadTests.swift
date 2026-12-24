@@ -100,6 +100,30 @@ func aSessionFolderMadeAfterLaunchIsReadAndWatched() async throws {
     #expect(await waitUntil { model.claudeSnapshot.rows.count == 2 })
 }
 
+/// A Codex wait older than the Aged time is Offline, and Why This State gets the same answer.
+@Test @MainActor
+func anOldCodexWaitIsAged() async throws {
+    let home = Home()
+    defer { home.remove() }
+    let old = Date(timeIntervalSinceNow: -40 * 86400), codex = home.url.appending(path: ".codex")
+    try FileManager.default.createDirectory(at: codex, withIntermediateDirectories: true)
+    let sqlite = try Process.run(URL(filePath: "/usr/bin/sqlite3"), arguments: [codex.appending(path: "state_5.sqlite").path, """
+        CREATE TABLE threads (id TEXT, rollout_path TEXT, updated_at INTEGER, source TEXT, cwd TEXT, title TEXT, archived INTEGER,
+          git_branch TEXT, updated_at_ms INTEGER, thread_source TEXT, name TEXT, preview TEXT);
+        INSERT INTO threads VALUES ('t', '/none.jsonl', \(Int(old.timeIntervalSince1970)), 'cli', '/project', 'Title', 0, NULL, NULL, 'user', NULL, '');
+        """])
+    sqlite.waitUntilExit()
+    try #require(sqlite.terminationStatus == 0)
+    try home.write("state/t", Data(HookLine(at: old, event: "PermissionRequest", detail: "Bash", backgroundTasks: nil, cronSchedules: []).encoded.utf8))
+    let model = AppModel(home: home.url)
+    model.isCodexRunning = { true }
+    #expect(await waitUntil { model.loaded })
+    let row = try #require(model.codexSnapshot.rows.first)
+    #expect(row.status.state == .offline)
+    guard case .codex(_, _, _, let live, let aged) = model.codexSnapshot.input(for: row) else { throw CocoaError(.featureUnsupported) }
+    #expect(live && aged)
+}
+
 /// A pi session in a herdr pane shows as itself while herdr does not answer: the same wait, so no second alert.
 @Test @MainActor
 func aPiWaitKeepsItsAlertWhenHerdrDoesNotAnswer() async throws {

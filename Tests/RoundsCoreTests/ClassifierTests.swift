@@ -257,4 +257,12 @@ private func classify(_ lines: [HookLine], _ overrides: [String: Any] = [:], tai
     expect(classify(allowed + [line("ElicitationResult", "github", at: ago(20))]), .needsInput, "Permission: search")
 }
 
+/// The transcript can answer only a question or a plan: a permission that waits looks like a turn in progress there.
+@Test func onlyAQuestionReadsTheTranscriptAfterLaterEvents() {
+    func state(_ tool: String) -> HookState? {
+        HookState(lines: [line("PermissionRequest", tool, at: ago(30)), line("PostToolUse", "Read", at: ago(28))])
+    }
+    #expect(needsTail(session: session(), hook: state("AskUserQuestion")))
+    #expect(!needsTail(session: session(), hook: state("Bash")))
+    expect(classify(session(), state("Bash"), tail: .inProgress), .needsInput, "Permission: Bash")
 }

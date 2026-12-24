@@ -81,7 +81,9 @@ final class AppModel {
     /// The last hook event of each session or thread, by id; read again when the state folder changes.
     @ObservationIgnored private var states: [String: HookState] = [:]
     /// Codex threads (spec 2.6), from Codex's database; state from hooks and the rollout tail.
-    private var codexSnapshot = SessionSnapshot()
+    private(set) var codexSnapshot = SessionSnapshot()
+    /// Tests replace it.
+    @ObservationIgnored var isCodexRunning = { Processes.isRunning("codex") }
     /// The threads Codex lists; nil when Codex is not installed or its database did not load.
     @ObservationIgnored private var codexThreads: [CodexThread]?
     /// Modification dates and sizes of the database and its write-ahead log when `codexThreads` was read.
@@ -324,7 +326,7 @@ final class AppModel {
             let stamp = Self.stamp([database, codexHome.appending(path: "state_5.sqlite-wal")])
             let threads = try codexThreads.flatMap { stamp == codexStamp ? $0 : nil } ?? loadCodexThreads(database: database)
             (codexThreads, codexStamp) = (threads, stamp)
-            let live = Processes.isRunning("codex")
+            let live = isCodexRunning()
             let now = Date()
             codexSnapshot = SessionSnapshot(threads) { t in
                 // A thread quiet for the Aged time is Older whatever its rollout says; skip reading the file.

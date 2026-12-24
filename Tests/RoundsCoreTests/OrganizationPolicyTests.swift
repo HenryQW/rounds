@@ -67,7 +67,7 @@ import Testing
         #expect(try result(folder) == .classified(organizationID: id.uuidString))
         // The next save writes the lasting identity of the disk, and the rule still holds.
         try store.update { try $0.renameOrganization(id: id, name: "Renamed") }
-        #expect(try !String(contentsOf: store.url, encoding: .utf8).contains("\"7\""))
+        try editRules(store) { #expect(UUID(uuidString: $0[4]) != nil) }
         #expect(try result(folder) == .classified(organizationID: id.uuidString))
 
         // A link that points to another place, and a folder put in the place of the first one, still fail.

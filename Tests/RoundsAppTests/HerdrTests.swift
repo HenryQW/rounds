@@ -54,6 +54,22 @@ func aWriteToAHerdrThatQuitIsAnError() throws {
     try #require(bound == 0 && listen(listener, 1) == 0)
     let client = try HerdrMonitor.connect(path: path)
     defer { close(client) }
+    // The peer may still be open at the write, so the option is checked too.
+    var noSignal: Int32 = 0, size = socklen_t(MemoryLayout<Int32>.size)
+    #expect(getsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &noSignal, &size) == 0 && noSignal != 0)
     close(accept(listener, nil, nil))
     #expect(throws: POSIXError.self) { try HerdrMonitor.send(client, "agent.list", [:]) }
+}
+
+@Test @MainActor
+func aWaitFromBeforeRoundsSendsNoPushAndPlaysNoSound() throws {
+    let store = PushStore(), model = AppModel(banner: nil)
+    model.learnHerdrRows = { store.learn($0) }
+    #expect(store.queue.check([], states: [.needsInput], idle: 0, awayMinutes: 0).isEmpty)
+    #expect(store.soundQueue.check([], states: [.needsInput], idle: 0, awayMinutes: 0).isEmpty)
+    model.updateHerdr(try agents("blocked"), .connected(1))
+    let rows = model.herdrSnapshot.rows
+    #expect(rows.map(\.status.state) == [.needsInput])
+    #expect(store.queue.check(rows, states: [.needsInput], idle: 0, awayMinutes: 0).isEmpty)
+    #expect(store.soundQueue.check(rows, states: [.needsInput], idle: 0, awayMinutes: 0).isEmpty)
 }
