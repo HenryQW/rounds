@@ -203,10 +203,16 @@ public struct PushQueue: Sendable {
         let current = Set(events.map(\.event))
         defer { known = (known ?? []).union(current) }
         guard let known else { return [] }
-        waiting = waiting.union(current.subtracting(known)).intersection(current).subtracting(events.filter(\.row.isSeen).map(\.event))
+        // The event of a row that is not listed now (herdr did not answer) still waits: it goes out if the row comes back.
+        let listed = Set(rows.map(\.id))
+        waiting = waiting.union(current.subtracting(known)).filter { current.contains($0) || !listed.contains($0.id) }
+            .subtracting(events.filter(\.row.isSeen).map(\.event))
         guard idle >= TimeInterval(awayMinutes * 60) else { return [] }
         let due = events.filter { waiting.contains($0.event) }
         waiting.subtract(due.map(\.event))
         return due.map(\.row)
     }
+
+    /// The first rows of a source that reports after the first check (herdr): they are from before it, so none goes out.
+    public mutating func learn(_ rows: [SessionRow]) { known?.formUnion(rows.map(Event.init)) }
 }

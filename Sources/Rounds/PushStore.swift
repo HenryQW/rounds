@@ -104,6 +104,12 @@ final class PushStore {
         }
     }
 
+    /// The first rows of herdr, which answers after the first check: their events are from before Rounds.
+    func learn(_ rows: [SessionRow]) {
+        queue.learn(rows)
+        soundQueue.learn(rows)
+    }
+
     /// Plays the sound of the most urgent new event.
     private func playSound(_ rows: [SessionRow]) {
         let named = soundNames.filter { !$0.value.isEmpty }

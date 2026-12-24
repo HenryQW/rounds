@@ -94,7 +94,7 @@ final class AppModel {
     private(set) var piExtensionStatus: HookInstallStatus = .missing
     private var piExtension: URL { piSource.extensionFile }
     /// herdr agents (spec 2.5), kept apart because they update from the socket, not from files.
-    private var herdrSnapshot = SessionSnapshot()
+    private(set) var herdrSnapshot = SessionSnapshot()
     private(set) var herdrConnection: HerdrMonitor.Status = .notRunning
     /// Agent id to its last status and when that status began (herdr reports no times).
     @ObservationIgnored private var herdrSince: [String: (status: String, since: Date)] = [:]
@@ -103,6 +103,9 @@ final class AppModel {
     /// Settings > Agents: Orca bot chats are a source (spec 2.5.1); off until the user turns it on.
     var orcaOn = appDefaults.bool(forKey: "orcaChats") {
         didSet {
+    /// Takes the rows of herdr's first answer: their waits are from before Rounds. Tests replace it.
+    @ObservationIgnored var learnHerdrRows: ([SessionRow]) -> Void = { PushStore.shared.learn($0) }
+    @ObservationIgnored private var herdrAnswered = false
             guard orcaOn != oldValue else { return }
             if usesStores { appDefaults.set(orcaOn, forKey: "orcaChats") }
             followOrcaSwitch()
@@ -380,7 +383,7 @@ final class AppModel {
         try installer(target).remove()
     }
 
-    private func updateHerdr(_ agents: [HerdrAgent], _ status: HerdrMonitor.Status) {
+    func updateHerdr(_ agents: [HerdrAgent], _ status: HerdrMonitor.Status) {
         herdrConnection = status
         herdrAgents = agents
         updateHerdrRows()
@@ -406,7 +409,8 @@ final class AppModel {
             let row = SessionRow(agent: a, status: herdrStatus(a.agentStatus, since: start))
             return (row, .herdr(status: a.agentStatus, since: start))
         }
-        herdrSince = since
+        // A read that failed lists no agent: the start times stay, so the same waits do not begin again.
+        if herdrOn { herdrSince = since }
     }
 
     func connect(_ monitor: OrcaMonitor) {
@@ -444,6 +448,10 @@ final class AppModel {
 
     /// Claude sessions and Codex threads open through their app's link (spec 5.5), which also brings the app to the
     /// front; herdr agents are focused in herdr. False only for an Orca chat: not
+        if herdrOn, !herdrAnswered {
+            herdrAnswered = true
+            learnHerdrRows(herdrSnapshot.rows)
+        }
     /// confirmed, already opening, or canceled.
     func open(_ row: SessionRow) async -> Bool {
         if let chat = row.orcaChat { return await open(chat, of: row) }

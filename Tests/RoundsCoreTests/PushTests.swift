@@ -154,3 +154,21 @@ private let all: Set<SessionState> = [.needsInput, .failed, .ready]
     _ = q.check([], states: [.needsInput], idle: 0, awayMinutes: 0)
     #expect(q.check([row(.ready)], states: [.needsInput], idle: 999, awayMinutes: 0).isEmpty)
 }
+
+@Test func aRowThatComesBackAlertsOneTime() {
+    var q = PushQueue()
+    _ = q.check([], states: all, idle: 0, awayMinutes: 2)
+    // herdr does not answer one time while the wait is pending: the wait still goes out, one time.
+    _ = q.check([row()], states: all, idle: 0, awayMinutes: 2)
+    #expect(q.check([], states: all, idle: 999, awayMinutes: 2).isEmpty)
+    #expect(q.check([row()], states: all, idle: 999, awayMinutes: 2).map(\.id) == ["s1"])
+    _ = q.check([], states: all, idle: 999, awayMinutes: 2)
+    #expect(q.check([row()], states: all, idle: 999, awayMinutes: 2).isEmpty)
+}
+
+@Test func learnedRowsAreNotSent() {
+    var q = PushQueue()
+    _ = q.check([], states: all, idle: 0, awayMinutes: 0)
+    q.learn([row()])
+    #expect(q.check([row(), row(id: "new")], states: all, idle: 0, awayMinutes: 0).map(\.id) == ["new"])
+}
