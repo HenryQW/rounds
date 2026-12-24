@@ -28,5 +28,6 @@ codesign -d --extract-certificates="$TMP/cert" "$TMP/mnt/Rounds.app" 2>/dev/null
 osascript -e 'quit app id "com.henryqw.rounds"' 2>/dev/null || true
 rm -rf "$APP"
 ditto "$TMP/mnt/Rounds.app" "$APP" || fail "Cannot write to /Applications. Sign in as an administrator and try again."
-open "$APP"
+# env -i: plain open gives the app the environment of the caller, an agent's tokens included.
+env -i open "$APP"
 echo "Rounds is installed. Its pill is at the right edge of your screen."

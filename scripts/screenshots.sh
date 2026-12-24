@@ -32,7 +32,8 @@ RUNNING=$(pgrep -x Rounds >/dev/null && echo 1 || echo 0)
 cleanup() {
     if [ -n "$pid" ]; then kill "$pid" 2>/dev/null || true; fi
     rm -rf "$TMP"
-    if [ "$RUNNING" = 1 ]; then open "/Applications/Rounds.app"; fi
+    # env -i: plain open gives the app the environment of the caller, an agent's tokens included.
+    if [ "$RUNNING" = 1 ]; then env -i open "/Applications/Rounds.app"; fi
 }
 trap cleanup EXIT
 if [ "$RUNNING" = 1 ]; then pkill -x Rounds; sleep 1; fi
