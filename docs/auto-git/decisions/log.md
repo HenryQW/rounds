@@ -607,3 +607,11 @@ Append only. One entry per decision: `D<n>`, date, the question, the options, th
 - The passes must be started (JOB-1): with House Rules stopped, no pass looks at the PRs and no notice goes out.
 - This replaces the part of D56 that sends `blocked` only for an approved PR, and its rule that a PR out of the scope of Auto Merge sends nothing. It also changes D57: a missing required label no longer clears the stored state of a conflict or a CI failure. The rest of D56 stays: the draft, the command, the record and the tries.
 - Check: `Tests/AutoGitCoreTests/EventsTests.swift` covers each way to be out of the scope of Auto Merge, the draft, the wait, a rerun, an approval after a notice and a fault on a later commit. Not checked: a live pass.
+
+## D71: Stop and a changed rule hold for a pass that runs
+
+- Question (2026-12-25): an audit found that Stop, and Auto Merge turned off, did not stop the merges that a running pass had planned. Only a merge into `staging` was checked again (D67), and an approval still went out after its author was taken out of the list.
+- Choice (the owner asked for the fix, 2026-12-25): one check before each approval, review and merge (JOB-8). An action that must not start is a skip with a reason. It was an error for an approval, and that gave a notice "1 error" for what the user did.
+- A merge is checked with the rules of MRG-1, so Pause Staging still leaves the merges into `dev`. For Auto Review, any changed setting ends the approvals and reviews that are left: the search on GitHub applies Authors and Owners, and a pass reads the bodies and the files only when its settings need them. The next pass, at most one interval later, uses the new settings.
+- After Stop, a review that waits stays in the record, because it stands for an approval. The notices `merged`, `merge_failed` and `blocked` that are in the record still go, because they tell what happened.
+- Check: `Tests/AutoGitCoreTests/EventSweepTests.swift` stops a pass in its fetch and in its writes, and changes each kind of rule. Not checked: a live pass.

@@ -37,39 +37,41 @@ public enum Pass {
 
     /// Runs the actions of a live pass in order: the GitHub write of each one that writes, then `record` with the
     /// write's error. A record that fails stops the pass, so no approve or merge runs without its record. Returns the
-    /// error that stopped the pass, or nil. `settings` is read again before each approval (`refusal`) and before each merge
-    /// into staging (`stagingSkip`, MRG-5): the main actor starts the write with no suspension after that read.
-    @MainActor public static func perform(_ plan: [Action], reviewBody: String, settings: () -> (ConfigFields, String?),
-                                          write: @MainActor ([String]) async -> String?,
+    /// error that stopped the pass, or nil. Each action is checked again (`current`) just before it starts: the main actor
+    /// starts the write with no suspension after that check. `c`: the settings of the plan.
+    @MainActor public static func perform(_ plan: [Action], config c: ConfigFields, settings: () -> (ConfigFields, String?),
+                                          off: () -> String?, write: @MainActor ([String]) async -> String?,
                                           record: (Action, String?) async -> Bool) async -> String? {
         for planned in plan {
-            var action = planned
-            if case .merge(let pr, _) = planned, pr.base == MergeSettings.stagingBase, let reason = stagingSkip(pr, settings()) {
-                action = .skip(url: pr.url, who: "merge", reason: reason, title: pr.title)
-            }
+            let action = current(planned, config: c, now: settings(), off: off())
             var error: String?
-            if case .approve(let pr) = action { error = refusal(pr, settings()) }
-            if error == nil, let args = action.arguments(reviewBody: reviewBody) { error = await write(args) }
+            if let args = action.arguments(reviewBody: c.approve.reviewBody) { error = await write(args) }
             guard await record(action, error) else { return "cannot write the record" }
         }
         return nil
     }
 
-    /// Why an approval of the plan must not go out now; nil when it can. A pass takes minutes, and the user can change the
-    /// rules in that time. The PR stays a candidate, so the next pass uses the new rules for it.
-    static func refusal(_ pr: ApproveCandidate, _ now: (config: ConfigFields, error: String?)) -> String? {
-        if let error = now.error { return "not approved: \(error)" }
-        if !now.config.approve.enabled { return "not approved: Auto Review was turned off during the pass" }
-        if !now.config.approve.allows(repo: pr.repo) { return "not approved: \(pr.repo) was taken out of Repositories during the pass" }
-        return now.config.approve.reviewer.isEmpty ? nil : "not approved: Auto Review now asks a bot"
-    }
-
-    /// Why a merge into staging of the plan must not go out now; nil when it can.
-    private static func stagingSkip(_ pr: PullRequest, _ now: (config: ConfigFields, error: String?)) -> String? {
-        guard now.error == nil else { return "cannot read current Auto Merge settings" }
-        guard now.config.merge.enabled else { return "Auto Merge is off" }
-        let blocks = MergeRules.blocks(pr, settings: now.config.merge)
-        return blocks.isEmpty ? nil : MergeBlock.joined(blocks)
+    /// The action as it can start now: a skip with the reason when it must not (JOB-8). A pass takes minutes, and the user
+    /// can stop it or change the rules in that time. The next pass plans the PR again.
+    private static func current(_ action: Action, config c: ConfigFields, now: (config: ConfigFields, error: String?), off: String?) -> Action {
+        switch action {
+        case .approve(let pr), .review(let pr, _, _):
+            // Any change, not `ApproveRules`: the search applied Authors and Owners, and only the settings of the plan say
+            // whether the bodies and the files were read.
+            let why = off ?? (now.error != nil ? "cannot read current Auto Review settings"
+                : !now.config.approve.enabled ? "Auto Review is off"
+                : now.config.approve != c.approve ? "Auto Review settings changed during the pass" : nil)
+            return why.map { .skip(url: pr.url, who: pr.author, reason: $0, title: pr.title) } ?? action
+        case .merge(let pr, let planned):
+            let blocks = MergeRules.blocks(pr, settings: now.config.merge)
+            let why = off ?? (now.error != nil ? "cannot read current Auto Merge settings"
+                : !now.config.merge.enabled ? "Auto Merge is off"
+                : blocks.isEmpty ? nil : MergeBlock.joined(blocks))
+            // The method and Delete branch of now, not of the plan.
+            return why.map { .skip(url: pr.url, who: "merge", reason: $0, title: pr.title) }
+                ?? .merge(pr, arguments: MergeRules.ghArguments(pr, settings: now.config.merge) ?? planned)
+        case .close, .skip: return action
+        }
     }
 
     /// The approve function runs when it is on and has authors (an empty author list would search every PR). While no bot
