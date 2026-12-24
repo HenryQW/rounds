@@ -146,12 +146,14 @@ export function outwardActions(command: string): Outward[] {
 	const out: Outward[] = [];
 	// Each word can be the command: a shell word (then, do) or a wrapper (timeout, xargs) before it cannot hide a write.
 	for (const words of shellCommands(command)) for (let at = 0; at < words.length; at++) {
+		if (/^[A-Za-z_]\w*=/.test(words[at]!)) continue;
 		const name = basename(words[at]!), rest = words.slice(at + 1);
 		if (READERS.has(name) || name === "command" && /^-p*[vV]/.test(rest[0] ?? "")) break;
 		if (EVALS.has(name)) { out.push(...outwardActions(rest.join(" "))); break; }
 		if (SHELLS.has(name)) {
 			const option = rest.findIndex(w => /^-[a-z]*c[a-z]*$/.test(w) || w === "<<<");
-			if (option >= 0) out.push(...outwardActions(rest[option + 1] ?? ""));
+			if (option < 0) continue;
+			out.push(...outwardActions(rest[option + 1] ?? ""));
 			break;
 		}
 		if (name === "git") {

@@ -125,6 +125,8 @@ push	timeout -k 5 60 git push
 push	nice -n 10 nohup git push
 push	time -p git push
 push	an-unknown-wrapper --flag value git push
+push	SHELL=/bin/bash PAGER=/bin/echo git push
+push	env -C /src/bash git push
 merge	echo 5 | xargs -n 1 gh pr merge --squash
 push	find . -name .git -execdir git push \;
 push	sudo -u me env -u X A=1 git -C /x -c a=b push
