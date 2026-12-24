@@ -35,7 +35,8 @@ line_of() {
 }
 case $cmd in
   add)
-    IFS='|' read -r t a w <<<"${2:-}"   # w keeps any further | of the user's words
+    line=${2:-}
+    IFS='|' read -r t a w <<<"${line//[$'\r\n']/ }"   # read takes one line; w keeps any further | of the user's words
     t=$(trim "$t"); w=$(trim "${w:-}")
     acts=""
     IFS=',' read -ra parts <<<"${a:-}"

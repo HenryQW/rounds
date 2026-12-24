@@ -132,6 +132,8 @@ ok "queue: list keeps order, stale line replaced" "$(./bouncer-queue list | tr '
 ok "queue: the file is queue.md in the repo folder" "$(head -n 1 "$tmp/data/r/queue.md")" "ABC-2 | b | Spike | notion"
 ok "queue: pop prints the first line" "$(./bouncer-queue pop)" "ABC-2 | b | Spike | notion"
 ok "queue: pop removes it" "$(./bouncer-queue list)" "ABC-1 | a | Mechanical | doc"
+./bouncer-queue add $'NL-1 | a | Code | the doc\nand the thread'
+ok "queue: a second line of the brief source is kept" "$(./bouncer-queue list | tail -1)" "NL-1 | a | Code | the doc and the thread"; ./bouncer-queue remove NL-1
 ./bouncer-queue remove 2>/dev/null; ok "queue: remove without a ticket exits 2" $? 2
 ./bouncer-queue remove ABC-7 2>/dev/null; ok "queue: remove of a missing ticket exits 1" $? 1
 ./bouncer-queue add "ABC-3 | c | Code | x"
@@ -170,6 +172,8 @@ ok "questions: the file is questions.md in the repo folder" "$(noat < "$tmp/q/r/
 ok "questions: a key matches literally, not as a regex" "$(./bouncer-questions count)" 3
 ./bouncer-questions done cleanup.old --none; ok "questions: done matches the key literally" "$(qf | noat | tr '\n' ';')" "ABC-1 | local_a | Post it or not?;cleanup-old | local_c | Keep A?;"
 ./bouncer-questions done cleanup-old --none
+./bouncer-questions add $'NL-1 | local_a | Merge it?\nIt skips the QA check. | Options: A=yes; B=no'
+ok "questions: a second line of the question is kept" "$(./bouncer-questions list | tail -1)" "2. NL-1: Merge it? It skips the QA check. [A=yes; B=no]"; ./bouncer-questions done NL-1 --none
 ./bouncer-questions add "ABC-4 | self | Pin Node 24? Default: yes"
 ./bouncer-questions done ABC-4 2>/dev/null; ok "questions: done without --decision or --none exits 2" $? 2
 ./bouncer-questions done ABC-4 --decision D99 2>/dev/null; ok "questions: done with an unknown decision exits 2" $? 2
@@ -234,6 +238,8 @@ ok "grants: an explicit grant replaces both saved grants" "$(./bouncer-grants ge
 printf '%s\n' 'clean*up | push | old grant' >> "$tmp/q/grants.md"
 ./bouncer-grants done 'clean*up'; ok "grants: duplicate saved grants can be removed" $? 0
 ok "grants: removal drops all grants for that key" "$(./bouncer-grants list)" 'ABC-1 | close, link, comment | yes, close it'
+./bouncer-grants add $'NL-1 | push, merge | push and merge\r\nbut do not merge into main'
+ok "grants: a second line of the user's words is kept" "$(./bouncer-grants get NL-1)" "NL-1 | push, merge | push and merge  but do not merge into main"; ./bouncer-grants done NL-1
 
 # bouncer-decisions (memory.md and decisions/ in the data folder)
 export BOUNCER_TODAY=2026-11-27
@@ -268,6 +274,8 @@ ok "decisions: ids count superseded lines" "$(./bouncer-decisions add "web | rel
 BOUNCER_DECISIONS_CAP=300 ./bouncer-decisions add "web | release | Pin Node 24 | new CI image | default: new CI image" 2>/dev/null; ok "decisions: an add over the cap exits 3" $? 3
 ok "decisions: an add over the cap writes nothing" "$(./bouncer-decisions history | wc -l | tr -d ' ') $(grep -c '^## D' "$tmp/q/decisions/release.md")" "6 3"
 ok "decisions: a supersede frees its old line from the cap" "$(BOUNCER_DECISIONS_CAP=300 ./bouncer-decisions add --supersedes D6 "web | release | Pin Node 24 | new CI image | default: new CI image")" D7
+./bouncer-decisions add --about $'Two\nlines' $'all | lines | Merge on green\nonly after QA | why | user: merge\nbut never on Friday' >/dev/null
+ok "decisions: a second line of the decision, the source and --about is kept" "$(./bouncer-decisions why D8 | tr '\n' ';')$(./bouncer-decisions domains | grep '^- lines')" "## D8 (2026-11-27, all);Merge on green only after QA;Why: why;Source: user: merge but never on Friday;- lines: Two lines (1 active) decisions/lines.md"
 
 # bouncer-lock: Bouncers of several lanes write the same data folder at once (12-04: two lanes took the same D19)
 (cd "$tmp" && mkdir -p lk && export BOUNCER_DATA="$tmp/lk" BOUNCER_REPO=r BOUNCER_LANE= S="$OLDPWD"
