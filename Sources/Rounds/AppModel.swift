@@ -459,7 +459,9 @@ final class AppModel {
         if herdrOn, !herdrAnswered {
             herdrAnswered = true
             learnHerdrRows(herdrSnapshot.rows)
-        } else if herdrOn != wasOn, piOn {
+        }
+        // After the learn: a pi wait that still waits to go out is not from before Rounds.
+        if herdrOn != wasOn, piOn {
             moveAlerts(movedWaits(herdr: wasOn ? before : herdrSnapshot.rows, toHerdr: herdrOn))
         }
         regroup()

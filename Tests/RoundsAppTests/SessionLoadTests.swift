@@ -124,29 +124,58 @@ func anOldCodexWaitIsAged() async throws {
     #expect(live && aged)
 }
 
-/// A pi session in a herdr pane shows as itself while herdr does not answer: the same wait, so no second alert.
-@Test @MainActor
-func aPiWaitKeepsItsAlertWhenHerdrDoesNotAnswer() async throws {
-    // The build folder: a listing of the temporary folder gives "/private/var" paths, which pi's state does not name.
-    let home = Home(in: URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../.build").standardizedFileURL)
-    defer { home.remove() }
+/// A pi session that waits in a herdr pane, and the herdr agent of the same session.
+@MainActor
+private func piWaitInHerdr(_ home: Home) async throws -> (model: AppModel, pi: SessionRow, agents: [HerdrAgent]) {
     let file = home.url.appending(path: ".pi/agent/sessions/project/p.jsonl").path
     try home.write(".pi/agent/sessions/project/p.jsonl", Data(#"{"type":"session","id":"p","cwd":"/project"}"#.utf8))
     try home.write(".pi/agent/extensions/rounds.ts", Data("old".utf8))
     // No process has this id, so the test reads the environment of none.
     try home.write("pi-state/p", Data("\(Int(Date().timeIntervalSince1970 * 1000))\tblocked\tQuestion\t999999\t\(file)".utf8))
     let model = AppModel(home: home.url, isPi: { _ in true })
-    var moved: [[String]] = []
-    model.learnHerdrRows = { _ in }
-    model.moveAlerts = { moved += $0.map { [$0.from, $0.to.id] } }
     #expect(await waitUntil { model.loaded && model.piOn })
     let pi = try #require(model.piSnapshot.rows.first)
     #expect(pi.status.state == .needsInput)
     let agents = [HerdrAgent(id: "herdr:" + file, paneId: "1", agent: "pi", agentStatus: "blocked", title: "", cwd: "/project",
                              sessionPath: file, parentId: nil)]
+    return (model, pi, agents)
+}
+
+/// Not the temporary folder: a listing of it gives "/private/var" paths, which pi's state does not name.
+private let piHome = URL.cachesDirectory
+
+/// A pi session in a herdr pane shows as itself while herdr does not answer: the same wait, so no second alert.
+@Test @MainActor
+func aPiWaitKeepsItsAlertWhenHerdrDoesNotAnswer() async throws {
+    let home = Home(in: piHome)
+    defer { home.remove() }
+    let (model, pi, agents) = try await piWaitInHerdr(home)
+    var moved: [[String]] = []
+    model.learnHerdrRows = { _ in }
     model.updateHerdr(agents, .connected(1))
-    #expect(moved.isEmpty)
+    model.moveAlerts = { moved += $0.map { [$0.from, $0.to.id] } }
     model.updateHerdr([], .notRunning)
     model.updateHerdr(agents, .connected(1))
-    #expect(moved == [["herdr:" + file, pi.id], [pi.id, "herdr:" + file]])
+    #expect(moved == [[agents[0].id, pi.id], [pi.id, agents[0].id]])
+}
+
+/// The first herdr read fails, and pi asks while the user is at the Mac: the first answer of herdr does not drop the message.
+@Test @MainActor
+func aPiWaitFromBeforeTheFirstHerdrAnswerIsSent() async throws {
+    let home = Home(in: piHome)
+    defer { home.remove() }
+    let (model, pi, agents) = try await piWaitInHerdr(home)
+    var queue = PushQueue()
+    model.learnHerdrRows = { queue.learn($0) }
+    model.moveAlerts = { queue.move($0) }
+    func sent(_ rows: [SessionRow], idle: TimeInterval) -> [String] {
+        queue.check(rows, states: [.needsInput], idle: idle, awayMinutes: 2).map(\.id)
+    }
+    model.updateHerdr([], .notRunning)
+    #expect(sent([], idle: 0).isEmpty)
+    #expect(sent([pi], idle: 0).isEmpty)
+    model.updateHerdr(agents, .connected(1))
+    #expect(sent(model.herdrSnapshot.rows, idle: 0).isEmpty)
+    #expect(sent(model.herdrSnapshot.rows, idle: 999) == [agents[0].id])
+    #expect(sent(model.herdrSnapshot.rows, idle: 999).isEmpty)
 }
