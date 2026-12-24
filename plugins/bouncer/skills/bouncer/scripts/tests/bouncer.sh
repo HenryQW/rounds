@@ -319,6 +319,15 @@ ok "ledger: stale by age" "$(BOUNCER_NOW=$(date -j -f %Y%m%d%H%M 202611260000 +%
 ok "ledger: stale by the Bartender's last turn" "$(BOUNCER_NOW=$(date -j -f %Y%m%d%H%M 202611260000 +%s) lg stale --days 30 --turn K-2=2026-11-02T00:00:00 | sed "s#$tmp/rec/##")" "K-2.md: older than its Bartender's last turn"
 ok "ledger: a fresh record is not stale" "$(lg stale --turn K-1=2020-01-01T00:00:00 | /usr/bin/grep -c K-1.md)" 0
 lg stale --turn K-1 2>/dev/null; ok "ledger: stale --turn without a time exits 2" $? 2
+for i in 1 2 3 4 5 6 7 8 9 10; do lg add P-1 follow-up "old-$i" t "" n >/dev/null; done
+for i in 1 2 3 4 5 6 7 8 9 10; do lg add P-1 follow-up "new-$i" t "" n >/dev/null & lg done P-1 "old-$i" & done; wait
+ok "ledger: parallel adds and dones of one record keep each change" "$(/usr/bin/grep -c '^- \[open\].*| new-' "$tmp/rec/P-1.md") $(/usr/bin/grep -c '^- \[done\].*| old-' "$tmp/rec/P-1.md")" "10 10"
+mv "$tmp/rec/P-1.md" "$tmp/P-1.real"; chmod 600 "$tmp/P-1.real"; ln -s "$tmp/P-1.real" "$tmp/rec/P-1.md"; lg add P-1 follow-up linked t "" n >/dev/null
+ok "ledger: a linked record stays a link and keeps its mode" "$([ -L "$tmp/rec/P-1.md" ] && echo link) $(/usr/bin/grep -c '| linked |' "$tmp/P-1.real") $(stat -f %Lp "$tmp/P-1.real")" "link 1 600"
+# A caller that holds the lock of the data folder can still write a record: the ledger must not wait for its own caller.
+./bouncer-lock ./bouncer-ledger add P-2 follow-up held t "" n > "$tmp/held" & held=$!; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do kill -0 $held 2>/dev/null || break; sleep 0.25; done
+kill $held 2>/dev/null; wait $held 2>/dev/null; ok "ledger: a caller that holds the data lock does not block it" "$(/usr/bin/grep -c 'P-2.md: - \[open\]' "$tmp/held")" 1
+rm "$tmp/rec/P-1.md" "$tmp/rec/P-2.md"
 unset BOUNCER_TODAY BOUNCER_RECORDS
 mkdir -p "$tmp/optcfg"; echo "{\"pluginConfigs\": {\"bouncer@rounds\": {\"options\": {\"records_dir\": \"$tmp/rec\"}}}}" > "$tmp/optcfg/settings.json"
 ok "ledger: list --all also prints done items" "$(CLAUDE_CONFIG_DIR="$tmp/optcfg" ./bouncer-ledger list --all | /usr/bin/grep -c '\[done\]')" "$(cat "$tmp"/rec/*.md | /usr/bin/grep -c '^- \[done\]')"
