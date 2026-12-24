@@ -195,6 +195,7 @@ struct SettingsView: View {
                     .onChange(of: shown) { _, page in scroll.scrollTo(page) }
                     .onGeometryChange(for: CGFloat.self, of: \.size.height) { _ in scroll.scrollTo(shown) }
                 }
+                Signature()
             }
             .navigationSplitViewColumnWidth(230)
         } detail: {
@@ -371,7 +372,6 @@ struct SettingsView: View {
                 described("Problem reports", "Opens a GitHub issue with the versions.")
             }
         }
-        Section { Signature() }
     }
 
     private var pill: some View {
