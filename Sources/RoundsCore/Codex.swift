@@ -21,6 +21,13 @@ public struct CodexThread: Sendable, Equatable {
     }
 }
 
+extension CodexThread {
+    /// No activity for `limit` seconds, in the database or the hooks.
+    public func isAged(hook: HookState?, now: Date, after limit: TimeInterval) -> Bool {
+        now.timeIntervalSince(max(updatedAt, hook?.newest.at ?? .distantPast)) > limit
+    }
+}
+
 public enum CodexError: Error, Equatable {
     case database(String)
 }
@@ -110,29 +117,34 @@ public func firstUserPrompt(codexRollout data: Data) -> String? {
 
 /// A Codex thread's state: the newer of the last hook event and the last rollout turn edge. Hooks carry the
 /// waiting state and tool names; the rollout covers threads that ran without hooks. `live`: a Codex process runs.
-public func classifyCodex(_ thread: CodexThread, hook: HookState?, turn: CodexTurn?, live: Bool) -> SessionStatus {
-    decideCodex(thread, hook: hook, turn: turn, live: live).status
+/// `aged`: quiet for the Aged time, so neither Working nor Needs input, as in `classifyPi`: Codex ended in that state.
+public func classifyCodex(_ thread: CodexThread, hook: HookState?, turn: CodexTurn?, live: Bool, aged: Bool = false) -> SessionStatus {
+    decideCodex(thread, hook: hook, turn: turn, live: live, aged: aged).status
 }
 
 /// `classifyCodex` with the rule that decided the state (spec 3.4).
-func decideCodex(_ thread: CodexThread, hook: HookState?, turn: CodexTurn?, live: Bool) -> (status: SessionStatus, rule: StateRule) {
+func decideCodex(_ thread: CodexThread, hook: HookState?, turn: CodexTurn?, live: Bool, aged: Bool) -> (status: SessionStatus, rule: StateRule) {
     func quiet(_ state: SessionState, _ rule: String) -> (status: SessionStatus, rule: StateRule) {
         (SessionStatus(state, since: thread.updatedAt), StateRule(nil, rule))
     }
-    let offline = quiet(.offline, "Codex is not running")
+    let active = live && !aged, offline = quiet(.offline, live ? "Quiet for the Aged time" : "Codex is not running")
+    // Codex goes on after a "no", with no event of the refused tool; a call that runs beside the question starts with it.
+    let hook = hook.map { h in
+        h.later.contains { ["PreToolUse", "PreCompact"].contains($0.event) && $0.at.timeIntervalSince(h.last.at) > 2 } ? HookState(last: h.newest) : h
+    }
     if let turn, hook.map({ turn.at > $0.last.at }) ?? true {
         switch turn.kind {
-        case .started: return live ? (SessionStatus(.working, "Thinking", since: turn.at), StateRule(nil, "Turn started, from the rollout")) : offline
+        case .started: return active ? (SessionStatus(.working, "Thinking", since: turn.at), StateRule(nil, "Turn started, from the rollout")) : offline
         case .completed: return quiet(.finished, "Turn completed, from the rollout")
         case .aborted: return quiet(.stopped, "Turn aborted, from the rollout")
         }
     }
     guard let last = hook?.last else { return quiet(.finished, "No turn or hook event") }
     if let label = blockedLabel(last) {
-        return live ? (SessionStatus(.needsInput, label, since: last.at), StateRule(nil, "Waits for the user, from the hook")) : offline
+        return active ? (SessionStatus(.needsInput, label, since: last.at), StateRule(nil, "Waits for the user, from the hook")) : offline
     }
     if runningEvents.contains(last.event) {
-        return live ? (SessionStatus(.working, runningLabel(last), since: last.at), StateRule(nil, "Running, from the hook")) : offline
+        return active ? (SessionStatus(.working, runningLabel(last), since: last.at), StateRule(nil, "Running, from the hook")) : offline
     }
     return last.event == "Interrupt" ? quiet(.stopped, "Interrupted, from the hook") : quiet(.finished, "Turn ended, from the hook")
 }

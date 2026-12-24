@@ -104,6 +104,8 @@ public struct WrongStateReport: Codable, Sendable {
             let hookLines: [HookLineRecord]
             let turn: Turn?
             let live: Bool
+            /// Nil in reports from before 2026-12-25.
+            let aged: Bool?
         }
 
         public struct Pi: Codable, Sendable {
@@ -138,9 +140,9 @@ public struct WrongStateReport: Codable, Sendable {
                     sideSessionWakesSinceUserMessage: s.sideSessionWakes, lastFocusedAt: s.lastFocusedAt, sshConfig: s.isRemote ? "redacted" : nil)
                 claude = Claude(session: session, hookLines: records(c.hook), tail: c.tail?.code, claudeRunning: c.claudeRunning,
                                 claudeLaunchedAt: c.claudeLaunchedAt, now: c.now)
-            case .codex(let thread, let hook, let turn, let live):
+            case .codex(let thread, let hook, let turn, let live, let aged):
                 codex = Codex(id: thread.id, folder: folderName(thread.cwd), updatedAt: thread.updatedAt, hookLines: records(hook),
-                              turn: turn.map { Turn(kind: $0.kind.rawValue, at: $0.at) }, live: live)
+                              turn: turn.map { Turn(kind: $0.kind.rawValue, at: $0.at) }, live: live, aged: aged)
             case .pi(let session, let state, let live, let aged):
                 pi = Pi(id: session.id, folder: folderName(session.cwd), updatedAt: session.updatedAt,
                         turn: session.turn.map { Turn(kind: $0.kind.rawValue, at: $0.at) }, state: state?.state, stateAt: state?.at,
@@ -160,7 +162,7 @@ public struct WrongStateReport: Codable, Sendable {
             if let c = codex {
                 let thread = CodexThread(id: c.id, title: "", cwd: c.folder, branch: nil, updatedAt: c.updatedAt, rolloutPath: "")
                 let turn = c.turn.flatMap { t in CodexTurn.Kind(rawValue: t.kind).map { CodexTurn(kind: $0, at: t.at) } }
-                return .codex(thread, hook: hookState(c.hookLines), turn: turn, live: c.live)
+                return .codex(thread, hook: hookState(c.hookLines), turn: turn, live: c.live, aged: c.aged ?? false)
             }
             if let p = pi {
                 let turn = p.turn.flatMap { t in PiTurn.Kind(rawValue: t.kind).map { PiTurn(kind: $0, at: t.at) } }
@@ -176,19 +178,19 @@ public struct WrongStateReport: Codable, Sendable {
 
 private func folderName(_ path: String) -> String { URL(fileURLWithPath: path).lastPathComponent }
 
-/// The classifier reads the newest line only (`HookState.last`), so that is the one line a report keeps.
+/// The lines that the classifier reads: the one that decides the state, and while a wait is open those after it.
 private func records(_ hook: HookState?) -> [WrongStateReport.Input.HookLineRecord] {
-    hook.map { [$0.last] }?.map { l in
+    hook.map { [$0.last] + $0.later }?.map { l in
         WrongStateReport.Input.HookLineRecord(at: l.at, event: l.event, detail: l.detail, backgroundTasks: l.backgroundTasks,
                                               taskTypes: l.tasks.map(\.type), cronSchedules: l.cronSchedules)
     } ?? []
 }
 
 private func hookState(_ lines: [WrongStateReport.Input.HookLineRecord]) -> HookState? {
-    lines.max { $0.at < $1.at }.map { l in
-        HookState(last: HookLine(at: l.at, event: l.event, detail: l.detail, backgroundTasks: l.backgroundTasks, cronSchedules: l.cronSchedules,
-                                 tasks: l.taskTypes.map { BackgroundTask(type: $0, description: "") }))
-    }
+    HookState(lines: lines.map { l in
+        HookLine(at: l.at, event: l.event, detail: l.detail, backgroundTasks: l.backgroundTasks, cronSchedules: l.cronSchedules,
+                 tasks: l.taskTypes.map { BackgroundTask(type: $0, description: "") })
+    })
 }
 
 /// `~/Library/Application Support/Rounds/reports`, next to the hook state folder.

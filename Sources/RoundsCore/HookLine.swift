@@ -109,23 +109,60 @@ private func clean(_ s: String) -> String { oneLine(s).filter { $0 != ";" } }
 /// Drops tabs, CR and LF by scalar, so a CRLF pair (one Character) goes too.
 private func oneLine(_ s: String) -> String { String(s.unicodeScalars.filter { $0 != "\t" && $0 != "\r" && $0 != "\n" }) }
 
-/// Latest hook state of one session: the newest line. Claude compacts an idle session between turns (a PreCompact,
-/// maybe a StopFailure, after a Stop and no prompt); that changes nothing, so the Stop stays the newest line.
+/// Latest hook state of one session: the newest line, or a wait that is still open. Other tools can run while one waits
+/// for the user, so a wait ends only with an event of its own tool, a prompt or the end of the turn. Claude compacts an
+/// idle session between turns (a PreCompact, maybe a StopFailure, after a Stop and no prompt); that changes nothing, so
+/// the Stop stays the newest line.
 public struct HookState: Sendable, Equatable {
+    /// The line that decides the state.
     public let last: HookLine
+    /// While a wait is open: the newest call or compaction after it, and the newest line. The classifiers read here if the
+    /// wait ended with no event of its tool.
+    public let later: [HookLine]
+    public var newest: HookLine { later.last ?? last }
 
-    public init(last: HookLine) {
-        self.last = last
+    public init(last: HookLine, later: [HookLine] = []) {
+        (self.last, self.later) = (last, later)
     }
 
     public static func parse(_ contents: String) -> HookState? {
-        let lines = contents.split(separator: "\n").compactMap(HookLine.init(encoded:)).sorted { $0.at < $1.at }
+        HookState(lines: contents.split(separator: "\n").compactMap(HookLine.init(encoded:)))
+    }
+
+    init?(lines: [HookLine]) {
+        let lines = lines.sorted { $0.at < $1.at }
         guard let last = lines.last else { return nil }
         if let stop = lines.lastIndex(where: { $0.event == "Stop" }), stop < lines.count - 1,
            lines[stop + 1].event == "PreCompact", lines[(stop + 1)...].allSatisfy({ ["PreCompact", "StopFailure"].contains($0.event) }) {
-            return HookState(last: lines[stop])
+            self.init(last: lines[stop])
+            return
         }
-        return HookState(last: last)
+        var waits: [Int] = []
+        for (i, l) in lines.enumerated() {
+            switch l.event {
+            case _ where l.event != "Notification" && blockedLabel(l) != nil: waits = waits.filter { lines[$0].detail != l.detail } + [i]
+            // The notification of an open wait comes 6 s after it and names no tool.
+            case "PreToolUse", "PreCompact", "Notification": break
+            case "PostToolUse", "PostToolUseFailure", "ElicitationResult": waits.removeAll { l.ends(lines[$0]) }
+            default: waits = []
+            }
+        }
+        guard let wait = waits.last else {
+            self.init(last: last)
+            return
+        }
+        let after = lines[(wait + 1)...]
+        let call = after.last { ["PreToolUse", "PreCompact"].contains($0.event) }
+        self.init(last: lines[wait], later: [call, after.last == call ? nil : after.last].compactMap { $0 })
+    }
+}
+
+extension HookLine {
+    /// A result of the tool that `wait` is about; for the question of an MCP server, its answer or the result of an MCP tool.
+    fileprivate func ends(_ wait: HookLine) -> Bool {
+        if wait.event == "Elicitation" { return event == "ElicitationResult" || detail.hasPrefix("mcp__") }
+        // A PreToolUse detail can carry a suffix, such as ":offer".
+        return event != "ElicitationResult" && (wait.detail == detail || wait.detail.hasPrefix(detail + ":"))
     }
 }
 
@@ -172,8 +209,8 @@ public func loadHookStates(dir: URL, cache: FileCache<HookState?> = FileCache())
 }
 
 /// Deletes state files of sessions not in `liveIds` (nil: delete nothing, the session list is not reliable)
-/// and trims files over `maxBytes` to their last 64 lines: the newest line is the state, and the lines before it
-/// hold a permission request that waits for its answer (`approvedRule`).
+/// and trims files over `maxBytes` to their last 64 lines, and an open wait before them: the newest line or the wait is
+/// the state, and the lines before it hold a permission request that waits for its answer (`approvedRule`).
 public func pruneStateFiles(dir: URL, liveIds: Set<String>?, maxBytes: Int = 65_536) {
     let fm = FileManager.default
     for file in (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.fileSizeKey])) ?? [] {
@@ -194,7 +231,9 @@ private func keepLastLines(_ file: URL) {
     defer { close(fd) }
     guard flock(fd, LOCK_EX) == 0,
           let data = try? FileHandle(fileDescriptor: fd, closeOnDealloc: false).readToEnd() else { return }
-    let kept = Array((String(decoding: data, as: UTF8.self).split(separator: "\n").suffix(64).joined(separator: "\n") + "\n").utf8)
+    let text = String(decoding: data, as: UTF8.self), lines = text.split(separator: "\n")
+    let wait = HookState.parse(text).flatMap { $0.later.isEmpty ? nil : $0.last.encoded.dropLast() }.flatMap { lines.dropLast(64).contains($0) ? $0 : nil }
+    let kept = Array((((wait.map { [$0] } ?? []) + lines.suffix(64)).joined(separator: "\n") + "\n").utf8)
     guard ftruncate(fd, 0) == 0 else { return }
     _ = pwrite(fd, kept, kept.count, 0)
 }

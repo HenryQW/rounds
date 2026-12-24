@@ -44,7 +44,7 @@ public struct StateExplanation: Sendable, Equatable, Codable {
 /// What a classifier read for one row: enough to run it again for Why This State… and for a wrong-state report.
 public enum StateInput: Sendable {
     case claude(ClassifierInput)
-    case codex(CodexThread, hook: HookState?, turn: CodexTurn?, live: Bool)
+    case codex(CodexThread, hook: HookState?, turn: CodexTurn?, live: Bool, aged: Bool = false)
     case pi(PiSession, state: PiState?, live: Bool, aged: Bool)
     case herdr(status: String, since: Date)
     case orca(OrcaSignals)
@@ -64,15 +64,17 @@ public enum StateInput: Sendable {
             if s.hasWrapUp { signals.append(StateSignal("Wrap-up", s.wrapUpNeedsUser == nil ? "no question" : "asks the user")) }
             if let errorAt = s.errorAt { signals.append(StateSignal("Error", "", at: errorAt)) }
             if s.isRemote { signals.append(StateSignal("Remote", "yes")) }
+            if !s.isRemote { signals += laterSignal(input.hook) }
             signals.append(StateSignal("Claude desktop", input.claudeRunning ? "running" : "not running"))
             return (status, StateExplanation(source: "Claude", rule: rule, signals: signals))
-        case .codex(let thread, let hook, let turn, let live):
-            let (status, rule) = decideCodex(thread, hook: hook, turn: turn, live: live)
+        case .codex(let thread, let hook, let turn, let live, let aged):
+            let (status, rule) = decideCodex(thread, hook: hook, turn: turn, live: live, aged: aged)
             return (status, StateExplanation(source: "Codex", rule: rule, signals: [
                 hookSignal(hook),
                 StateSignal("Rollout turn", turn?.kind.rawValue ?? "none", at: turn?.at),
                 StateSignal("Codex", live ? "running" : "not running"),
-            ]))
+                StateSignal("Aged", aged ? "yes" : "no"),
+            ] + laterSignal(hook)))
         case .pi(let session, let state, let live, let aged):
             let (status, rule) = decidePi(session, state: state, live: live, aged: aged)
             return (status, StateExplanation(source: session.isDelegate ? "pi subagent" : "pi", rule: rule, signals: [
@@ -118,6 +120,11 @@ extension StateInput {
 private func hookSignal(_ hook: HookState?) -> StateSignal {
     guard let last = hook?.last else { return StateSignal("Last hook event", "none") }
     return StateSignal("Last hook event", last.detail.isEmpty ? last.event : "\(last.event) (\(last.detail))", at: last.at)
+}
+
+/// The newest event of another tool while a wait is open (`HookState.later`).
+private func laterSignal(_ hook: HookState?) -> [StateSignal] {
+    hook?.later.last.map { [StateSignal("Newest event of another tool", $0.detail.isEmpty ? $0.event : "\($0.event) (\($0.detail))", at: $0.at)] } ?? []
 }
 
 extension LastMessage {

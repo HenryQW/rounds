@@ -27,7 +27,7 @@ private let busyStop = HookLine(at: ago(30), event: "Stop", detail: "", backgrou
                                 tasks: [BackgroundTask(type: "shell", description: "\(marker) task")])
 
 private func claudeInput(_ s: DesktopSession = session(), hook: HookLine? = stop, tail: LastMessage? = .endTurn, running: Bool = true) -> StateInput {
-    .claude(ClassifierInput(session: s, hook: hook.map(HookState.init(last:)), tail: tail, claudeRunning: running, claudeLaunchedAt: ago(3600), now: now))
+    .claude(ClassifierInput(session: s, hook: hook.map { HookState(last: $0) }, tail: tail, claudeRunning: running, claudeLaunchedAt: ago(3600), now: now))
 }
 
 private let codexInput = StateInput.codex(
@@ -164,7 +164,7 @@ private func codex(_ id: String, parent: String? = nil, event: String) -> (row: 
     #expect(e.rule == StateRule(nil, "Waits for the user, from the hook"))
     #expect(e.sentence == "A Codex rule decided this state.")
     #expect(e.signals == [StateSignal("Last hook event", "PermissionRequest (Bash)", at: ago(20)),
-                          StateSignal("Rollout turn", "started", at: ago(40)), StateSignal("Codex", "running")])
+                          StateSignal("Rollout turn", "started", at: ago(40)), StateSignal("Codex", "running"), StateSignal("Aged", "no")])
 }
 
 @Test func piExplanation() {

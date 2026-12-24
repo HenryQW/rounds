@@ -260,11 +260,11 @@ final class AppModel {
             codexSnapshot = SessionSnapshot(threads) { t in
                 // A thread quiet for the Aged time is Older whatever its rollout says; skip reading the file.
                 let rollout = URL(fileURLWithPath: t.rolloutPath)
-                let aged = now.timeIntervalSince(t.updatedAt) > lastCall.agedAfter
-                let turn = aged ? nil : turnCache.value(at: rollout, read: readCodexRolloutTail, decode: parseCodexRollout) ?? nil
                 let hook = states[t.id]
-                let status = classifyCodex(t, hook: hook, turn: turn, live: live)
-                return (SessionRow(thread: t, status: status), .codex(t, hook: hook, turn: turn, live: live))
+                let aged = t.isAged(hook: hook, now: now, after: lastCall.agedAfter)
+                let turn = aged ? nil : turnCache.value(at: rollout, read: readCodexRolloutTail, decode: parseCodexRollout) ?? nil
+                let status = classifyCodex(t, hook: hook, turn: turn, live: live, aged: aged)
+                return (SessionRow(thread: t, status: status), .codex(t, hook: hook, turn: turn, live: live, aged: aged))
             }
             codexError = nil
         } catch {
