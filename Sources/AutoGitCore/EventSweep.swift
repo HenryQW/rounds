@@ -17,13 +17,13 @@ import Foundation
         public var orca: (String) async -> Orca.State
         /// The merge commit of a merged notice that has none.
         public var mergeCommit: (EventPayload) async -> String?
-        /// Runs the command; nil, or the error.
-        public var send: (EventPayload, [String]) async -> String?
+        /// Runs the command; nil, or the error. On the main actor, so no Stop runs between the last check and the start.
+        public var send: @MainActor (EventPayload, [String]) async -> String?
         public var log: (Date, String) -> Void
 
         public init(isOn: @escaping () -> Bool, isStarted: @escaping () -> Bool, settings: @escaping () -> ConfigFields,
                     orca: @escaping (String) async -> Orca.State,
-                    mergeCommit: @escaping (EventPayload) async -> String?, send: @escaping (EventPayload, [String]) async -> String?,
+                    mergeCommit: @escaping (EventPayload) async -> String?, send: @escaping @MainActor (EventPayload, [String]) async -> String?,
                     log: @escaping (Date, String) -> Void) {
             (self.isOn, self.isStarted, self.settings, self.orca) = (isOn, isStarted, settings, orca)
             (self.mergeCommit, self.send, self.log) = (mergeCommit, send, log)

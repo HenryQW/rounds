@@ -345,3 +345,34 @@ private func mine(_ n: Int, base: String = "dev") -> PullRequest {
     #expect(app.merges.count == 1)
     #expect(try app.store.pendingEvents().isEmpty)
 }
+
+@MainActor @Test func stopDuringAnEarlierSendHoldsTheReview() async throws {
+    let app = try App()
+    app.config.events.routes = [EventRoute(repo: "o/*", recipient: "bot:Mine")]
+    for e in Events.changes(prs: [], merges: [(mine(7), nil)], config: app.config, at: t0) { try app.store.apply(e, at: t0) }
+    try await app.pass([pr(1)])
+    app.duringSend = { app.isStarted = false }
+    await app.sweep.run()
+    #expect(app.sent.map(\.kind) == [.merged])
+    app.isStarted = true
+    app.duringSend = {}
+    await app.sweep.run()
+    #expect(app.sent.map(\.kind) == [.merged, .review])
+}
+
+/// The thread pool is full, so a send that leaves the main actor starts its program late. The job below stands for a
+/// Stop: when it runs, the program must be started.
+@MainActor @Test func aSendStartsItsProgramBeforeAStopCanRun() async throws {
+    let app = try App()
+    let mark = app.dir.appending(path: "ran").path
+    guard case .queue(let review, _) = Events.review(pr(1), reviewer: "bot:Checker", reasons: [], config: app.config, at: t0) else { return }
+    for _ in 0..<ProcessInfo.processInfo.activeProcessorCount * 2 { Task.detached { usleep(1_500_000) } }
+    usleep(50_000)
+    let stop = Task { @MainActor in
+        // The main actor is held here: only a program that is started already can make the file.
+        for _ in 0..<50 where !FileManager.default.fileExists(atPath: mark) { usleep(20_000) }
+        return FileManager.default.fileExists(atPath: mark)
+    }
+    _ = await Events.send(review, command: ["/usr/bin/touch", mark], env: nil, isolation: MainActor.shared)
+    #expect(await stop.value)
+}

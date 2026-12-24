@@ -152,7 +152,7 @@ final class AutoGitModel {
             guard let gh = GitHub.ghPath() else { return nil }
             return (try? await GitHub.read(gh, Events.mergeCommitArguments(p))).flatMap(Events.mergeCommit)
         },
-        send: { await Events.send($0, command: $1, env: GitHub.environment) },
+        send: { await Events.send($0, command: $1, env: GitHub.environment, isolation: MainActor.shared) },
         log: { [unowned self] in log($0, $1) }))
     let dryRun: DryRunModel
     let prs: PRsModel

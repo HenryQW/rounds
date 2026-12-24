@@ -212,12 +212,12 @@ public enum Events {
     }
 
     /// Runs the command with no shell, the payload JSON on stdin, in `environment(env)`. Returns nil on exit 0, else the
-    /// error text.
+    /// error text. With `isolation`, the program starts with no suspension after the call.
     public static func send(_ p: EventPayload, command: [String], env: [String: String]?,
-                            timeout: Duration = Events.timeout) async -> String? {
+                            timeout: Duration = Events.timeout, isolation: isolated (any Actor)? = nil) async -> String? {
         do {
             let r = try await Shell.run(command[0], Array(arguments(command, p).dropFirst()), env: environment(env),
-                                        input: try p.json(), timeout: timeout)
+                                        input: try p.json(), timeout: timeout, isolation: isolation)
             return r.status == 0 ? nil : "status \(r.status): \(String(r.message.prefix(300)))"
         } catch {
             return error.localizedDescription
