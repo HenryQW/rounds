@@ -180,3 +180,20 @@ private func codex(_ id: String, parent: String? = nil, event: String) -> (row: 
     #expect(e.rule == StateRule(nil, "herdr status"))
     #expect(e.signals == [StateSignal("herdr status", "done", at: ago(15))])
 }
+
+@Test func aReportOfAnOpenWaitReplaysToItsState() throws {
+    let lines = [HookLine(at: ago(30), event: "PermissionRequest", detail: "Bash", backgroundTasks: nil, cronSchedules: []),
+                 HookLine(at: ago(20), event: "PostToolUse", detail: "Read", backgroundTasks: nil, cronSchedules: [])]
+    let hook = try #require(HookState(lines: lines))
+    let thread = CodexThread(id: "t1", title: "", cwd: "/tmp/proj", branch: nil, updatedAt: ago(60), rolloutPath: "")
+    for input in [StateInput.claude(ClassifierInput(session: session(), hook: hook, tail: nil, claudeRunning: true, claudeLaunchedAt: ago(3600), now: now)),
+                  .codex(thread, hook: hook, turn: nil, live: true), .codex(thread, hook: hook, turn: nil, live: true, aged: true)] {
+        let (status, explanation) = input.explain()
+        let data = try WrongStateReport.encoder().encode(WrongStateReport(input: input, shown: status.state, explanation: explanation, correct: nil, savedAt: now))
+        let saved = try WrongStateReport.decoder().decode(WrongStateReport.self, from: data)
+        let replay = try #require(saved.stateInput).explain()
+        #expect(replay.status.state == status.state)
+        #expect(replay.explanation.rule == explanation.rule)
+        #expect(explanation.signals.contains { $0.label == "Newest event of another tool" })
+    }
+}
