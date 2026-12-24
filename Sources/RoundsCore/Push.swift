@@ -215,4 +215,14 @@ public struct PushQueue: Sendable {
 
     /// The first rows of a source that reports after the first check (herdr): they are from before it, so none goes out.
     public mutating func learn(_ rows: [SessionRow]) { known?.formUnion(rows.map(Event.init)) }
+
+    /// The same waits under another row id: one that went out does not go out again, and one that still waits goes out once,
+    /// under the new id.
+    public mutating func move(_ rows: [(from: String, to: SessionRow)]) {
+        for (from, to) in rows {
+            let pending = waiting.filter { $0.id == from }
+            waiting.subtract(pending)
+            if pending.isEmpty { known?.insert(Event(to)) } else { known?.remove(Event(to)) }
+        }
+    }
 }

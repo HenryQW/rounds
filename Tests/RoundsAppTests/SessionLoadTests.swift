@@ -6,8 +6,12 @@ import Testing
 /// A home folder with session files, for `AppModel(home:)`.
 @MainActor
 private struct Home {
-    let url = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appending(path: "rounds-app-test-\(UUID().uuidString)")
+    let url: URL
     var states: URL { url.appending(path: "state") }
+
+    init(in folder: URL = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()) {
+        url = folder.appending(path: "rounds-app-test-\(UUID().uuidString)")
+    }
 
     func write(_ path: String, _ data: Data) throws {
         let file = url.appending(path: path)
@@ -96,3 +100,29 @@ func aSessionFolderMadeAfterLaunchIsReadAndWatched() async throws {
     #expect(await waitUntil { model.claudeSnapshot.rows.count == 2 })
 }
 
+/// A pi session in a herdr pane shows as itself while herdr does not answer: the same wait, so no second alert.
+@Test @MainActor
+func aPiWaitKeepsItsAlertWhenHerdrDoesNotAnswer() async throws {
+    // The build folder: a listing of the temporary folder gives "/private/var" paths, which pi's state does not name.
+    let home = Home(in: URL(filePath: #filePath).deletingLastPathComponent().appending(path: "../../.build").standardizedFileURL)
+    defer { home.remove() }
+    let file = home.url.appending(path: ".pi/agent/sessions/project/p.jsonl").path
+    try home.write(".pi/agent/sessions/project/p.jsonl", Data(#"{"type":"session","id":"p","cwd":"/project"}"#.utf8))
+    try home.write(".pi/agent/extensions/rounds.ts", Data("old".utf8))
+    // No process has this id, so the test reads the environment of none.
+    try home.write("pi-state/p", Data("\(Int(Date().timeIntervalSince1970 * 1000))\tblocked\tQuestion\t999999\t\(file)".utf8))
+    let model = AppModel(home: home.url, isPi: { _ in true })
+    var moved: [[String]] = []
+    model.learnHerdrRows = { _ in }
+    model.moveAlerts = { moved += $0.map { [$0.from, $0.to.id] } }
+    #expect(await waitUntil { model.loaded && model.piOn })
+    let pi = try #require(model.piSnapshot.rows.first)
+    #expect(pi.status.state == .needsInput)
+    let agents = [HerdrAgent(id: "herdr:" + file, paneId: "1", agent: "pi", agentStatus: "blocked", title: "", cwd: "/project",
+                             sessionPath: file, parentId: nil)]
+    model.updateHerdr(agents, .connected(1))
+    #expect(moved.isEmpty)
+    model.updateHerdr([], .notRunning)
+    model.updateHerdr(agents, .connected(1))
+    #expect(moved == [["herdr:" + file, pi.id], [pi.id, "herdr:" + file]])
+}

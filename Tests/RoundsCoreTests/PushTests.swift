@@ -172,3 +172,20 @@ private let all: Set<SessionState> = [.needsInput, .failed, .ready]
     q.learn([row()])
     #expect(q.check([row(), row(id: "new")], states: all, idle: 0, awayMinutes: 0).map(\.id) == ["new"])
 }
+
+@Test func aWaitThatMovesToAnotherRowAlertsOneTime() {
+    var q = PushQueue()
+    _ = q.check([], states: all, idle: 0, awayMinutes: 2)
+    // Sent as "herdr", then shown as "pi" and as "herdr" again.
+    #expect(q.check([row(id: "herdr")], states: all, idle: 999, awayMinutes: 2).count == 1)
+    q.move([(from: "herdr", to: row(id: "pi"))])
+    #expect(q.check([row(id: "pi")], states: all, idle: 999, awayMinutes: 2).isEmpty)
+    q.move([(from: "pi", to: row(id: "herdr"))])
+    #expect(q.check([row(id: "herdr")], states: all, idle: 999, awayMinutes: 2).isEmpty)
+    // One that still waits goes out one time, under the id it has then.
+    _ = q.check([row(id: "herdr", since: 5)], states: all, idle: 0, awayMinutes: 2)
+    q.move([(from: "herdr", to: row(id: "pi", since: 5))])
+    #expect(q.check([row(id: "pi", since: 5)], states: all, idle: 999, awayMinutes: 2).map(\.id) == ["pi"])
+    q.move([(from: "pi", to: row(id: "herdr", since: 5))])
+    #expect(q.check([row(id: "herdr", since: 5)], states: all, idle: 999, awayMinutes: 2).isEmpty)
+}

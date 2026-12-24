@@ -55,9 +55,9 @@ final class PushStore {
     @ObservationIgnored private var valueRevisions: [PushChannel: Int] = [:]
     /// Tests asked for while the Keychain read runs.
     @ObservationIgnored private var tests: Set<PushChannel> = []
-    @ObservationIgnored private var queue = PushQueue()
+    @ObservationIgnored var queue = PushQueue()
     /// Sounds play at once: the same queue with no away time.
-    @ObservationIgnored private var soundQueue = PushQueue()
+    @ObservationIgnored var soundQueue = PushQueue()
     /// Reads one channel's values on `keychainIO`; tests replace it, so no test reads the Keychain.
     @ObservationIgnored var readValues: @Sendable (PushChannel) -> [String: String]? = PushValues.read
 
@@ -108,6 +108,12 @@ final class PushStore {
     func learn(_ rows: [SessionRow]) {
         queue.learn(rows)
         soundQueue.learn(rows)
+    }
+
+    /// Rows that show under another id from now on.
+    func move(_ rows: [(from: String, to: SessionRow)]) {
+        queue.move(rows)
+        soundQueue.move(rows)
     }
 
     /// Plays the sound of the most urgent new event.

@@ -106,6 +106,8 @@ final class AppModel {
     /// Takes the rows of herdr's first answer: their waits are from before Rounds. Tests replace it.
     @ObservationIgnored var learnHerdrRows: ([SessionRow]) -> Void = { PushStore.shared.learn($0) }
     @ObservationIgnored private var herdrAnswered = false
+    /// Takes the waits that show under another row id from now on. Tests replace it.
+    @ObservationIgnored var moveAlerts: ([(from: String, to: SessionRow)]) -> Void = { PushStore.shared.move($0) }
     @ObservationIgnored private var herdrAgents: [HerdrAgent] = []
     @ObservationIgnored private var herdr: HerdrMonitor?
     /// Settings > Agents: Orca bot chats are a source (spec 2.5.1); off until the user turns it on.
@@ -144,9 +146,9 @@ final class AppModel {
     }
 
     /// For tests: reads and watches the session files in `home`, and no herdr, Orca or store.
-    init(home: URL) {
+    init(home: URL, isPi: @escaping (Int32) -> Bool = Processes.isPi) {
         (self.home, sessionsRoot, stateDir) = (home, home.appending(path: "sessions"), home.appending(path: "state"))
-        piSource = PiSource(home: home.appending(path: ".pi/agent"), stateDirectory: home.appending(path: "pi-state"))
+        piSource = PiSource(home: home.appending(path: ".pi/agent"), stateDirectory: home.appending(path: "pi-state"), isRunning: isPi)
         (usesStores, marks) = (false, SessionMarks())
         load {}
     }
@@ -448,14 +450,27 @@ final class AppModel {
     }
 
     func updateHerdr(_ agents: [HerdrAgent], _ status: HerdrMonitor.Status) {
+        let wasOn = herdrOn, before = herdrSnapshot.rows
         herdrConnection = status
         herdrAgents = agents
         updateHerdrRows()
         if herdrOn, !herdrAnswered {
             herdrAnswered = true
             learnHerdrRows(herdrSnapshot.rows)
+        } else if herdrOn != wasOn, piOn {
+            moveAlerts(movedWaits(herdr: wasOn ? before : herdrSnapshot.rows, toHerdr: herdrOn))
         }
         regroup()
+    }
+
+    /// The pi waits in herdr panes: such a session shows as the herdr agent, and as itself while herdr does not answer.
+    private func movedWaits(herdr: [SessionRow], toHerdr: Bool) -> [(from: String, to: SessionRow)] {
+        let agents = Dictionary(herdr.map { ($0.id, $0) }) { $1 }
+        return piSnapshot.rows.compactMap { pi in
+            guard case .pi(let session) = pi.source, let agent = agents["herdr:" + session.path],
+                  pi.status.state.waits, agent.status.state == pi.status.state else { return nil }
+            return toHerdr ? (pi.id, agent) : (agent.id, pi)
+        }
     }
 
     /// herdr rows from the last agent list, with the pi sessions herdr did not report joined to their panes.
