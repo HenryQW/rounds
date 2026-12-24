@@ -26,3 +26,25 @@ import Testing
     #expect(jobs == 1)
     #expect(shown == "Cannot Write the Log: disk full")
 }
+
+/// With nobody at the Mac, each pass and each refresh reports the same full disk.
+@MainActor @Test func theSameAlertWaitsOrShowsOneTime() async {
+    _ = NSApplication.shared
+    var shown: [String] = []
+    func fail(_ message: String, then: @escaping @MainActor () -> Void = {}) {
+        showAlert("Cannot Write the Record", message) { alert in
+            shown.append(alert.informativeText)
+            then()
+        }
+    }
+    await withCheckedContinuation { done in
+        // The second call comes while the first waits, the third while it is open.
+        fail("disk full") { fail("disk full") }
+        fail("disk full")
+        fail("no permission") { done.resume() }
+    }
+    #expect(shown == ["disk full", "no permission"])
+    // Closed: the next failure shows again.
+    await withCheckedContinuation { done in fail("disk full") { done.resume() } }
+    #expect(shown == ["disk full", "no permission", "disk full"])
+}
