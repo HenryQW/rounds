@@ -19,7 +19,8 @@ public struct OrganizationPolicy: Sendable {
         public let organizationID: UUID
         public let match: OrganizationBoundaryRule.Match
         fileprivate let resolvedDirectory: String?
-        fileprivate let directoryDevice: String?
+        /// The disk of the folder (`directoryIdentity`): its UUID, or its device number when it has none.
+        fileprivate let directoryVolume: String?
         fileprivate let directoryInode: String?
     }
 
@@ -65,17 +66,17 @@ public struct OrganizationPolicy: Sendable {
         guard !rules.contains(where: { $0.organizationID == organizationID && sameMatch($0.match, match) }) else {
             throw OrganizationPolicyError.duplicateRule
         }
-        let resolved: String?, device: String?, inode: String?
+        let resolved: String?, volume: String?, inode: String?
         if case .directory(let path) = match {
             guard let identity = directoryIdentity(path) else { throw OrganizationPolicyError.invalidRule }
             resolved = identity.path
-            device = identity.device
+            volume = identity.volume
             inode = identity.inode
         } else {
-            (resolved, device, inode) = (nil, nil, nil)
+            (resolved, volume, inode) = (nil, nil, nil)
         }
         rules.append(Rule(organizationID: organizationID, match: match, resolvedDirectory: resolved,
-                          directoryDevice: device, directoryInode: inode))
+                          directoryVolume: volume, directoryInode: inode))
     }
 
     /// Move one folder only when no nested assignment or unchecked remote rule can change the result.
@@ -160,7 +161,7 @@ public struct OrganizationPolicy: Sendable {
             if case .directory(let path) = rule.match {
                 guard let identity = directoryIdentity(path),
                       identity.path.utf8.elementsEqual((rule.resolvedDirectory ?? "").utf8),
-                      identity.device == rule.directoryDevice, identity.inode == rule.directoryInode else {
+                      identity.volume == rule.directoryVolume, identity.inode == rule.directoryInode else {
                     return .localOnly(.invalidRule)
                 }
             }
@@ -214,19 +215,19 @@ public struct OrganizationPolicy: Sendable {
                   !rules.contains(where: { $0.organizationID == id && sameMatch($0.match, match) }) else {
                 throw OrganizationPolicyError.malformedData
             }
-            let resolved: String?, device: String?, inode: String?
+            let resolved: String?, volume: String?, inode: String?
             switch match {
-            case .directory:
-                guard row[3].hasPrefix("/"), !row[3].utf8.contains(0), Int64(row[4]) != nil, UInt64(row[5]) != nil else {
+            case .directory(let path):
+                guard row[3].hasPrefix("/"), !row[3].utf8.contains(0), Int64(row[4]) != nil || UUID(uuidString: row[4]) != nil, UInt64(row[5]) != nil else {
                     throw OrganizationPolicyError.malformedData
                 }
-                (resolved, device, inode) = (row[3], row[4], row[5])
+                (resolved, volume, inode) = (row[3], currentVolume(ofRule: path, stored: row[4]), row[5])
             case .gitRemote:
                 guard row[3...5].allSatisfy(\.isEmpty) else { throw OrganizationPolicyError.malformedData }
-                (resolved, device, inode) = (nil, nil, nil)
+                (resolved, volume, inode) = (nil, nil, nil)
             }
             rules.append(Rule(organizationID: id, match: match, resolvedDirectory: resolved,
-                              directoryDevice: device, directoryInode: inode))
+                              directoryVolume: volume, directoryInode: inode))
         }
         for row in document.grants {
             guard row.count == 3, let id = UUID(uuidString: row[0]) else { throw OrganizationPolicyError.malformedData }
@@ -235,11 +236,24 @@ public struct OrganizationPolicy: Sendable {
     }
 }
 
-private func directoryIdentity(_ path: String) -> (path: String, device: String, inode: String)? {
+/// The resolved path, disk and file id of a folder. The disk is its volume UUID: macOS can give the same disk another
+/// device number after a restart, and another disk at the same path can have the same file id. A disk without a UUID
+/// keeps the number.
+private func directoryIdentity(_ path: String) -> (path: String, volume: String, device: String, inode: String)? {
     guard let bytes = canonicalDirectory(path), let resolved = String(bytes: bytes, encoding: .utf8) else { return nil }
     var info = stat()
     guard stat(resolved, &info) == 0, info.st_mode & S_IFMT == S_IFDIR else { return nil }
-    return (resolved, String(info.st_dev), String(info.st_ino))
+    let device = String(info.st_dev)
+    let uuid = (try? URL(fileURLWithPath: resolved).resourceValues(forKeys: [.volumeUUIDStringKey]))?.volumeUUIDString
+    return (resolved, uuid ?? device, device, String(info.st_ino))
+}
+
+/// The disk of a rule from the file. A rule from before 2026-12-25 has a device number. It gets the UUID of its disk when
+/// the number still matches, or when the folder is on the disk of the home folder, whose number can change and whose place
+/// no other disk takes. Else it keeps the number and fails, as before. Path and file id are compared in `classify`.
+private func currentVolume(ofRule path: String, stored: String) -> String {
+    guard Int64(stored) != nil, let now = directoryIdentity(path) else { return stored }
+    return now.device == stored || now.device == directoryIdentity(NSHomeDirectory())?.device ? now.volume : stored
 }
 
 private func validToken(_ value: String) -> Bool {
@@ -284,7 +298,7 @@ private struct PolicyDocument: Codable {
         organizations = policy.organizations.map { [$0.id.uuidString, $0.name] }
         rules = policy.rules.map { rule in
             switch rule.match {
-            case .directory(let path): [rule.organizationID.uuidString, "directory", path, rule.resolvedDirectory ?? "", rule.directoryDevice ?? "", rule.directoryInode ?? ""]
+            case .directory(let path): [rule.organizationID.uuidString, "directory", path, rule.resolvedDirectory ?? "", rule.directoryVolume ?? "", rule.directoryInode ?? ""]
             case .gitRemote(let remote): [rule.organizationID.uuidString, "gitRemote", remote, "", "", ""]
             }
         }

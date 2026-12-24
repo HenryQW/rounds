@@ -40,6 +40,72 @@ import Testing
         #expect(renamed.allowsTransmission(sessionDirectory: firstFolder.path, gitRemote: .absent, service: "linear", destinationIdentity: "workspace:first"))
     }
 
+    /// The rule rows of the file, changed by `edit`.
+    private func editRules(_ store: OrganizationPolicyStore, _ edit: (inout [String]) -> Void) throws {
+        var document = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: store.url)) as? [Any])
+        var rules = try #require(document[2] as? [[String]])
+        for i in rules.indices { edit(&rules[i]) }
+        document[2] = rules
+        try JSONSerialization.data(withJSONObject: document).write(to: store.url)
+    }
+
+    /// macOS can give the same disk another device number after a restart; files from before 2026-12-25 hold that number.
+    @Test func anOldRuleHoldsWhenTheDiskGetsAnotherNumber() throws {
+        let base = try tempDir()
+        defer { try? FileManager.default.removeItem(at: base) }
+        let folder = base.appending(path: "project"), target = base.appending(path: "target"), link = base.appending(path: "link")
+        for url in [folder, target] { try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true) }
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
+        let store = OrganizationPolicyStore(url: base.appending(path: "policy.json"))
+        var id = UUID()
+        try store.update { policy in
+            id = try policy.addOrganization(name: "Team")
+            for url in [folder, link] { try policy.addRule(organizationID: id, match: .directory(url.path)) }
+        }
+        try editRules(store) { $0[4] = "7" }
+        func result(_ url: URL) throws -> OrganizationBoundaryResult { try store.load().classify(sessionDirectory: url.path, gitRemote: .absent) }
+        #expect(try result(folder) == .classified(organizationID: id.uuidString))
+        // The next save writes the lasting identity of the disk, and the rule still holds.
+        try store.update { try $0.renameOrganization(id: id, name: "Renamed") }
+        #expect(try !String(contentsOf: store.url, encoding: .utf8).contains("\"7\""))
+        #expect(try result(folder) == .classified(organizationID: id.uuidString))
+
+        // A link that points to another place, and a folder put in the place of the first one, still fail.
+        for number in [nil, "7"] {
+            if let number { try editRules(store) { $0[4] = number } }
+            try FileManager.default.removeItem(at: link)
+            try FileManager.default.createSymbolicLink(at: link, withDestinationURL: folder)
+            #expect(try result(folder) == .localOnly(.invalidRule))
+            try FileManager.default.removeItem(at: link)
+            try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
+            #expect(try result(folder) == .classified(organizationID: id.uuidString))
+        }
+        try FileManager.default.moveItem(at: folder, to: base.appending(path: "old"))
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        #expect(try result(folder) == .localOnly(.invalidRule))
+    }
+
+    /// Another disk at the same path can have the same file id (the root folder of each APFS disk has id 2).
+    @Test func aRuleFailsOnAnotherDisk() throws {
+        let base = try tempDir()
+        defer { try? FileManager.default.removeItem(at: base) }
+        let store = OrganizationPolicyStore(url: base.appending(path: "policy.json"))
+        var id = UUID()
+        try store.update { policy in
+            id = try policy.addOrganization(name: "Team")
+            try policy.addRule(organizationID: id, match: .directory(base.path))
+        }
+        try editRules(store) { $0[4] = UUID().uuidString }
+        #expect(try store.load().classify(sessionDirectory: base.path, gitRemote: .absent) == .localOnly(.invalidRule))
+        // /dev is not on the disk of the home folder, so the old number of an old rule must match.
+        for (offset, expected) in [(0, OrganizationBoundaryResult.classified(organizationID: id.uuidString)), (1, .localOnly(.invalidRule))] {
+            var info = stat()
+            try #require(stat("/dev", &info) == 0)
+            try editRules(store) { ($0[2], $0[3], $0[4], $0[5]) = ("/dev", "/dev", String(Int(info.st_dev) + offset), String(info.st_ino)) }
+            #expect(try store.load().classify(sessionDirectory: "/dev", gitRemote: .absent) == expected)
+        }
+    }
+
     @Test func destinationsMustBeConcreteAndRevocationPersists() throws {
         let base = try tempDir()
         defer { try? FileManager.default.removeItem(at: base) }
