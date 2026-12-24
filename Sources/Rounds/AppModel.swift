@@ -130,6 +130,8 @@ final class AppModel {
     @ObservationIgnored private var sessionCache = FileCache<Result<DesktopSession, DesktopSessionError>>()
     @ObservationIgnored private let stateCache = FileCache<HookState?>()
     @ObservationIgnored private var watchers: [DirectoryWatcher] = []
+    /// Nil while the session folder does not exist: a watcher on a missing folder never reports.
+    @ObservationIgnored private var sessionsWatcher: DirectoryWatcher?
     @ObservationIgnored private var timer: Timer?
 
     /// Off in tests: no store reads or writes the user's data.
@@ -196,7 +198,6 @@ final class AppModel {
         loaded = true
         // Each watcher reads only its own source.
         watchers = [
-            DirectoryWatcher(paths: [sessionsRoot.path]) { [weak self] _ in MainActor.assumeIsolated { self?.refresh(codex: false, pi: false) } },
             DirectoryWatcher(paths: [stateDir.path]) { [weak self] paths in MainActor.assumeIsolated { self?.hookStatesChanged(paths) } },
             // Rollout files change on every Codex event; a longer latency keeps the reads rare.
             DirectoryWatcher(paths: [codexHome.appending(path: "sessions").path], latency: 1) { [weak self] _ in MainActor.assumeIsolated { self?.refresh(claude: false, pi: false) } },
@@ -249,12 +250,12 @@ final class AppModel {
     }
 
     /// A state file names its session or thread; a file of neither (a new session) refreshes both sources. The session file
-    /// of a new Claude session has its own event.
+    /// of a new Claude session has its own event, once its folder is watched.
     func hookStatesChanged(_ paths: [String]) {
         readHookStates()
         let ids = Set(paths.map { URL(fileURLWithPath: $0).lastPathComponent })
         let claudeIds = Set(claudeSnapshot.rows.compactMap(\.session?.cliSessionId))
-        if !ids.isSubset(of: codexThreads?.map(\.id) ?? []) { classifyClaude() }
+        if !ids.isSubset(of: codexThreads?.map(\.id) ?? []) { sessionsWatcher == nil ? refreshClaude() : classifyClaude() }
         if !ids.isSubset(of: claudeIds) { refreshCodex() }
         regroup()
     }
@@ -268,8 +269,11 @@ final class AppModel {
     private func refreshClaude() {
         guard FileManager.default.fileExists(atPath: sessionsRoot.path) else {
             banner = "Claude desktop session data not found at \(sessionsRoot.path)"
-            (claudeSessions, claudeSnapshot) = ([], SessionSnapshot())
+            (claudeSessions, claudeSnapshot, sessionsWatcher) = ([], SessionSnapshot(), nil)
             return
+        }
+        if sessionsWatcher == nil {
+            sessionsWatcher = DirectoryWatcher(paths: [sessionsRoot.path]) { [weak self] _ in MainActor.assumeIsolated { self?.refresh(codex: false, pi: false) } }
         }
         let (sessions, failures) = loadDesktopSessions(root: sessionsRoot, cache: sessionCache)
         let failed = Set(failures.map(\.url))

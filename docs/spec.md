@@ -30,7 +30,7 @@ It works like a drawer: a small pill at a screen edge, and a session window that
 
 Two sources, joined by `cliSessionId` (desktop JSON) = `session_id` (hook payload).
 
-Launch (decided 2026-12-25): the first read of the Claude and pi session files (hundreds of MB) runs off the main thread. Until it ends, the pill counts no session and the window lists none, with no "Another round?" banner and no empty text. Then Rounds starts its file watchers and reads the files that changed since, so it loses no event. A hook event reads only the hook states and classifies the loaded sessions again; a session file has its own event.
+Launch (decided 2026-12-25): the first read of the Claude and pi session files (hundreds of MB) runs off the main thread. Until it ends, the pill counts no session and the window lists none, with no "Another round?" banner and no empty text. Then Rounds starts its file watchers and reads the files that changed since, so it loses no event. A hook event reads only the hook states and classifies the loaded sessions again; a session file has its own event. When the session folder does not exist at launch, each hook event looks for it, and Rounds watches it from then on.
 
 ### 2.1 Desktop session files (read only)
 

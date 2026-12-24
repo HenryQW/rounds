@@ -80,3 +80,19 @@ func aHookEventReadsNoSessionFile() async throws {
     #expect(model.event("a") == "PermissionRequest")
     #expect(model.claudeSnapshot.rows.map(\.title) == ["Old"])
 }
+
+/// Claude desktop makes its session folder at its first session, which can be after Rounds starts.
+@Test @MainActor
+func aSessionFolderMadeAfterLaunchIsReadAndWatched() async throws {
+    let home = Home()
+    defer { home.remove() }
+    let model = AppModel(home: home.url)
+    #expect(await waitUntil { model.loaded })
+    try home.claude("a")
+    try home.hook("a", "PermissionRequest")
+    #expect(await waitUntil { model.event("a") == "PermissionRequest" })
+    // No hook event from here on: only the watcher of the session folder can find this session.
+    try home.claude("b")
+    #expect(await waitUntil { model.claudeSnapshot.rows.count == 2 })
+}
+
