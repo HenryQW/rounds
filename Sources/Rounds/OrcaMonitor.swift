@@ -47,7 +47,7 @@ final class OrcaMonitor {
     }
 
     nonisolated static func command(_ program: String = Orca.program) -> Run {
-        { try await Shell.run(program, $0, timeout: .seconds(5)) }
+        { try await Shell.run(program, $0, env: Events.environment(nil), timeout: .seconds(5)) }
     }
 
     func start() {
