@@ -13,7 +13,8 @@ public enum Shell {
     }
 
     /// Starts a child process and collects its output. A program that runs longer than `timeout` gets SIGTERM,
-    /// SIGKILL 2 s later, and the call throws `Timeout`. The result counts from the exit: output that a background child
+    /// SIGKILL 2 s later, and the call throws `Timeout`. A cancelled call stops its program in the same way and throws
+    /// `CancellationError`. The result counts from the exit: output that a background child
     /// still holds open is not waited for past a short time. `input` is the child's stdin, from a temp file: a child that exits without reading
     /// a file cannot raise SIGPIPE in the app, as with a pipe.
     /// No `waitUntilExit`: on a pool thread with no run loop it can miss the exit and never return (seen 2026-12-07).
@@ -36,19 +37,33 @@ public enum Shell {
         // The stream keeps the status when the child exits before the await below.
         let (exit, exited) = AsyncStream.makeStream(of: Int32.self)
         p.terminationHandler = { exited.yield($0.terminationStatus); exited.finish() }
-        try p.run()
+        do {
+            try p.run()
+        } catch {
+            out.close()
+            err.close()
+            throw error
+        }
         let pid = p.processIdentifier
+        // Ends at the time limit, or at once when the caller is cancelled.
+        let limit = Task { try? await Task.sleep(for: timeout) }
         let stopped = Task {
-            guard (try? await Task.sleep(for: timeout)) != nil else { return false }
+            _ = await limit.value
+            if Task.isCancelled { return false }
             p.terminate()
             if (try? await Task.sleep(for: .seconds(2))) != nil { kill(pid, SIGKILL) }
             return true
         }
-        var status: Int32 = -1
-        for await s in exit { status = s }
+        // A task of its own: a cancelled caller would leave the stream before the exit.
+        let ended = Task { await exit.first { _ in true } ?? -1 }
+        let status = await withTaskCancellationHandler { await ended.value } onCancel: { limit.cancel() }
         stopped.cancel()
+        limit.cancel()
         let o = await out.data(), e = await err.data()
-        if await stopped.value { throw Timeout(program: URL(filePath: path).lastPathComponent, seconds: timeout.components.seconds) }
+        if await stopped.value {
+            try Task.checkCancellation()
+            throw Timeout(program: URL(filePath: path).lastPathComponent, seconds: timeout.components.seconds)
+        }
         return CommandResult(status: status, out: String(decoding: o, as: UTF8.self), err: String(decoding: e, as: UTF8.self))
     }
 
@@ -78,8 +93,11 @@ public enum Shell {
                 await g.next()
                 g.cancelAll()
             }
-            pipe.fileHandleForReading.readabilityHandler = nil
+            close()
             return bytes.withLock { $0 }
         }
+
+        /// Ends the reads. The handler holds this object, so the pipe closes only after it is gone.
+        func close() { pipe.fileHandleForReading.readabilityHandler = nil }
     }
 }

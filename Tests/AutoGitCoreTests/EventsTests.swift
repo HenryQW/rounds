@@ -529,6 +529,37 @@ private final class Record {
     #expect(ContinuousClock.now - start < .seconds(7))
 }
 
+private func openPipes() -> Int {
+    (0..<getdtablesize()).count { fd in
+        var s = stat()
+        return fstat(fd, &s) == 0 && s.st_mode & S_IFMT == S_IFIFO
+    }
+}
+
+@Test func aProgramThatCannotStartLeavesNoOpenPipe() async throws {
+    let before = openPipes()
+    for _ in 0..<20 { await #expect(throws: (any Error).self) { try await Shell.run("/no/such/program", [], input: Data("x".utf8)) } }
+    // Foundation frees a failed Process a moment later. Other tests can have a few pipes open.
+    let end = ContinuousClock.now + .seconds(5)
+    while openPipes() >= before + 20, ContinuousClock.now < end { try await Task.sleep(for: .milliseconds(50)) }
+    #expect(openPipes() < before + 20)
+}
+
+@Test(arguments: ["exec sleep 30", "trap '' TERM; while :; do sleep 0.2; done"])
+func aCancelledCallStopsItsProgram(script: String) async throws {
+    let file = FileManager.default.temporaryDirectory.appending(path: "shell-pid-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: file) }
+    let call = Task { try await Shell.run("/bin/sh", ["-c", "echo $$ > '\(file.path)'; \(script)"], timeout: .seconds(20)) }
+    var pid: pid_t?
+    while pid == nil {
+        try await Task.sleep(for: .milliseconds(20))
+        pid = (try? String(contentsOf: file, encoding: .utf8)).flatMap { pid_t($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+    }
+    call.cancel()
+    await #expect(throws: CancellationError.self) { try await call.value }
+    #expect(kill(try #require(pid), 0) == -1)
+}
+
 // MARK: 6. Config
 
 @Test func configReadsTheEventsSectionAndASaveKeepsIt() throws {
