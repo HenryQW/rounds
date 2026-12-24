@@ -9,14 +9,16 @@ public struct PushMessage: Equatable, Sendable {
 
     public init(title: String, body: String, urgent: Bool) { (self.title, self.body, self.urgent) = (title, body, urgent) }
 
-    /// "Needs input: <title>", with "Permission: Bash in atlas", or "In atlas" when there is no detail. Nil for an Orca
-    /// chat: its question and title stay on this Mac.
+    /// "Needs input: <title>", with "Permission: Bash in atlas", or "In atlas" when there is no detail. The title has 120
+    /// characters at most, and a title that is prompt text goes out as the folder name. Nil for an Orca chat: its question
+    /// and title stay on this Mac.
     public init?(_ row: SessionRow) {
         guard row.orcaChat == nil else { return nil }
         let detail = row.status.detail
         // An empty cwd (a herdr agent without one) has no folder.
         let folder = row.cwd.isEmpty ? "" : URL(fileURLWithPath: row.cwd).lastPathComponent
-        title = "\(row.status.state.title): \(row.title)"
+        let name = row.titleIsPrompt ? folder : String(row.title.prefix(120))
+        title = row.status.state.title + (name.isEmpty ? "" : ": \(name)")
         body = folder.isEmpty ? detail : detail.isEmpty ? "In \(folder)" : "\(detail) in \(folder)"
         urgent = row.status.state.waits
     }

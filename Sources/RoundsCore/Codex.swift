@@ -5,6 +5,8 @@ import SQLite3
 public struct CodexThread: Sendable, Equatable {
     public let id: String
     public let title: String
+    /// The thread has no name, so Codex and `title` give the text of its first message.
+    public let titleIsPrompt: Bool
     public let cwd: String
     public let branch: String?
     public let updatedAt: Date
@@ -12,9 +14,10 @@ public struct CodexThread: Sendable, Equatable {
     /// The thread that started this subagent thread; nil for a thread the user started.
     public let parentId: String?
 
-    public init(id: String, title: String, cwd: String, branch: String?, updatedAt: Date, rolloutPath: String, parentId: String? = nil) {
+    public init(id: String, title: String, cwd: String, branch: String?, updatedAt: Date, rolloutPath: String, parentId: String? = nil,
+                titleIsPrompt: Bool = false) {
         (self.id, self.title, self.cwd, self.branch, self.updatedAt, self.rolloutPath) = (id, title, cwd, branch, updatedAt, rolloutPath)
-        self.parentId = parentId
+        (self.parentId, self.titleIsPrompt) = (parentId, titleIsPrompt)
     }
 }
 
@@ -26,7 +29,7 @@ public enum CodexError: Error, Equatable {
 /// `source` names the parent thread and the agent's nickname. Reviews (`{"subagent":{"other":"guardian"}}`) stay out.
 private let threadsQuery = """
     SELECT id, rollout_path, cwd, COALESCE(NULLIF(nickname, ''), NULLIF(name, ''), NULLIF(title, ''), preview), git_branch,
-           COALESCE(updated_at_ms, updated_at * 1000), parent
+           COALESCE(updated_at_ms, updated_at * 1000), parent, COALESCE(NULLIF(nickname, ''), NULLIF(name, '')) IS NULL
     FROM (SELECT *, CASE WHEN json_valid(source) THEN json_extract(source, '$.subagent.thread_spawn.parent_thread_id') END AS parent,
                     CASE WHEN json_valid(source) THEN json_extract(source, '$.subagent.thread_spawn.agent_nickname') END AS nickname
           FROM threads)
@@ -52,7 +55,7 @@ public func loadCodexThreads(database: URL) throws(CodexError) -> [CodexThread] 
             guard let id = text(0) else { continue }
             threads.append(CodexThread(id: id, title: text(3) ?? "", cwd: text(2) ?? "", branch: text(4).flatMap { $0.isEmpty ? nil : $0 },
                                        updatedAt: Date(timeIntervalSince1970: Double(sqlite3_column_int64(statement, 5)) / 1000),
-                                       rolloutPath: text(1) ?? "", parentId: text(6)))
+                                       rolloutPath: text(1) ?? "", parentId: text(6), titleIsPrompt: sqlite3_column_int(statement, 7) != 0))
         default: throw failure()
         }
     }

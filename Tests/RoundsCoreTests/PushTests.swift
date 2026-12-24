@@ -23,6 +23,33 @@ private func json(_ request: URLRequest) throws -> [String: Any] {
     #expect(PushMessage(row(.failed))?.urgent == true)
 }
 
+/// Prompt text never leaves the Mac (spec 2.9): a title that comes from the prompt goes out as the folder name.
+@Test func aPromptIsNotSentAsATitle() throws {
+    let wait = SessionStatus(.needsInput, "Permission: Bash", since: .distantPast)
+    let db = try makeDatabase([
+        "('t1', '/r/1.jsonl', 1, 'vscode', '/Users/test/atlas', 'secret prompt', 0, NULL, 1, 'user', 'Fix login', 'secret prompt')",
+        "('t2', '/r/2.jsonl', 2, 'cli', '/Users/test/atlas', 'secret prompt', 0, NULL, 2, 'user', NULL, 'secret prompt')",
+        "('t3', '/r/3.jsonl', 3, 'cli', '/Users/test/atlas', '', 0, NULL, 3, 'user', '', 'secret prompt')",
+        #"('t4', '/r/4.jsonl', 4, '{"subagent":{"thread_spawn":{"parent_thread_id":"t1","agent_nickname":"Pascal"}}}', '/Users/test/atlas', 'secret prompt', 0, NULL, 4, 'subagent', NULL, 'secret prompt')"#,
+    ])
+    let codex = try loadCodexThreads(database: db).sorted { $0.id < $1.id }.map { PushMessage(SessionRow(thread: $0, status: wait))?.title }
+    #expect(codex == ["Needs input: Fix login", "Needs input: atlas", "Needs input: atlas", "Needs input: Pascal"])
+
+    func pi(_ lines: String...) throws -> SessionRow {
+        let header = #"{"type":"session","id":"s1","cwd":"/Users/test/atlas"}"#, prompt = #"{"type":"message","message":{"role":"user","content":"secret prompt"}}"#
+        let session = try #require(parsePiSession(Data(([header, prompt] + lines).joined(separator: "\n").utf8), path: "/p/s1.jsonl", updatedAt: .distantPast))
+        return SessionRow(pi: session.started(by: nil), status: wait)
+    }
+    #expect(PushMessage(try pi())?.title == "Needs input: atlas")
+    #expect(PushMessage(try pi(#"{"type":"session_info","name":"Fix login"}"#))?.title == "Needs input: Fix login")
+}
+
+@Test func aLongTitleIsCut() {
+    let row = SessionRow(agent: HerdrAgent(id: "h", paneId: "1", agent: "pi", agentStatus: "blocked", title: String(repeating: "x", count: 5000),
+                                           cwd: "", sessionPath: nil, parentId: nil), status: SessionStatus(.needsInput, since: .distantPast))
+    #expect(PushMessage(row)?.title == "Needs input: " + String(repeating: "x", count: 120))
+}
+
 private let message = PushMessage(title: "Needs input: Fix login", body: "In atlas", urgent: true)
 
 @Test func telegramRequest() throws {

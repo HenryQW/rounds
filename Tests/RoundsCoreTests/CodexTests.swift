@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import RoundsCore
 
-private func makeDatabase(_ rows: [String]) throws -> URL {
+func makeDatabase(_ rows: [String]) throws -> URL {
     let url = try tempDir().appending(path: "state_5.sqlite")
     let sql = """
     CREATE TABLE threads (id TEXT PRIMARY KEY, rollout_path TEXT NOT NULL, updated_at INTEGER NOT NULL, source TEXT NOT NULL,
