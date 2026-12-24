@@ -240,6 +240,10 @@ printf '%s\n' 'clean*up | push | old grant' >> "$tmp/q/grants.md"
 ok "grants: removal drops all grants for that key" "$(./bouncer-grants list)" 'ABC-1 | close, link, comment | yes, close it'
 ./bouncer-grants add $'NL-1 | push, merge | push and merge\r\nbut do not merge into main'
 ok "grants: a second line of the user's words is kept" "$(./bouncer-grants get NL-1)" "NL-1 | push, merge | push and merge  but do not merge into main"; ./bouncer-grants done NL-1
+long=$(for i in {1..80}; do printf 'line %s: %070d\n' "$i" "$i"; done); start=$SECONDS
+quick() { BOUNCER_DATA="$tmp/long" LC_ALL=en_US.UTF-8 PATH="/bin:$PATH" ./bouncer-"$@" >/dev/null; }   # /bin/bash is 3.2
+quick grants add "NL-2 | push | $long" && quick questions add "NL-2 | local_x | $long" && quick queue add "NL-2 | app | Code | $long" && quick decisions add --about "$long" "global | nl | $long | why | source"
+ok "a text of 80 lines is quick with the bash 3.2 of macOS" "$? $((SECONDS - start < 8))" "0 1"
 
 # bouncer-decisions (memory.md and decisions/ in the data folder)
 export BOUNCER_TODAY=2026-11-27
@@ -322,6 +326,13 @@ lg stale --turn K-1 2>/dev/null; ok "ledger: stale --turn without a time exits 2
 for i in 1 2 3 4 5 6 7 8 9 10; do lg add P-1 follow-up "old-$i" t "" n >/dev/null; done
 for i in 1 2 3 4 5 6 7 8 9 10; do lg add P-1 follow-up "new-$i" t "" n >/dev/null & lg done P-1 "old-$i" & done; wait
 ok "ledger: parallel adds and dones of one record keep each change" "$(/usr/bin/grep -c '^- \[open\].*| new-' "$tmp/rec/P-1.md") $(/usr/bin/grep -c '^- \[done\].*| old-' "$tmp/rec/P-1.md")" "10 10"
+# The race above can pass with no lock, so this one is sure: another writer has the lock, and the add waits for it.
+python3 -c 'import fcntl, os, sys; fcntl.flock(os.open(sys.argv[1], os.O_RDONLY), fcntl.LOCK_EX); print("held", flush=True); sys.stdin.read()' "$tmp/rec" < <(until [ -e "$tmp/free" ]; do sleep 0.1; done) > "$tmp/holder" & holder=$!
+until [ -s "$tmp/holder" ]; do sleep 0.1; done; lg add P-1 follow-up waits t "" n >/dev/null & adder=$!; sleep 2
+before=$(/usr/bin/grep -c '| waits |' "$tmp/rec/P-1.md"); touch "$tmp/free"; wait $holder $adder
+ok "ledger: a writer waits for the lock of the records folder" "$before $(/usr/bin/grep -c '| waits |' "$tmp/rec/P-1.md")" "0 1"
+cp "$tmp/rec/P-1.md" "$tmp/P-1.before"; (ulimit -f 1; lg add P-1 follow-up lost t "" "$(printf '%2000s' x)" >/dev/null 2>&1)   # a full disk
+ok "ledger: a write that fails keeps the record" "$? $(cmp "$tmp/rec/P-1.md" "$tmp/P-1.before" && echo same)" "1 same"
 mv "$tmp/rec/P-1.md" "$tmp/P-1.real"; chmod 600 "$tmp/P-1.real"; ln -s "$tmp/P-1.real" "$tmp/rec/P-1.md"; lg add P-1 follow-up linked t "" n >/dev/null
 ok "ledger: a linked record stays a link and keeps its mode" "$([ -L "$tmp/rec/P-1.md" ] && echo link) $(/usr/bin/grep -c '| linked |' "$tmp/P-1.real") $(stat -f %Lp "$tmp/P-1.real")" "link 1 600"
 # A caller that holds the lock of the data folder can still write a record: the ledger must not wait for its own caller.
@@ -1035,6 +1046,9 @@ ok "start: a session that does not hold the key leaves the title" "$(ss get self
 cp -R ../../.. "$tmp/crash"; printf '#!/usr/bin/env python3\nprint("runtime: cli")\nprint("fix main-checkout: x", flush=True)\nraise TypeError("boom")\n' > "$tmp/crash/skills/bouncer/scripts/bouncer-preflight"
 out=$(cse env CLAUDE_CODE_SESSION_ID=bouncer-2 "$tmp/crash/skills/bouncer/scripts/bouncer-start")
 ok "start: a preflight that crashes is a fix, exits 1 and sets no title" "$? $(/usr/bin/grep -cE '^fix (main-checkout: x$|preflight: .*TypeError: boom)' <<<"$out") $(jq -r .sessionId "$cs/data/web/self.json")" "1 2 bouncer-1"
+printf '#!/bin/sh\necho "runtime: cli"; echo "xcrun: error: no tools" >&2; exit 1\n' > "$tmp/crash/skills/bouncer/scripts/bouncer-preflight"
+out=$(cse env CLAUDE_CODE_SESSION_ID=bouncer-2 "$tmp/crash/skills/bouncer/scripts/bouncer-start")
+ok "start: a preflight that fails with no fix line counts as stopped" "$? $(/usr/bin/grep -c 'fix preflight: .*xcrun: error' <<<"$out") $(jq -r .sessionId "$cs/data/web/self.json")" "1 1 bouncer-1"
 ok "start: the CLI takes each Bartender's last turn for the stale check" "$(printf '%s\n' "$B" | /usr/bin/grep -c "^stale: .*CS-11.md: older than its Bartender's last turn")" 1
 
 # bouncer-watch: one line a batch of notes, for the key that this Claude Code process holds

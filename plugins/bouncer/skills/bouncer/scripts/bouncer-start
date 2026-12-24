@@ -52,7 +52,7 @@ if kind != "desktop":
             turns += ["--turn", f"{ticket.group(1)}={b['lastActivityAt']}"]
 code, out, err = run("bouncer-preflight")
 fixes = [l for l in out.splitlines() if l.startswith("fix ")]
-stopped = code not in (0, 1) or "Traceback" in err   # Python also exits 1 on a crash: the checks after it did not run
+stopped = code not in (0, 1) or code == 1 and not fixes or "Traceback" in err   # a crash also exits 1: the checks after it did not run
 if stopped: fixes.append(f"fix preflight: it stopped before its last check ({(err.splitlines() or [f'exit {code}'])[-1]}); repair the cause, then run bouncer-start again")
 part("preflight", fixes or ["ok"])
 code, out, err = run("bouncer-decisions", "list")   # exit 1: no decision yet

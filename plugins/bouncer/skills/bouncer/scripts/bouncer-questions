@@ -42,7 +42,7 @@ items() {
 case $cmd in
   add)
     line=${2:-}
-    IFS='|' read -r t s q <<<"${line//[$'\r\n']/ }"   # read takes one line; q keeps any further | of the question
+    IFS='|' read -r t s q <<<"$(printf '%s' "$line" | tr '\r\n' '  ')"   # read takes one line; tr: ${x//} is slow in bash 3.2; q keeps any further | of the question
     t=$(trim "$t"); s=$(trim "${s:-}"); q=$(trim "${q:-}")
     q=$(trim "$(printf '%s' "$q" | sed -E 's/ ?\| at: [^ ]+$//')")   # a given at: is replaced
     [ -n "$t" ] && [ -n "$s" ] && [ -n "$q" ] || { echo "bad line: want TICKET | session_id | question" >&2; exit 2; }
