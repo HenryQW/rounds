@@ -265,10 +265,10 @@ public struct OrcaAskTimes: Sendable, Equatable {
     }
 }
 
-/// The rows: the listed chats, the chats that wait, and the chats with an Item in Needs You, which `worktree ps` often
+/// The rows: the listed chats, the chats that wait, the chats with a worker at work, and the chats with an Item in Needs You, which `worktree ps` often
 /// does not list. The Items of one chat are one row. Without a prompt, it takes the newest question's time, so a new
 /// question rings again. An Item is an explicit question to the user, so it makes a row also when its chat is a
-/// worker's or is outside a bot home. Any other worker is a row only while it runs, under the listed chat that started it.
+/// worker's or is outside a bot home. Any other worker is a row only while it runs, under the chat that started it.
 public func joinOrca(_ homes: OrcaHomes?, items: [String: [OrcaItem]], times: OrcaAskTimes, now: Date) -> [OrcaChat] {
     var asks: [String: [(bot: String, item: OrcaItem, since: Date)]] = [:]
     for (bot, list) in items.sorted(by: { $0.key < $1.key }) {
@@ -287,10 +287,17 @@ public func joinOrca(_ homes: OrcaHomes?, items: [String: [OrcaItem]], times: Or
     }
     let chats = homes?.chats ?? [:]
     func itemTitle(_ id: String) -> String? { asks[id]?.compactMap(\.item.chatTitle).first { !$0.isEmpty } }
-    let listed = chats.values.filter { $0.isListed || $0.signals.prompts || asks[$0.id] != nil }
-        .compactMap { c in c.bot.map { chat(c.id, title: c.title ?? itemTitle(c.id) ?? $0, bot: $0, cwd: c.cwd, c.signals) } }
-    let bots = Dictionary(uniqueKeysWithValues: listed.map { ($0.id, $0.bot) }), workers = homes?.workers ?? [:]
-    let running = workers.values.filter { orcaRuns($0.signals.state) && asks[$0.id] == nil && chats[$0.id] == nil }.compactMap { w in
+    let workers = homes?.workers ?? [:]
+    let atWork = workers.values.filter { orcaRuns($0.signals.state) && asks[$0.id] == nil && chats[$0.id] == nil }
+    let parents = Set(atWork.compactMap(\.parentId))
+    let listed = chats.values.filter { $0.isListed || $0.signals.prompts || asks[$0.id] != nil || parents.contains($0.id) }.compactMap { c in
+        var signals = c.signals
+        // The user is done with the result of a chat that Orca does not list, so an old failure must not alert again.
+        if !c.isListed { signals.outcome = nil }
+        return c.bot.map { chat(c.id, title: c.title ?? itemTitle(c.id) ?? $0, bot: $0, cwd: c.cwd, signals) }
+    }
+    let bots = Dictionary(uniqueKeysWithValues: listed.map { ($0.id, $0.bot) })
+    let running = atWork.compactMap { w in
         w.parentId.flatMap { bots[$0] }.map {
             chat(w.id, title: w.title ?? w.bot ?? $0, bot: w.bot ?? $0, cwd: w.cwd, w.signals, parentId: w.parentId, worktreeId: w.worktreeId)
         }

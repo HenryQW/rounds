@@ -128,12 +128,41 @@ private func join(_ homes: OrcaHomes?, _ items: [String: [OrcaItem]] = [:], time
     #expect((g.lastCallCount, g.unseenWaitCount) == (0, 0))
 }
 
-@Test func onlyAWorkerOfAListedChatIsARow() throws {
-    let h = try homes(home([mainChat(), agent("unlisted", listed: false, with: ["paneKey": "pane:unlisted"])]),
-                      workspace([worker("a"), worker("of-worker", parent: "pane:a"), worker("of-unknown", parent: "pane:gone"),
-                                 worker("of-unlisted", parent: "pane:unlisted")]),
+@Test func onlyADirectWorkerOfABotChatIsARow() throws {
+    let h = try homes(home([mainChat()]),
+                      workspace([worker("a"), worker("of-worker", parent: "pane:a"), worker("of-unknown", parent: "pane:gone")]),
                       workspace([worker("remote")], with: ["hostId": "server"]))
     #expect(join(h).map(\.id) == ["a", "main"])
+}
+
+/// Orca stops listing a finished chat that the user cleared from its list, also while its workers run.
+@Test(arguments: ["success", "failure", "cancellation"], ["working", "waiting", "blocked"])
+func anUnlistedChatShowsWhileItsWorkerRuns(outcome: String, state: String) throws {
+    let main = agent("main", outcome: outcome, listed: false, with: ["paneKey": "pane:main"])
+    let chats = try join(homes(home([main]), workspace([worker("a", state)])))
+    let g = grouped(chats)
+    #expect(g.sessions.map(\.id) == ["orca:main", "orca:a"] && g.running.map(\.id) == ["orca:main"])
+    #expect(g.running.map(\.status.state) == [state == "working" ? .background : .finished])
+    #expect((g.lastCallCount, g.waitCount, g.unseenWaitCount) == (0, 0, 0))
+    var hidden = SessionMarks(), done = SessionMarks()
+    hidden.hide("orca:main")
+    done.markDone("orca:main", at: now)
+    #expect(grouped(chats, marks: hidden).sessions.isEmpty && grouped(chats, marks: done).sessions.isEmpty)
+}
+
+@Test(arguments: ["success", "failure"]) func anUnlistedChatGoesWithItsLastWorkerAndNeverAlerts(outcome: String) throws {
+    var sounds = PushQueue()
+    func poll(_ states: String...) throws -> [String] {
+        let main = agent("main", outcome: outcome, listed: false, with: ["paneKey": "pane:main"])
+        let g = try grouped(join(homes(home([main]), workspace(states.enumerated().map { worker("w\($0)", $1) }))))
+        #expect((g.lastCallCount, g.unseenWaitCount) == (0, 0))
+        #expect(sounds.check(g.sessions, states: [.needsInput, .failed, .ready, .finished], idle: 0, awayMinutes: 0).isEmpty)
+        return g.all.map(\.id)
+    }
+    #expect(try poll().isEmpty)
+    #expect(try Set(poll("working", "working")) == ["orca:main", "orca:w0", "orca:w1"])
+    #expect(try poll("done", "working") == ["orca:main", "orca:w1"])
+    #expect(try poll("done", "done").isEmpty)
 }
 
 @Test func aWorkerWithAnItemIsOneRowThatAlerts() throws {
