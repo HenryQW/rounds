@@ -288,3 +288,24 @@ func aReplyFromBeforeAQuitOrStopIsDropped(quit: Bool) async {
     orca.reply("bot chats", nil)
     #expect(await monitor.open(chat) == false)
 }
+
+/// `orca bot chats open` refuses a chat outside a bot home, so a worker opens with its workspace.
+@Test @MainActor func aWorkerOpensWithItsWorkspace() async {
+    let orca = FakeOrca(), monitor = Reports().monitor(orca), id = "repo::/Users/demo/Work/fern"
+    let worker = OrcaChat(id: "w", title: "Sort the photos", bot: "Scout", cwd: "/Users/demo/Work/fern", signals: chat.signals, parentId: "a", worktreeId: id)
+    orca.reply("worktree activate", #"{"ok":true,"result":{"repoId":"repo","worktreeId":"\#(id)","activated":true}}"#)
+    #expect(await monitor.open(worker))
+    #expect(orca.calls == [["worktree", "activate", "--worktree", "id:" + id, "--json"]])
+    orca.reply("worktree activate", #"{"ok":true,"result":{"repoId":"repo","worktreeId":"other","activated":true}}"#)
+    #expect(await monitor.open(worker) == false)
+}
+
+@Test @MainActor func theConnectedCountLeavesOutTheWorkers() async {
+    let orca = FakeOrca(), reports = Reports(), monitor = reports.monitor(orca)
+    orca.reply("bot item", #"{"ok":true,"result":{"items":[]}}"#)
+    orca.reply("worktree ps", #"{"ok":true,"result":{"worktrees":[{"hostId":"local","botHome":true,"bot":"Scout","path":"/Users/demo/Bots/Scout","agents":[{"orcaSessionId":"a","paneKey":"p","state":"working","stateStartedAt":100000,"activity":{"listed":true,"title":"A"}},{"orcaSessionId":"w","parentPaneKey":"p","state":"working","stateStartedAt":100000}]}]}}"#)
+    monitor.start()
+    #expect(await reports.reaches { reports.status == .connected(1) })
+    #expect(reports.chats.map(\.id) == ["a", "w"])
+    monitor.stop()
+}

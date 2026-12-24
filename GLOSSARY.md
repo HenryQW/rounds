@@ -24,7 +24,7 @@ A note of an Orca bot, often with a question to the user. While it is in Orca's 
 _Avoid_: task, ticket, notice
 
 **Child session**:
-A session that another session (its parent) started: a fork, a side session or a subagent. It shows under its parent while the parent is listed, else on its own.
+A session that another session (its parent) started: a fork, a side session or a subagent. It shows under its parent while the parent is listed, else on its own. A Bartender and an Orca worker show only under their parent.
 _Avoid_: subsession, nested session
 
 **Context row**:
@@ -32,8 +32,8 @@ Under a status tile, a parent session that is not in that tile, shown grey and w
 _Avoid_: ghost row, placeholder parent
 
 **Subagent**:
-A child session that another session started to do part of its work. It never makes the pill alert: the session that started it handles its result and asks the user itself.
-_Avoid_: worker
+A child session that another session started to do part of its work. It never makes the pill alert: the session that started it handles its result and asks the user itself. A running worker of an Orca bot chat is a subagent of that chat, until an Orca Item of the worker needs the user.
+_Avoid_: worker (except for the Orca chat that a bot chat starts)
 
 **Fork**:
 A child session that the user made from another session.

@@ -66,7 +66,7 @@ public struct SessionRow: Sendable, Equatable, Identifiable {
 
     public init(orca chat: OrcaChat) {
         (source, status, id, title, cwd) = (.orca(chat), chat.status, "orca:" + chat.id, chat.title, chat.cwd)
-        (branch, pullRequests, lastActivityAt, parentId) = (nil, [], chat.signals.since, nil)
+        (branch, pullRequests, lastActivityAt, parentId) = (nil, [], chat.signals.since, chat.parentId.map { "orca:" + $0 })
     }
 
     /// The Claude desktop session, for Claude rows.
@@ -89,14 +89,13 @@ public struct SessionRow: Sendable, Equatable, Identifiable {
     public var withChildren: [SessionRow] { [self] + children }
 
     /// A child that another agent started to do part of its work (Codex, herdr, a pi acp_delegate run, which is one
-    /// also when its parent is not found, a Bouncer mode Bartender). Other Claude side sessions and forks, and pi forks,
+    /// also when its parent is not found, a worker of an Orca bot chat, a Bouncer mode Bartender). Other Claude side sessions and forks, and pi forks,
     /// are the user's own work.
     public var isSubAgent: Bool {
         switch source {
-        case .codex, .herdr: parentId != nil
+        case .codex, .herdr, .orca: parentId != nil
         case .pi(let s): s.isDelegate
         case .claude: bouncerId != nil
-        case .orca: false
         }
     }
 
@@ -197,7 +196,7 @@ public struct GroupedSessions: Sendable, Equatable {
 
 /// What Last Call counts and when a session is Older (Settings > Filters; spec 3.2, decided 2026-10-30). Last Call
 /// holds what needs the user, in one of the `counted` states: a wait (Needs input, Failed) until the agent goes on, and a result
-/// until the user opens it. A subagent (Codex, herdr, a pi acp_delegate run) counts only with
+/// until the user opens it. A subagent (Codex, herdr, a pi acp_delegate run, an Orca worker) counts only with
 /// `subAgents`: the agent that started it handles its result and asks the user itself. Out of Last Call, Needs input
 /// is Running (its work waits to go on) and the rest Quiet. A row with no activity for `agedHours` is Older, unless it
 /// runs or waits. A result of an Orca chat never goes to Last Call.
@@ -227,7 +226,8 @@ public struct LastCallRule: Sendable, Equatable {
 
 /// Spec 3.2 order. Older, done and hidden rows show only when searching (older ones also with `includeOlder`, for the
 /// Older filter); hidden rows in their own group. A child session goes under its root session when that session is
-/// listed, and the row takes the most urgent group of the two; else the child is a row of its own.
+/// listed, and the row takes the most urgent group of the two; else the child is a row of its own,
+/// but not a Bartender or an Orca worker.
 /// `trackSeen` off: no row is seen, so every session that needs input counts in the pill. `rule` places each row
 /// (Last Call, Older); without it the classifier's groups stay.
 public func group(_ rows: [SessionRow], query: String, marks: SessionMarks = SessionMarks(), includeOlder: Bool = false,
@@ -277,7 +277,7 @@ public func group(_ rows: [SessionRow], query: String, marks: SessionMarks = Ses
     var top: [SessionRow] = []
     for r in rows {
         if let parent = root(of: r) { children[parent.id, default: []].append(r) }
-        else if r.bouncerId == nil { top.append(r) }
+        else if r.bouncerId == nil, r.orcaChat?.parentId == nil { top.append(r) }
     }
     var g = GroupedSessions()
     for var r in top {

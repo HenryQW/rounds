@@ -136,7 +136,7 @@ final class AppModel {
         if Demo.isOn {
             (hookStatus, codexInstalled, codexHookStatus, herdrConnection) = (.installed, true, .installed, .connected(Demo.rows().herdr.count))
             (piInstalled, piExtensionStatus) = (true, .installed)
-            (orcaOn, orcaStatus) = (true, .connected(Demo.rows().orca.count))
+            (orcaOn, orcaStatus) = (true, .connected(Demo.rows().orca.count { $0.parentId == nil }))
             setDemoRows(Demo.rows())
             return
         }
