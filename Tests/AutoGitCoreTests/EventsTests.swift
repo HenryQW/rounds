@@ -555,9 +555,18 @@ func aCancelledCallStopsItsProgram(script: String) async throws {
         try await Task.sleep(for: .milliseconds(20))
         pid = (try? String(contentsOf: file, encoding: .utf8)).flatMap { pid_t($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
     }
+    let start = ContinuousClock.now
     call.cancel()
     await #expect(throws: CancellationError.self) { try await call.value }
+    // Not the time limit of 20 s: the cancel ends the program, after 2 s when it ignores SIGTERM.
+    #expect(ContinuousClock.now - start < .seconds(10))
     #expect(kill(try #require(pid), 0) == -1)
+}
+
+/// The program ends well after its time limit came, as a merge that is done at that moment.
+@Test func aProgramThatEndsWellAtTheTimeLimitCounts() async throws {
+    let r = try await Shell.run("/bin/sh", ["-c", "trap 'echo done; exit 0' TERM; while :; do sleep 0.1; done"], timeout: .seconds(1))
+    #expect(r.status == 0 && r.out == "done\n")
 }
 
 // MARK: 6. Config

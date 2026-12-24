@@ -13,7 +13,7 @@ public enum Shell {
     }
 
     /// Starts a child process and collects its output. A program that runs longer than `timeout` gets SIGTERM,
-    /// SIGKILL 2 s later, and the call throws `Timeout`. A cancelled call stops its program in the same way and throws
+    /// SIGKILL 2 s later, and the call throws `Timeout`, unless it still ends with status 0. A cancelled call stops its program in the same way and throws
     /// `CancellationError`. The result counts from the exit: output that a background child
     /// still holds open is not waited for past a short time. `input` is the child's stdin, from a temp file: a child that exits without reading
     /// a file cannot raise SIGPIPE in the app, as with a pipe.
@@ -62,7 +62,8 @@ public enum Shell {
         let o = await out.data(), e = await err.data()
         if await stopped.value {
             try Task.checkCancellation()
-            throw Timeout(program: URL(filePath: path).lastPathComponent, seconds: timeout.components.seconds)
+            // A program that ended well as its time came did its work: a merge is not reported as failed.
+            if status != 0 { throw Timeout(program: URL(filePath: path).lastPathComponent, seconds: timeout.components.seconds) }
         }
         return CommandResult(status: status, out: String(decoding: o, as: UTF8.self), err: String(decoding: e, as: UTF8.self))
     }
