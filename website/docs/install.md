@@ -16,7 +16,7 @@ Open Terminal (press ⌘ Space, type Terminal, press Return), paste this line an
 curl -fsSL https://rounds.henry.wang/install.sh | sh
 ```
 
-The script downloads the latest release, checks that the release certificate signed it, copies Rounds to `/Applications` and opens it. macOS does not block a copy that `curl` downloads, so you need no other step. Read the script first at [install.sh](/install.sh) if you like.
+The script downloads the latest release, checks that the release certificate signed it, copies Rounds to `/Applications` and opens it. If a step fails, the version that you have stays. macOS does not block a copy that `curl` downloads, so you need no other step. Read the script first at [install.sh](/install.sh) if you like.
 
 ## Updates
 
