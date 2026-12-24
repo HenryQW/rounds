@@ -289,7 +289,7 @@ func aReplyFromBeforeAQuitOrStopIsDropped(quit: Bool) async {
     #expect(await monitor.open(chat) == false)
 }
 
-/// `orca bot chats open` refuses a chat outside a bot home, so a worker opens with its workspace.
+/// `orca bot chats open` refuses a chat outside a bot home, so a worker there opens with its workspace.
 @Test @MainActor func aWorkerOpensWithItsWorkspace() async {
     let orca = FakeOrca(), monitor = Reports().monitor(orca), id = "repo::/Users/demo/Work/fern"
     let worker = OrcaChat(id: "w", title: "Sort the photos", bot: "Scout", cwd: "/Users/demo/Work/fern", signals: chat.signals, parentId: "a", worktreeId: id)

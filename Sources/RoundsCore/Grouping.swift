@@ -89,8 +89,8 @@ public struct SessionRow: Sendable, Equatable, Identifiable {
     public var withChildren: [SessionRow] { [self] + children }
 
     /// A child that another agent started to do part of its work (Codex, herdr, a pi acp_delegate run, which is one
-    /// also when its parent is not found, a worker of an Orca bot chat, a Bouncer mode Bartender). Other Claude side sessions and forks, and pi forks,
-    /// are the user's own work.
+    /// also when its parent is not found, a worker of an Orca bot chat, a Bouncer mode Bartender). Other Claude side
+    /// sessions and forks, and pi forks, are the user's own work.
     public var isSubAgent: Bool {
         switch source {
         case .codex, .herdr, .orca: parentId != nil
@@ -226,8 +226,8 @@ public struct LastCallRule: Sendable, Equatable {
 
 /// Spec 3.2 order. Older, done and hidden rows show only when searching (older ones also with `includeOlder`, for the
 /// Older filter); hidden rows in their own group. A child session goes under its root session when that session is
-/// listed, and the row takes the most urgent group of the two; else the child is a row of its own,
-/// but not a Bartender or an Orca worker.
+/// listed, and the row takes the most urgent group of the two; else the child is a row of its own (a Bartender or an
+/// Orca worker is then no row).
 /// `trackSeen` off: no row is seen, so every session that needs input counts in the pill. `rule` places each row
 /// (Last Call, Older); without it the classifier's groups stay.
 public func group(_ rows: [SessionRow], query: String, marks: SessionMarks = SessionMarks(), includeOlder: Bool = false,

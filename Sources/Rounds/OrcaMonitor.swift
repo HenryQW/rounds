@@ -14,7 +14,7 @@ final class OrcaMonitor {
         case noAnswer
         /// Only the Items or the bot list did not load; the chat rows go on.
         case noItems
-        /// The number of chats, without the workers.
+        /// The number of chats, without the workers under them.
         case connected(Int)
     }
 
@@ -79,7 +79,8 @@ final class OrcaMonitor {
         tick()
     }
 
-    /// Opens the chat in Orca, or the workspace of a worker; true only when Orca confirms it. Call `show` to bring Orca to the front.
+    /// Opens the chat in Orca (a worker outside a bot home: its workspace); true only when Orca confirms it.
+    /// Call `show` to bring Orca to the front.
     func open(_ chat: OrcaChat) async -> Bool {
         if let id = chat.worktreeId {
             return await answer(["worktree", "activate", "--worktree", "id:" + id, "--json"]) { reply in

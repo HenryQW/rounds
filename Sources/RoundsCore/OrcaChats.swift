@@ -22,8 +22,6 @@ public struct OrcaSignals: Sendable, Equatable, Codable {
 
     /// The chat itself shows a prompt, which wins over its Items.
     var prompts: Bool { state == "waiting" || state == "blocked" }
-    /// The chat is at work, also while it waits.
-    var runs: Bool { state == "working" || prompts }
 }
 
 /// One chat of the user with an Orca bot, or a running worker that such a chat started.
@@ -32,7 +30,7 @@ public struct OrcaChat: Sendable, Equatable, Identifiable {
     public let id: String
     public let title: String
     public let bot: String
-    /// The bot's home folder, or the bot's name when the folder is not known. For a worker, its workspace folder.
+    /// The bot's home folder, or the bot's name when the folder is not known. For a worker without an Item, its workspace folder.
     public let cwd: String
     /// The id of the bot chat that started this worker; nil for a chat of the user, and for a worker with an Item.
     public let parentId: String?
@@ -99,11 +97,13 @@ private struct OrcaReply<Result: Decodable>: Decodable {
     static func read(_ json: Data) throws -> Result { try JSONDecoder().decode(Self.self, from: json).result }
 }
 
+/// A worker at work, also while it waits.
+private func orcaRuns(_ state: String?) -> Bool { ["working", "waiting", "blocked"].contains(state) }
+
 private func date(ms: Double) -> Date { Date(timeIntervalSince1970: ms / 1000) }
 
 /// `orca worktree ps --json`: the user's chats in the bot homes of this Mac, the folder of each bot home, and the
-/// workers on this Mac. The reply also holds prompts and replies; only the
-/// fields below are read.
+/// workers on this Mac. The reply also holds prompts and replies; only the fields below are read.
 public struct OrcaHomes: Sendable, Equatable {
     struct Chat: Sendable, Equatable {
         let id: String, title: String?
@@ -118,7 +118,7 @@ public struct OrcaHomes: Sendable, Equatable {
 
     /// By chat id: `/clear` can leave two entries with one id, and the one with the newest state wins.
     let chats: [String: Chat]
-    /// The chats that another agent started, finished ones too, by chat id as above. `parentId` is nil when that agent is not one of `chats`.
+    /// By chat id: the chats another agent started, finished ones too. `parentId` is nil when that agent is not in `chats`.
     let workers: [String: Chat]
     /// Bot name to its home folder.
     let folders: [String: String]
@@ -137,7 +137,6 @@ public struct OrcaHomes: Sendable, Equatable {
             let mainAgent: Main?
             let activity: Activity?
         }
-        /// Adds the entry unless the list has a newer one of the same chat.
         func add(_ a: Agent, id: String, task: String? = nil, bot: String? = nil, cwd: String, parentId: String? = nil, worktreeId: String? = nil,
                  to list: inout [String: Chat]) throws {
             guard let startedAt = a.stateStartedAt else { throw OrcaReplyError.missingField }
@@ -154,7 +153,7 @@ public struct OrcaHomes: Sendable, Equatable {
                             isListed: a.activity?.listed == true, signals: signals)
         }
         var chats: [String: Chat] = [:], workers: [String: Chat] = [:], folders: [String: String] = [:]
-        // The pane of each bot chat to its id, also of an entry from before `/clear`: a worker can name that one.
+        // Pane to bot chat id, also for entries from before `/clear`: a worker can name one.
         var panes: [String: String] = [:]
         let local = try OrcaReply<Result>.read(json).worktrees.filter { $0.hostId == "local" }
         for home in local where home.botHome == true {
@@ -173,7 +172,7 @@ public struct OrcaHomes: Sendable, Equatable {
                 do {
                     guard let path = tree.path, isHome || tree.worktreeId != nil else { throw OrcaReplyError.missingField }
                     try add(a, id: id, task: a.taskTitle, cwd: path, parentId: parentId, worktreeId: isHome ? nil : tree.worktreeId, to: &workers)
-                } catch where parentId == nil || !OrcaSignals(state: a.state, since: .distantPast).runs {
+                } catch where parentId == nil || !orcaRuns(a.state) {
                     // It would be no row, so what it lacks does not stop the other rows.
                 }
             }
@@ -290,7 +289,7 @@ public func joinOrca(_ homes: OrcaHomes?, items: [String: [OrcaItem]], times: Or
     let listed = chats.values.filter { $0.isListed || $0.signals.prompts || asks[$0.id] != nil }
         .compactMap { c in c.bot.map { chat(c.id, title: c.title ?? itemTitle(c.id) ?? $0, bot: $0, cwd: c.cwd, c.signals) } }
     let bots = Dictionary(uniqueKeysWithValues: listed.map { ($0.id, $0.bot) }), workers = homes?.workers ?? [:]
-    let running = workers.values.filter { $0.signals.runs && asks[$0.id] == nil && chats[$0.id] == nil }.compactMap { w in
+    let running = workers.values.filter { orcaRuns($0.signals.state) && asks[$0.id] == nil && chats[$0.id] == nil }.compactMap { w in
         w.parentId.flatMap { bots[$0] }.map {
             chat(w.id, title: w.title ?? $0, bot: $0, cwd: w.cwd, w.signals, parentId: w.parentId, worktreeId: w.worktreeId)
         }

@@ -28,7 +28,6 @@ private func home(_ agents: [[String: Any]], bot: String = "Scout", with more: [
     ["hostId": "local", "botHome": true, "bot": bot, "path": "/Users/demo/Bots/\(bot)", "agents": agents].merging(more) { $1 }
 }
 
-/// A chat that the agent of the pane `parent` started in its own workspace.
 private func worker(_ id: String, _ state: String = "working", parent: String = "pane:main", ago seconds: Double = 60, with more: [String: Any] = [:]) -> [String: Any] {
     agent(id, state, listed: false, ago: seconds, with: ["paneKey": "pane:\(id)", "parentPaneKey": parent, "taskTitle": " Task \(id) "].merging(more) { $1 })
 }
@@ -37,7 +36,6 @@ private func workspace(_ agents: [[String: Any]], with more: [String: Any] = [:]
     ["hostId": "local", "botHome": false, "worktreeId": "repo::/Users/demo/Work/fern", "path": "/Users/demo/Work/fern", "agents": agents].merging(more) { $1 }
 }
 
-/// The chat that starts the workers.
 private func mainChat(_ state: String = "done", with more: [String: Any] = [:]) -> [String: Any] {
     agent("main", state, with: ["paneKey": "pane:main"].merging(more) { $1 })
 }
@@ -105,7 +103,6 @@ private func join(_ homes: OrcaHomes?, _ items: [String: [OrcaItem]] = [:], time
 // MARK: Workers
 
 @Test func runningWorkersAreSubagentsOfTheirChat() throws {
-    // The worker in the bot home has no task title.
     let h = try homes(workspace([worker("a"), worker("b", "waiting"), worker("done", "done")]),
                       home([mainChat(), worker("c", "blocked", with: ["taskTitle": NSNull()])]))
     let chats = join(h)

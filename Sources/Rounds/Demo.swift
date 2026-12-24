@@ -249,7 +249,6 @@ enum Demo {
             chat("demo-photos", "Plan the photo import", "Scout", "done", 14, outcome: "success", ask: "Which date format should the import use?"),
             chat("demo-calendar", "Tidy the shared calendar", "Maple", "blocked", 11),
         ]
-        // window-workers and window-workers-open: two workers of one chat.
         let workers = scene?.hasPrefix("window-workers") != true ? [] : [
             chat("demo-packing", "Draft the packing list", "Maple", "working", 1, workspace: "packing", parent: "demo-parcel"),
             chat("demo-trains", "Compare the train times", "Maple", "waiting", 5, workspace: "trains", parent: "demo-parcel"),
