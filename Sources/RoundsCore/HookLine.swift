@@ -159,10 +159,14 @@ public struct HookState: Sendable, Equatable {
 
 extension HookLine {
     /// A result of the tool that `wait` is about; for the question of an MCP server, its answer or the result of an MCP tool.
+    /// A tool of that server that asked was allowed before, so the answer ends its permission wait too.
     fileprivate func ends(_ wait: HookLine) -> Bool {
         if wait.event == "Elicitation" { return event == "ElicitationResult" || detail.hasPrefix("mcp__") }
         // A PreToolUse detail can carry a suffix, such as ":offer".
-        return event != "ElicitationResult" && (wait.detail == detail || wait.detail.hasPrefix(detail + ":"))
+        if event == "ElicitationResult" {
+            return wait.detail.hasPrefix("mcp__" + detail.replacing(/[^A-Za-z0-9_-]/, with: "_") + "__")
+        }
+        return wait.detail == detail || wait.detail.hasPrefix(detail + ":")
     }
 }
 

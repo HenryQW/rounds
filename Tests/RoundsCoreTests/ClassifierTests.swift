@@ -251,4 +251,10 @@ private func classify(_ lines: [HookLine], _ overrides: [String: Any] = [:], tai
     expect(classify([elicitation] + read), .needsInput, "MCP input")
     expect(classify([elicitation] + read + [line("ElicitationResult", "github", at: ago(20))]), .working, "Thinking")
     expect(classify([elicitation] + read + [line("PostToolUse", "mcp__github__search", at: ago(20))]), .working, "Thinking")
+    // The tool that asked was allowed before: the answer ends its permission wait, but not that of another server.
+    let allowed = [line("PermissionRequest", "mcp__claude_ai_Linear__search", at: ago(32)), line("Elicitation", "claude.ai Linear", at: ago(30))]
+    expect(classify(allowed + [line("ElicitationResult", "claude.ai Linear", at: ago(20))]), .working, "Thinking")
+    expect(classify(allowed + [line("ElicitationResult", "github", at: ago(20))]), .needsInput, "Permission: search")
+}
+
 }
