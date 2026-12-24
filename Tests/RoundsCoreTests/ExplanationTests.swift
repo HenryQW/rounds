@@ -194,6 +194,6 @@ private func codex(_ id: String, parent: String? = nil, event: String) -> (row: 
         let replay = try #require(saved.stateInput).explain()
         #expect(replay.status.state == status.state)
         #expect(replay.explanation.rule == explanation.rule)
-        #expect(explanation.signals.contains { $0.label == "Newest event of another tool" })
+        #expect(explanation.signals.contains { $0.label == "Newest event after it" })
     }
 }

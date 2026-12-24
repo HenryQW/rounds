@@ -445,7 +445,7 @@ struct SettingsView: View {
             } label: {
                 described("Move to Aged after", "No activity for this long.")
             }
-            .help("Aged sessions show under the Aged tile and in search. A session that runs, needs input or failed never ages.")
+            .help("Aged sessions show under the Aged tile and in search. A session that runs, needs input or failed does not age. In Codex and pi, it becomes Offline after this time.")
         } footer: {
             footer(nil, help: "Right-click Last Call for Mark All as Seen.")
         }

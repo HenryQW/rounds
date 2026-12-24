@@ -122,9 +122,9 @@ private func hookSignal(_ hook: HookState?) -> StateSignal {
     return StateSignal("Last hook event", last.detail.isEmpty ? last.event : "\(last.event) (\(last.detail))", at: last.at)
 }
 
-/// The newest event of another tool while a wait is open (`HookState.later`).
+/// The newest event after the last hook event of the row, while a wait is open (`HookState.later`).
 private func laterSignal(_ hook: HookState?) -> [StateSignal] {
-    hook?.later.last.map { [StateSignal("Newest event of another tool", $0.detail.isEmpty ? $0.event : "\($0.event) (\($0.detail))", at: $0.at)] } ?? []
+    hook?.later.last.map { [StateSignal("Newest event after it", $0.detail.isEmpty ? $0.event : "\($0.event) (\($0.detail))", at: $0.at)] } ?? []
 }
 
 extension LastMessage {
