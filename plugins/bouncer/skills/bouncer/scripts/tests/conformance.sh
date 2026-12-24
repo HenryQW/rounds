@@ -138,6 +138,30 @@ push	git commit -m "$(cat <<'EOM'\nit's done\nEOM\n)" && git push
 push	cat <<A <<'B'\nit's $(git push)\nA\n$(git push)\nB
 push	bash <<'EOM'\ngit push\nEOM
 push	bash <<< "git push"
+push	ssh host <<'EOM'\ncd x\ngit push\nEOM
+push	ssh host 'bash -s' <<EOM\ngit push\nEOM
+push	sudo -s <<'EOM'\ngit push\nEOM
+push	sudo -i <<'EOM'\ngit push\nEOM
+push	. /dev/stdin <<'EOM'\ngit push\nEOM
+push	source /dev/stdin <<'EOM'\ngit push\nEOM
+push	docker exec -i x sh <<'EOM'\ngit push\nEOM
+push	an-unknown-command <<'EOM'\ngit push\nEOM
+push	while read -r l; do $l; done <<'EOM'\ngit push\nEOM
+push	sudo -s <<< "git push"
+push	cat <<'EOM' | bash\ngit push\nEOM
+push	cat <<'EOM' | sudo -s\ngit push\nEOM
+push	{ cat <<'EOM'\ngit push\nEOM\n} | bash
+push	(cat <<'EOM'\ngit push\nEOM\n) | an-unknown-command
+push	bash <(cat <<'EOM'\ngit push\nEOM\n)
+push	bash -c "$(cat <<'EOM'\ngit push\nEOM\n)"
+push	eval "$(cat <<'EOM'\ngit push\nEOM\n)"
+push	ssh host "$(cat <<'EOM'\ngit push\nEOM\n)"
+push	$(cat <<'EOM'\ngit push\nEOM\n)
+push	x=$(cat <<'EOM'\ngit push\nEOM\n); eval "$x"
+push	cat > ship.sh <<'EOM' && . ./ship.sh\ngit push\nEOM
+push	cat > ship.sh <<'EOM'\ngit push\nEOM\nchmod +x ship.sh
+push	sudo -u git git push
+push	sudo -u man git push
 push	echo $((1<<2))\ngit push
 push	git commit -m $'it\'s done' && git push
 push	bash -lc 'cd x && git push'
@@ -157,7 +181,14 @@ other	gh label create bug
 message	gh repo deploy-key add key.pub
 message	gh api repos/o/r/issues/1/comments -fbody=hi
 message	gh api -iXPOST repos/o/r/issues
-message	gh api repos/o/r -X GET -X PATCH
+other	gh api repos/o/r -X GET -X PATCH
+other	gh api graphql -f query='mutation { mergePullRequest(input: {}) { clientMutationId } }'
+other	gh api repos/o/r/deployments -f ref=main
+other	gh api -X POST repos/o/r/issues/../pulls/5/merge
+other	gh api graphql -f body=/repos/o/r/issues/1/comments
+other	gh cs delete -c x
+other	gh agent create "do it"
+message	gh api repos/o/r/pulls/5/comments/7/replies -f body=hi
 other	gh api -X PUT repos/o/r/pulls/5/merge
 other	gh api repos/o/r/actions/workflows/d.yml/dispatches -f ref=main
 EOF
@@ -184,6 +215,12 @@ git commit -m "git push; gh pr merge 5"
 git commit -F - <<'EOM'\ngit push\ngh pr merge 5\nEOM
 git rebase main
 cat > notes.md <<EOM\ngit push\nEOM
+cat > notes.md <<'EOM'\ngit push\nEOM
+tee notes.md <<'EOM' | head -1\ngit push\nEOM
+git add . && git commit -m "$(cat <<'EOM'\ngit push\nEOM\n)" && bash scripts/test.sh
+x="$(cat <<'EOM'\ngit push\nEOM\n)"; echo "$x" > notes.md
+python3 - <<'EOM'\ngit push\nEOM
+bouncer-ledger add <<'EOM'\ngit push\nEOM
 grep -rn git push docs
 echo git push
 command -v git push

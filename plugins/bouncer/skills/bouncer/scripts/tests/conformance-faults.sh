@@ -24,7 +24,9 @@ M4 pi	pi/extension.ts		if (text && silentDigest(text)) { await take(); return; }
 M7 pi	pi/extension.ts			const group = found < 0 ? skipOptions(words, at + 1, ghOptions) : found,			const group = skipOptions(words, at + 1, ghOptions),
 M7 pi each outward form is seen	pi/extension.ts			if (char === "\n") yield* heredocCommands(source, cursor);			
 M7 pi each outward form is seen	pi/extension.ts	if (EVALS.has(name))	if (false)
-M7 pi a read is no outward action	pi/extension.ts	if (READERS.has(name) ||	if (
+M7 pi each outward form is seen	pi/extension.ts	if (!chain.every(readsText))	if (false)
+M7 pi each outward form is seen	pi/extension.ts	if (found.some(runsText) ||	if (false ||
+M7 pi a read is no outward action	pi/extension.ts	if (READERS.has(name))	if (false)
 M5 pi	skills/bouncer/scripts/bouncer-sessions	        kind = os.environ.get("BOUNCER_BARTENDER_KIND") or ("pi" if runtime() == "pi" else "claude")	        kind = os.environ.get("BOUNCER_BARTENDER_KIND") or "claude"
 M5 cli	skills/bouncer/scripts/bouncer-sessions	            args += ["--permission-mode", "auto", "-n", title]	            args += ["-n", title]
 M5 desktop	skills/bouncer/SKILL.md	`clear_session`, `archive_session`	`archive_session`

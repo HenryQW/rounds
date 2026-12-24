@@ -31,15 +31,38 @@ export const run: Run = (argv, options = {}) => new Promise(resolve => {
 	child.stdin.end(options.stdin ?? "");
 });
 
-const SHELLS = new Set(["bash", "dash", "fish", "ksh", "sh", "su", "zsh"]);
-type Heredoc = { end: string; tabs: boolean; raw: boolean; words: string[] };
-type Cursor = { index: number; heredocs: Heredoc[] };
-const atTop = (): Cursor => ({ index: 0, heredocs: [] });
+const SHELLS = new Set(["ash", "bash", "csh", "dash", "fish", "ksh", "sh", "su", "tcsh", "zsh"]);
+// The words after these are text or the names of files, never a command.
+const READERS = new Set(["ag", "echo", "egrep", "fgrep", "grep", "man", "printf", "rg", "type", "whereis", "which"]);
+// These run their arguments as shell text.
+const EVALS = new Set(["eval", "ssh", "trap", "watch"]);
+// Git and GitHub keep the text that they read. The others pass it on: to a file, a pipe or a variable.
+const KEEPERS = new Set(["gh", "git"]);
+const TEXT = new Set([...READERS, ...KEEPERS, "cat", "curl", "cut", "diff", "head", "jq", "less", "pbcopy", "sort", "tail", "tee", "tr", "uniq", "wc"]);
+// A command with one of these words can run text that another command of the same call wrote.
+const RUNNERS = new Set([...SHELLS, ...EVALS, "at", "batch", "chmod", "crontab", "doas", "parallel", "sudo", "xargs"]);
+const ASSIGNMENT = /^[A-Za-z_]\w*\+?=/;
+const PREFIX = /^(!|\{|builtin|command|declare|do|elif|else|exec|export|if|local|readonly|then|time|typeset|until|while)$/;
 
-// shortcut: The words of each simple command, substitutions and heredocs for a shell included, redirections left out. Use a
-// full parser if a script file, an alias, a variable or text that a pipe gives a shell must be inspected.
-// quote "<<" reads the body of a heredoc: only its substitutions run.
-function* shellCommands(source: string, cursor = atTop(), end?: string, quote = ""): Generator<string[]> {
+const commandAt = (words: string[]) => words.findIndex(w => !ASSIGNMENT.test(w) && !PREFIX.test(w));
+/** True when a command only reads its input as text: a known reader, an assignment, or a program of another language. */
+function readsText(words: string[]): boolean {
+	const at = commandAt(words), name = basename(words[at] ?? "");
+	if (at < 0) return ASSIGNMENT.test(words.at(-1) ?? "");
+	return TEXT.has(name) || name.startsWith("bouncer-") || /^(node|python3?|ruby)$/.test(name) && [undefined, "-"].includes(words[at + 1]);
+}
+const runsText = (words: string[]) => /^(\.|source|\$.*)$/.test(basename(words[commandAt(words)] ?? "")) || words.some(w => RUNNERS.has(basename(w)));
+
+// readers: the commands that get the text of a heredoc: its own, the next ones of the pipe, and those around a substitution.
+type Heredoc = { end: string; tabs: boolean; raw: boolean; readers: string[][]; outer: string[][] };
+// texts: the bodies that only text commands read. groups: the commands that read the output of a { }, a ( ) or a loop.
+type Cursor = { index: number; heredocs: Heredoc[]; texts: string[]; groups: string[][] };
+const atTop = (texts: string[] = []): Cursor => ({ index: 0, heredocs: [], texts, groups: [] });
+
+// shortcut: The words of each simple command, substitutions and heredocs included, redirections left out. Use a full
+// parser if a script file, an alias, a variable or text that a pipe gives a shell must be inspected.
+// quote "<<" reads the body of a heredoc: only its substitutions run. outer: the commands that get the output.
+function* shellCommands(source: string, cursor = atTop(), end?: string, quote = "", outer: string[][] = []): Generator<string[]> {
 	let words: string[] = [], word = "", inWord = false, redirect = false;
 	const finishWord = () => {
 		if (!inWord) return;
@@ -59,7 +82,7 @@ function* shellCommands(source: string, cursor = atTop(), end?: string, quote = 
 		else if (!quote && char === end) break;
 		else if (char === "`" || (char === "$" && source[cursor.index] === "(")) {
 			if (char === "$") cursor.index++;
-			yield* shellCommands(source, cursor, char === "$" ? ")" : "`");
+			yield* shellCommands(source, cursor, char === "$" ? ")" : "`", "", quote === "<<" ? outer : [[...words, word], ...outer]);
 			word += "$"; inWord = true;
 		} else if (quote) { if (char === quote) quote = ""; else word += char; }
 		else if (char === "$" && source[cursor.index] === "'") { cursor.index++; quote = "$'"; inWord = true; }
@@ -71,7 +94,7 @@ function* shellCommands(source: string, cursor = atTop(), end?: string, quote = 
 			const found = heredoc.exec(source);
 			if (found) {
 				finishWord();
-				cursor.heredocs.push({ end: found[2]!.replace(/['"\\]/g, ""), tabs: found[1] === "-", raw: /['"\\]/.test(found[2]!), words });
+				cursor.heredocs.push({ end: found[2]!.replace(/['"\\]/g, ""), tabs: found[1] === "-", raw: /['"\\]/.test(found[2]!), readers: [words], outer });
 				cursor.index = heredoc.lastIndex;
 				continue;
 			}
@@ -80,9 +103,17 @@ function* shellCommands(source: string, cursor = atTop(), end?: string, quote = 
 			let operator = char;
 			while (/[<>&|]/.test(source[cursor.index] ?? "")) operator += source[cursor.index++];
 			if (operator === "<<<") words.push(operator); else redirect = true;
-		} else if (char === "(") { yield finishCommand(); yield* shellCommands(source, cursor, ")"); }
-		else if (";&|\n)".includes(char)) {
+		} else if (char === "(") {
+			const around = redirect ? [words, ...outer] : outer;   // <(...): this command reads the output
 			yield finishCommand();
+			yield* shellCommands(source, cursor, ")", "", around);
+		} else if (";&|\n)".includes(char)) {
+			const done = finishCommand();
+			if (char === "|" && source[cursor.index] !== "|" && source[cursor.index - 2] !== "|") {
+				for (const { readers } of cursor.heredocs) if (readers.at(-1) === done) readers.push(words);
+				if (/^(\}|done|esac|fi)?$/.test(done[0] ?? "")) cursor.groups.push(words);
+			}
+			yield done;
 			if (char === "\n") yield* heredocCommands(source, cursor);
 		} else if (/\s/.test(char)) finishWord();
 		else { word += char; inWord = true; }
@@ -90,17 +121,20 @@ function* shellCommands(source: string, cursor = atTop(), end?: string, quote = 
 	yield finishCommand();
 }
 
-/** Moves past the heredoc bodies that start at the cursor. One with no end line (a shift such as 1<<2) is no heredoc. */
+/** Moves past the heredoc bodies that start at the cursor. One with no end line (a shift such as 1<<2) is no heredoc.
+ *  A body is commands, unless each command that gets it is known to read text. */
 function* heredocCommands(source: string, cursor: Cursor): Generator<string[]> {
-	for (const { end, tabs, raw, words } of cursor.heredocs.splice(0)) {
+	for (const { end, tabs, raw, readers, outer } of cursor.heredocs.splice(0)) {
 		for (let line = cursor.index; line < source.length;) {
 			const nl = source.indexOf("\n", line), next = nl < 0 ? source.length : nl + 1;
 			const text = source.slice(line, nl < 0 ? next : nl);
 			if ((tabs ? text.replace(/^\t+/, "") : text) === end) {
 				const body = source.slice(cursor.index, line);
 				cursor.index = next;
-				if (words.some(w => SHELLS.has(basename(w)))) yield* shellCommands(body);
-				else if (!raw) yield* shellCommands(body, atTop(), undefined, "<<");
+				const chain = [...readers, ...outer], last = chain.at(-1)!;
+				if (!chain.every(readsText)) { yield* shellCommands(body, atTop(cursor.texts)); break; }
+				if (!KEEPERS.has(basename(last[commandAt(last)] ?? ""))) cursor.texts.push(body);
+				if (!raw) yield* shellCommands(body, atTop(cursor.texts), undefined, "<<", chain);
 				break;
 			}
 			line = next;
@@ -108,10 +142,13 @@ function* heredocCommands(source: string, cursor: Cursor): Generator<string[]> {
 	}
 }
 
-// The words after these are text or the names of files, never a command.
-const READERS = new Set(["ag", "echo", "egrep", "fgrep", "grep", "man", "printf", "rg", "type", "whereis", "which"]);
-// These run their arguments as shell text.
-const EVALS = new Set(["eval", "ssh", "trap", "watch"]);
+/** The commands of a call. The text that it writes counts too when another command of the call can run text. */
+function callCommands(command: string): string[][] {
+	const cursor = atTop(), found = [...shellCommands(command, cursor)];
+	if (found.some(runsText) || !cursor.groups.every(readsText)) for (const text of cursor.texts) found.push(...shellCommands(text, atTop(cursor.texts)));
+	return found;
+}
+
 const gitOptions = ["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env"];
 const ghOptions = ["-R", "--repo"];
 // What other people read or what changes shared state: only the Bouncer runs it, under the ticket's grant (SKILL.md
@@ -123,11 +160,13 @@ const GH_WRITES = new Map(Object.entries({
 	repo: ["create", "new", "delete", "edit", "rename", "archive", "unarchive", "fork", "sync", "deploy-key add", "deploy-key delete", "autolink create", "autolink delete"],
 	workflow: ["run", "enable", "disable"], run: ["rerun", "cancel", "delete"], cache: ["delete"],
 	secret: ["set", "delete", "remove"], variable: ["set", "delete", "remove"], label: ["create", "edit", "delete", "clone"],
-	gist: ["create", "new", "edit", "delete", "rename"], discussion: ["create", "comment", "edit"], "agent-task": ["create"], skill: ["publish"],
+	gist: ["create", "new", "edit", "delete", "rename"], discussion: ["create", "comment", "edit"], "agent-task": ["create"], "agent-tasks": ["create"], agent: ["create"], agents: ["create"], skill: ["publish"], skills: ["publish"],
 	project: ["create", "close", "copy", "delete", "edit", "link", "unlink", "mark-template", "field-create", "field-delete", "item-add", "item-archive", "item-create", "item-delete", "item-edit"],
-	codespace: ["create", "delete", "edit", "rebuild", "stop"], "ssh-key": ["add", "delete"], "gpg-key": ["add", "delete"],
+	codespace: ["create", "delete", "edit", "rebuild", "stop"], cs: ["create", "delete", "edit", "rebuild", "stop"], "ssh-key": ["add", "delete"], "gpg-key": ["add", "delete"],
 	search: [] as string[],
 }));
+// The gh api paths of a comment, a review or an issue. Each other write (a merge, a deployment, GraphQL) is in no grant.
+const API_MESSAGE = /^\/?repos\/[^/]+\/[^/]+\/(issues|pulls\/(\d+\/)?(comments|reviews))(\/[^.%]*)?$/;
 function skipOptions(words: string[], index: number, withValue: readonly string[]): number {
 	while (words[index]?.startsWith("-")) {
 		const option = words[index++]!;
@@ -144,43 +183,49 @@ function skipOptions(words: string[], index: number, withValue: readonly string[
 export type Outward = { action: string; text: string; words: string[]; pr?: string; repo?: string };
 export function outwardActions(command: string): Outward[] {
 	const out: Outward[] = [];
-	// Each word can be the command: a shell word (then, do) or a wrapper (timeout, xargs) before it cannot hide a write.
-	for (const words of shellCommands(command)) for (let at = 0; at < words.length; at++) {
-		if (/^[A-Za-z_]\w*=/.test(words[at]!)) continue;
-		const name = basename(words[at]!), rest = words.slice(at + 1);
-		if (READERS.has(name) || name === "command" && /^-p*[vV]/.test(rest[0] ?? "")) break;
-		if (EVALS.has(name)) { out.push(...outwardActions(rest.join(" "))); break; }
-		if (SHELLS.has(name)) {
-			const option = rest.findIndex(w => /^-[a-z]*c[a-z]*$/.test(w) || w === "<<<");
-			if (option < 0) continue;
-			out.push(...outwardActions(rest[option + 1] ?? ""));
-			break;
-		}
-		if (name === "git") {
-			const verb = words[skipOptions(words, at + 1, gitOptions)] ?? "";
-			if (["push", "send-pack"].includes(verb) || ["subtree", "lfs"].includes(verb) && rest.includes("push")) out.push({ action: "push", text: "git push", words });
-			// Their options and arguments hold a command: foreach 'git push', -x 'git push'.
-			else if (["bisect", "rebase", "submodule"].includes(verb)) out.push(...outwardActions(rest.slice(rest.indexOf(verb) + 1).join(" ")));
-			break;
-		}
-		if (name === "gh") {
-			// The first command group after gh, whatever options come before it: an unknown option cannot hide a write.
-			const found = words.findIndex((w, i) => i > at && (GH_WRITES.has(w) || w === "api"));
-			const group = found < 0 ? skipOptions(words, at + 1, ghOptions) : found, kind = words[group] ?? "";
-			const next = skipOptions(words, group + 1, ghOptions), verb = words[next] ?? "", writes = GH_WRITES.get(kind) ?? [];
-			// gh api writes with a method other than GET or HEAD (-X POST, -XPOST, --method=POST), else with a field or an input.
-			const args = words.slice(group + 1);
-			const method = args.map((w, i) => /^(-i*X|--method)$/.test(w) ? args[i + 1] : /^(?:-i*X=?|--method=)(.+)$/.exec(w)?.[1]).filter(Boolean).at(-1);
-			const api = kind === "api" && (method ? !/^(GET|HEAD)$/i.test(method) : args.some(w => /^(-i*[fF]|--(raw-)?field(=|$)|--input(=|$))/.test(w)));
-			if (api || writes.includes(verb) || writes.includes(`${verb} ${words[next + 1]}`)) {
-				const action = api ? (args.some(w => /\/(merges?|dispatches)$/.test(w)) ? "other" : "message") : !["pr", "issue", "release", "repo"].includes(kind) ? "other"
-					: kind === "pr" && ["create", "new", "revert"].includes(verb) ? "pr" : verb === "merge" ? "merge" : verb === "update-branch" ? "push"
-					: verb === "comment" || verb === "review" ? "comment" : verb === "close" ? "close" : verb === "edit" ? "status" : "message";
-				const pr = kind === "pr" ? words.slice(group + 2).find(w => /^(\d+|https?:\/\/\S+\/pull\/\d+)$/.test(w)) : undefined;
-				const repo = words.map((w, i) => ghOptions.includes(words[i - 1] ?? "") ? w : /^(?:--repo=|-R)(.+)$/.exec(w)?.[1]).find(Boolean);
-				out.push({ action, text: `gh ${kind}${api ? "" : ` ${verb}`}`, words, ...(pr ? { pr } : {}), ...(repo ? { repo } : {}) });
+	for (const words of callCommands(command)) {
+		const here = words.indexOf("<<<");
+		if (here >= 0 && !readsText(words)) out.push(...outwardActions(words[here + 1] ?? ""));
+		// Each word can be the command: a shell word (then, do) or a wrapper (timeout, xargs) before it cannot hide a write.
+		for (let at = 0; at < words.length; at++) {
+			if (ASSIGNMENT.test(words[at]!)) continue;
+			const name = basename(words[at]!), value = words[at - 1]?.startsWith("-");   // sudo -u git: can be no command
+			if (name === "command" && /^-p*[vV]/.test(words[at + 1] ?? "")) break;
+			if (READERS.has(name)) { if (value) continue; break; }
+			if (EVALS.has(name)) { out.push(...outwardActions(words.slice(at + 1).join(" "))); break; }
+			if (SHELLS.has(name)) {
+				const option = words.findIndex((w, i) => i > at && /^-[a-z]*c[a-z]*$/.test(w));
+				if (option < 0) continue;
+				out.push(...outwardActions(words[option + 1] ?? ""));
+				break;
 			}
-			break;
+			if (name === "git") {
+				const next = skipOptions(words, at + 1, gitOptions), verb = words[next] ?? "", rest = words.slice(next + 1);
+				if (["push", "send-pack"].includes(verb) || ["subtree", "lfs"].includes(verb) && rest.includes("push")) out.push({ action: "push", text: "git push", words });
+				// Their options and arguments hold a command: foreach 'git push', -x 'git push'.
+				else if (["bisect", "rebase", "submodule"].includes(verb)) out.push(...outwardActions(rest.join(" ")));
+				else if (value) continue;
+				break;
+			}
+			if (name === "gh") {
+				// The first command group after gh, whatever options come before it: an unknown option cannot hide a write.
+				const found = words.findIndex((w, i) => i > at && (GH_WRITES.has(w) || w === "api"));
+				const group = found < 0 ? skipOptions(words, at + 1, ghOptions) : found, kind = words[group] ?? "";
+				const next = skipOptions(words, group + 1, ghOptions), verb = words[next] ?? "", writes = GH_WRITES.get(kind) ?? [];
+				// gh api writes with a method other than GET or HEAD (-X POST, -XPOST, --method=POST), else with a field or an input.
+				const args = words.slice(group + 1);
+				const method = args.map((w, i) => /^(-i*X|--method)$/.test(w) ? args[i + 1] : /^(?:-i*X=?|--method=)(.+)$/.exec(w)?.[1]).filter(Boolean).at(-1);
+				const api = kind === "api" && (method ? !/^(GET|HEAD)$/i.test(method) : args.some(w => /^(-i*[fF]|--(raw-)?field(=|$)|--input(=|$))/.test(w)));
+				if (api || writes.includes(verb) || writes.includes(`${verb} ${words[next + 1]}`)) {
+					const action = api ? (args.some(w => API_MESSAGE.test(w)) ? "message" : "other") : !["pr", "issue", "release", "repo"].includes(kind) ? "other"
+						: kind === "pr" && ["create", "new", "revert"].includes(verb) ? "pr" : verb === "merge" ? "merge" : verb === "update-branch" ? "push"
+						: verb === "comment" || verb === "review" ? "comment" : verb === "close" ? "close" : verb === "edit" ? "status" : "message";
+					const pr = kind === "pr" ? words.slice(group + 2).find(w => /^(\d+|https?:\/\/\S+\/pull\/\d+)$/.test(w)) : undefined;
+					const repo = words.map((w, i) => ghOptions.includes(words[i - 1] ?? "") ? w : /^(?:--repo=|-R)(.+)$/.exec(w)?.[1]).find(Boolean);
+					out.push({ action, text: `gh ${kind}${api ? "" : ` ${verb}`}`, words, ...(pr ? { pr } : {}), ...(repo ? { repo } : {}) });
+				} else if (value) continue;
+				break;
+			}
 		}
 	}
 	return out;
