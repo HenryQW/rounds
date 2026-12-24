@@ -167,8 +167,10 @@ private func sent(_ pr: ApproveCandidate) -> [String: EventNotice] {
         == ["would ask a bot to review https://github.com/o/r/pull/1 (alice)"])
 }
 
-@Test func theUsersOwnPRInTheAuthorListIsNeverAsked() {
-    #expect(lines([theirs(author: "Me")]) == ["skip https://github.com/o/r/pull/1 (Me): your own PR"])
+@Test(arguments: ["", "bot:Checker"]) func theUsersOwnPRInTheAuthorListIsNeverAskedOrApproved(reviewer: String) {
+    var c = reviewConfig()
+    c.approve.reviewer = reviewer
+    #expect(lines([theirs(author: "Me")], c) == ["skip https://github.com/o/r/pull/1 (Me): your own PR"])
 }
 
 @Test(arguments: ["", "bot:Checker"]) func aPRInARepositoryOutsideTheListIsNotAskedAndNotApproved(reviewer: String) {

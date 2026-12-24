@@ -87,9 +87,10 @@ public enum Pass {
         var out: [Action] = []
         if approveRuns(c.approve, includeOff: includeOff) {
             for pr in snap.approveCandidates {
-                let why = c.approve.reviewer.isEmpty ? ApproveRules.decide(pr, settings: c.approve)
-                    // The record has one notice for each PR: a review would replace the blocked notice of the user's own PR.
-                    : pr.author.caseInsensitiveCompare(snap.user.login) == .orderedSame ? "your own PR"
+                // GitHub refuses an approval of the user's own PR. The record has one notice for each PR, so a review would
+                // replace its blocked notice.
+                let why = pr.author.caseInsensitiveCompare(snap.user.login) == .orderedSame ? "your own PR"
+                    : c.approve.reviewer.isEmpty ? ApproveRules.decide(pr, settings: c.approve)
                     : ApproveRules.block(pr, settings: c.approve)
                         ?? asked[Events.reviewID(pr)].map(Events.askedReason)
                 if let why {
