@@ -881,6 +881,7 @@ ss notes --take >/dev/null; hd fake "$(bt "$id")" working >/dev/null   # the use
 ok "stop: a turn that the user typed in the pane gets its note after its one correction" "$(hook "$id" "$uuid" Finished | jq -r .decision) $(turn "$id" "${A/fixed the reply button/typed in the pane}" '{"stop_hook_active":true}'; ss notes --take | grep -c 'typed in the pane')" "block 1"
 was=$(pane "$id"); ss clear "$id"
 ok "sessions: clear closes the pane and gives a new Claude session id" "$(calls) $([ "$(ss get "$id" | jq -r .claudeSessionId)" != "$uuid" ] && echo new) $(ss get "$id" | jq -r .state)" "pane close $was; new none"
+rec="$cs/data/web/sessions/$id.json"; jq '.inbox = ["an order for the old ticket"]' "$rec" > "$rec.t" && mv "$rec.t" "$rec"   # a message that its session never took
 printf 'fresh' | ss send "$id" >/dev/null
 ok "sessions: the message after a clear starts a new Claude session in a new tab, not a resume" "$(calls 5)" "tab create --workspace w1 --cwd $wt --no-focus;tab rename $(tab "$id") 🍸 [CS-1] [CR] Fix it;pane rename $(pane "$id") 🍸 [CS-1] [CR] Fix it;agent start $(bt "$id") --kind claude --pane $(pane "$id") -- --session-id UUID --model claude-sonnet-5-5 --effort medium --permission-mode auto -n 🍸 [CS-1] [CR] Fix it;agent prompt $(bt "$id") fresh;"
 turn "$id" "" '{"hook_event_name":"StopFailure","error":"rate_limit","error_details":"429 too many requests"}'

@@ -665,7 +665,7 @@ def main():
             elif running(rec, live): die(f"{a[0]} runs a turn: wait for its note, or stop it first", 1)
             else:
                 close_pane(rec, live)
-                if cmd == "clear": rec.update(claudeSessionId=str(uuid.uuid4()), started=False, isRunning=False)
+                if cmd == "clear": rec.update(claudeSessionId=str(uuid.uuid4()), started=False, isRunning=False, inbox=[])
                 else: rec.update(archived=True, isRunning=False)
             save(folder, rec)
     elif cmd == "last" and len(a) == 1:
