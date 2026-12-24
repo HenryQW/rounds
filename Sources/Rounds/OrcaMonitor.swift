@@ -14,6 +14,7 @@ final class OrcaMonitor {
         case noAnswer
         /// Only the Items or the bot list did not load; the chat rows go on.
         case noItems
+        /// The number of chats, without the workers under them.
         case connected(Int)
     }
 
@@ -78,9 +79,16 @@ final class OrcaMonitor {
         tick()
     }
 
-    /// Opens the chat in Orca; true only when Orca confirms it. Call `show` to bring Orca to the front.
+    /// Opens the chat in Orca (a worker outside a bot home: its workspace); true only when Orca confirms it.
+    /// Call `show` to bring Orca to the front.
     func open(_ chat: OrcaChat) async -> Bool {
-        await answer(["bot", "chats", "open", chat.id, "--bot=" + chat.bot, "--focus", "--json"]) { reply in
+        if let id = chat.worktreeId {
+            return await answer(["worktree", "activate", "--worktree", "id:" + id, "--json"]) { reply in
+                guard orcaActivated(reply, worktreeId: id) else { throw OrcaReplyError.notOK }
+                return true
+            } ?? false
+        }
+        return await answer(["bot", "chats", "open", chat.id, "--bot=" + chat.bot, "--focus", "--json"]) { reply in
             guard orcaOpened(reply, chatId: chat.id) else { throw OrcaReplyError.notOK }
             return true
         } ?? false
@@ -176,7 +184,7 @@ final class OrcaMonitor {
             else if homes.failures > 0 { .noAnswer }
             else if bots.failures > 0 || items.values.contains(where: { $0.failures > 0 }) { .noItems }
             else if homes.value == nil { .checking }
-            else { .connected(chats.count) }
+            else { .connected(chats.count { $0.parentId == nil }) }
         guard lastReport.map({ $0 != (chats, status) }) ?? true else { return }
         lastReport = (chats, status)
         onUpdate(chats, status)

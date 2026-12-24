@@ -13,7 +13,8 @@ private final class EmptyDefaults: UserDefaults {
 
 /// Demo mode, for the README picture (`scripts/screenshots.sh`) and the frame checks (`scripts/check-frames.sh`). `--demo` shows fixed placeholder
 /// sessions and reads no source, hook file or setting; every source is on. `--demo-scene <name>` opens one window after
-/// launch, with no key or pointer events (window-why: with the Why This State… popover; window-bouncer: with a Bouncer pool); `--demo-appearance light|dark`
+/// launch, with no key or pointer events (window-why: with the Why This State… popover; window-bouncer: with a Bouncer pool;
+/// window-workers: with two workers under an Orca chat, folded; window-workers-open: the same, unfolded); `--demo-appearance light|dark`
 /// sets the appearance.
 enum Demo {
     static let isOn = CommandLine.arguments.contains("--demo")
@@ -71,6 +72,7 @@ enum Demo {
                 }
                 if scene?.hasPrefix("window") == true {
                     if scene == "window-children" { PanelController.shared.state.expanded = ["demo-parser", "demo-notes"] }
+                    if scene == "window-workers-open" { PanelController.shared.state.expanded = ["orca:demo-parcel"] }
                     if quiet { PanelController.shared.state.filter = .yourTurn }
                     if snapshot == nil { NSApp.activate(ignoringOtherApps: true) }
                     PanelController.shared.show()
@@ -236,17 +238,22 @@ enum Demo {
             SessionRow(agent: agent, status: herdrStatus(agent.agentStatus, since: ago(i == 0 ? 2 : 15)))
         }
         func chat(_ id: String, _ title: String, _ bot: String, _ state: String, _ minutes: Double, outcome: String? = nil,
-                  monitoring: Bool = false, ask: String? = nil) -> SessionRow {
+                  monitoring: Bool = false, ask: String? = nil, workspace: String? = nil, parent: String? = nil) -> SessionRow {
             let signals = OrcaSignals(state: state, outcome: outcome, isMonitoring: monitoring, isUnread: state == "done" && !quiet,
                                       items: ask == nil ? 0 : 1, since: ago(minutes))
-            return SessionRow(orca: OrcaChat(id: id, title: title, bot: bot, cwd: "/Users/demo/Bots/" + bot, signals: signals, ask: ask))
+            return SessionRow(orca: OrcaChat(id: id, title: title, bot: bot, cwd: workspace.map { root + $0 } ?? "/Users/demo/Bots/" + bot,
+                                             signals: signals, ask: ask, parentId: parent, worktreeId: workspace))
         }
         let waits = quiet || scene == "pill-ready" ? [] : [
             chat("demo-backup", "Check the nightly backup", "Scout", "waiting", 6),
             chat("demo-photos", "Plan the photo import", "Scout", "done", 14, outcome: "success", ask: "Which date format should the import use?"),
             chat("demo-calendar", "Tidy the shared calendar", "Maple", "blocked", 11),
         ]
-        let orcaRows = waits + [
+        let workers = scene?.hasPrefix("window-workers") != true ? [] : [
+            chat("demo-packing", "Draft the packing list", "Maple", "working", 1, workspace: "packing", parent: "demo-parcel"),
+            chat("demo-trains", "Compare the train times", "Maple", "waiting", 5, workspace: "trains", parent: "demo-parcel"),
+        ]
+        let orcaRows = waits + workers + [
             chat("demo-apps", "Compare three note apps", "Scout", "done", 32, outcome: "success"),
             chat("demo-reading", "Sort the reading list", "Maple", "done", 41, outcome: "success"),
             chat("demo-parcel", "Watch the parcel status", "Maple", "working", 2, monitoring: true),

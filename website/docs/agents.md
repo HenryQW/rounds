@@ -35,6 +35,6 @@ Rounds works best with [Henry Pi Harness](https://pi.henry.wang). One script ins
 
 ## Orca
 
-Rounds shows your chats with the bots of the Orca app on this Mac. Turn on Orca in Settings, on the Agents page. A chat that asks you a question or a permission, a chat that failed, and a chat with an Item that needs you are in Last Call. A finished chat stays in the list, but it is not in Last Call and the pill does not count it. A chat that a bot starts for a worker shows only while an Item of it needs you. A click opens the chat in Orca. No data of these chats leaves your Mac.
+Rounds shows your chats with the bots of the Orca app on this Mac. Turn on Orca in Settings, on the Agents page. A chat that asks you a question or a permission, a chat that failed, and a chat with an Item that needs you are in Last Call. A finished chat stays in the list, but it is not in Last Call and the pill does not count it. A worker that a chat starts shows as a subagent under that chat while it runs. The chat stays in the list for that time, also when you cleared it from the list in Orca. A worker with an Item that needs you has its own row in Last Call. A click opens the chat, or the workspace of the worker, in Orca. No data of these chats leaves your Mac.
 
 To turn an agent Off, open its status menu in Settings, on the Agents page, and choose Remove Hooks or Remove Extension. If the row needs repair or an update, use its secondary actions menu to remove it.

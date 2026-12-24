@@ -426,7 +426,7 @@ struct SettingsView: View {
     private var filters: some View {
         Section {
             Toggle(isOn: Binding(get: { model.lastCall.subAgents }, set: { model.lastCall.subAgents = $0 })) {
-                described("Count subagents in Last Call", "Codex, herdr and pi subagents.")
+                described("Count subagents in Last Call", "Codex, herdr, pi and Orca subagents.")
             }
             .help("When this is off, the agent that started a subagent handles its result and asks you itself.")
             LabeledContent {

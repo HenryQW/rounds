@@ -24,22 +24,28 @@ public struct OrcaSignals: Sendable, Equatable, Codable {
     var prompts: Bool { state == "waiting" || state == "blocked" }
 }
 
-/// One chat of the user with an Orca bot. A chat that a bot starts for its own worker is not in the list.
+/// One chat of the user with an Orca bot, or a running worker that such a chat started.
 public struct OrcaChat: Sendable, Equatable, Identifiable {
     /// The id that opens the chat; it stays the same after `/clear`.
     public let id: String
     public let title: String
     public let bot: String
-    /// The bot's home folder, or the bot's name when the folder is not known.
+    /// The bot's home folder, or the bot's name when the folder is not known. For a worker without an Item, its workspace folder.
     public let cwd: String
+    /// The id of the bot chat that started this worker; nil for a chat of the user, and for a worker with an Item.
+    public let parentId: String?
+    /// The Orca workspace of a worker outside a bot home, which `orca bot chats open` refuses; nil for a chat in a bot home.
+    public let worktreeId: String?
     public let signals: OrcaSignals
     /// The question of the one Item that waits, or its title when it has none. Only for the row: never saved or logged.
     public let ask: String?
     /// The state shows only because a call of Rounds failed (`OrcaMutes`), so it starts no alert.
     public var isMuted = false
 
-    public init(id: String, title: String, bot: String, cwd: String, signals: OrcaSignals, ask: String? = nil) {
+    public init(id: String, title: String, bot: String, cwd: String, signals: OrcaSignals, ask: String? = nil,
+                parentId: String? = nil, worktreeId: String? = nil) {
         (self.id, self.title, self.bot, self.cwd, self.signals, self.ask) = (id, title, bot, cwd, signals, ask)
+        (self.parentId, self.worktreeId) = (parentId, worktreeId)
     }
 
     public var status: SessionStatus {
@@ -91,13 +97,20 @@ private struct OrcaReply<Result: Decodable>: Decodable {
     static func read(_ json: Data) throws -> Result { try JSONDecoder().decode(Self.self, from: json).result }
 }
 
+/// A worker at work, also while it waits.
+private func orcaRuns(_ state: String?) -> Bool { ["working", "waiting", "blocked"].contains(state) }
+
 private func date(ms: Double) -> Date { Date(timeIntervalSince1970: ms / 1000) }
 
-/// `orca worktree ps --json`: the user's chats in the bot homes of this Mac, and the folder of each bot home. The reply
-/// also holds prompts and replies; only the fields below are read.
+/// `orca worktree ps --json`: the user's chats in the bot homes of this Mac, the folder of each bot home, and the
+/// workers on this Mac. The reply also holds prompts and replies; only the fields below are read.
 public struct OrcaHomes: Sendable, Equatable {
     struct Chat: Sendable, Equatable {
-        let id: String, title: String?, bot: String, cwd: String
+        let id: String, title: String?
+        /// Nil for a worker outside a bot home: its row takes the bot of its parent.
+        let bot: String?
+        let cwd: String
+        let parentId: String?, worktreeId: String?
         /// Orca lists the chat in its agent list.
         let isListed: Bool
         let signals: OrcaSignals
@@ -105,42 +118,66 @@ public struct OrcaHomes: Sendable, Equatable {
 
     /// By chat id: `/clear` can leave two entries with one id, and the one with the newest state wins.
     let chats: [String: Chat]
+    /// By chat id: the chats another agent started, finished ones too. `parentId` is nil when that agent is not in `chats`.
+    let workers: [String: Chat]
     /// Bot name to its home folder.
     let folders: [String: String]
 
     public init(json: Data) throws {
         struct Result: Decodable { let worktrees: [Worktree] }
         struct Worktree: Decodable {
-            let hostId: String?, botHome: Bool?, bot: String?, path: String?
+            let hostId: String?, botHome: Bool?, bot: String?, path: String?, worktreeId: String?
             let agents: [Agent]?
         }
         struct Agent: Decodable {
             struct Main: Decodable { let outcome: String? }
             struct Activity: Decodable { let listed: Bool?, unread: Bool?, childOf: String?, title: String? }
-            let orcaSessionId: String?, parentPaneKey: String?, prompt: String?
+            let orcaSessionId: String?, paneKey: String?, parentPaneKey: String?, taskTitle: String?, prompt: String?
             let state: String?, workingMode: String?, stateStartedAt: Double?
             let mainAgent: Main?
             let activity: Activity?
         }
-        var chats: [String: Chat] = [:], folders: [String: String] = [:]
-        for home in try OrcaReply<Result>.read(json).worktrees where home.botHome == true && home.hostId == "local" {
+        func add(_ a: Agent, id: String, task: String? = nil, bot: String? = nil, cwd: String, parentId: String? = nil, worktreeId: String? = nil,
+                 to list: inout [String: Chat]) throws {
+            guard let startedAt = a.stateStartedAt else { throw OrcaReplyError.missingField }
+            let signals = OrcaSignals(state: a.state ?? "", outcome: a.mainAgent?.outcome, isMonitoring: a.workingMode == "monitoring",
+                                      isUnread: a.activity?.unread == true, since: date(ms: startedAt))
+            if let other = list[id], other.signals.since >= signals.since { return }
+            // The title in Orca's own list. `conversationName` is always the bot's name here. A chat with no name yet has
+            // its prompt as title, without the files at its start; the History file keeps titles, so that is no title.
+            let shown = (a.activity?.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let isPrompt = (a.prompt ?? "").trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix(shown)
+            let task = (task ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let title = !task.isEmpty ? task : shown.isEmpty || isPrompt ? nil : shown
+            list[id] = Chat(id: id, title: title, bot: bot, cwd: cwd, parentId: parentId, worktreeId: worktreeId,
+                            isListed: a.activity?.listed == true, signals: signals)
+        }
+        var chats: [String: Chat] = [:], workers: [String: Chat] = [:], folders: [String: String] = [:]
+        // Pane to bot chat id, also for entries from before `/clear`: a worker can name one.
+        var panes: [String: String] = [:]
+        let local = try OrcaReply<Result>.read(json).worktrees.filter { $0.hostId == "local" }
+        for home in local where home.botHome == true {
             guard let bot = home.bot, let path = home.path else { throw OrcaReplyError.missingField }
             folders[bot] = path
             for a in home.agents ?? [] {
                 guard let id = a.orcaSessionId, (a.parentPaneKey ?? "").isEmpty, (a.activity?.childOf ?? "").isEmpty else { continue }
-                guard let startedAt = a.stateStartedAt else { throw OrcaReplyError.missingField }
-                let signals = OrcaSignals(state: a.state ?? "", outcome: a.mainAgent?.outcome, isMonitoring: a.workingMode == "monitoring",
-                                          isUnread: a.activity?.unread == true, since: date(ms: startedAt))
-                if let other = chats[id], other.signals.since >= signals.since { continue }
-                // The title in Orca's own list. `conversationName` is always the bot's name here. A chat with no name yet has
-                // its prompt as title, without the files at its start; the History file keeps titles, so that is no title.
-                let shown = (a.activity?.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-                let isPrompt = (a.prompt ?? "").trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix(shown)
-                let title = shown.isEmpty || isPrompt ? nil : shown
-                chats[id] = Chat(id: id, title: title, bot: bot, cwd: path, isListed: a.activity?.listed == true, signals: signals)
+                if let pane = a.paneKey { panes[pane] = id }
+                try add(a, id: id, bot: bot, cwd: path, to: &chats)
             }
         }
-        (self.chats, self.folders) = (chats, folders)
+        for tree in local {
+            for a in tree.agents ?? [] {
+                guard let id = a.orcaSessionId, let parent = a.parentPaneKey, !parent.isEmpty else { continue }
+                let parentId = panes[parent], isHome = tree.botHome == true
+                do {
+                    guard let path = tree.path, isHome || tree.worktreeId != nil else { throw OrcaReplyError.missingField }
+                    try add(a, id: id, task: a.taskTitle, bot: isHome ? tree.bot : nil, cwd: path, parentId: parentId, worktreeId: isHome ? nil : tree.worktreeId, to: &workers)
+                } catch {
+                    // One worker with a missing field must not drop the rows of all chats.
+                }
+            }
+        }
+        (self.chats, self.workers, self.folders) = (chats, workers, folders)
     }
 }
 
@@ -197,6 +234,14 @@ public func orcaOpened(_ json: Data, chatId: String) -> Bool {
     return result.chatId == chatId && result.focused
 }
 
+/// The reply of `orca worktree activate --json` confirms that Orca shows the workspace of a worker. `activated` is true
+/// also when Orca has no window to show it in.
+public func orcaActivated(_ json: Data, worktreeId: String) -> Bool {
+    struct Result: Decodable { let worktreeId: String, activated: Bool, hostWindow: String? }
+    guard let result = try? OrcaReply<Result>.read(json) else { return false }
+    return result.worktreeId == worktreeId && result.activated && result.hostWindow == "requested"
+}
+
 // MARK: - Rows
 
 /// Each question's time: the Item's last activity when Rounds first saw it, or the end of its snooze when that is later.
@@ -220,10 +265,10 @@ public struct OrcaAskTimes: Sendable, Equatable {
     }
 }
 
-/// The rows: the listed chats, the chats that wait, and the chats with an Item in Needs You, which `worktree ps` often
+/// The rows: the listed chats, the chats that wait, the chats with a worker at work, and the chats with an Item in Needs You, which `worktree ps` often
 /// does not list. The Items of one chat are one row. Without a prompt, it takes the newest question's time, so a new
 /// question rings again. An Item is an explicit question to the user, so it makes a row also when its chat is a
-/// worker's or is outside a bot home.
+/// worker's or is outside a bot home. Any other worker is a row only while it runs, under the chat that started it.
 public func joinOrca(_ homes: OrcaHomes?, items: [String: [OrcaItem]], times: OrcaAskTimes, now: Date) -> [OrcaChat] {
     var asks: [String: [(bot: String, item: OrcaItem, since: Date)]] = [:]
     for (bot, list) in items.sorted(by: { $0.key < $1.key }) {
@@ -231,22 +276,38 @@ public func joinOrca(_ homes: OrcaHomes?, items: [String: [OrcaItem]], times: Or
             asks[item.chatId, default: []].append((bot, item, times.since(bot: bot, item, now: now)))
         }
     }
-    func chat(_ id: String, title: String, bot: String, cwd: String, _ signals: OrcaSignals) -> OrcaChat {
+    func chat(_ id: String, title: String, bot: String, cwd: String, _ signals: OrcaSignals,
+              parentId: String? = nil, worktreeId: String? = nil) -> OrcaChat {
         var signals = signals
         let asks = asks[id] ?? []
         signals.items = asks.count
         if !signals.prompts, let newest = asks.map(\.since).max() { signals.since = newest }
-        return OrcaChat(id: id, title: title, bot: bot, cwd: cwd, signals: signals, ask: asks.count == 1 ? asks[0].item.ask : nil)
+        return OrcaChat(id: id, title: title, bot: bot, cwd: cwd, signals: signals, ask: asks.count == 1 ? asks[0].item.ask : nil,
+                        parentId: parentId, worktreeId: worktreeId)
     }
     let chats = homes?.chats ?? [:]
     func itemTitle(_ id: String) -> String? { asks[id]?.compactMap(\.item.chatTitle).first { !$0.isEmpty } }
-    let listed = chats.values.filter { $0.isListed || $0.signals.prompts || asks[$0.id] != nil }
-        .map { chat($0.id, title: $0.title ?? itemTitle($0.id) ?? $0.bot, bot: $0.bot, cwd: $0.cwd, $0.signals) }
+    let workers = homes?.workers ?? [:]
+    let atWork = workers.values.filter { orcaRuns($0.signals.state) && asks[$0.id] == nil && chats[$0.id] == nil }
+    let parents = Set(atWork.compactMap(\.parentId))
+    let listed = chats.values.filter { $0.isListed || $0.signals.prompts || asks[$0.id] != nil || parents.contains($0.id) }.compactMap { c in
+        var signals = c.signals
+        // The user is done with the result of a chat that Orca does not list, so an old failure must not alert again.
+        if !c.isListed { signals.outcome = nil }
+        return c.bot.map { chat(c.id, title: c.title ?? itemTitle(c.id) ?? $0, bot: $0, cwd: c.cwd, signals) }
+    }
+    let bots = Dictionary(uniqueKeysWithValues: listed.map { ($0.id, $0.bot) })
+    let running = atWork.compactMap { w in
+        w.parentId.flatMap { bots[$0] }.map {
+            chat(w.id, title: w.title ?? w.bot ?? $0, bot: w.bot ?? $0, cwd: w.cwd, w.signals, parentId: w.parentId, worktreeId: w.worktreeId)
+        }
+    }
     let itemOnly = asks.filter { chats[$0.key] == nil }.map { id, asks in
         let bot = asks[0].bot
-        return chat(id, title: itemTitle(id) ?? bot, bot: bot, cwd: homes?.folders[bot] ?? bot, OrcaSignals(state: nil, since: asks[0].since))
+        return chat(id, title: itemTitle(id) ?? bot, bot: bot, cwd: homes?.folders[bot] ?? bot, OrcaSignals(state: nil, since: asks[0].since),
+                    worktreeId: workers[id]?.worktreeId)
     }
-    return (listed + itemOnly).sorted { $0.id < $1.id }
+    return (listed + running + itemOnly).sorted { $0.id < $1.id }
 }
 
 /// When the old value of a failed call is dropped, a chat can fall back to its other state: from its Item to a failed

@@ -25,7 +25,19 @@ private func agent(_ id: String, _ state: String = "done", outcome: String? = "s
 }
 
 private func home(_ agents: [[String: Any]], bot: String = "Scout", with more: [String: Any] = [:]) -> [String: Any] {
-    ["hostId": "local", "botHome": true, "bot": bot, "path": "/Users/demo/Bots/\(bot)", "agents": agents].merging(more) { $1 }
+    ["hostId": "local", "botHome": true, "bot": bot, "worktreeId": "folder:\(bot)", "path": "/Users/demo/Bots/\(bot)", "agents": agents].merging(more) { $1 }
+}
+
+private func worker(_ id: String, _ state: String = "working", parent: String = "pane:main", ago seconds: Double = 60, with more: [String: Any] = [:]) -> [String: Any] {
+    agent(id, state, listed: false, ago: seconds, with: ["paneKey": "pane:\(id)", "parentPaneKey": parent, "taskTitle": " Task \(id) "].merging(more) { $1 })
+}
+
+private func workspace(_ agents: [[String: Any]], with more: [String: Any] = [:]) -> [String: Any] {
+    ["hostId": "local", "botHome": false, "worktreeId": "repo::/Users/demo/Work/fern", "path": "/Users/demo/Work/fern", "agents": agents].merging(more) { $1 }
+}
+
+private func mainChat(_ state: String = "done", with more: [String: Any] = [:]) -> [String: Any] {
+    agent("main", state, with: ["paneKey": "pane:main"].merging(more) { $1 })
 }
 
 private func homes(_ worktrees: [String: Any]...) throws -> OrcaHomes { try OrcaHomes(json: json(["worktrees": worktrees, "truncated": false])) }
@@ -86,6 +98,127 @@ private func join(_ homes: OrcaHomes?, _ items: [String: [OrcaItem]] = [:], time
     let entries = [agent("a", ago: 500), agent("a", "working", ago: 20)]
     let rows = try join(homes(home(newestFirst ? entries.reversed() : entries)))
     #expect(rows.map(\.signals.state) == ["working"])
+}
+
+// MARK: Workers
+
+@Test func runningWorkersAreSubagentsOfTheirChat() throws {
+    let h = try homes(workspace([worker("a"), worker("b", "waiting"), worker("done", "done")]),
+                      home([mainChat(), worker("c", "blocked", with: ["taskTitle": NSNull()])]))
+    let chats = join(h)
+    #expect(chats.map(\.id) == ["a", "b", "c", "main"])
+    #expect(chats.map(\.title) == ["Task a", "Task b", "Scout", "Chat main"])
+    #expect(chats.map(\.worktreeId) == ["repo::/Users/demo/Work/fern", "repo::/Users/demo/Work/fern", nil, nil])
+    #expect(chats.map(\.cwd) == ["/Users/demo/Work/fern", "/Users/demo/Work/fern", "/Users/demo/Bots/Scout", "/Users/demo/Bots/Scout"])
+    #expect(Set(chats.map(\.bot)) == ["Scout"])
+    let row = try #require(grouped(chats).running.first)
+    #expect(row.id == "orca:main" && Set(row.children.map(\.id)) == ["orca:a", "orca:b", "orca:c"] && row.children.allSatisfy(\.isSubAgent))
+    // As for each agent, only the subagents that work count.
+    #expect(row.status.label == SessionStatus(.background, "1 subagent", since: ago(60)).label)
+}
+
+@Test func aFinishedChatWithTwoWorkersAtWorkIsBackground() throws {
+    let g = try grouped(join(homes(home([mainChat()]), workspace([worker("a"), worker("b")]))))
+    #expect(g.running.map(\.status.state) == [.background] && g.running.map(\.status.detail) == ["2 subagents"])
+}
+
+@Test func aWaitingWorkerDoesNotLiftItsChatIntoLastCall() throws {
+    let g = try grouped(join(homes(home([mainChat("working")]), workspace([worker("a", "waiting")]))))
+    #expect(g.yourTurn.isEmpty && g.running.flatMap(\.children).map(\.status.state) == [.needsInput])
+    #expect((g.lastCallCount, g.unseenWaitCount) == (0, 0))
+}
+
+@Test func onlyADirectWorkerOfABotChatIsARow() throws {
+    let h = try homes(home([mainChat()]),
+                      workspace([worker("a"), worker("of-worker", parent: "pane:a"), worker("of-unknown", parent: "pane:gone")]),
+                      workspace([worker("remote")], with: ["hostId": "server"]))
+    #expect(join(h).map(\.id) == ["a", "main"])
+}
+
+/// Orca stops listing a finished chat that the user cleared from its list, also while its workers run.
+@Test(arguments: ["success", "failure", "cancellation"], ["working", "waiting", "blocked"])
+func anUnlistedChatShowsWhileItsWorkerRuns(outcome: String, state: String) throws {
+    let main = agent("main", outcome: outcome, listed: false, with: ["paneKey": "pane:main"])
+    let chats = try join(homes(home([main]), workspace([worker("a", state)])))
+    let g = grouped(chats)
+    #expect(g.sessions.map(\.id) == ["orca:main", "orca:a"] && g.running.map(\.id) == ["orca:main"])
+    #expect(g.running.map(\.status.state) == [state == "working" ? .background : .finished])
+    #expect((g.lastCallCount, g.waitCount, g.unseenWaitCount) == (0, 0, 0))
+    var hidden = SessionMarks(), done = SessionMarks()
+    hidden.hide("orca:main")
+    done.markDone("orca:main", at: now)
+    #expect(grouped(chats, marks: hidden).sessions.isEmpty && grouped(chats, marks: done).sessions.isEmpty)
+}
+
+@Test(arguments: ["success", "failure"]) func anUnlistedChatGoesWithItsLastWorkerAndNeverAlerts(outcome: String) throws {
+    var sounds = PushQueue()
+    func poll(_ states: String...) throws -> [String] {
+        let main = agent("main", outcome: outcome, listed: false, with: ["paneKey": "pane:main"])
+        let g = try grouped(join(homes(home([main]), workspace(states.enumerated().map { worker("w\($0)", $1) }))))
+        #expect((g.lastCallCount, g.unseenWaitCount) == (0, 0))
+        #expect(sounds.check(g.sessions, states: [.needsInput, .failed, .ready, .finished], idle: 0, awayMinutes: 0).isEmpty)
+        return g.all.map(\.id)
+    }
+    #expect(try poll().isEmpty)
+    #expect(try Set(poll("working", "working")) == ["orca:main", "orca:w0", "orca:w1"])
+    #expect(try poll("done", "working") == ["orca:main", "orca:w1"])
+    #expect(try poll("done", "done").isEmpty)
+}
+
+@Test func aWorkerWithAnItemIsOneRowThatAlerts() throws {
+    let h = try homes(home([mainChat()]), workspace([worker("a", "waiting")]))
+    let chats = try join(h, ["Scout": items(item("1", chat: "a"))])
+    #expect(chats.map(\.id) == ["a", "main"] && chats.map(\.parentId) == [nil, nil])
+    #expect(chats[0].worktreeId == "repo::/Users/demo/Work/fern")
+    let g = grouped(chats)
+    #expect(g.yourTurn.map(\.id) == ["orca:a"] && g.yourTurn.map(\.status.state) == [.needsInput])
+    #expect((g.lastCallCount, g.unseenWaitCount) == (1, 1))
+    // A snoozed Item asks nothing now.
+    #expect(try join(h, ["Scout": items(item("1", chat: "a", snoozed: now.addingTimeInterval(100)))]).map(\.parentId) == ["main", nil])
+}
+
+@Test func aWorkerOfAHiddenChatIsNoRow() throws {
+    var marks = SessionMarks()
+    marks.hide("orca:main")
+    let g = try grouped(join(homes(home([mainChat()]), workspace([worker("a")]))), marks: marks)
+    #expect(g.sessions.isEmpty)
+}
+
+@Test(arguments: [false, true]) func theNewestEntryOfAWorkerWins(newestFirst: Bool) throws {
+    let entries = [worker("a", ago: 500), worker("a", "done", ago: 20)]
+    #expect(try join(homes(home([mainChat()]), workspace(newestFirst ? entries.reversed() : entries))).map(\.id) == ["main"])
+}
+
+/// `/clear` gives the chat a new pane entry; its workers can still name the old one.
+@Test func aWorkerFromBeforeClearStaysUnderItsChat() throws {
+    let cleared = agent("main", ago: 10, with: ["paneKey": "pane:new"])
+    #expect(try join(homes(home([cleared, mainChat()]), workspace([worker("a")]))).map(\.parentId) == ["main", nil])
+}
+
+@Test(arguments: ["stateStartedAt", "path", "worktreeId"]) func aWorkerThatLacksAFieldDropsOnlyItself(field: String) throws {
+    func reply(_ w: [String: Any]) throws -> [String] {
+        let more: [String: Any] = field == "stateStartedAt" ? [:] : [field: NSNull()]
+        let w = field == "stateStartedAt" ? w.merging([field: NSNull()]) { $1 } : w
+        return try join(homes(home([mainChat()]), workspace([w], with: more), workspace([worker("good")]))).map(\.id)
+    }
+    #expect(try reply(worker("a")) == ["good", "main"])
+}
+
+@Test func aWorkerInTheHomeOfAnotherBotTakesThatBot() throws {
+    let h = try homes(home([mainChat()]), home([worker("a", with: ["taskTitle": NSNull()])], bot: "Maple"))
+    #expect(join(h).map(\.bot) == ["Maple", "Scout"] && join(h).map(\.title) == ["Maple", "Chat main"])
+    #expect(join(h).map(\.parentId) == ["main", nil])
+}
+
+@Test func aWaitingWorkerKeepsItsAgedChatInTheList() throws {
+    let aged = LastCallRule().agedAfter + 60
+    let chats = try join(homes(home([mainChat(with: ["stateStartedAt": ms(aged)])]), workspace([worker("a", "waiting")])))
+    let g = grouped(chats)
+    #expect(g.running.map(\.id) == ["orca:main"] && g.running.flatMap(\.children).map(\.id) == ["orca:a"])
+    #expect(g.older.isEmpty && g.lastCallCount == 0)
+    var marks = SessionMarks()
+    marks.hide("orca:main")
+    #expect(grouped(chats, marks: marks).sessions.isEmpty)
 }
 
 // MARK: States
@@ -225,6 +358,17 @@ func aQuestionRingsAgainWhenItsSnoozeEnds(cleared: Bool) throws {
     #expect(!orcaOpened(Data(), chatId: "a"))
 }
 
+@Test func onlyAnActivatedReplyForTheSameWorkspaceIsAnOpen() {
+    func reply(_ id: String, activated: Bool = true, window: String = "requested", ok: Bool = true) -> Data {
+        json(["repoId": "repo", "worktreeId": id, "activated": activated, "hostWindow": window], ok: ok)
+    }
+    #expect(orcaActivated(reply("w"), worktreeId: "w"))
+    #expect(!orcaActivated(reply("other"), worktreeId: "w"))
+    #expect(!orcaActivated(reply("w", activated: false), worktreeId: "w"))
+    #expect(!orcaActivated(reply("w", window: "none"), worktreeId: "w"))
+    #expect(!orcaActivated(reply("w", ok: false), worktreeId: "w"))
+}
+
 // MARK: Polling
 
 @Test func aFailingCallBacksOffAndDropsItsValueAfterAMinute() {
@@ -345,4 +489,15 @@ func aRowThatFallsBackAfterAFailedCallGivesNoAlert(trackSeen: Bool) throws {
     let line = try #require(tracker.check([], now: now) { _ in "Scout" }.first).line
     #expect(line.contains("Item chat"))
     #expect(!line.contains("secret"))
+}
+
+/// With no title from the user, Orca makes the task title from the first line of the task.
+@Test func theTaskOfAWorkerIsNeverInHistory() throws {
+    var rule = LastCallRule()
+    rule.subAgents = true
+    let chats = try join(homes(home([mainChat()]), workspace([worker("a", "waiting", with: ["taskTitle": "secret task"])])))
+    let rows = group(chats.map(SessionRow.init(orca:)), query: "", rule: rule, now: now).sessions.flatMap(\.withChildren)
+    var tracker = WaitTracker()
+    _ = tracker.check(rows, now: now) { _ in "fern" }
+    #expect(tracker.check([], now: now) { _ in "fern" }.map(\.title) == ["Scout"])
 }
