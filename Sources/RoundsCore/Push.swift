@@ -15,8 +15,10 @@ public struct PushMessage: Equatable, Sendable {
     public init?(_ row: SessionRow) {
         guard row.orcaChat == nil else { return nil }
         let detail = row.status.detail
-        // An empty cwd (a herdr agent without one) has no folder.
-        let folder = row.cwd.isEmpty ? "" : URL(fileURLWithPath: row.cwd).lastPathComponent
+        // An empty cwd (a herdr agent without one) has no folder. Codex names the folder of a chat with no project
+        // (`~/Documents/Codex/<date>/<words>`) after the prompt.
+        let folder = row.cwd.isEmpty ? "" : row.cwd.contains(/\/Documents\/Codex\/\d{4}-\d{2}-\d{2}\/[^\/]+\/?$/) ? "Codex"
+            : URL(fileURLWithPath: row.cwd).lastPathComponent
         let name = row.titleIsPrompt ? folder : String(row.title.prefix(120))
         title = row.status.state.title + (name.isEmpty ? "" : ": \(name)")
         body = folder.isEmpty ? detail : detail.isEmpty ? "In \(folder)" : "\(detail) in \(folder)"

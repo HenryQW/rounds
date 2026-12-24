@@ -44,6 +44,17 @@ private func json(_ request: URLRequest) throws -> [String: Any] {
     #expect(PushMessage(try pi(#"{"type":"session_info","name":"Fix login"}"#))?.title == "Needs input: Fix login")
 }
 
+/// Codex names the folder of a chat with no project after the prompt.
+@Test func aCodexFolderNameFromThePromptIsNotSent() throws {
+    let wait = SessionStatus(.needsInput, "Permission: Bash", since: .distantPast)
+    let db = try makeDatabase([
+        "('t1', '/r/1.jsonl', 1, 'vscode', '/Users/test/Documents/Codex/2026-12-14/secret-words', 'secret words', 0, NULL, 1, 'user', NULL, 'secret words')",
+        "('t2', '/r/2.jsonl', 2, 'vscode', '/Users/test/Documents/Codex/atlas', 'secret words', 0, NULL, 2, 'user', NULL, 'secret words')",
+    ])
+    let messages = try loadCodexThreads(database: db).sorted { $0.id < $1.id }.map { PushMessage(SessionRow(thread: $0, status: wait)) }
+    #expect(messages == ["Codex", "atlas"].map { PushMessage(title: "Needs input: \($0)", body: "Permission: Bash in \($0)", urgent: true) })
+}
+
 @Test func aLongTitleIsCut() {
     let row = SessionRow(agent: HerdrAgent(id: "h", paneId: "1", agent: "pi", agentStatus: "blocked", title: String(repeating: "x", count: 5000),
                                            cwd: "", sessionPath: nil, parentId: nil), status: SessionStatus(.needsInput, since: .distantPast))
