@@ -171,6 +171,8 @@ final class AppModel {
             }
         }
         timer?.tolerance = 5
+        // Also while an alert is open.
+        timer.map { RunLoop.main.add($0, forMode: .common) }
         let center = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
             center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.refresh(pi: false) } }
