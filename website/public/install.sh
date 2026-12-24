@@ -15,15 +15,20 @@ fail() { echo "$1" >&2; exit 1; }
 
 TMP="$(mktemp -d)"
 NEW=""
+QUIT=""
+there() { [ -e "$1" ] || [ -L "$1" ]; }
 cleanup() {
-    hdiutil detach -quiet "$TMP/mnt" 2>/dev/null || true
-    rm -rf "$TMP"
-    [ -n "$NEW" ] || return 0
-    # The swap stopped halfway: the old version goes back.
-    if [ -e "$NEW/old.app" ] && [ ! -e "$APP" ]; then
-        mv "$NEW/old.app" "$APP" || { echo "The old version is in $NEW/old.app." >&2; return 0; }
+    status=$?
+    trap '' HUP INT TERM
+    # The swap stopped halfway: the old version goes back first, before a step that can fail.
+    if [ -n "$NEW" ]; then
+        if there "$NEW/old.app" && ! there "$APP"; then mv "$NEW/old.app" "$APP" || true; fi
+        if there "$APP" || ! there "$NEW/old.app"; then rm -rf "$NEW" || true
+        else echo "Your version is in $NEW/old.app: move it to $APP." >&2; fi
+        if [ "$status" != 0 ] && [ -n "$QUIT" ] && there "$APP"; then echo "Rounds is still in /Applications: open it again." >&2; fi
     fi
-    rm -rf "$NEW" || true
+    hdiutil detach -quiet "$TMP/mnt" 2>/dev/null || true
+    rm -rf "$TMP" 2>/dev/null || true
 }
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
@@ -40,9 +45,12 @@ codesign -d --extract-certificates="$TMP/cert" "$TMP/mnt/Rounds.app" 2>/dev/null
 NEW="$(mktemp -d "$(dirname "$APP")/.Rounds.XXXXXX")" || fail "Cannot write to /Applications. Sign in as an administrator and try again. Nothing is changed."
 ditto "$TMP/mnt/Rounds.app" "$NEW/Rounds.app" || fail "Cannot copy Rounds to /Applications. Make sure that the disk has free space and try again. Nothing is changed."
 # A running copy quits first, so the new one can replace it.
+QUIT=1
 osascript -e 'quit app id "com.henryqw.rounds"' 2>/dev/null || true
-if [ -e "$APP" ]; then mv "$APP" "$NEW/old.app" || fail "Cannot replace $APP. Sign in as an administrator and try again. The old version stays: open it again."; fi
-mv "$NEW/Rounds.app" "$APP" || fail "Cannot put Rounds in /Applications. The old version stays: open it again."
+if there "$APP"; then mv "$APP" "$NEW/old.app" || fail "Cannot replace $APP. Sign in as an administrator and try again."; fi
+# mv puts the app inside a folder that is there.
+if there "$APP"; then fail "Another install put Rounds in /Applications. This one stops."; fi
+mv "$NEW/Rounds.app" "$APP" || fail "Cannot put Rounds in /Applications."
 # env -i: plain open gives the app the environment of the caller, an agent's tokens included.
 env -i open "$APP"
 echo "Rounds is installed. Its pill is at the right edge of your screen."
