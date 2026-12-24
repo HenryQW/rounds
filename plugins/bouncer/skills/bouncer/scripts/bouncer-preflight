@@ -70,9 +70,9 @@ m = re.search(r"/plugins/cache/(?P<market>[^/]+)/(?P<name>bouncer)/(?P<version>[
 if not m: print("ok plugin-version (not a cached install, skipped)")
 else:
     vdir = os.path.dirname(os.path.dirname(os.path.dirname(here)))
-    key = lambda v: [int(x) if x.isdigit() else x for x in re.split(r"[.-]", v)]
-    try: newest = max(os.listdir(os.path.dirname(vdir)), key=key)
-    except ValueError: newest = m["version"]
+    key = lambda v: [(x.isdigit(), int(x) if x.isdigit() else x) for x in re.split(r"[.-]", v)]
+    # Only version folders: Finder puts a .DS_Store file next to them.
+    newest = max((v for v in os.listdir(os.path.dirname(vdir)) if v[0].isdigit()), key=key, default=m["version"])
     report("plugin-version", newest != m["version"] and f"this session runs {m['version']} but {newest} is installed; start a new Bouncer session")
 
 try: data = subprocess.run([os.path.join(here, "bouncer-data"), "--repo"], capture_output=True, text=True, cwd=cwd)

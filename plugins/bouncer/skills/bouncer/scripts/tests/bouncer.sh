@@ -453,6 +453,8 @@ mkdir -p "$pf/sub"; ok "preflight: a subfolder needs a fix" "$(pre "$pf/sub" | /
 echo '{}' > "$tmp/pfcfg/settings.json"; ok "preflight: clear_session not allowed needs a fix" "$(pre "$pf" | /usr/bin/grep -c '^fix clear-allowed')" 1
 for v in 1.0.0 1.10.0; do c="$tmp/cache/plugins/cache/m/bouncer/$v/skills/bouncer/scripts"; mkdir -p "$c"; cp bouncer-preflight "$c/"; done
 ok "preflight: an old cached version needs a fix" "$(pre "$pf" "$tmp/cache/plugins/cache/m/bouncer/1.0.0/skills/bouncer/scripts/bouncer-preflight" | /usr/bin/grep -c 'runs 1.0.0 but 1.10.0')" 1
+touch "$tmp/cache/plugins/cache/m/bouncer/.DS_Store"   # Finder makes it when the user opens the folder
+ok "preflight: a file of Finder is no version" "$(pre "$pf" "$tmp/cache/plugins/cache/m/bouncer/1.0.0/skills/bouncer/scripts/bouncer-preflight" 2>&1 | /usr/bin/grep -c 'runs 1.0.0 but 1.10.0\|clear-allowed')" 2
 # one-bouncer: the owner file of the key (repo, or repo:lane) names another session: refuse; the same session or another lane: fine
 pk() { (cd "$pf" && CLAUDE_CONFIG_DIR="$tmp/pfcfg" BOUNCER_DATA="$tmp/pfd" CLAUDE_CODE_SESSION_ID=me "$@" "$S/bouncer-preflight"); }
 mkdir -p "$tmp/pfd/pf/oncall"; echo other > "$tmp/pfd/pf/oncall/bouncer"
@@ -879,9 +881,9 @@ ok "stop: a later Stop of a turn that has its note adds no second note, and last
 ok "stop: the next CLI report clears the check-back item" "$("$S/bouncer-ledger" list | /usr/bin/grep -c ':waiting')" 0
 ss notes --take >/dev/null; hd fake "$(bt "$id")" working >/dev/null   # the user typed in the pane: the record opened no turn
 ok "stop: a turn that the user typed in the pane gets its note after its one correction" "$(hook "$id" "$uuid" Finished | jq -r .decision) $(turn "$id" "${A/fixed the reply button/typed in the pane}" '{"stop_hook_active":true}'; ss notes --take | grep -c 'typed in the pane')" "block 1"
+rec="$cs/data/web/sessions/$id.json"; jq '.inbox = ["an order for the old ticket"]' "$rec" > "$rec.t" && mv "$rec.t" "$rec"   # a message that its session never took
 was=$(pane "$id"); ss clear "$id"
 ok "sessions: clear closes the pane and gives a new Claude session id" "$(calls) $([ "$(ss get "$id" | jq -r .claudeSessionId)" != "$uuid" ] && echo new) $(ss get "$id" | jq -r .state)" "pane close $was; new none"
-rec="$cs/data/web/sessions/$id.json"; jq '.inbox = ["an order for the old ticket"]' "$rec" > "$rec.t" && mv "$rec.t" "$rec"   # a message that its session never took
 printf 'fresh' | ss send "$id" >/dev/null
 ok "sessions: the message after a clear starts a new Claude session in a new tab, not a resume" "$(calls 5)" "tab create --workspace w1 --cwd $wt --no-focus;tab rename $(tab "$id") 🍸 [CS-1] [CR] Fix it;pane rename $(pane "$id") 🍸 [CS-1] [CR] Fix it;agent start $(bt "$id") --kind claude --pane $(pane "$id") -- --session-id UUID --model claude-sonnet-5-5 --effort medium --permission-mode auto -n 🍸 [CS-1] [CR] Fix it;agent prompt $(bt "$id") fresh;"
 turn "$id" "" '{"hook_event_name":"StopFailure","error":"rate_limit","error_details":"429 too many requests"}'
@@ -1030,6 +1032,9 @@ ok "start: the CLI names its runtime first, and lists the Bartenders" "$(printf 
 ok "start: the CLI sets the Bouncer's own title, with the number of open questions" "$(ss get self | jq -r '.title+"|"+.sessionId')" "🚪 Bouncer web|bouncer-1"
 echo other > "$cs/data/web/bouncer"; ss title self "!1 🚪 Bouncer web"; cse env CLAUDE_CODE_SESSION_ID=bouncer-2 "$S/bouncer-start" >/dev/null
 ok "start: a session that does not hold the key leaves the title" "$(ss get self | jq -r '.title+"|"+.sessionId')" "!1 🚪 Bouncer web|bouncer-1"; rm "$cs/data/web/bouncer"
+cp -R ../../.. "$tmp/crash"; printf '#!/usr/bin/env python3\nprint("runtime: cli")\nprint("fix main-checkout: x", flush=True)\nraise TypeError("boom")\n' > "$tmp/crash/skills/bouncer/scripts/bouncer-preflight"
+out=$(cse env CLAUDE_CODE_SESSION_ID=bouncer-2 "$tmp/crash/skills/bouncer/scripts/bouncer-start")
+ok "start: a preflight that crashes is a fix, exits 1 and sets no title" "$? $(/usr/bin/grep -cE '^fix (main-checkout: x$|preflight: .*TypeError: boom)' <<<"$out") $(jq -r .sessionId "$cs/data/web/self.json")" "1 2 bouncer-1"
 ok "start: the CLI takes each Bartender's last turn for the stale check" "$(printf '%s\n' "$B" | /usr/bin/grep -c "^stale: .*CS-11.md: older than its Bartender's last turn")" 1
 
 # bouncer-watch: one line a batch of notes, for the key that this Claude Code process holds
