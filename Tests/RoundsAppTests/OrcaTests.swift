@@ -293,10 +293,10 @@ func aReplyFromBeforeAQuitOrStopIsDropped(quit: Bool) async {
 @Test @MainActor func aWorkerOpensWithItsWorkspace() async {
     let orca = FakeOrca(), monitor = Reports().monitor(orca), id = "repo::/Users/demo/Work/fern"
     let worker = OrcaChat(id: "w", title: "Sort the photos", bot: "Scout", cwd: "/Users/demo/Work/fern", signals: chat.signals, parentId: "a", worktreeId: id)
-    orca.reply("worktree activate", #"{"ok":true,"result":{"repoId":"repo","worktreeId":"\#(id)","activated":true}}"#)
+    orca.reply("worktree activate", #"{"ok":true,"result":{"repoId":"repo","worktreeId":"\#(id)","activated":true,"hostWindow":"requested"}}"#)
     #expect(await monitor.open(worker))
     #expect(orca.calls == [["worktree", "activate", "--worktree", "id:" + id, "--json"]])
-    orca.reply("worktree activate", #"{"ok":true,"result":{"repoId":"repo","worktreeId":"other","activated":true}}"#)
+    orca.reply("worktree activate", #"{"ok":true,"result":{"repoId":"repo","worktreeId":"other","activated":true,"hostWindow":"requested"}}"#)
     #expect(await monitor.open(worker) == false)
 }
 

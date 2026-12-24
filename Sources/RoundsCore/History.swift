@@ -85,7 +85,8 @@ public struct WaitTracker: Sendable {
             let key = Key(id: r.id, state: r.status.state), since = r.status.since
             let start = open[key]?.wait.start ?? (ended[Ended(id: r.id, state: key.state, since: since)] == nil ? since : now)
             current[key] = (WaitInterval(start: start, end: now, state: key.state, source: r.sourceName, rowId: r.id, project: project(r),
-                                         title: r.title), since)
+                                         // Orca can make a worker's title from the first line of its prompt.
+                                         title: r.orcaChat.flatMap { $0.parentId == nil ? nil : $0.bot } ?? r.title), since)
         }
         let closed = open.filter { current[$0.key] == nil }.map { key, o in
             ended[Ended(id: key.id, state: key.state, since: o.since)] = now

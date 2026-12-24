@@ -265,8 +265,8 @@ public func group(_ rows: [SessionRow], query: String, marks: SessionMarks = Ses
         var seen: Set = [r.id], root: SessionRow?
         while !bouncers.contains((root ?? r).id), let id = (root ?? r).parentId,
               let parent = byId[id], seen.insert(id).inserted {
-            // An old Bouncer still owns its visible Bartenders. Explicit marks and archives keep their usual effect.
-            let agedOwner = (root ?? r).bouncerId == id && parent.status.group == .older
+            // An old Bouncer or Orca chat still owns its visible Bartenders or workers. Explicit marks and archives keep their usual effect.
+            let agedOwner = ((root ?? r).bouncerId == id || r.orcaChat?.parentId != nil) && parent.status.group == .older
                 && !marks.hidden.contains(id) && !marks.isDone(parent)
             guard listed(parent) || agedOwner else { break }
             root = parent

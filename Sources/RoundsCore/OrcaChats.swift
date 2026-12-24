@@ -107,7 +107,7 @@ private func date(ms: Double) -> Date { Date(timeIntervalSince1970: ms / 1000) }
 public struct OrcaHomes: Sendable, Equatable {
     struct Chat: Sendable, Equatable {
         let id: String, title: String?
-        /// Nil for a worker: its row takes the bot of its parent.
+        /// Nil for a worker outside a bot home: its row takes the bot of its parent.
         let bot: String?
         let cwd: String
         let parentId: String?, worktreeId: String?
@@ -171,9 +171,9 @@ public struct OrcaHomes: Sendable, Equatable {
                 let parentId = panes[parent], isHome = tree.botHome == true
                 do {
                     guard let path = tree.path, isHome || tree.worktreeId != nil else { throw OrcaReplyError.missingField }
-                    try add(a, id: id, task: a.taskTitle, cwd: path, parentId: parentId, worktreeId: isHome ? nil : tree.worktreeId, to: &workers)
-                } catch where parentId == nil || !orcaRuns(a.state) {
-                    // It would be no row, so what it lacks does not stop the other rows.
+                    try add(a, id: id, task: a.taskTitle, bot: isHome ? tree.bot : nil, cwd: path, parentId: parentId, worktreeId: isHome ? nil : tree.worktreeId, to: &workers)
+                } catch {
+                    // One worker with a missing field must not drop the rows of all chats.
                 }
             }
         }
@@ -234,11 +234,12 @@ public func orcaOpened(_ json: Data, chatId: String) -> Bool {
     return result.chatId == chatId && result.focused
 }
 
-/// The reply of `orca worktree activate --json` confirms that Orca shows the workspace of a worker.
+/// The reply of `orca worktree activate --json` confirms that Orca shows the workspace of a worker. `activated` is true
+/// also when Orca has no window to show it in.
 public func orcaActivated(_ json: Data, worktreeId: String) -> Bool {
-    struct Result: Decodable { let worktreeId: String, activated: Bool }
+    struct Result: Decodable { let worktreeId: String, activated: Bool, hostWindow: String? }
     guard let result = try? OrcaReply<Result>.read(json) else { return false }
-    return result.worktreeId == worktreeId && result.activated
+    return result.worktreeId == worktreeId && result.activated && result.hostWindow == "requested"
 }
 
 // MARK: - Rows
@@ -291,7 +292,7 @@ public func joinOrca(_ homes: OrcaHomes?, items: [String: [OrcaItem]], times: Or
     let bots = Dictionary(uniqueKeysWithValues: listed.map { ($0.id, $0.bot) }), workers = homes?.workers ?? [:]
     let running = workers.values.filter { orcaRuns($0.signals.state) && asks[$0.id] == nil && chats[$0.id] == nil }.compactMap { w in
         w.parentId.flatMap { bots[$0] }.map {
-            chat(w.id, title: w.title ?? $0, bot: $0, cwd: w.cwd, w.signals, parentId: w.parentId, worktreeId: w.worktreeId)
+            chat(w.id, title: w.title ?? w.bot ?? $0, bot: w.bot ?? $0, cwd: w.cwd, w.signals, parentId: w.parentId, worktreeId: w.worktreeId)
         }
     }
     let itemOnly = asks.filter { chats[$0.key] == nil }.map { id, asks in
