@@ -252,6 +252,8 @@ final class TicketStore {
     /// folder is not read yet wait for the scan, which knows the default branch.
     private func fetch(_ rows: [SessionRow], hover: Bool) {
         let now = Date()
+        // Offline has no destination, so no lookup is due and only a check brings GitHub back.
+        if github.needsCheck(githubStatus, now: now), OrganizationSettingsState.shared.hasLease { checkGitHub() }
         var due: [TicketService: [Lookup]] = [:], seen: [TicketService: Set<Lookup>] = [:]
         var sources: [TicketService: [Lookup: [SessionRow]]] = [:]
         // One policy read and one destination each for all rows: a regroup can list hundreds of lookups.
@@ -442,7 +444,7 @@ final class TicketStore {
         fetch(listed, hover: false)
     }
 
-    /// `gh api user` at launch, when Settings opens while not signed in, and after a good
+    /// `gh api user` at launch, when Settings opens while not signed in, after each wait while offline, and after a good
     /// answer that came while signed out: the login for Settings. A change to signed in makes the GitHub lookups due that
     /// waited for it. One check at a time.
     func checkGitHub() {
@@ -468,10 +470,8 @@ final class TicketStore {
             }
             let was = githubStatus
             githubStatus = status
-            if case .signedIn = status, status != was {
-                github.succeeded()
-                fetch(listed, hover: false)
-            }
+            github.checked(status, now: Date())
+            if case .signedIn = status, status != was { fetch(listed, hover: false) }
         }
     }
 
@@ -599,7 +599,7 @@ func linearBatch(_ due: [Lookup], folders: [Lookup: [String]], policy: Organizat
 }
 
 /// One service's request state: one request at a time, and a wait after a failure or a rate limit.
-private struct Channel {
+struct Channel {
     var busy = false
     var failures = 0
     var retryAt = Date.distantPast
@@ -611,6 +611,17 @@ private struct Channel {
         retryAt = Date() + retryDelay(failures: failures)
     }
     mutating func succeeded() { (failures, retryAt) = (0, .distantPast) }
+
+    func needsCheck(_ status: TicketStore.GitHubStatus?, now: Date) -> Bool { status == .offline && ready(now) }
+    /// The result of an account check. A failed check waits as a failed request does. Signed in ends the wait but keeps the
+    /// count: only a good answer to a lookup clears it, so lookups that fail while the check passes wait longer each time.
+    mutating func checked(_ status: TicketStore.GitHubStatus, now: Date) {
+        switch status {
+        case .signedIn: retryAt = .distantPast
+        case .offline where ready(now): failed()
+        case .offline, .notFound, .notSignedIn: break
+        }
+    }
 }
 
 private struct GitFolder: Equatable, Sendable {
