@@ -27,6 +27,9 @@ final class HistoryStore {
         historyIO.async { Self.append(closed) }
     }
 
+    /// Rows that show under another id from now on.
+    func move(_ rows: [(from: String, to: SessionRow)]) { tracker.move(rows) }
+
     /// The waits of `period`, open ones too, read off the main thread; demo mode shows fixed history.
     func load(_ period: HistoryPeriod, done: @escaping @MainActor (HistorySummary) -> Void) {
         let now = Date(), live = tracker.live(now: now)

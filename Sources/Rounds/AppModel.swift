@@ -111,7 +111,10 @@ final class AppModel {
     @ObservationIgnored private var herdrAnswered = false
     @ObservationIgnored private let startedAt = Date()
     /// Takes the waits that show under another row id from now on. Tests replace it.
-    @ObservationIgnored var moveAlerts: ([(from: String, to: SessionRow)]) -> Void = { PushStore.shared.move($0) }
+    @ObservationIgnored var moveWaits: ([(from: String, to: SessionRow)]) -> Void = {
+        PushStore.shared.move($0)
+        HistoryStore.shared.move($0)
+    }
     @ObservationIgnored private var herdrAgents: [HerdrAgent] = []
     @ObservationIgnored private var herdr: HerdrMonitor?
     /// Settings > Agents: Orca bot chats are a source (spec 2.5.1); off until the user turns it on.
@@ -479,7 +482,7 @@ final class AppModel {
         }
         // After the learn: a pi wait that still waits to go out is not from before Rounds.
         if herdrOn != wasOn, piOn {
-            moveAlerts(movedWaits(herdr: wasOn ? before : herdrSnapshot.rows, toHerdr: herdrOn))
+            moveWaits(movedWaits(herdr: wasOn ? before : herdrSnapshot.rows, toHerdr: herdrOn))
         }
         regroup()
     }

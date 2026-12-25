@@ -153,7 +153,7 @@ func aPiWaitKeepsItsAlertWhenHerdrDoesNotAnswer() async throws {
     var moved: [[String]] = []
     model.learnRows = { _ in }
     model.updateHerdr(agents, .connected(1))
-    model.moveAlerts = { moved += $0.map { [$0.from, $0.to.id] } }
+    model.moveWaits = { moved += $0.map { [$0.from, $0.to.id] } }
     model.updateHerdr([], .notRunning)
     model.updateHerdr(agents, .connected(1))
     #expect(moved == [[agents[0].id, pi.id], [pi.id, agents[0].id]])
@@ -167,7 +167,7 @@ func aPiWaitFromBeforeTheFirstHerdrAnswerIsSent() async throws {
     let (model, pi, agents) = try await piWaitInHerdr(home)
     var queue = PushQueue()
     model.learnRows = { queue.learn($0) }
-    model.moveAlerts = { queue.move($0) }
+    model.moveWaits = { queue.move($0) }
     func sent(_ rows: [SessionRow], idle: TimeInterval) -> [String] {
         queue.check(rows, states: [.needsInput], idle: idle, awayMinutes: 2).map(\.id)
     }
@@ -230,4 +230,23 @@ func aWaitFromBeforeLaunchMakesNoSoundAndANewOneDoes() async throws {
     #expect(await waitUntil { !sounds.isEmpty })
     let new = try #require(model.piSnapshot.rows.first { $0.id.contains("new") })
     #expect(sounds == [new.id])
+}
+
+/// herdr stops while a pi session waits in its pane: History has one wait, not two.
+@Test @MainActor
+func aPiWaitCountsOneTimeWhenHerdrStops() async throws {
+    let home = Home(in: piHome)
+    defer { home.remove() }
+    let (model, pi, agents) = try await piWaitInHerdr(home)
+    var tracker = WaitTracker()
+    model.learnRows = { _ in }
+    model.moveWaits = { tracker.move($0) }
+    func check(_ rows: [SessionRow], after minutes: Double) -> [WaitInterval] {
+        tracker.check(rows, now: pi.status.since.addingTimeInterval(minutes * 60)) { _ in "" }
+    }
+    model.updateHerdr(agents, .connected(1))
+    #expect(check(model.herdrSnapshot.rows, after: 30).isEmpty)
+    model.updateHerdr([], .notRunning)
+    #expect(check([pi], after: 30).isEmpty)
+    #expect(check([], after: 31).map { ($0.duration / 60).rounded() } == [31])
 }
