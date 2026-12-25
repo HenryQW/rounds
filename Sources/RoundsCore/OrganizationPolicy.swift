@@ -155,17 +155,20 @@ public struct OrganizationPolicy: Sendable {
         grants.removeAll { $0.organizationID == organizationID && $0.service == service && $0.destinationIdentity == destinationIdentity }
     }
 
+    /// The folders of the rules that no longer hold: gone, replaced, or a link to another place. While there is one,
+    /// `classify` keeps each session local.
+    public var brokenDirectories: [String] {
+        rules.compactMap { rule in
+            guard case .directory(let path) = rule.match else { return nil }
+            if let identity = directoryIdentity(path), identity.path.utf8.elementsEqual((rule.resolvedDirectory ?? "").utf8),
+               identity.volume == rule.directoryVolume, identity.inode == rule.directoryInode { return nil }
+            return path
+        }
+    }
+
     /// Supply the trusted checkout's complete remote list. Resolve again when paths or remotes can change.
     public func classify(sessionDirectory: String?, gitRemote: OrganizationBoundaryRemote) -> OrganizationBoundaryResult {
-        for rule in rules {
-            if case .directory(let path) = rule.match {
-                guard let identity = directoryIdentity(path),
-                      identity.path.utf8.elementsEqual((rule.resolvedDirectory ?? "").utf8),
-                      identity.volume == rule.directoryVolume, identity.inode == rule.directoryInode else {
-                    return .localOnly(.invalidRule)
-                }
-            }
-        }
+        guard brokenDirectories.isEmpty else { return .localOnly(.invalidRule) }
         return resolveOrganizationBoundary(rules: rules.map { OrganizationBoundaryRule(organizationID: $0.organizationID.uuidString, match: $0.match) },
                                            sessionDirectory: sessionDirectory, gitRemote: gitRemote)
     }

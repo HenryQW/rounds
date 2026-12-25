@@ -75,6 +75,14 @@ final class OrganizationSettingsState {
         if loaded { TicketStore.shared.checkGitHub() }
     }
 
+    /// Names the folders whose rule no longer holds; nil when each rule holds. Read from the disk at each call.
+    var brokenRules: String? {
+        let folders = policy.brokenDirectories
+        guard !folders.isEmpty else { return nil }
+        return "All projects stay local, because \(folders.count == 1 ? "this folder is" : "these folders are") gone or replaced: "
+            + folders.joined(separator: ", ") + ". In Organizations, move \(folders.count == 1 ? "it" : "each one") to Keep Local. A folder that exists again can then go back to its organization."
+    }
+
     func withPolicy<T>(_ body: (OrganizationPolicy) throws -> T) throws -> T {
         guard lease != nil else { throw OrganizationPolicyError.anotherInstance }
         return try store.withPolicy(body)
@@ -228,6 +236,7 @@ struct OrganizationSettingsView: View {
                 Text("Drag a project to an organization, or use its menu.").foregroundStyle(.secondary)
                 if let error = state.error { Text(error).foregroundStyle(.red).textSelection(.enabled) }
                 if let warning = state.warning { Text(warning).foregroundStyle(.orange).textSelection(.enabled) }
+                if let broken = state.brokenRules { Text(broken).foregroundStyle(.orange).textSelection(.enabled) }
                 if !state.loaded && !state.needsRecovery && state.mayRetry { Button("Retry") { state.retry() } }
                 if state.needsRecovery {
                     Button("Recover Rules…") { state.confirmRecovery = true }
