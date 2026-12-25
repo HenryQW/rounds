@@ -13,7 +13,8 @@ fail=0
 # ok <behaviour> <runtime> [<what>] <got> <want>
 ok() { local got=${@: -2:1} want=${@: -1} name="${*:1:$#-2}"; if [ "$got" = "$want" ]; then echo "ok   $name"; else echo "FAIL $name: got [$got] want [$want]"; fail=1; fi; }
 unset BOUNCER_RUNTIME BOUNCER_LANE BOUNCER_BARTENDER BOUNCER_SESSION BOUNCER_SESSION_FILE BOUNCER_RECORDS BOUNCER_STATUS_CODES \
-	CLAUDECODE CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_SESSION_ID CLAUDE_CODE_HOST_SESSION_ID PI_SESSION_ID PI_SESSION_FILE PI_CODING_AGENT
+	CLAUDECODE CLAUDE_CODE_ENTRYPOINT CLAUDE_CODE_SESSION_ID CLAUDE_CODE_HOST_SESSION_ID PI_SESSION_ID PI_SESSION_FILE PI_CODING_AGENT \
+	ANTHROPIC_DEFAULT_OPUS_MODEL ANTHROPIC_DEFAULT_SONNET_MODEL ANTHROPIC_DEFAULT_HAIKU_MODEL   # a gateway's names change the model of a start
 export CLAUDE_CONFIG_DIR="$tmp/cfg" PI_CODING_AGENT_DIR="$tmp/pi" BOUNCER_DATA="$tmp/data" BOUNCER_DESKTOP_SESSIONS="$tmp/desk" \
 	BOUNCER_HERDR_BIN="$tmp/bin/herdr" FAKE_HERDR="$tmp/herdr.json" FAKE_LOG="$tmp/log" BOUNCER_WATCH_SETTLE=0.2 BOUNCER_CHECKBACK_EVERY=3600
 mkdir -p "$tmp/bin" "$tmp/cfg/projects" "$tmp/pi" "$tmp/desk/a/o"
