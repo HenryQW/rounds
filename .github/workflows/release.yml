@@ -69,10 +69,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           # With files, create keeps the release a draft until they are there, so the latest links never miss a file.
-          # A run that stopped can leave the release, public or draft, with any of the files: complete it.
+          # An earlier run can leave the release, public or draft, with any of the files. It is a draft while the files
+          # change, so the latest links give the release before it. A release that is published again becomes the
+          # latest one, unless a newer version is out.
           if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            TAGS="$(gh release list --exclude-drafts --exclude-pre-releases --json tagName --jq '.[].tagName')"
+            NEWEST="$(printf '%s\n' "$TAGS" "$GITHUB_REF_NAME" | sort -V | tail -n 1)"
+            if [ "$NEWEST" = "$GITHUB_REF_NAME" ]; then LATEST=true; else LATEST=false; fi
+            gh release edit "$GITHUB_REF_NAME" --draft
             gh release upload "$GITHUB_REF_NAME" build/Rounds.dmg build/appcast.xml --clobber
-            gh release edit "$GITHUB_REF_NAME" --draft=false
+            gh release edit "$GITHUB_REF_NAME" --draft=false "--latest=$LATEST"
           else
             gh release create "$GITHUB_REF_NAME" build/Rounds.dmg build/appcast.xml --title "Rounds $VERSION" --notes-file build/notes.md
           fi
