@@ -44,20 +44,6 @@ public struct OrganizationPolicy: Sendable {
         return id
     }
 
-    public mutating func renameOrganization(id: UUID, name: String) throws {
-        guard let index = organizations.firstIndex(where: { $0.id == id }) else { throw OrganizationPolicyError.unknownOrganization }
-        try validateName(name, excluding: id)
-        organizations[index] = Organization(id: id, name: name)
-    }
-
-    /// Removing an organization also removes its rules and grants.
-    public mutating func removeOrganization(id: UUID) throws {
-        guard organizations.contains(where: { $0.id == id }) else { throw OrganizationPolicyError.unknownOrganization }
-        organizations.removeAll { $0.id == id }
-        rules.removeAll { $0.organizationID == id }
-        grants.removeAll { $0.organizationID == id }
-    }
-
     /// Directory rules must exist when added. The caller must supply a secret-free remote; credential-bearing URL
     /// user info, queries, and fragments are rejected. SSH usernames are permitted.
     public mutating func addRule(organizationID: UUID, match: OrganizationBoundaryRule.Match) throws {
@@ -192,12 +178,12 @@ public struct OrganizationPolicy: Sendable {
         guard organizations.contains(where: { $0.id == id }) else { throw OrganizationPolicyError.unknownOrganization }
     }
 
-    private func validateName(_ name: String, excluding id: UUID? = nil) throws {
+    private func validateName(_ name: String) throws {
         guard !name.isEmpty, name == name.trimmingCharacters(in: .whitespacesAndNewlines),
               !name.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else {
             throw OrganizationPolicyError.invalidName
         }
-        guard !organizations.contains(where: { $0.id != id && $0.name.caseInsensitiveCompare(name) == .orderedSame }) else {
+        guard !organizations.contains(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) else {
             throw OrganizationPolicyError.duplicateOrganization
         }
     }

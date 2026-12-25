@@ -30,14 +30,4 @@ extension SessionRow {
         case .herdr(let agent): agent.agent
         }
     }
-
-    public var knownAgent: KnownAgent? {
-        switch source {
-        case .claude: .claude
-        case .codex: .codex
-        case .pi: .pi
-        case .orca: .orca
-        case .herdr(let agent): KnownAgent(rawValue: agent.agent)
-        }
-    }
 }

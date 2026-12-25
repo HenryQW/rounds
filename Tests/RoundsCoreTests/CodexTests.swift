@@ -122,7 +122,7 @@ func codexHookStates(event: String, detail: String, state: SessionState, shown: 
 
 @Test func codexRowOpensAsCodex() {
     let row = SessionRow(thread: thread, status: SessionStatus(.finished, since: now))
-    #expect(row.id == "codex:t1" && row.title == "Fix login" && row.knownAgent == .codex)
+    #expect(row.id == "codex:t1" && row.title == "Fix login")
 }
 
 // MARK: - Hooks

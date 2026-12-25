@@ -32,12 +32,6 @@ import Testing
         #expect(policy.allowsTransmission(sessionDirectory: secondFolder.path, gitRemote: .absent, service: "bark", destinationIdentity: "device:second"))
         #expect(!policy.allowsTransmission(sessionDirectory: firstFolder.path, gitRemote: .absent, service: "bark", destinationIdentity: "device:second"))
         #expect(!policy.allowsTransmission(sessionDirectory: base.path, gitRemote: .absent, service: "linear", destinationIdentity: "workspace:first"))
-
-        try store.update { policy in try policy.renameOrganization(id: first, name: "Renamed") }
-        let renamed = try store.load()
-        #expect(renamed.organizations.first?.id == first)
-        #expect(renamed.organizations.first?.name == "Renamed")
-        #expect(renamed.allowsTransmission(sessionDirectory: firstFolder.path, gitRemote: .absent, service: "linear", destinationIdentity: "workspace:first"))
     }
 
     /// The rule rows of the file, changed by `edit`.
@@ -66,7 +60,7 @@ import Testing
         func result(_ url: URL) throws -> OrganizationBoundaryResult { try store.load().classify(sessionDirectory: url.path, gitRemote: .absent) }
         #expect(try result(folder) == .classified(organizationID: id.uuidString))
         // The next save writes the lasting identity of the disk, and the rule still holds.
-        try store.update { try $0.renameOrganization(id: id, name: "Renamed") }
+        try store.update { _ in }
         try editRules(store) { #expect(UUID(uuidString: $0[4]) != nil) }
         #expect(try result(folder) == .classified(organizationID: id.uuidString))
 
@@ -130,9 +124,6 @@ import Testing
         try store.update { policy in try policy.revoke(organizationID: id, service: "linear", destinationIdentity: "workspace:one") }
         policy = try store.load()
         #expect(!policy.allowsTransmission(sessionDirectory: base.path, gitRemote: .absent, service: "linear", destinationIdentity: "workspace:one"))
-        try store.update { policy in try policy.removeOrganization(id: id) }
-        policy = try store.load()
-        #expect(policy.organizations.isEmpty && policy.rules.isEmpty && policy.grants.isEmpty)
     }
 
     @Test func onlyOneInstanceMayUseCachedDestinations() throws {
