@@ -277,6 +277,8 @@ export function lastAnswer(messages: readonly Message[]): string {
 const read = (path: string) => { try { return readFileSync(path, "utf8"); } catch { return ""; } };
 const NOTE = "Bouncer note digest (`bouncer-note` ran on this turn-end note; do not run it again):";
 const DUE = "Bouncer ledger due (`bouncer-ledger due`, read at the last turn end; act on each item now, and do not run it again this turn):";
+// The entry in the session file of a chat that ran bouncer-start, with its lane. A fork copies it; the model never reads it.
+const STARTED = "bouncer-start";
 const WATCH = /^bouncer-watch: \d+ notes? waits?\b/;
 
 /** Each report of a bouncer-note digest with the session that sent it. */
@@ -360,6 +362,8 @@ export default function bouncerPi(pi: ExtensionAPI, exec: Run = run, watchWith: 
 
 	type Bouncer = { id: string; cwd: string; lane: string; key: string; watch?: { kill(): void }; pending: boolean; sent?: number; due?: string; dueSent?: string; dueRead?: Promise<void> };
 	let bouncer: Bouncer | undefined;
+	// True in each chat that ran bouncer-start, also when it does not hold the key: the gate asks there.
+	let gated = false;
 	let idle = () => true;
 	const env = (b: Bouncer) => ({ ...process.env, PI_SESSION_ID: b.id, ...(b.lane ? { BOUNCER_LANE: b.lane } : {}) });
 
@@ -409,13 +413,17 @@ export default function bouncerPi(pi: ExtensionAPI, exec: Run = run, watchWith: 
 			await exec([script("bouncer-sessions"), "title", id, next], { env: env(b), cwd: b.cwd });
 	};
 
-	const start = async (cwd: string, lane: string, id: string) => {
+	const keyDir = async (cwd: string, lane: string) => {
 		const data = await exec([script("bouncer-data"), "--repo"], { cwd, env: { ...process.env, ...(lane ? { BOUNCER_LANE: lane } : {}) } });
-		if (data.code !== 0) return;
-		const key = data.stdout.trim();
+		return data.code === 0 ? data.stdout.trim() : undefined;
+	};
+	const ownerOf = (key: string) => read(join(key, "bouncer")).trim();
+	const start = async (cwd: string, lane: string, id: string) => {
+		const key = await keyDir(cwd, lane);
+		if (!key) return;
 		bouncer = { id, cwd, lane, key, pending: false };
 		// One Bouncer a key: take the key only when it is free or this session's (bouncer-preflight prints the fix else).
-		const owner = read(join(key, "bouncer")).trim();
+		const owner = ownerOf(key);
 		if (!owner || owner === id) writeFileSync(join(key, "bouncer"), id);
 		// bouncer-watch blocks on the notes file (no timer wakes the model) and prints one line a batch, or a check-back.
 		const b = bouncer;
@@ -425,15 +433,24 @@ export default function bouncerPi(pi: ExtensionAPI, exec: Run = run, watchWith: 
 			else if (line.startsWith("bouncer-watch: ")) pi.sendMessage({ customType: "bouncer", content: line, display: true }, { triggerTurn: true, deliverAs: "followUp" });
 		});
 	};
-	const stop = () => {
+	const stop = (reason: string) => {
 		const b = bouncer;
 		bouncer = undefined;
 		if (!b) return;
 		b.watch?.kill();
-		if (read(join(b.key, "bouncer")).trim() === b.id) writeFileSync(join(b.key, "bouncer"), "");
+		// After /reload the same chat goes on: it keeps its key, and session_start finds it.
+		if (reason !== "reload" && ownerOf(b.key) === b.id) writeFileSync(join(b.key, "bouncer"), "");
 	};
 
-	pi.on("session_start", async (_event, ctx) => { idle = () => ctx.isIdle(); });
+	pi.on("session_start", async (_event, ctx) => {
+		idle = () => ctx.isIdle();
+		const started = ctx.sessionManager.getEntries().filter(e => e.type === "custom" && e.customType === STARTED).at(-1) as { data?: { lane?: string } } | undefined;
+		if (!started) return;
+		gated = true;
+		// The key is still this session's after /reload or a crash: it goes on as the Bouncer. Else only bouncer-start takes it.
+		const lane = started.data?.lane ?? "", id = ctx.sessionManager.getSessionId(), key = await keyDir(ctx.cwd, lane);
+		if (key && ownerOf(key) === id) await start(ctx.cwd, lane, id);
+	});
 	// After the Bouncer's own bouncer-questions call (add, done), as the Claude Code hook does after it.
 	pi.on("tool_result", async event => {
 		if (bouncer && event.toolName === "bash" && /bouncer-questions/.test(String((event.input as { command?: unknown }).command ?? ""))) await syncTitles(bouncer);
@@ -446,7 +463,7 @@ export default function bouncerPi(pi: ExtensionAPI, exec: Run = run, watchWith: 
 		if (event.toolName !== "bash") return;
 		const command = String((event.input as { command?: unknown }).command ?? "");
 		const starts = !bouncer && startsBouncer(command);
-		if (!bouncer && !starts) return;
+		if (!gated && !starts) return;
 		const cwd = bouncer?.cwd ?? ctx.cwd;
 		const actions = outwardActions(command);
 		if (actions.length) {
@@ -461,7 +478,11 @@ export default function bouncerPi(pi: ExtensionAPI, exec: Run = run, watchWith: 
 			if (asks.length && (!ctx.hasUI || !(await ctx.ui.confirm("Bouncer: no grant covers " + asks.join(", "), command))))
 				return { block: true, reason: `No grant covers ${asks.join(", ")} and the user did not confirm: ${command}` };
 		}
-		if (starts) await start(ctx.cwd, /\bBOUNCER_LANE=([a-z0-9-]+)/.exec(command)?.[1] ?? "", ctx.sessionManager.getSessionId());
+		if (!starts) return;
+		const lane = /\bBOUNCER_LANE=([a-z0-9-]+)/.exec(command)?.[1] ?? "";
+		gated = true;
+		pi.appendEntry(STARTED, { lane });
+		await start(ctx.cwd, lane, ctx.sessionManager.getSessionId());
 	});
 	// A note that came while a turn ran goes when the session settles; due is read once a turn, never on a render.
 	pi.on("agent_settled", async event => {
@@ -489,5 +510,5 @@ export default function bouncerPi(pi: ExtensionAPI, exec: Run = run, watchWith: 
 		b.dueSent = b.due;
 		if (b.due) return { message: { customType: "bouncer-due", content: `${DUE}\n${b.due}`, display: false } };
 	});
-	pi.on("session_shutdown", async () => stop());
+	pi.on("session_shutdown", async event => stop(event.reason));
 }

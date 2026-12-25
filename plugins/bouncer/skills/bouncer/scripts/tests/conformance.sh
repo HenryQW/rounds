@@ -237,7 +237,11 @@ ok M7 pi "a read is no outward action" "$(paste <(seen <<<"$reads") <(printf '%s
 # on in each chat that ran bouncer-start, and the key goes back only to the session that holds it.
 B="bash=$S/bouncer-start" PUSH='bash=git push origin t-10'
 play() { : > "$key/bouncer"; drv play "$@"; }
+ok M7 pi "gate after a reload" "$(play open=b1,startup "$B" "$PUSH" owner close=reload open=b1,reload "$PUSH" owner watches 'bash=git status')" "false true b1 true b1 1 false"
 ok M7 pi "gate in a new chat" "$(play open=b1,startup "$B" close=new open=b2,new owner "$PUSH" "$B" "$PUSH" owner)" "false free false false true b2"
+ok M7 pi "gate in a resumed chat, the key free" "$(play open=b1,startup "$B" close=quit crash open=b1,resume "$PUSH" owner watches "$B" owner watches)" "false true free 0 false b1 1"
+ok M7 pi "gate after a crash, the key its own" "$(play open=b1,startup "$B" crash open=b1,startup "$PUSH" owner watches)" "false true b1 1"
+ok M7 pi "gate after a crash, the key another's" "$(play open=b1,startup "$B" crash owner=b2 open=b1,startup "$PUSH" owner watches close=quit owner)" "false true b2 0 b2"
 ok M7 pi "a chat that ran no bouncer-start has no gate" "$(play open=b1,startup "$PUSH" close=reload open=b1,reload "$PUSH")" "false false"
 ok M7 pi "one copy of two that Pi loads" "$(play open=b1,startup copy "$B" "$PUSH" watches)" "false true 1"
 ok M7 pi "Bartender after a reload" "$(BOUNCER_BARTENDER=1 drv play open=p1,startup "$PUSH" close=reload open=p1,reload "$PUSH" close=new open=p2,new "$PUSH")" "true true true"
