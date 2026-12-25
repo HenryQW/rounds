@@ -15,7 +15,8 @@ permissions:
 
 concurrency:
   group: beta
-  cancel-in-progress: true
+  # A new push replaces the build in progress. A run that someone starts again waits, as its commit can be older.
+  cancel-in-progress: ${{ github.run_attempt == 1 }}
 
 jobs:
   beta:
