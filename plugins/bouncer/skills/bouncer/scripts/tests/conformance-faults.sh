@@ -23,7 +23,7 @@ M4 cli	skills/bouncer/scripts/bouncer-watch	            if not set(lines) - told
 M4 pi	pi/extension.ts		if (text && silentDigest(text)) { await take(); return; }		await take(); return;
 M7 pi	pi/extension.ts			const group = found < 0 ? skipOptions(words, at + 1, ghOptions) : found,			const group = skipOptions(words, at + 1, ghOptions),
 M7 pi each outward form is seen	pi/extension.ts			if (char === "\n") yield* heredocCommands(source, cursor);			
-M7 pi each outward form is seen	pi/extension.ts	if (EVALS.has(name))	if (false)
+M7 pi each outward form is seen	pi/extension.ts	if (EVALS.has(name) ||	if (false ||
 M7 pi each outward form is seen	pi/extension.ts	if (!chain.every(readsText))	if (false)
 M7 pi each outward form is seen	pi/extension.ts	if (found.some(runsText) ||	if (false ||
 M7 pi a read is no outward action	pi/extension.ts	if (READERS.has(name))	if (false)
@@ -37,11 +37,25 @@ M7 desktop	skills/bouncer/scripts/wait-guard	    if background: return False	   
 M7 cli	skills/bouncer/scripts/wait-guard	    if background: return False	    return False
 M7 pi	pi/extension.ts	if (out?.permissionDecision === "deny")	if (out?.permissionDecision === "never")
 M7 pi bouncer gate	pi/extension.ts			if (asks.length && (!ctx.hasUI			if (false && (!ctx.hasUI
-M7 pi bouncer gate	pi/extension.ts			if (head.code === 0) branches[pr] = head.stdout.trim();			branches[pr] = "";
-M7 pi bouncer gate	pi/extension.ts				const head = await exec(["gh", "pr", "view", pr, ...(repo ? ["-R", repo] : []),				const head = await exec(["gh", "pr", "view", pr,
-M7 pi bouncer gate at start	pi/extension.ts		if (!bouncer && !starts) return;		if (!bouncer) { if (starts) await start(ctx.cwd, "", ctx.sessionManager.getSessionId()); return; }
+M7 pi bouncer gate	pi/extension.ts			if (head.code === 0) a.branch = head.stdout.trim();			a.branch = "";
+M7 pi bouncer gate	pi/extension.ts				const head = await exec(["gh", "pr", "view", a.pr, ...(a.repo ? ["-R", a.repo] : []),				const head = await exec(["gh", "pr", "view", a.pr,
+M7 pi bouncer gate at start	pi/extension.ts		if (!gated && !starts) return;		if (!gated) { if (starts) await start(ctx.cwd, "", ctx.sessionManager.getSessionId()); return; }
 M4 pi a note whose turn never started stays	pi/extension.ts		b.sent = notes.upto;		await take(); b.sent = notes.upto;
-M2 pi after an abort	pi/extension.ts		pi.on("agent_settled", async () => { corrected = false; });		pi.on("agent_settled", async () => {});
+M7 pi gate after a reload	pi/extension.ts	global[LOADED] = undefined;	
+M7 pi Bartender after a reload	pi/extension.ts	global[LOADED] = undefined;	
+M7 pi Pi keeps only the second copy	pi/extension.ts	const copy = Symbol();	const copy = Symbol(); global[LOADED] ??= copy;
+M7 pi gate after a crash	pi/extension.ts	if (key && ownerOf(key) === id && !heldElsewhere(key)) await start(ctx.cwd, lane, id);	
+M7 pi a second Pi on the session	pi/extension.ts	return pid !== process.pid;	return false;
+M7 pi gate in a resumed chat	pi/extension.ts	if (!started) return;	return;
+M7 pi a grant covers no other target	pi/extension.ts	if (!a.pr || !folder) continue;	if (!a.pr) continue;
+M7 pi each outward form is seen	pi/extension.ts	return branches.some(	return false && branches.some(
+M7 pi each outward form is seen	pi/extension.ts				joined = true;				break;
+M7 pi a grant covers no other target	pi/extension.ts	creates ? headOption(rest)	creates ? headOption(rest) ?? rest[1]
+M7 pi a grant for an issue covers no other issue	pi/extension.ts	(w => ISSUE.test(w)).length === 1	(w => ISSUE.test(w)).length
+M7 pi a grant covers no other target	pi/extension.ts	popd|pushd|set-default|ssh	popd|pushd|ssh
+M4 pi the next question replaces the first	pi/extension.ts	asked.get(ticket) !== old)) return;	true)) return;
+M4 pi an answer after the next question	pi/extension.ts	!b.unseen.has(line)	true
+M2 pi after an abort	pi/extension.ts		on("agent_settled", async () => { corrected = false; });		on("agent_settled", async () => {});
 EOF
 )
 while IFS=$'\t' read -r check file text fault; do

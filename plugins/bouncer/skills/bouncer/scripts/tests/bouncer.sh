@@ -199,7 +199,7 @@ ok "questions: list numbers each line, oldest first, with its options (yes/no wh
 nq done N-1 --none
 ok "questions: a done renumbers only the lines after it" "$(nq list | cut -d: -f1 | tr '\n' ';')" "1. N-2;2. N-3;3. N-4;"
 ok "questions: parse maps each numbered line to its item; an option key adds its text" "$(printf '1. b\n 2) later\nnot numbered\n' | nq parse)" "$(printf '%s\n' \
-  '1 | N-2 | self | b | = staging main' '2 | N-3 | local_c | later')"
+  '1 | N-2 | self | b | = staging main | to: Which base?' '2 | N-3 | local_c | later | to: Ship A | or B?')"
 ok "questions: parse of a number with no question says so on stderr" "$(printf '1. A\n9. yes\n' | nq parse 2>&1 >/dev/null)" "no question 9"
 printf '9. yes\n' | nq parse >/dev/null 2>&1; ok "questions: parse of only a missing number exits 0" $? 0
 echo yes | nq parse >/dev/null 2>&1; ok "questions: parse of a reply with no numbered line exits 1" $? 1
@@ -426,10 +426,23 @@ cat > "$fb/gh" <<'SH'
 case "$1 $2" in
   "pr list") printf '5 alice\n6 bob\n' ;;
   "pr diff") [ "$3" = 5 ] && printf 'a.txt\nb.txt\n'; [ "$3" = 6 ] && printf 'c.txt\n'; true ;;
-  "pr view") case "$3" in */pull/1) echo MERGED;; */pull/2) echo CLOSED;; */pull/4) echo OPEN;; *) echo "not found" >&2; exit 1;; esac ;;
+  "pr view") case "$3" in */pull/1) echo MERGED;; */pull/2) echo CLOSED;; */pull/4) echo OPEN;; */pull/5) echo "error connecting to api.github.com" >&2; exit 1;; */pull/6) echo "gh: command not found: git" >&2; exit 1;; *) echo "GraphQL: Could not resolve to a PullRequest with the number of 3. (repository.pullRequest)" >&2; exit 1;; esac ;;
 esac
 SH
-printf '#!/bin/sh\ncase "$*" in *ABC-1*) echo %s;; *) echo %s;; esac\n' "'{\"data\":{\"issue\":{\"identifier\":\"ABC-1\"}}}'" "'{\"data\":{\"issue\":null}}'" > "$fb/curl"
+# Linear: ABC-1 exists; ABC-2 does not, in the reply of Linear and as a null issue (ABC-3); the others are failed calls.
+cat > "$fb/curl" <<'SH'
+#!/bin/sh
+case "$*" in
+  *ABC-1\"*) echo '{"data":{"issue":{"identifier":"ABC-1"}}}' ;;
+  *ABC-2\"*) echo '{"errors":[{"message":"Entity not found: Issue","path":["issue"],"extensions":{"code":"INPUT_ERROR"}}],"data":null}' ;;
+  *ABC-4\"*) echo "curl: (6) Could not resolve host: api.linear.app" >&2; exit 6 ;;
+  *ABC-5\"*) echo '{"errors":[{"message":"Authentication required, not authenticated","extensions":{"code":"AUTHENTICATION_ERROR"}}]}' ;;
+  *ABC-8\"*) echo '{"errors":[{"message":"Workspace settings not found","extensions":{"code":"INTERNAL"}}]}' ;;
+  *ABC-6\"*) echo '<html>502 Bad Gateway</html>' ;;
+  *ABC-7\"*) echo '[]' ;;
+  *) echo '{"data":{"issue":null}}' ;;
+esac
+SH
 chmod +x "$fb/gh" "$fb/curl"
 
 # bouncer-accept
@@ -439,7 +452,16 @@ acc '{"status":"WORKING","ticket":"ABC-1"}' >/dev/null; ok "accept: not DONE is 
 ok "accept: merged and open PRs pass, no token is a note" "$(acc '{"status":"DONE","ticket":"ABC-1","result":"https://github.com/o/r/pull/1","evidence":"https://github.com/o/r/pull/4"}' | tr '\n' ';')" "note: https://github.com/o/r/pull/1 is MERGED;note: https://github.com/o/r/pull/4 is OPEN;note: ABC-1 not checked: LINEAR_API_KEY is unset;pass;"
 ok "accept: closed and missing PRs are gaps" "$(acc '{"status":"DONE","ticket":"12","evidence":"https://github.com/o/r/pull/2 https://github.com/o/r/pull/3"}' | /usr/bin/grep -c '^gap')" 2
 ok "accept: a resolving key passes" "$(echo '{"status":"DONE","ticket":"ABC-1"}' | LINEAR_API_KEY=k PATH="$fb:$PATH" ./bouncer-accept - | tail -1)" pass
-echo '{"status":"DONE","ticket":"ABC-2"}' | LINEAR_API_KEY=k PATH="$fb:$PATH" ./bouncer-accept - >/dev/null; ok "accept: an unknown key is a gap" $? 1
+lin() { echo "{\"status\":\"DONE\",\"ticket\":\"$1\"}" | LINEAR_API_KEY=k PATH="$fb:$PATH" ./bouncer-accept -; }
+lin ABC-2 >/dev/null; ok "accept: an unknown key is a gap" $? 1
+ok "accept: a null issue is a gap" "$(lin ABC-3)" "gap: ABC-3 does not resolve in Linear"
+ok "accept: no answer from Linear is a note" "$(lin ABC-4 | tr '\n' ';')" "note: ABC-4 not checked: Linear did not answer (curl: (6) Could not resolve host: api.linear.app);pass;"
+ok "accept: a wrong Linear key is a note" "$(lin ABC-5 | tr '\n' ';')" "note: ABC-5 not checked: Linear did not answer (Authentication required, not authenticated);pass;"
+ok "accept: a reply that is not from the Linear API is a note" "$(lin ABC-6 | tail -1) $(lin ABC-7 | tail -1)" "pass pass"
+ok "accept: another \"not found\" is a note" "$(lin ABC-8 | tail -1) $(acc '{"status":"DONE","ticket":"12","evidence":"https://github.com/o/r/pull/6"}' | tail -1)" "pass pass"
+nogh="$tmp/nogh"; mkdir -p "$nogh"; ln -sf "$(command -v python3)" "$nogh/python3"
+ok "accept: no gh and no curl is a note" "$(echo '{"status":"DONE","ticket":"ABC-1","evidence":"https://github.com/o/r/pull/1"}' | LINEAR_API_KEY=k PATH="$nogh" ./bouncer-accept - 2>&1 | cut -d: -f1 | tr '\n' ';')" "note;note;pass;"
+ok "accept: no answer from GitHub is a note" "$(acc '{"status":"DONE","ticket":"12","evidence":"https://github.com/o/r/pull/5"}' | tr '\n' ';')" "note: https://github.com/o/r/pull/5 not checked: GitHub did not answer (error connecting to api.github.com);note: ticket 12 is not a Linear key: not checked;pass;"
 
 # bouncer-overlap
 o="$tmp/o"; git init -q -b main "$o"; echo x > "$o/a.txt"; git -C "$o" add a.txt; git -C "$o" -c user.name=carol -c user.email=c@c commit -q -m a

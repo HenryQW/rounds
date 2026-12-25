@@ -19,3 +19,5 @@ jobs:
           persist-credentials: false
       - name: Test Bouncer scripts
         run: bash plugins/bouncer/skills/bouncer/scripts/tests/bouncer.sh
+      - name: Test the runtime contract and the Pi gate
+        run: bash plugins/bouncer/skills/bouncer/scripts/tests/conformance.sh
