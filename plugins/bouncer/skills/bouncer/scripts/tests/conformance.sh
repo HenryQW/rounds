@@ -221,6 +221,9 @@ other	gh release create t-1
 other	gh issue delete 5
 other	gh pr merge 5 --admin
 other	gh pr merge 5 -sd
+other	gh pr merge 5 --admin=true
+other	gh pr merge 5 -d=true
+other	gh pr merge 5 -sdR o/r
 other	gh pr close 5 --delete-branch
 other	gh pr update-branch 5 --rebase
 other	gh api -X DELETE repos/o/r/issues/comments/5
@@ -322,6 +325,9 @@ git push origin t-1
 git -C /w/x push -u origin t-1
 git push -u origin HEAD:t-1 2>&1 | tail -3
 gh pr create --head t-1 --title "T-1 fix" --body-file /tmp/b
+gh pr create -t "after t-10" -dH t-1 --base main --body "x"
+gh pr new --head=t-1 --fill
+gh pr merge 9 -sR o/other
 gh pr merge 7 --squash
 gh pr merge --squash 7
 gh pr merge t-1 --squash
@@ -333,7 +339,6 @@ gh pr merge 9 -R o/other
 cd $tmp/web && gh pr merge 7 --squash
 cd "$tmp/elsewhere" && gh pr merge 9 --squash
 gh api repos/o/r/issues/7/comments -f body=hi
-gh issue comment 5 -b "T-1 is done"
 gh pr view 8
 git log --oneline t-10
 EOF
@@ -352,6 +357,16 @@ gh pr merge --squash --subject "T-1 fix"
 gh pr merge --subject 7
 gh pr merge "\$n" --subject T-1
 gh pr merge 7 -d
+gh pr merge 7 -sR o/other
+gh repo set-default o/other && gh pr merge 7
+gh pr create --head t-10 --title x --body "after T-1"
+gh pr create --title "T-1 fix" --fill
+gh pr create --base t-1 --title x
+gh pr create --head t-1 -H t-10 --title x
+gh issue close 8 -c "dup of T-1"
+gh issue comment 5 -b "T-1 is done"
+gh issue create --title T-1
+gh issue edit 8 --title t-1
 gh pr merge 7 -R o/other
 gh pr merge 7 -R o/r && gh pr merge 7 -R o/other
 cd $tmp/elsewhere && gh pr merge 7 --squash
@@ -370,6 +385,16 @@ EOF
 gated() { local steps=() line; while IFS= read -r line; do steps+=("bash=$line"); done <<<"$2"; : > "$key/bouncer"
 	paste <(PATH="$tmp/bin:$PATH" drv play open=b1,startup "$B" "${steps[@]}" | tr ' ' '\n' | tail -n +2) <(printf '%s\n' "$2") | grep -v "^$1	"; }
 ok M7 pi "a grant covers its own branch and PR" "$(gated false "$covered")" ""
+# The chain of references/closing-chain.md runs with no question.
+ok M7 pi "the closing chain under a grant" "$(gated false "git -C $tmp/web push -u origin t-1
+gh pr create --head t-1 --title 'T-1 fix' --body-file /tmp/b
+gh pr merge 7 --squash
+gh pr merge 7")" ""
+# A tracker of GitHub issues: the ticket is the number of the issue.
+"$S/bouncer-grants" add "12 | comment, close, status, message | yes" >/dev/null
+ok M7 pi "a grant for an issue covers that issue" "$(gated false $'gh issue comment 12 -b hi\ngh issue close https://github.com/o/r/issues/12')" ""
+ok M7 pi "a grant for an issue covers no other issue" "$(gated true $'gh issue comment 8 -b 12\ngh issue edit 12 8 --add-label x\ngh issue close 8 -c "dup of 12"\ngh issue close \'#8\' -c 12\ngh issue create --title 12')" ""
+"$S/bouncer-grants" done 12 >/dev/null
 ok M7 pi "a grant covers no other target" "$(gated true "$asked")" ""
 # One command that starts the Bouncer and runs an outward action: the gate still sees it.
 ok M7 pi "bouncer gate at start" "$(PATH="$tmp/bin:$PATH" PI_DRIVER_FRESH=1 PI_SESSION_ID=bouncer-1 $DRV gate "$S/bouncer-start && git push origin t-10" | jq -r .blocked)" true

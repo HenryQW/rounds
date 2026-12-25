@@ -196,6 +196,7 @@ function pushedBranches(args: string[]): string[] | undefined {
 	return branches.some(b => /^(HEAD|main|master|refs\/.*)$/.test(b)) ? undefined : branches;
 }
 
+const ISSUE = /^#?\d+$|\/issues\/\d+$/;
 const PR_NUMBER = /^\d+$/, PR_URL = /^https?:\/\/\S+\/pull\/\d+$/;
 /** What the arguments of `gh pr <verb>` name: a PR number, a PR URL or a branch. undefined when that is not clear. */
 function prTarget(args: string[]): string | undefined {
@@ -205,10 +206,15 @@ function prTarget(args: string[]): string | undefined {
 	return at < 0 ? undefined : args[at];
 }
 
+/** The branch that `gh pr create <args>` opens the PR from: only --head names it. */
+const headOption = (args: string[]) => args.map((w, i) => /^(--head|-[a-z]*H)$/.test(args[i - 1] ?? "") ? w : /^--head=(.+)$/.exec(w)?.[1]).filter(Boolean).at(-1);
+/** The number of the issue that the arguments of `gh issue <verb>` name first; undefined when they can name more than one. */
+const issueTarget = (args: string[]) => args.filter(w => ISSUE.test(w)).length === 1 ? /(\d+)$/.exec(prTarget(args) ?? "")?.[1] : undefined;
+
 /** The folder in which the gh of a command runs, or undefined when that, or its repository, is not clear. */
 function ghFolder(command: string, cwd: string): string | undefined {
 	const cd = /^\s*cd\s+(?:"([^"$`\\]+)"|'([^']+)'|(\/[\w./@+-]*))\s*(?:&&|;|\n)/.exec(command);
-	if (/(^|[^\w-])(cd|chdir|env|popd|pushd|ssh)\s|\bGH_(REPO|HOST)=/.test(command.slice(cd?.[0].length ?? 0))) return undefined;
+	if (/(^|[^\w-])(cd|chdir|env|popd|pushd|set-default|ssh)\s|\bGH_(REPO|HOST)=/.test(command.slice(cd?.[0].length ?? 0))) return undefined;
 	return cd ? resolve(cwd, cd[1] ?? cd[2] ?? cd[3]!) : cwd;
 }
 
@@ -267,7 +273,7 @@ export function outwardActions(command: string): Outward[] {
 				const method = args.map((w, i) => /^(-i*X|--method)$/.test(w) ? args[i + 1] : /^(?:-i*X=?|--method=)(.+)$/.exec(w)?.[1]).filter(Boolean).at(-1);
 				const api = kind === "api" && (method ? !/^(GET|HEAD)$/i.test(method) : args.some(w => /^(-i*[fF]|--(raw-)?field(=|$)|--input(=|$))/.test(w)));
 				if (api || writes.includes(verb) || writes.includes(`${verb} ${sub}`)) {
-					const loses = kind === "pr" && args.some(w => /^(--admin|--delete-branch(=.*)?|-[a-z]*d[a-z]*)$/.test(w)) && ["merge", "close"].includes(verb)
+					const loses = kind === "pr" && args.some(w => /^(--(admin|delete-branch)(=.*)?|-[a-z]*d.*)$/.test(w)) && ["merge", "close"].includes(verb)
 						|| [verb, sub].includes("delete") || verb === "update-branch" && args.some(w => /^--rebase/.test(w)) || /^delete$/i.test(method ?? "");
 					const path = api ? args.find(w => API_MESSAGE.test(w)) : undefined;
 					const action = loses ? "other" : api ? (path ? "message" : "other") : !["pr", "issue"].includes(kind) ? "other"
@@ -275,10 +281,11 @@ export function outwardActions(command: string): Outward[] {
 						: verb === "comment" || verb === "review" ? "comment" : verb === "close" ? "close" : verb === "edit" ? "status" : "message";
 					const text = `gh ${kind}${api ? "" : ` ${verb}`}`;
 					const [, apiRepo, apiNumber] = /^\/?repos\/([^/]+\/[^/]+)\/(?:issues|pulls)\/(\d+)(?:\/|$)/.exec(path ?? "") ?? [];
-					const creates = kind !== "pr" || ["create", "new"].includes(verb), target = api ? apiNumber : creates ? undefined : prTarget(words.slice(next + 1));
-					const pr = !fed && target && (PR_NUMBER.test(target) || PR_URL.test(target)) ? target : undefined;
-					const repo = apiRepo ?? words.map((w, i) => ghOptions.includes(words[i - 1] ?? "") ? w : /^(?:--repo=|-R)(.+)$/.exec(w)?.[1]).filter(Boolean).at(-1);
-					const named = !api && creates ? words : target && NAME.test(target) && (api || !pr) ? [target] : [];
+					const rest = words.slice(next + 1), creates = ["create", "new"].includes(verb);
+					const target = api ? apiNumber : kind === "issue" ? (creates ? undefined : issueTarget(rest)) : kind !== "pr" ? undefined : creates ? headOption(rest) : prTarget(rest);
+					const pr = !fed && !creates && kind !== "issue" && target && (PR_NUMBER.test(target) || PR_URL.test(target)) ? target : undefined;
+					const repo = apiRepo ?? words.map((w, i) => /^(--repo|-[a-z]*R)$/.test(words[i - 1] ?? "") ? w : /^(?:--repo=|-[a-z]*R)(.+)$/.exec(w)?.[1]).filter(Boolean).at(-1);
+					const named = target && NAME.test(target) && (api || !pr) ? [target] : [];
 					out.push({ action, text, words: fed ? [] : named, ...(pr ? { pr } : {}), ...(repo ? { repo } : {}) });
 				} else if (value) continue;
 				break;
