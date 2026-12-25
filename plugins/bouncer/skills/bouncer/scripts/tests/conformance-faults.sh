@@ -41,6 +41,13 @@ M7 pi bouncer gate	pi/extension.ts			if (head.code === 0) a.branch = head.stdout
 M7 pi bouncer gate	pi/extension.ts				const head = await exec(["gh", "pr", "view", pr, ...(repo ? ["-R", repo] : []),				const head = await exec(["gh", "pr", "view", pr,
 M7 pi bouncer gate at start	pi/extension.ts		if (!bouncer && !starts) return;		if (!bouncer) { if (starts) await start(ctx.cwd, "", ctx.sessionManager.getSessionId()); return; }
 M4 pi a note whose turn never started stays	pi/extension.ts		b.sent = notes.upto;		await take(); b.sent = notes.upto;
+M7 pi gate after a reload	pi/extension.ts	pi.on("session_shutdown", async () => { global[LOADED] = false; });	
+M7 pi Bartender after a reload	pi/extension.ts	pi.on("session_shutdown", async () => { global[LOADED] = false; });	
+M7 pi gate after a crash	pi/extension.ts	if (key && ownerOf(key) === id) await start(ctx.cwd, lane, id);	
+M7 pi gate in a resumed chat	pi/extension.ts	if (!started) return;	return;
+M7 pi a grant covers no other target	pi/extension.ts	if (!a.pr || !folder) continue;	if (!a.pr) continue;
+M7 pi a grant covers no other target	pi/extension.ts	return branches.some(	return false && branches.some(
+M4 pi the next question replaces the first	pi/extension.ts	asked.get(ticket) !== old)) return;	true)) return;
 M2 pi after an abort	pi/extension.ts		pi.on("agent_settled", async () => { corrected = false; });		pi.on("agent_settled", async () => {});
 EOF
 )
