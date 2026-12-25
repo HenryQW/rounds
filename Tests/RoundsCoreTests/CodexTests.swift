@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import RoundsCore
 
-private func makeDatabase(_ rows: [String]) throws -> URL {
+func makeDatabase(_ rows: [String]) throws -> URL {
     let url = try tempDir().appending(path: "state_5.sqlite")
     let sql = """
     CREATE TABLE threads (id TEXT PRIMARY KEY, rollout_path TEXT NOT NULL, updated_at INTEGER NOT NULL, source TEXT NOT NULL,
@@ -193,4 +193,34 @@ private let helper = "/Applications/Rounds.app/Contents/Helpers/rounds-hook"
     ]
     #expect(firstUserPrompt(codexRollout: Data(lines.joined(separator: "\n").utf8)) == "fix BBQ-2")
     #expect(firstUserPrompt(codexRollout: Data(lines[0...2].joined(separator: "\n").utf8)) == nil)
+}
+
+@Test func aSecondCodexToolDoesNotHideAPermission() {
+    func state(_ lines: (String, String, TimeInterval)..., turn: CodexTurn? = nil) -> SessionStatus {
+        let text = lines.map { HookLine(at: now.addingTimeInterval(-$0.2), event: $0.0, detail: $0.1, backgroundTasks: nil, cronSchedules: []).encoded }.joined()
+        return classifyCodex(thread, hook: HookState.parse(text), turn: turn, live: true)
+    }
+    let asked = ("PermissionRequest", "Bash", 30.0)
+    // Tools that ran beside the question end, or start with it.
+    #expect(state(asked, ("PostToolUse", "read_file", 29)).detail == "Permission: Bash")
+    #expect(state(asked, ("PreToolUse", "read_file", 29), ("PostToolUse", "read_file", 28)).detail == "Permission: Bash")
+    #expect(state(asked, ("PostToolUse", "Bash", 20)).state == .working)
+    // Codex goes on after a "no": the next call is its only sign.
+    #expect(state(asked, ("PreToolUse", "read_file", 20)).detail == "read_file")
+    #expect(state(asked, ("PreToolUse", "read_file", 20), ("PostToolUse", "read_file", 19)).state == .working)
+    #expect(state(asked, ("PostToolUse", "read_file", 29), ("Stop", "", 20)).state == .finished)
+    #expect(state(asked, ("PostToolUse", "read_file", 29), ("Interrupt", "", 20)).state == .stopped)
+    #expect(state(asked, ("PostToolUse", "read_file", 29), turn: CodexTurn(kind: .aborted, at: now.addingTimeInterval(-25))).state == .stopped)
+}
+
+/// Codex was killed during a question: no event ends it, and another Codex runs.
+@Test func anAgedCodexWaitIsOffline() {
+    let asked = hook("PermissionRequest", "Bash", ago: 40 * 86400), old = CodexThread(id: "t1", title: "", cwd: "/p", branch: nil, updatedAt: asked.last.at, rolloutPath: "")
+    let day: TimeInterval = 86400
+    #expect(old.isAged(hook: asked, now: now, after: day))
+    #expect(classifyCodex(old, hook: asked, turn: nil, live: true, aged: true).state == .offline)
+    #expect(classifyCodex(old, hook: hook("PreToolUse", "Bash", ago: 40 * day), turn: nil, live: true, aged: true).state == .offline)
+    #expect(classifyCodex(old, hook: hook("Stop", ago: 40 * day), turn: nil, live: true, aged: true).state == .finished)
+    // A new question in a thread that the database still calls old is not aged.
+    #expect(!old.isAged(hook: hook("PermissionRequest", "Bash", ago: 60), now: now, after: day))
 }

@@ -268,10 +268,9 @@ struct SettingsView: View {
 
     /// Opens a new GitHub issue with the versions filled in (spec 5.4).
     private func reportBug() {
-        // herdr can hang; ask it off the main thread.
-        DispatchQueue.global(qos: .userInitiated).async {
-            let herdr = Self.version(of: URL.homeDirectory.appending(path: ".local/bin/herdr").path)
-            DispatchQueue.main.async { MainActor.assumeIsolated { NSWorkspace.shared.open(Self.bugReportURL(herdr: herdr)) } }
+        Task {
+            let herdr = await Self.version(of: URL.homeDirectory.appending(path: ".local/bin/herdr").path)
+            NSWorkspace.shared.open(Self.bugReportURL(herdr: herdr))
         }
     }
 
@@ -301,11 +300,12 @@ struct SettingsView: View {
     }
 
     /// The first line `--version` prints; "not found" when the command is not there or fails, empty after 2 s.
-    nonisolated static func version(of executable: String, timeout: TimeInterval = 2) -> String {
-        guard let out = runCommand(executable, ["--version"], timeout: timeout) else { return "not found" }
-        if out.timedOut { return "" }
-        guard out.status == 0 else { return "not found" }
-        return String(decoding: out.stdout, as: UTF8.self).split(separator: "\n").first.map(String.init) ?? ""
+    nonisolated static func version(of executable: String, timeout: Duration = .seconds(2)) async -> String {
+        do {
+            let out = try await Shell.run(executable, ["--version"], timeout: timeout)
+            guard out.status == 0 else { return "not found" }
+            return out.out.split(separator: "\n").first.map(String.init) ?? ""
+        } catch is Shell.Timeout { return "" } catch { return "not found" }
     }
 
     private func page(_ page: SettingsPage, @ViewBuilder _ content: () -> some View) -> some View {
@@ -445,7 +445,7 @@ struct SettingsView: View {
             } label: {
                 described("Move to Aged after", "No activity for this long.")
             }
-            .help("Aged sessions show under the Aged tile and in search. A session that runs, needs input or failed never ages.")
+            .help("Aged sessions show under the Aged tile and in search. A session that runs, needs input or failed does not age. In Codex and pi, it becomes Offline after this time.")
         } footer: {
             footer(nil, help: "Right-click Last Call for Mark All as Seen.")
         }

@@ -176,7 +176,7 @@ struct PanelView: View {
                     // minimum height, and showed only a scroll bar.
                     if anotherRound {
                         AnotherRound(model: model, state: state, controller: controller).padding(.vertical, 24)
-                    } else if controller.sections().isEmpty && shownPullRequests.isEmpty && shownNotices.isEmpty {
+                    } else if model.loaded && controller.sections().isEmpty && shownPullRequests.isEmpty && shownNotices.isEmpty {
                         ContentUnavailableView(emptyTitle, systemImage: "spigot").padding(.vertical, 24)
                     }
                 }
@@ -245,7 +245,7 @@ struct PanelView: View {
     /// Under Last Call, with no session of a shown source in Your Turn, no search and a source on (spec 5.2); starred
     /// rows stay above it.
     private var anotherRound: Bool {
-        state.filter == .yourTurn && model.query.isEmpty && !model.newSessionApps.isEmpty
+        model.loaded && state.filter == .yourTurn && model.query.isEmpty && !model.newSessionApps.isEmpty
             && !model.allGroups.sessions.contains { $0.status.group == .yourTurn && !state.hiddenSources.contains($0.sourceName) }
             // A pull request that needs the user, and a failed notice, are in Your Turn too.
             && model.pullRequests.isEmpty && model.failedNotices.isEmpty

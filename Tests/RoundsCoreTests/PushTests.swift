@@ -23,6 +23,44 @@ private func json(_ request: URLRequest) throws -> [String: Any] {
     #expect(PushMessage(row(.failed))?.urgent == true)
 }
 
+/// Prompt text never leaves the Mac (spec 2.9): a title that comes from the prompt goes out as the folder name.
+@Test func aPromptIsNotSentAsATitle() throws {
+    let wait = SessionStatus(.needsInput, "Permission: Bash", since: .distantPast)
+    let db = try makeDatabase([
+        "('t1', '/r/1.jsonl', 1, 'vscode', '/Users/test/atlas', 'secret prompt', 0, NULL, 1, 'user', 'Fix login', 'secret prompt')",
+        "('t2', '/r/2.jsonl', 2, 'cli', '/Users/test/atlas', 'secret prompt', 0, NULL, 2, 'user', NULL, 'secret prompt')",
+        "('t3', '/r/3.jsonl', 3, 'cli', '/Users/test/atlas', '', 0, NULL, 3, 'user', '', 'secret prompt')",
+        #"('t4', '/r/4.jsonl', 4, '{"subagent":{"thread_spawn":{"parent_thread_id":"t1","agent_nickname":"Pascal"}}}', '/Users/test/atlas', 'secret prompt', 0, NULL, 4, 'subagent', NULL, 'secret prompt')"#,
+    ])
+    let codex = try loadCodexThreads(database: db).sorted { $0.id < $1.id }.map { PushMessage(SessionRow(thread: $0, status: wait))?.title }
+    #expect(codex == ["Needs input: Fix login", "Needs input: atlas", "Needs input: atlas", "Needs input: Pascal"])
+
+    func pi(_ lines: String...) throws -> SessionRow {
+        let header = #"{"type":"session","id":"s1","cwd":"/Users/test/atlas"}"#, prompt = #"{"type":"message","message":{"role":"user","content":"secret prompt"}}"#
+        let session = try #require(parsePiSession(Data(([header, prompt] + lines).joined(separator: "\n").utf8), path: "/p/s1.jsonl", updatedAt: .distantPast))
+        return SessionRow(pi: session.started(by: nil), status: wait)
+    }
+    #expect(PushMessage(try pi())?.title == "Needs input: atlas")
+    #expect(PushMessage(try pi(#"{"type":"session_info","name":"Fix login"}"#))?.title == "Needs input: Fix login")
+}
+
+/// Codex names the folder of a chat with no project after the prompt.
+@Test func aCodexFolderNameFromThePromptIsNotSent() throws {
+    let wait = SessionStatus(.needsInput, "Permission: Bash", since: .distantPast)
+    let db = try makeDatabase([
+        "('t1', '/r/1.jsonl', 1, 'vscode', '/Users/test/Documents/Codex/2026-12-14/secret-words', 'secret words', 0, NULL, 1, 'user', NULL, 'secret words')",
+        "('t2', '/r/2.jsonl', 2, 'vscode', '/Users/test/Documents/Codex/atlas', 'secret words', 0, NULL, 2, 'user', NULL, 'secret words')",
+    ])
+    let messages = try loadCodexThreads(database: db).sorted { $0.id < $1.id }.map { PushMessage(SessionRow(thread: $0, status: wait)) }
+    #expect(messages == ["Codex", "atlas"].map { PushMessage(title: "Needs input: \($0)", body: "Permission: Bash in \($0)", urgent: true) })
+}
+
+@Test func aLongTitleIsCut() {
+    let row = SessionRow(agent: HerdrAgent(id: "h", paneId: "1", agent: "pi", agentStatus: "blocked", title: String(repeating: "x", count: 5000),
+                                           cwd: "", sessionPath: nil, parentId: nil), status: SessionStatus(.needsInput, since: .distantPast))
+    #expect(PushMessage(row)?.title == "Needs input: " + String(repeating: "x", count: 120))
+}
+
 private let message = PushMessage(title: "Needs input: Fix login", body: "In atlas", urgent: true)
 
 @Test func telegramRequest() throws {
@@ -126,4 +164,39 @@ private let all: Set<SessionState> = [.needsInput, .failed, .ready]
     var q = PushQueue()
     _ = q.check([], states: [.needsInput], idle: 0, awayMinutes: 0)
     #expect(q.check([row(.ready)], states: [.needsInput], idle: 999, awayMinutes: 0).isEmpty)
+}
+
+@Test func aRowThatComesBackAlertsOneTime() {
+    var q = PushQueue()
+    _ = q.check([], states: all, idle: 0, awayMinutes: 2)
+    // herdr does not answer one time while the wait is pending: the wait still goes out, one time.
+    _ = q.check([row()], states: all, idle: 0, awayMinutes: 2)
+    #expect(q.check([], states: all, idle: 999, awayMinutes: 2).isEmpty)
+    #expect(q.check([row()], states: all, idle: 999, awayMinutes: 2).map(\.id) == ["s1"])
+    _ = q.check([], states: all, idle: 999, awayMinutes: 2)
+    #expect(q.check([row()], states: all, idle: 999, awayMinutes: 2).isEmpty)
+}
+
+@Test func learnedRowsAreNotSent() {
+    var q = PushQueue()
+    _ = q.check([], states: all, idle: 0, awayMinutes: 0)
+    q.learn([row()])
+    #expect(q.check([row(), row(id: "new")], states: all, idle: 0, awayMinutes: 0).map(\.id) == ["new"])
+}
+
+@Test func aWaitThatMovesToAnotherRowAlertsOneTime() {
+    var q = PushQueue()
+    _ = q.check([], states: all, idle: 0, awayMinutes: 2)
+    // Sent as "herdr", then shown as "pi" and as "herdr" again.
+    #expect(q.check([row(id: "herdr")], states: all, idle: 999, awayMinutes: 2).count == 1)
+    q.move([(from: "herdr", to: row(id: "pi"))])
+    #expect(q.check([row(id: "pi")], states: all, idle: 999, awayMinutes: 2).isEmpty)
+    q.move([(from: "pi", to: row(id: "herdr"))])
+    #expect(q.check([row(id: "herdr")], states: all, idle: 999, awayMinutes: 2).isEmpty)
+    // One that still waits goes out one time, under the id it has then.
+    _ = q.check([row(id: "herdr", since: 5)], states: all, idle: 0, awayMinutes: 2)
+    q.move([(from: "herdr", to: row(id: "pi", since: 5))])
+    #expect(q.check([row(id: "pi", since: 5)], states: all, idle: 999, awayMinutes: 2).map(\.id) == ["pi"])
+    q.move([(from: "pi", to: row(id: "herdr", since: 5))])
+    #expect(q.check([row(id: "herdr", since: 5)], states: all, idle: 999, awayMinutes: 2).isEmpty)
 }

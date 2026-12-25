@@ -8,7 +8,8 @@ final class PiSource {
     private let stateDirectory: URL
     private let isRunning: (Int32) -> Bool
     private let paneID: (Int32) -> String?
-    private let sessionCache = FileCache<PiSession?>()
+    /// The first read of the app fills it off the main thread (`AppModel.load`).
+    var sessionCache = FileCache<PiSession?>()
     private let stateCache = FileCache<PiState?>()
     private var states: [String: PiState] = [:]
     private(set) var sessions: [String: PiSession] = [:]
@@ -25,12 +26,22 @@ final class PiSource {
         self.paneID = paneID
     }
 
-    private var sessionDirectory: URL { home.appending(path: "sessions") }
+    var sessionDirectory: URL { home.appending(path: "sessions") }
     var extensionFile: URL { home.appending(path: "extensions/rounds.ts") }
     var watchPaths: [String] { [sessionDirectory.path, stateDirectory.path] }
 
     func prepareStateDirectory() {
         try? FileManager.default.createDirectory(at: stateDirectory, withIntermediateDirectories: true)
+    }
+
+    nonisolated static func sessionFiles(in directory: URL) -> [URL] {
+        let fm = FileManager.default, folders = (try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
+        return folders.flatMap { (try? fm.contentsOfDirectory(at: $0, includingPropertiesForKeys: fileCacheKeys)) ?? [] }.filter { $0.pathExtension == "jsonl" }
+    }
+
+    nonisolated static func session(at url: URL, cache: FileCache<PiSession?>) -> PiSession? {
+        guard let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate else { return nil }
+        return cache.value(at: url, read: { readPiSession($0) }, decode: { parsePiSession($0, path: url.path, updatedAt: modified) }) ?? nil
     }
 
     /// `changed`: the paths of a file event; only those session files are read again. Without it (at launch and every
@@ -59,8 +70,7 @@ final class PiSource {
         if let changed {
             files = changed.filter { $0.hasSuffix(".jsonl") }.map { URL(fileURLWithPath: $0) }
         } else {
-            let folders = (try? fm.contentsOfDirectory(at: sessionDirectory, includingPropertiesForKeys: nil)) ?? []
-            files = folders.flatMap { (try? fm.contentsOfDirectory(at: $0, includingPropertiesForKeys: fileCacheKeys)) ?? [] }.filter { $0.pathExtension == "jsonl" }
+            files = Self.sessionFiles(in: sessionDirectory)
             sessionCache.keep(only: Set(files + delegateFiles))
             sessions = [:]
         }
@@ -68,10 +78,7 @@ final class PiSource {
         sessions = sessions.filter { !$0.value.isDelegate || delegates[$0.key] != nil }
         files += delegateFiles
         for url in files {
-            let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
-            let session = modified.flatMap { modified in
-                sessionCache.value(at: url, read: { readPiSession($0) }, decode: { parsePiSession($0, path: url.path, updatedAt: modified) }) ?? nil
-            }
+            let session = Self.session(at: url, cache: sessionCache)
             sessions[url.path] = delegates[url.path].map { session?.started(by: $0) } ?? session
         }
         let now = Date()

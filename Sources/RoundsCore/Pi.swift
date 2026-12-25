@@ -10,13 +10,17 @@ public struct PiSession: Sendable, Equatable {
     public let parentPath: String?
     /// The session name, else the first line of the first prompt, else the folder.
     public let title: String
+    /// `title` is text of the first prompt.
+    public let titleIsPrompt: Bool
     public let updatedAt: Date
     /// The last turn edge in the file: the state when no extension reports one.
     public let turn: PiTurn?
     /// The tickets the first prompt names.
     public let ticketRefs: [TicketRef]
 
-    public init(id: String, path: String, cwd: String, parentPath: String?, title: String, updatedAt: Date, turn: PiTurn?, ticketRefs: [TicketRef] = []) {
+    public init(id: String, path: String, cwd: String, parentPath: String?, title: String, updatedAt: Date, turn: PiTurn?, ticketRefs: [TicketRef] = [],
+                titleIsPrompt: Bool = false) {
+        self.titleIsPrompt = titleIsPrompt
         (self.id, self.path, self.cwd, self.parentPath, self.title, self.updatedAt, self.turn, self.ticketRefs) = (id, path, cwd, parentPath, title, updatedAt, turn, ticketRefs)
     }
 
@@ -25,7 +29,8 @@ public struct PiSession: Sendable, Equatable {
 
     /// The session with `parent` as the session that started it (an acp_delegate run has no `parentSession`).
     public func started(by parent: String?) -> PiSession {
-        PiSession(id: id, path: path, cwd: cwd, parentPath: parent, title: title, updatedAt: updatedAt, turn: turn, ticketRefs: ticketRefs)
+        PiSession(id: id, path: path, cwd: cwd, parentPath: parent, title: title, updatedAt: updatedAt, turn: turn, ticketRefs: ticketRefs,
+                  titleIsPrompt: titleIsPrompt)
     }
 }
 
@@ -94,7 +99,7 @@ public func parsePiSession(_ data: Data, path: String, updatedAt: Date) -> PiSes
     }
     let title = name ?? prompt ?? URL(fileURLWithPath: cwd).lastPathComponent
     return PiSession(id: id, path: path, cwd: cwd, parentPath: (header["parentSession"] as? String).map(sessionFilePath), title: title,
-                     updatedAt: updatedAt, turn: turn, ticketRefs: promptText.map { ticketRefs(inPrompt: $0) } ?? [])
+                     updatedAt: updatedAt, turn: turn, ticketRefs: promptText.map { ticketRefs(inPrompt: $0) } ?? [], titleIsPrompt: name == nil && prompt != nil)
 }
 
 /// A session file path as the folder listing spells it. pi names the session folder after the cwd as typed, so herdr,

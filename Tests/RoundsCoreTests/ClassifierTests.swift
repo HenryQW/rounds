@@ -201,3 +201,68 @@ func rule5Running(l: HookLine, label: String) {
     expect(classify(session(), hook(line("PreToolUse", tool))), .working, "send_message")
     expect(classify(session(), hook(line("PermissionRequest", tool))), .needsInput, "Permission: send_message")
 }
+
+// MARK: Two tools at the same time (rule 3)
+
+/// The state of a session whose hook file has these lines, oldest first.
+private func classify(_ lines: [HookLine], _ overrides: [String: Any] = [:], tail: LastMessage? = nil) -> SessionStatus {
+    classify(session(overrides), HookState.parse(lines.map(\.encoded).joined()), tail: tail)
+}
+
+@Test func aSecondToolDoesNotHideAPermission() {
+    let asked = [line("PreToolUse", "Read", at: ago(31)), line("PreToolUse", "Bash", at: ago(31)), line("PermissionRequest", "Bash", at: ago(30))]
+    let read = [line("PostToolUse", "Read", at: ago(29)), line("PreToolUse", "Grep", at: ago(28)), line("PostToolUseFailure", "Grep", at: ago(27))]
+    let waits = classify(asked + read)
+    expect(waits, .needsInput, "Permission: Bash")
+    #expect(waits.since == ago(30))
+    // Claude's own notification of the same wait 6 s later changes nothing.
+    #expect(classify(asked + read + [line("Notification", "permission_prompt", at: ago(24)), line("PostToolUse", "Read", at: ago(23))]) == waits)
+    // The tool ran, or the turn ended or began again: the question is over.
+    expect(classify(asked + read + [line("PostToolUse", "Bash", at: ago(20))]), .working, "Thinking")
+    expect(classify(asked + read + [line("PostToolUseFailure", "Bash", at: ago(20))]), .working, "Thinking")
+    expect(classify(asked + read + [line("UserPromptSubmit", at: ago(20))]), .working, "Thinking")
+    expect(classify(asked + read + [line("Stop", at: ago(20), bg: 0)]), .finished)
+    expect(classify(asked + read + [line("StopFailure", "overloaded", at: ago(20))]), .failed, "overloaded")
+    // A denial sends no event and ends the turn.
+    expect(classify(asked + read, ["lastTurnEdgeAt": ms(ago(20))], tail: .interrupted), .stopped)
+    // The next turn can start with no prompt event (a wakeup).
+    expect(classify(asked + read + [line("PreToolUse", "Edit", at: ago(5))], ["lastTurnEdgeAt": ms(ago(6))], tail: .inProgress), .working, "Edit")
+}
+
+@Test func twoQuestionsAtTheSameTimeEndOneByOne() {
+    let asked = [line("PermissionRequest", "Bash", at: ago(30)), line("PermissionRequest", "WebFetch", at: ago(29))]
+    expect(classify(asked), .needsInput, "Permission: WebFetch")
+    expect(classify(asked + [line("PostToolUse", "WebFetch", at: ago(20))]), .needsInput, "Permission: Bash")
+    expect(classify(asked + [line("PostToolUse", "Bash", at: ago(20))]), .needsInput, "Permission: WebFetch")
+    expect(classify(asked + [line("PostToolUse", "Bash", at: ago(20)), line("PostToolUse", "WebFetch", at: ago(19))]), .working, "Thinking")
+}
+
+@Test func aQuestionStaysUntilItsAnswer() {
+    let asked = [line("PreToolUse", "AskUserQuestion", at: ago(30)), line("PermissionRequest", "AskUserQuestion", at: ago(30))]
+    let read = [line("PreToolUse", "Read", at: ago(29)), line("PostToolUse", "Read", at: ago(28))]
+    expect(classify(asked + read, tail: .waiting("Question")), .needsInput, "Permission: AskUserQuestion")
+    expect(classify(asked + read + [line("PostToolUse", "AskUserQuestion", at: ago(20))]), .working, "Thinking")
+    // An answer in the user's own words sends no event of the question's tool, but the transcript has its result.
+    expect(classify(asked + read, tail: .inProgress), .working, "Thinking")
+    let offer = line("PreToolUse", "mcp__ccd_session__start_session:offer", at: ago(30))
+    expect(classify([offer] + read, tail: .waiting("New session")), .needsInput, "New session")
+    expect(classify([offer] + read + [line("PostToolUse", "mcp__ccd_session__start_session", at: ago(20))]), .working, "Thinking")
+    let elicitation = line("Elicitation", "github", at: ago(30))
+    expect(classify([elicitation] + read), .needsInput, "MCP input")
+    expect(classify([elicitation] + read + [line("ElicitationResult", "github", at: ago(20))]), .working, "Thinking")
+    expect(classify([elicitation] + read + [line("PostToolUse", "mcp__github__search", at: ago(20))]), .working, "Thinking")
+    // The tool that asked was allowed before: the answer ends its permission wait, but not that of another server.
+    let allowed = [line("PermissionRequest", "mcp__claude_ai_Linear__search", at: ago(32)), line("Elicitation", "claude.ai Linear", at: ago(30))]
+    expect(classify(allowed + [line("ElicitationResult", "claude.ai Linear", at: ago(20))]), .working, "Thinking")
+    expect(classify(allowed + [line("ElicitationResult", "github", at: ago(20))]), .needsInput, "Permission: search")
+}
+
+/// The transcript can answer only a question or a plan: a permission that waits looks like a turn in progress there.
+@Test func onlyAQuestionReadsTheTranscriptAfterLaterEvents() {
+    func state(_ tool: String) -> HookState? {
+        HookState(lines: [line("PermissionRequest", tool, at: ago(30)), line("PostToolUse", "Read", at: ago(28))])
+    }
+    #expect(needsTail(session: session(), hook: state("AskUserQuestion")))
+    #expect(!needsTail(session: session(), hook: state("Bash")))
+    expect(classify(session(), state("Bash"), tail: .inProgress), .needsInput, "Permission: Bash")
+}

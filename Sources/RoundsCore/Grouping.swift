@@ -79,6 +79,15 @@ public struct SessionRow: Sendable, Equatable, Identifiable {
         if case .orca(let chat) = source { chat } else { nil }
     }
 
+    /// The title is text of the user's prompt (a Codex thread or pi session with no name), so it stays on this Mac.
+    public var titleIsPrompt: Bool {
+        switch source {
+        case .codex(let t): t.titleIsPrompt
+        case .pi(let s): s.titleIsPrompt
+        case .claude, .herdr, .orca: false
+        }
+    }
+
     public var openId: String { bouncerId ?? id }
     public var hasBartenders: Bool { children.contains { $0.bouncerId == id } }
 

@@ -48,3 +48,17 @@ private func names(_ dir: URL) -> Set<String> { Set((try? FileManager.default.co
     #expect(kept.split(separator: "\n").count == 65)
     #expect(HookState.parse(kept)?.last.event == "Stop")
 }
+
+@Test func trimKeepsAnOpenWait() throws {
+    let dir = try tempDir()
+    func line(_ s: Double, _ event: String, _ detail: String) -> String {
+        HookLine(at: Date(timeIntervalSince1970: s), event: event, detail: detail, backgroundTasks: nil, cronSchedules: []).encoded
+    }
+    let file = dir.appending(path: "s1")
+    let text = line(1, "PermissionRequest", "Bash") + (2...200).map { line(Double($0), "PostToolUse", "Read") }.joined()
+    try text.write(to: file, atomically: true, encoding: .utf8)
+    pruneStateFiles(dir: dir, liveIds: nil, maxBytes: 100)
+    let kept = try String(contentsOf: file, encoding: .utf8)
+    #expect(kept.split(separator: "\n").count == 65)
+    #expect(HookState.parse(kept)?.last.event == "PermissionRequest")
+}

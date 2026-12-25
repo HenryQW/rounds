@@ -9,9 +9,7 @@ import SwiftUI
 final class OrganizationSettingsState {
     static let shared = OrganizationSettingsState()
     private static let addedKey = "organizationAddedDirectories"
-    private let directory = Demo.isOn
-        ? FileManager.default.temporaryDirectory.appending(path: "rounds-demo-\(ProcessInfo.processInfo.processIdentifier)")
-        : URL.applicationSupportDirectory.appending(path: "Rounds")
+    private let directory: URL
     private(set) var policy = OrganizationPolicy()
     private(set) var loaded = false
     @ObservationIgnored private var lease: OrganizationPolicyLease?
@@ -30,7 +28,11 @@ final class OrganizationSettingsState {
     private(set) var addedDirectories: [String] = appDefaults.stringArray(forKey: addedKey) ?? []
     var store: OrganizationPolicyStore { OrganizationPolicyStore(url: directory.appending(path: "organization-policy.json")) }
 
-    private init() {
+    /// Tests give a folder of their own.
+    init(directory: URL = Demo.isOn
+        ? FileManager.default.temporaryDirectory.appending(path: "rounds-demo-\(ProcessInfo.processInfo.processIdentifier)")
+        : URL.applicationSupportDirectory.appending(path: "Rounds")) {
+        self.directory = directory
         reload()
         // Two fictional organizations for the Organizations demo, in the demo's temporary folder.
         if Demo.isOn && loaded && policy.organizations.isEmpty {

@@ -9,14 +9,18 @@ public struct PushMessage: Equatable, Sendable {
 
     public init(title: String, body: String, urgent: Bool) { (self.title, self.body, self.urgent) = (title, body, urgent) }
 
-    /// "Needs input: <title>", with "Permission: Bash in atlas", or "In atlas" when there is no detail. Nil for an Orca
-    /// chat: its question and title stay on this Mac.
+    /// "Needs input: <title>", with "Permission: Bash in atlas", or "In atlas" when there is no detail. The title has 120
+    /// characters at most, and a title that is prompt text goes out as the folder name. Nil for an Orca chat: its question
+    /// and title stay on this Mac.
     public init?(_ row: SessionRow) {
         guard row.orcaChat == nil else { return nil }
         let detail = row.status.detail
-        // An empty cwd (a herdr agent without one) has no folder.
-        let folder = row.cwd.isEmpty ? "" : URL(fileURLWithPath: row.cwd).lastPathComponent
-        title = "\(row.status.state.title): \(row.title)"
+        // An empty cwd (a herdr agent without one) has no folder. Codex names the folder of a chat with no project
+        // (`~/Documents/Codex/<date>/<words>`) after the prompt.
+        let folder = row.cwd.isEmpty ? "" : row.cwd.contains(/\/Documents\/Codex\/\d{4}-\d{2}-\d{2}\/[^\/]+\/?$/) ? "Codex"
+            : URL(fileURLWithPath: row.cwd).lastPathComponent
+        let name = row.titleIsPrompt ? folder : String(row.title.prefix(120))
+        title = row.status.state.title + (name.isEmpty ? "" : ": \(name)")
         body = folder.isEmpty ? detail : detail.isEmpty ? "In \(folder)" : "\(detail) in \(folder)"
         urgent = row.status.state.waits
     }
@@ -201,10 +205,26 @@ public struct PushQueue: Sendable {
         let current = Set(events.map(\.event))
         defer { known = (known ?? []).union(current) }
         guard let known else { return [] }
-        waiting = waiting.union(current.subtracting(known)).intersection(current).subtracting(events.filter(\.row.isSeen).map(\.event))
+        // The event of a row that is not listed now (herdr did not answer) still waits: it goes out if the row comes back.
+        let listed = Set(rows.map(\.id))
+        waiting = waiting.union(current.subtracting(known)).filter { current.contains($0) || !listed.contains($0.id) }
+            .subtracting(events.filter(\.row.isSeen).map(\.event))
         guard idle >= TimeInterval(awayMinutes * 60) else { return [] }
         let due = events.filter { waiting.contains($0.event) }
         waiting.subtract(due.map(\.event))
         return due.map(\.row)
+    }
+
+    /// The first rows of a source that reports after the first check (herdr): they are from before it, so none goes out.
+    public mutating func learn(_ rows: [SessionRow]) { known?.formUnion(rows.map(Event.init)) }
+
+    /// The same waits under another row id: one that went out does not go out again, and one that still waits goes out once,
+    /// under the new id.
+    public mutating func move(_ rows: [(from: String, to: SessionRow)]) {
+        for (from, to) in rows {
+            let pending = waiting.filter { $0.id == from }
+            waiting.subtract(pending)
+            if pending.isEmpty { known?.insert(Event(to)) } else { known?.remove(Event(to)) }
+        }
     }
 }

@@ -99,10 +99,12 @@ private let quietRunningWindow: TimeInterval = 15 * 60
 private let backgroundWindow: TimeInterval = 2 * 3600
 
 
-/// Spec 3.1 trigger: a turn edge newer than the last hook event, or no hook state at all.
+/// Spec 3.1 trigger: a turn edge newer than the last hook event, or no hook state at all. Also a question or plan that
+/// other events follow: only the transcript has an answer in the user's own words.
 public func needsTail(session: DesktopSession, hook: HookState?) -> Bool {
     guard !session.isRemote else { return false }
     guard let hook else { return true }
+    if !hook.later.isEmpty, waitingToolLabel(hook.last.detail) != nil { return true }
     guard let edge = session.lastTurnEdgeAt else { return false }
     return edge > hook.last.at.addingTimeInterval(0.5)
 }
@@ -141,6 +143,17 @@ func runningLabel(_ l: HookLine) -> String {
     }
 }
 
+/// The hook state without an open wait that ended with no event of its tool: a turn or the app began after it and has
+/// events, or the transcript has the answer to its question or plan.
+private func current(_ hook: HookState, _ input: ClassifierInput) -> HookState {
+    guard !hook.later.isEmpty else { return hook }
+    let began = [input.session.lastTurnEdgeAt, input.claudeLaunchedAt].contains { start in
+        start.map { $0 > hook.last.at.addingTimeInterval(0.5) && $0 <= hook.newest.at } ?? false
+    }
+    let answered = waitingToolLabel(hook.last.detail) != nil && [.inProgress, .endTurn, .question].contains(input.tail)
+    return began || answered ? HookState(last: hook.newest) : hook
+}
+
 /// Spec section 3: the desktop sidebar order, with hooks for the states the desktop keeps in memory only.
 public func classify(_ input: ClassifierInput) -> SessionStatus { decide(input).status }
 
@@ -150,7 +163,7 @@ func decide(_ input: ClassifierInput) -> (status: SessionStatus, rule: StateRule
     let now = input.now
     if s.isArchived { return (SessionStatus(.finished, since: s.lastActivityAt, group: .hidden), StateRule(0, "Archived")) }
 
-    let hook = s.isRemote ? nil : input.hook
+    let hook = s.isRemote ? nil : input.hook.map { current($0, input) }
     let launchedLater = input.claudeLaunchedAt.map { launched in (hook?.last.at ?? launched) < launched } ?? false
     let live = input.claudeRunning && hook?.last.event != "SessionEnd" && !launchedLater
     func quiet(_ state: SessionState, _ detail: String = "") -> SessionStatus {

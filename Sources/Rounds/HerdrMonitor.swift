@@ -132,12 +132,15 @@ final class HerdrMonitor: @unchecked Sendable {
         return line
     }
 
-    private static func connect() throws -> Int32 {
+    static func connect(path: String = socketPath) throws -> Int32 {
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        // A write to a herdr that quit gives an error, not a SIGPIPE, which ends the app.
+        var on: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
         var addr = sockaddr_un()
         addr.sun_family = sa_family_t(AF_UNIX)
-        let path = Array(socketPath.utf8)
+        let path = Array(path.utf8)
         guard path.count < MemoryLayout.size(ofValue: addr.sun_path) else {
             close(fd)
             throw POSIXError(.ENAMETOOLONG)
@@ -153,7 +156,7 @@ final class HerdrMonitor: @unchecked Sendable {
         return fd
     }
 
-    private static func send(_ fd: Int32, _ method: String, _ params: [String: Any]) throws {
+    static func send(_ fd: Int32, _ method: String, _ params: [String: Any]) throws {
         var data = try JSONSerialization.data(withJSONObject: ["id": UUID().uuidString, "method": method, "params": params])
         data.append(UInt8(ascii: "\n"))
         let sent = data.withUnsafeBytes { Darwin.send(fd, $0.baseAddress, $0.count, 0) }

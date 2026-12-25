@@ -5,6 +5,8 @@ import SQLite3
 public struct CodexThread: Sendable, Equatable {
     public let id: String
     public let title: String
+    /// The thread has no name, so Codex and `title` give the text of its first message.
+    public let titleIsPrompt: Bool
     public let cwd: String
     public let branch: String?
     public let updatedAt: Date
@@ -12,9 +14,17 @@ public struct CodexThread: Sendable, Equatable {
     /// The thread that started this subagent thread; nil for a thread the user started.
     public let parentId: String?
 
-    public init(id: String, title: String, cwd: String, branch: String?, updatedAt: Date, rolloutPath: String, parentId: String? = nil) {
+    public init(id: String, title: String, cwd: String, branch: String?, updatedAt: Date, rolloutPath: String, parentId: String? = nil,
+                titleIsPrompt: Bool = false) {
         (self.id, self.title, self.cwd, self.branch, self.updatedAt, self.rolloutPath) = (id, title, cwd, branch, updatedAt, rolloutPath)
-        self.parentId = parentId
+        (self.parentId, self.titleIsPrompt) = (parentId, titleIsPrompt)
+    }
+}
+
+extension CodexThread {
+    /// No activity for `limit` seconds, in the database or the hooks.
+    public func isAged(hook: HookState?, now: Date, after limit: TimeInterval) -> Bool {
+        now.timeIntervalSince(max(updatedAt, hook?.newest.at ?? .distantPast)) > limit
     }
 }
 
@@ -26,7 +36,7 @@ public enum CodexError: Error, Equatable {
 /// `source` names the parent thread and the agent's nickname. Reviews (`{"subagent":{"other":"guardian"}}`) stay out.
 private let threadsQuery = """
     SELECT id, rollout_path, cwd, COALESCE(NULLIF(nickname, ''), NULLIF(name, ''), NULLIF(title, ''), preview), git_branch,
-           COALESCE(updated_at_ms, updated_at * 1000), parent
+           COALESCE(updated_at_ms, updated_at * 1000), parent, COALESCE(NULLIF(nickname, ''), NULLIF(name, '')) IS NULL
     FROM (SELECT *, CASE WHEN json_valid(source) THEN json_extract(source, '$.subagent.thread_spawn.parent_thread_id') END AS parent,
                     CASE WHEN json_valid(source) THEN json_extract(source, '$.subagent.thread_spawn.agent_nickname') END AS nickname
           FROM threads)
@@ -52,7 +62,7 @@ public func loadCodexThreads(database: URL) throws(CodexError) -> [CodexThread] 
             guard let id = text(0) else { continue }
             threads.append(CodexThread(id: id, title: text(3) ?? "", cwd: text(2) ?? "", branch: text(4).flatMap { $0.isEmpty ? nil : $0 },
                                        updatedAt: Date(timeIntervalSince1970: Double(sqlite3_column_int64(statement, 5)) / 1000),
-                                       rolloutPath: text(1) ?? "", parentId: text(6)))
+                                       rolloutPath: text(1) ?? "", parentId: text(6), titleIsPrompt: sqlite3_column_int(statement, 7) != 0))
         default: throw failure()
         }
     }
@@ -107,29 +117,34 @@ public func firstUserPrompt(codexRollout data: Data) -> String? {
 
 /// A Codex thread's state: the newer of the last hook event and the last rollout turn edge. Hooks carry the
 /// waiting state and tool names; the rollout covers threads that ran without hooks. `live`: a Codex process runs.
-public func classifyCodex(_ thread: CodexThread, hook: HookState?, turn: CodexTurn?, live: Bool) -> SessionStatus {
-    decideCodex(thread, hook: hook, turn: turn, live: live).status
+/// `aged`: quiet for the Aged time, so neither Working nor Needs input, as in `classifyPi`: Codex ended in that state.
+public func classifyCodex(_ thread: CodexThread, hook: HookState?, turn: CodexTurn?, live: Bool, aged: Bool = false) -> SessionStatus {
+    decideCodex(thread, hook: hook, turn: turn, live: live, aged: aged).status
 }
 
 /// `classifyCodex` with the rule that decided the state (spec 3.4).
-func decideCodex(_ thread: CodexThread, hook: HookState?, turn: CodexTurn?, live: Bool) -> (status: SessionStatus, rule: StateRule) {
+func decideCodex(_ thread: CodexThread, hook: HookState?, turn: CodexTurn?, live: Bool, aged: Bool) -> (status: SessionStatus, rule: StateRule) {
     func quiet(_ state: SessionState, _ rule: String) -> (status: SessionStatus, rule: StateRule) {
         (SessionStatus(state, since: thread.updatedAt), StateRule(nil, rule))
     }
-    let offline = quiet(.offline, "Codex is not running")
+    let active = live && !aged, offline = quiet(.offline, live ? "Quiet for the Aged time" : "Codex is not running")
+    // Codex goes on after a "no", with no event of the refused tool; a call that runs beside the question starts with it.
+    let hook = hook.map { h in
+        h.later.contains { ["PreToolUse", "PreCompact"].contains($0.event) && $0.at.timeIntervalSince(h.last.at) > 2 } ? HookState(last: h.newest) : h
+    }
     if let turn, hook.map({ turn.at > $0.last.at }) ?? true {
         switch turn.kind {
-        case .started: return live ? (SessionStatus(.working, "Thinking", since: turn.at), StateRule(nil, "Turn started, from the rollout")) : offline
+        case .started: return active ? (SessionStatus(.working, "Thinking", since: turn.at), StateRule(nil, "Turn started, from the rollout")) : offline
         case .completed: return quiet(.finished, "Turn completed, from the rollout")
         case .aborted: return quiet(.stopped, "Turn aborted, from the rollout")
         }
     }
     guard let last = hook?.last else { return quiet(.finished, "No turn or hook event") }
     if let label = blockedLabel(last) {
-        return live ? (SessionStatus(.needsInput, label, since: last.at), StateRule(nil, "Waits for the user, from the hook")) : offline
+        return active ? (SessionStatus(.needsInput, label, since: last.at), StateRule(nil, "Waits for the user, from the hook")) : offline
     }
     if runningEvents.contains(last.event) {
-        return live ? (SessionStatus(.working, runningLabel(last), since: last.at), StateRule(nil, "Running, from the hook")) : offline
+        return active ? (SessionStatus(.working, runningLabel(last), since: last.at), StateRule(nil, "Running, from the hook")) : offline
     }
     return last.event == "Interrupt" ? quiet(.stopped, "Interrupted, from the hook") : quiet(.finished, "Turn ended, from the hook")
 }

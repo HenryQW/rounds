@@ -64,19 +64,26 @@ final class AppModel {
     private(set) var hookError: String?
 
     let helperPath = Bundle.main.bundleURL.appending(path: "Contents/Helpers/rounds-hook").path
-    private let sessionsRoot = URL.applicationSupportDirectory.appending(path: "Claude/claude-code-sessions")
-    private let projectsRoot = URL.homeDirectory.appending(path: ".claude/projects")
-    private let stateDir = hookStateDirectory()
+    private let home: URL
+    private let sessionsRoot: URL
+    private var projectsRoot: URL { home.appending(path: ".claude/projects") }
+    private let stateDir: URL
+    /// False until the first read of the session files ends: the rows are not known yet.
+    private(set) var loaded = true
     /// Session folders available for the organization settings, including individual worktrees. No data of an Orca chat
     /// leaves the Mac, so its folder needs no rule.
     var organizationDirectories: [String] {
         Set((claudeSnapshot.rows + codexSnapshot.rows + piSnapshot.rows + herdrSnapshot.rows).map(\.cwd).filter { $0.hasPrefix("/") }).sorted()
     }
-    private var claudeSnapshot = SessionSnapshot()
+    private(set) var claudeSnapshot = SessionSnapshot()
+    /// The sessions of the last read. A hook event changes only their state, so it reads no session file.
+    @ObservationIgnored private var claudeSessions: [DesktopSession] = []
     /// The last hook event of each session or thread, by id; read again when the state folder changes.
     @ObservationIgnored private var states: [String: HookState] = [:]
     /// Codex threads (spec 2.6), from Codex's database; state from hooks and the rollout tail.
-    private var codexSnapshot = SessionSnapshot()
+    private(set) var codexSnapshot = SessionSnapshot()
+    /// Tests replace it.
+    @ObservationIgnored var isCodexRunning = { Processes.isRunning("codex") }
     /// The threads Codex lists; nil when Codex is not installed or its database did not load.
     @ObservationIgnored private var codexThreads: [CodexThread]?
     /// Modification dates and sizes of the database and its write-ahead log when `codexThreads` was read.
@@ -86,18 +93,23 @@ final class AppModel {
     private(set) var codexHookStatus: HookInstallStatus = .missing
     private(set) var codexError: String?
     private(set) var codexHookError: String?
-    let codexHome = URL.homeDirectory.appending(path: ".codex")
+    var codexHome: URL { home.appending(path: ".codex") }
     @ObservationIgnored private let turnCache = FileCache<CodexTurn?>()
-    private let piSource = PiSource()
-    private var piSnapshot = SessionSnapshot()
+    private let piSource: PiSource
+    private(set) var piSnapshot = SessionSnapshot()
     private(set) var piInstalled = false
     private(set) var piExtensionStatus: HookInstallStatus = .missing
     private var piExtension: URL { piSource.extensionFile }
     /// herdr agents (spec 2.5), kept apart because they update from the socket, not from files.
-    private var herdrSnapshot = SessionSnapshot()
+    private(set) var herdrSnapshot = SessionSnapshot()
     private(set) var herdrConnection: HerdrMonitor.Status = .notRunning
     /// Agent id to its last status and when that status began (herdr reports no times).
     @ObservationIgnored private var herdrSince: [String: (status: String, since: Date)] = [:]
+    /// Takes the rows of herdr's first answer: their waits are from before Rounds. Tests replace it.
+    @ObservationIgnored var learnHerdrRows: ([SessionRow]) -> Void = { PushStore.shared.learn($0) }
+    @ObservationIgnored private var herdrAnswered = false
+    /// Takes the waits that show under another row id from now on. Tests replace it.
+    @ObservationIgnored var moveAlerts: ([(from: String, to: SessionRow)]) -> Void = { PushStore.shared.move($0) }
     @ObservationIgnored private var herdrAgents: [HerdrAgent] = []
     @ObservationIgnored private var herdr: HerdrMonitor?
     /// Settings > Agents: Orca bot chats are a source (spec 2.5.1); off until the user turns it on.
@@ -119,18 +131,33 @@ final class AppModel {
     @ObservationIgnored private var roots: [String: String] = [:]
     private var lastFailures: Set<URL> = []
     @ObservationIgnored private let tailCache = FileCache<LastMessage>()
-    @ObservationIgnored private let sessionCache = FileCache<Result<DesktopSession, DesktopSessionError>>()
+    @ObservationIgnored private var sessionCache = FileCache<Result<DesktopSession, DesktopSessionError>>()
     @ObservationIgnored private let stateCache = FileCache<HookState?>()
     @ObservationIgnored private var watchers: [DirectoryWatcher] = []
+    /// Nil while the session folder does not exist: a watcher on a missing folder never reports.
+    @ObservationIgnored private var sessionsWatcher: DirectoryWatcher?
     @ObservationIgnored private var timer: Timer?
 
     /// Off in tests: no store reads or writes the user's data.
     @ObservationIgnored private var usesStores = true
 
     /// For tests: every source is off, and nothing is read, watched or saved.
-    init(banner: String?) { (self.banner, usesStores, marks) = (banner, false, SessionMarks()) }
+    init(banner: String?) {
+        (home, sessionsRoot, stateDir, piSource) = (.homeDirectory, .applicationSupportDirectory, hookStateDirectory(), PiSource())
+        (self.banner, usesStores, marks) = (banner, false, SessionMarks())
+    }
+
+    /// For tests: reads and watches the session files in `home`, and no herdr, Orca or store.
+    init(home: URL, isPi: @escaping (Int32) -> Bool = Processes.isPi) {
+        (self.home, sessionsRoot, stateDir) = (home, home.appending(path: "sessions"), home.appending(path: "state"))
+        piSource = PiSource(home: home.appending(path: ".pi/agent"), stateDirectory: home.appending(path: "pi-state"), isRunning: isPi)
+        (usesStores, marks) = (false, SessionMarks())
+        load {}
+    }
 
     private init() {
+        (home, stateDir, piSource) = (.homeDirectory, hookStateDirectory(), PiSource())
+        sessionsRoot = URL.applicationSupportDirectory.appending(path: "Claude/claude-code-sessions")
         TicketStore.shared.onChange = { [weak self] in self?.regroup() }
         // Demo mode: fixed rows, every source on, and no watcher, timer or herdr connection.
         if Demo.isOn {
@@ -140,17 +167,41 @@ final class AppModel {
             setDemoRows(Demo.rows())
             return
         }
+        load { [self] in follow() }
+    }
+
+    /// The first read, off the main thread, as the session files can be hundreds of MB. Until it ends, only it has the
+    /// file caches, and no watcher runs.
+    private func load(then: @escaping @MainActor () -> Void) {
+        loaded = false
+        codexInstalled = FileManager.default.fileExists(atPath: codexHome.path)
         try? FileManager.default.createDirectory(at: stateDir, withIntermediateDirectories: true)
         piSource.prepareStateDirectory()
-        refreshAll()
-        piSource.pruneStates()
-        // Delete state of archived or unknown sessions only when both session lists loaded without failures.
-        let reliable = !claudeSnapshot.rows.isEmpty && lastFailures.isEmpty && (!codexInstalled || codexThreads != nil)
-        let claudeIds = claudeSnapshot.rows.compactMap(\.session).filter { !$0.isArchived }.compactMap(\.cliSessionId)
-        pruneStateFiles(dir: stateDir, liveIds: reliable ? Set(claudeIds).union(codexThreads?.map(\.id) ?? []) : nil)
+        Task {
+            let files = await Self.readSessionFiles(claude: sessionsRoot, pi: piSource.sessionDirectory)
+            (sessionCache, piSource.sessionCache) = (files.claude, files.pi)
+            start()
+            then()
+        }
+    }
+
+    private struct SessionFiles {
+        let claude = FileCache<Result<DesktopSession, DesktopSessionError>>(), pi = FileCache<PiSession?>()
+    }
+
+    @concurrent private nonisolated static func readSessionFiles(claude: URL, pi: URL) async -> sending SessionFiles {
+        let files = SessionFiles()
+        _ = loadDesktopSessions(root: claude, cache: files.claude)
+        for url in PiSource.sessionFiles(in: pi) { _ = PiSource.session(at: url, cache: files.pi) }
+        return files
+    }
+
+    /// Watches, then reads: a file that changed during the first read has a new date or size, so it is read again here, and a
+    /// later change sends an event.
+    private func start() {
+        loaded = true
         // Each watcher reads only its own source.
         watchers = [
-            DirectoryWatcher(paths: [sessionsRoot.path]) { [weak self] _ in MainActor.assumeIsolated { self?.refresh(codex: false, pi: false) } },
             DirectoryWatcher(paths: [stateDir.path]) { [weak self] paths in MainActor.assumeIsolated { self?.hookStatesChanged(paths) } },
             // Rollout files change on every Codex event; a longer latency keeps the reads rare.
             DirectoryWatcher(paths: [codexHome.appending(path: "sessions").path], latency: 1) { [weak self] _ in MainActor.assumeIsolated { self?.refresh(claude: false, pi: false) } },
@@ -162,6 +213,16 @@ final class AppModel {
                 }
             },
         ]
+        refreshAll()
+        piSource.pruneStates()
+        // Delete state of archived or unknown sessions only when both session lists loaded without failures.
+        let reliable = !claudeSnapshot.rows.isEmpty && lastFailures.isEmpty && (!codexInstalled || codexThreads != nil)
+        let claudeIds = claudeSnapshot.rows.compactMap(\.session).filter { !$0.isArchived }.compactMap(\.cliSessionId)
+        pruneStateFiles(dir: stateDir, liveIds: reliable ? Set(claudeIds).union(codexThreads?.map(\.id) ?? []) : nil)
+    }
+
+    /// The sources that are no files, and the 30 s timer.
+    private func follow() {
         herdr = HerdrMonitor { [weak self] agents, status in self?.updateHerdr(agents, status) }
         connect(OrcaMonitor { [weak self] chats, status in self?.updateOrca(chats, status) })
         timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
@@ -194,12 +255,15 @@ final class AppModel {
         regroup()
     }
 
-    /// A state file names its session or thread; a file of neither (a new session) refreshes both sources.
-    private func hookStatesChanged(_ paths: [String]) {
+    /// A state file names its session or thread; a file of neither (a new session) refreshes both sources. The session file
+    /// of a new Claude session has its own event, once its folder is watched.
+    func hookStatesChanged(_ paths: [String]) {
         readHookStates()
         let ids = Set(paths.map { URL(fileURLWithPath: $0).lastPathComponent })
         let claudeIds = Set(claudeSnapshot.rows.compactMap(\.session?.cliSessionId))
-        refresh(claude: !ids.isSubset(of: codexThreads?.map(\.id) ?? []), codex: !ids.isSubset(of: claudeIds), pi: false)
+        if !ids.isSubset(of: codexThreads?.map(\.id) ?? []) { sessionsWatcher == nil ? refreshClaude() : classifyClaude() }
+        if !ids.isSubset(of: claudeIds) { refreshCodex() }
+        regroup()
     }
 
     /// Shortens large state files, then reads the last hook event of each session.
@@ -211,8 +275,11 @@ final class AppModel {
     private func refreshClaude() {
         guard FileManager.default.fileExists(atPath: sessionsRoot.path) else {
             banner = "Claude desktop session data not found at \(sessionsRoot.path)"
-            claudeSnapshot = SessionSnapshot()
+            (claudeSessions, claudeSnapshot, sessionsWatcher) = ([], SessionSnapshot(), nil)
             return
+        }
+        if sessionsWatcher == nil {
+            sessionsWatcher = DirectoryWatcher(paths: [sessionsRoot.path]) { [weak self] _ in MainActor.assumeIsolated { self?.refresh(codex: false, pi: false) } }
         }
         let (sessions, failures) = loadDesktopSessions(root: sessionsRoot, cache: sessionCache)
         let failed = Set(failures.map(\.url))
@@ -221,10 +288,14 @@ final class AppModel {
         for f in failures where persistent.contains(f.url) { log.error("unreadable session \(f.url.path, privacy: .public): \(String(describing: f.error), privacy: .public)") }
         lastFailures = failed
         banner = persistent.isEmpty ? nil : "\(persistent.count) sessions unreadable: Claude desktop format may have changed"
+        claudeSessions = sessions
+        classifyClaude()
+    }
 
+    private func classifyClaude() {
         let claude = NSRunningApplication.runningApplications(withBundleIdentifier: "com.anthropic.claudefordesktop").first
         let now = Date()
-        claudeSnapshot = SessionSnapshot(sessions) { s in
+        claudeSnapshot = SessionSnapshot(claudeSessions) { s in
             let hook = s.cliSessionId.flatMap { states[$0] }
             // A wrap-up without `needsUser` can still have asked a question; only the transcript holds it.
             let wrapUpQuestion = s.hasWrapUp && s.wrapUpNeedsUser == nil
@@ -257,16 +328,16 @@ final class AppModel {
             let stamp = Self.stamp([database, codexHome.appending(path: "state_5.sqlite-wal")])
             let threads = try codexThreads.flatMap { stamp == codexStamp ? $0 : nil } ?? loadCodexThreads(database: database)
             (codexThreads, codexStamp) = (threads, stamp)
-            let live = Processes.isRunning("codex")
+            let live = isCodexRunning()
             let now = Date()
             codexSnapshot = SessionSnapshot(threads) { t in
                 // A thread quiet for the Aged time is Older whatever its rollout says; skip reading the file.
                 let rollout = URL(fileURLWithPath: t.rolloutPath)
-                let aged = now.timeIntervalSince(t.updatedAt) > lastCall.agedAfter
-                let turn = aged ? nil : turnCache.value(at: rollout, read: readCodexRolloutTail, decode: parseCodexRollout) ?? nil
                 let hook = states[t.id]
-                let status = classifyCodex(t, hook: hook, turn: turn, live: live)
-                return (SessionRow(thread: t, status: status), .codex(t, hook: hook, turn: turn, live: live))
+                let aged = t.isAged(hook: hook, now: now, after: lastCall.agedAfter)
+                let turn = aged ? nil : turnCache.value(at: rollout, read: readCodexRolloutTail, decode: parseCodexRollout) ?? nil
+                let status = classifyCodex(t, hook: hook, turn: turn, live: live, aged: aged)
+                return (SessionRow(thread: t, status: status), .codex(t, hook: hook, turn: turn, live: live, aged: aged))
             }
             codexError = nil
         } catch {
@@ -325,7 +396,7 @@ final class AppModel {
 
     private func installer(_ target: HookTarget) -> HookInstaller {
         switch target {
-        case .claude: HookInstaller(settingsURL: URL.homeDirectory.appending(path: ".claude/settings.json"))
+        case .claude: HookInstaller(settingsURL: home.appending(path: ".claude/settings.json"))
         case .codex: HookInstaller(settingsURL: codexHome.appending(path: "hooks.json"), target: .codex)
         case .pi: fatalError("pi has an extension file, not a hooks file")
         }
@@ -382,11 +453,30 @@ final class AppModel {
         try installer(target).remove()
     }
 
-    private func updateHerdr(_ agents: [HerdrAgent], _ status: HerdrMonitor.Status) {
+    func updateHerdr(_ agents: [HerdrAgent], _ status: HerdrMonitor.Status) {
+        let wasOn = herdrOn, before = herdrSnapshot.rows
         herdrConnection = status
         herdrAgents = agents
         updateHerdrRows()
+        if herdrOn, !herdrAnswered {
+            herdrAnswered = true
+            learnHerdrRows(herdrSnapshot.rows)
+        }
+        // After the learn: a pi wait that still waits to go out is not from before Rounds.
+        if herdrOn != wasOn, piOn {
+            moveAlerts(movedWaits(herdr: wasOn ? before : herdrSnapshot.rows, toHerdr: herdrOn))
+        }
         regroup()
+    }
+
+    /// The pi waits in herdr panes: such a session shows as the herdr agent, and as itself while herdr does not answer.
+    private func movedWaits(herdr: [SessionRow], toHerdr: Bool) -> [(from: String, to: SessionRow)] {
+        let agents = Dictionary(herdr.map { ($0.id, $0) }) { $1 }
+        return piSnapshot.rows.compactMap { pi in
+            guard case .pi(let session) = pi.source, let agent = agents["herdr:" + session.path],
+                  pi.status.state.waits, agent.status.state == pi.status.state else { return nil }
+            return toHerdr ? (pi.id, agent) : (agent.id, pi)
+        }
     }
 
     /// herdr rows from the last agent list, with the pi sessions herdr did not report joined to their panes.
@@ -408,7 +498,8 @@ final class AppModel {
             let row = SessionRow(agent: a, status: herdrStatus(a.agentStatus, since: start))
             return (row, .herdr(status: a.agentStatus, since: start))
         }
-        herdrSince = since
+        // A read that failed lists no agent: the start times stay, so the same waits do not begin again.
+        if herdrOn { herdrSince = since }
     }
 
     func connect(_ monitor: OrcaMonitor) {
@@ -530,7 +621,7 @@ final class AppModel {
     }
 
     private func regroup() {
-        guard usesStores else { return }
+        guard usesStores, loaded else { return }
         // A pi session that runs in herdr shows once, as the herdr agent, which can focus its pane.
         let inHerdr = Set(herdrSnapshot.rows.compactMap { if case .herdr(let a) = $0.source { a.sessionPath } else { nil } })
         let pi = piOn ? piSnapshot.rows.filter { if case .pi(let s) = $0.source { !inHerdr.contains(s.path) } else { true } }.map { $0.underHerdr(inHerdr) } : []
