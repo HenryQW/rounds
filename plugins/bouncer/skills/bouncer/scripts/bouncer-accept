@@ -15,15 +15,18 @@ except (ValueError, KeyError, TypeError) as e:
     print(f"bad report json: {e}", file=sys.stderr); sys.exit(2)
 
 gaps, notes = [], []
+def ask(*argv):
+    try: return subprocess.run(argv, capture_output=True, text=True)
+    except OSError as e: return subprocess.CompletedProcess(argv, 127, "", str(e))   # not installed: no answer
 if status != "DONE": gaps.append(f"STATUS is {status}, not DONE")
 
 text = " ".join(str(r.get(k) or "") for k in ("result", "evidence"))
 for url in dict.fromkeys(re.findall(r"https://github\.com/[\w.-]+/[\w.-]+/pull/\d+", text)):
-    p = subprocess.run(["gh", "pr", "view", url, "--json", "state", "-q", ".state"], capture_output=True, text=True)
+    p = ask("gh", "pr", "view", url, "--json", "state", "-q", ".state")
     state = p.stdout.strip()
     if p.returncode != 0:
         why = p.stderr.strip()[:120]
-        if re.search(r"could not resolve to a|not found|HTTP 404", why, re.I): gaps.append(f"{url} not found ({why})")
+        if re.search(r"could not resolve to a|HTTP 404", why, re.I): gaps.append(f"{url} not found ({why})")
         else: notes.append(f"{url} not checked: GitHub did not answer ({why})")
     elif state == "CLOSED": gaps.append(f"{url} is closed, not merged")
     else: notes.append(f"{url} is {state}")
@@ -33,13 +36,13 @@ if re.fullmatch(r"[A-Z][A-Z0-9]*-\d+", ticket):
     if not key: notes.append(f"{ticket} not checked: LINEAR_API_KEY is unset")
     else:
         q = json.dumps({"query": "query($id: String!) { issue(id: $id) { identifier } }", "variables": {"id": ticket}})
-        p = subprocess.run(["curl", "-sS", "--max-time", "20", "https://api.linear.app/graphql", "-H", "Content-Type: application/json",
-                            "-H", f"Authorization: {key}", "--data", q], capture_output=True, text=True)
+        p = ask("curl", "-sS", "--max-time", "20", "https://api.linear.app/graphql", "-H", "Content-Type: application/json",
+                "-H", f"Authorization: {key}", "--data", q)
         try:
             reply = json.loads(p.stdout)
             errors = [str(e["message"]) for e in reply.get("errors") or []]
             # Linear answers an unknown issue with this error and null data.
-            unknown = any("not found" in e.lower() for e in errors) or not errors and reply["data"]["issue"] is None
+            unknown = any("entity not found" in e.lower() for e in errors) or not errors and reply["data"]["issue"] is None
         except (ValueError, KeyError, TypeError, AttributeError): errors, unknown = [p.stderr.strip() or "no Linear reply"], False
         if unknown: gaps.append(f"{ticket} does not resolve in Linear")
         elif errors: notes.append(f"{ticket} not checked: Linear did not answer ({errors[0][:120]})")

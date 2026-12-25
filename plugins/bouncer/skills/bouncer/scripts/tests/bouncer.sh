@@ -426,7 +426,7 @@ cat > "$fb/gh" <<'SH'
 case "$1 $2" in
   "pr list") printf '5 alice\n6 bob\n' ;;
   "pr diff") [ "$3" = 5 ] && printf 'a.txt\nb.txt\n'; [ "$3" = 6 ] && printf 'c.txt\n'; true ;;
-  "pr view") case "$3" in */pull/1) echo MERGED;; */pull/2) echo CLOSED;; */pull/4) echo OPEN;; */pull/5) echo "error connecting to api.github.com" >&2; exit 1;; *) echo "GraphQL: Could not resolve to a PullRequest with the number of 3. (repository.pullRequest)" >&2; exit 1;; esac ;;
+  "pr view") case "$3" in */pull/1) echo MERGED;; */pull/2) echo CLOSED;; */pull/4) echo OPEN;; */pull/5) echo "error connecting to api.github.com" >&2; exit 1;; */pull/6) echo "gh: command not found: git" >&2; exit 1;; *) echo "GraphQL: Could not resolve to a PullRequest with the number of 3. (repository.pullRequest)" >&2; exit 1;; esac ;;
 esac
 SH
 # Linear: ABC-1 exists; ABC-2 does not, in the reply of Linear and as a null issue (ABC-3); the others are failed calls.
@@ -437,6 +437,7 @@ case "$*" in
   *ABC-2\"*) echo '{"errors":[{"message":"Entity not found: Issue","path":["issue"],"extensions":{"code":"INPUT_ERROR"}}],"data":null}' ;;
   *ABC-4\"*) echo "curl: (6) Could not resolve host: api.linear.app" >&2; exit 6 ;;
   *ABC-5\"*) echo '{"errors":[{"message":"Authentication required, not authenticated","extensions":{"code":"AUTHENTICATION_ERROR"}}]}' ;;
+  *ABC-8\"*) echo '{"errors":[{"message":"Workspace settings not found","extensions":{"code":"INTERNAL"}}]}' ;;
   *ABC-6\"*) echo '<html>502 Bad Gateway</html>' ;;
   *ABC-7\"*) echo '[]' ;;
   *) echo '{"data":{"issue":null}}' ;;
@@ -457,6 +458,9 @@ ok "accept: a null issue is a gap" "$(lin ABC-3)" "gap: ABC-3 does not resolve i
 ok "accept: no answer from Linear is a note" "$(lin ABC-4 | tr '\n' ';')" "note: ABC-4 not checked: Linear did not answer (curl: (6) Could not resolve host: api.linear.app);pass;"
 ok "accept: a wrong Linear key is a note" "$(lin ABC-5 | tr '\n' ';')" "note: ABC-5 not checked: Linear did not answer (Authentication required, not authenticated);pass;"
 ok "accept: a reply that is not from the Linear API is a note" "$(lin ABC-6 | tail -1) $(lin ABC-7 | tail -1)" "pass pass"
+ok "accept: another \"not found\" is a note" "$(lin ABC-8 | tail -1) $(acc '{"status":"DONE","ticket":"12","evidence":"https://github.com/o/r/pull/6"}' | tail -1)" "pass pass"
+nogh="$tmp/nogh"; mkdir -p "$nogh"; ln -sf "$(command -v python3)" "$nogh/python3"
+ok "accept: no gh and no curl is a note" "$(echo '{"status":"DONE","ticket":"ABC-1","evidence":"https://github.com/o/r/pull/1"}' | LINEAR_API_KEY=k PATH="$nogh" ./bouncer-accept - 2>&1 | cut -d: -f1 | tr '\n' ';')" "note;note;pass;"
 ok "accept: no answer from GitHub is a note" "$(acc '{"status":"DONE","ticket":"12","evidence":"https://github.com/o/r/pull/5"}' | tr '\n' ';')" "note: https://github.com/o/r/pull/5 not checked: GitHub did not answer (error connecting to api.github.com);note: ticket 12 is not a Linear key: not checked;pass;"
 
 # bouncer-overlap
