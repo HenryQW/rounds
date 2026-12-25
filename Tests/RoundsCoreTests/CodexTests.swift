@@ -168,6 +168,23 @@ private let helper = "/Applications/Rounds.app/Contents/Helpers/rounds-hook"
     #expect(try CodexConfig.enablingHooks("") == "[features]\nhooks = true\n")
 }
 
+@Test func aCommentInTheCodexSettingsStays() throws {
+    for line in ["hooks = true # note", "hooks=true# note", "hooks\t=\ttrue\t# a \"note\"", "hooks = true"] {
+        let toml = "[features]\n\(line)\n"
+        #expect(CodexConfig.hooksEnabled(toml), "\(line)")
+        #expect(try CodexConfig.enablingHooks(toml) == toml)
+    }
+    // A `#` in a string starts no comment.
+    let strings = [("hooks = false # true", " # true"), (#"hooks = "true # x""#, ""), (##"hooks = "a\"#b" # note"##, " # note"), ("hooks = 'a\\' # note", " # note")]
+    for (line, comment) in strings {
+        #expect(!CodexConfig.hooksEnabled("[features]\n\(line)\n"), "\(line)")
+        #expect(try CodexConfig.enablingHooks("[features]\n\(line)\n") == "[features]\nhooks = true\(comment)\n")
+    }
+    #expect(!CodexConfig.hooksEnabled("[features]\n# hooks = true\n"))
+    // The old name goes, its comment stays.
+    #expect(try CodexConfig.enablingHooks("[features]\ncodex_hooks = true # note\nhooks = false\n") == "[features]\n# note\nhooks = true\n")
+}
+
 @Test func enablingCodexHooksFindsSpacedHeaderAndRefusesDottedFeatures() throws {
     #expect(try CodexConfig.enablingHooks("[ features ] # flags\nmemories = true\n") == "[ features ] # flags\nhooks = true\nmemories = true\n")
     #expect(CodexConfig.hooksEnabled("[features] # flags\nhooks = true\n"))

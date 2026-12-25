@@ -178,7 +178,25 @@ func writeKeepingBackup(_ data: Data, to link: URL) throws {
 /// A line edit keeps the user's comments and order; `codex_hooks` is the old name of the same switch.
 public enum CodexConfig {
     public static func hooksEnabled(_ toml: String) -> Bool {
-        ((try? featureLines(toml)) ?? []).contains { isKey($0.text, "hooks") && $0.text.replacingOccurrences(of: " ", with: "") == "hooks=true" }
+        ((try? featureLines(toml)) ?? []).contains { isKey($0.text, "hooks") && isOn($0.text) }
+    }
+
+    private static func isOn(_ line: String) -> Bool {
+        line.dropLast(comment(of: line).count).filter { !$0.isWhitespace } == "hooks=true"
+    }
+
+    /// The comment at the end of a line, with its `#`; a `#` in a quoted string starts none.
+    private static func comment(of line: String) -> Substring {
+        var quote: Character?, escaped = false
+        for i in line.indices {
+            let c = line[i]
+            if escaped { escaped = false }
+            else if c == "\\", quote == "\"" { escaped = true }
+            else if let open = quote { if c == open { quote = nil } }
+            else if c == "\"" || c == "'" { quote = c }
+            else if c == "#" { return line[i...] }
+        }
+        return ""
     }
 
     public static func enablingHooks(_ toml: String) throws(HookInstallerError) -> String {
@@ -187,8 +205,13 @@ public enum CodexConfig {
         let oldNames = Set(features.filter { isKey($0.text, "codex_hooks") }.map(\.index))
         var lines: [String] = []
         var written = switchLine != nil
-        for (index, line) in toml.components(separatedBy: "\n").enumerated() where !oldNames.contains(index) {
-            lines.append(index == switchLine ? "hooks = true" : line)
+        for (index, line) in toml.components(separatedBy: "\n").enumerated() {
+            let comment = comment(of: line)
+            if oldNames.contains(index) {
+                if !comment.isEmpty { lines.append(String(comment)) }
+                continue
+            }
+            lines.append(index != switchLine || isOn(line) ? line : "hooks = true" + (comment.isEmpty ? "" : " " + comment))
             if !written, tableHeader(line) == "[features]" {
                 lines.append("hooks = true")
                 written = true
