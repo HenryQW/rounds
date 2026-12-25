@@ -316,6 +316,35 @@ import Testing
         #expect(policy.rules.isEmpty)
     }
 
+    /// The steps that Organizations gives for a broken rule, with two broken rules and a rule on their parent folder.
+    @Test(arguments: [false, true]) func aBrokenRuleIsRepairedWithAnotherBrokenRule(parentRule: Bool) throws {
+        let base = try tempDir()
+        defer { try? FileManager.default.removeItem(at: base) }
+        let there = base.appending(path: "there"), other = base.appending(path: "other"), gone = base.appending(path: "gone")
+        var policy = OrganizationPolicy()
+        let id = try policy.addOrganization(name: "Team")
+        if parentRule { try policy.addRule(organizationID: id, match: .directory(base.path)) }
+        for folder in [there, other, gone] {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try policy.addRule(organizationID: id, match: .directory(folder.path))
+            try FileManager.default.moveItem(at: folder, to: base.appending(path: "old-" + folder.lastPathComponent))
+        }
+        for folder in [there, other] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+        #expect(policy.brokenDirectories == [there.path, other.path, gone.path])
+        try policy.assignDirectory(there.path, to: id)
+        #expect(policy.brokenDirectories == [other.path, gone.path])
+        // The block holds until the last repair.
+        #expect(policy.classify(sessionDirectory: there.path, gitRemote: .unknown) == .localOnly(.invalidRule))
+        // Local is not possible below a parent with a rule, so it does not look as if it were.
+        if parentRule { #expect(throws: OrganizationPolicyError.inheritedRule) { try policy.assignDirectory(other.path, to: nil) } }
+        try policy.assignDirectory(gone.path, to: nil)
+        try policy.assignDirectory(other.path, to: id)
+        #expect(policy.brokenDirectories.isEmpty)
+        for folder in [there, other] {
+            #expect(policy.classify(sessionDirectory: folder.path, gitRemote: .unknown) == .classified(organizationID: id.uuidString))
+        }
+    }
+
     @Test func replacedProjectDoesNotInheritGrant() throws {
         let base = try tempDir()
         defer { try? FileManager.default.removeItem(at: base) }

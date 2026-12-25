@@ -88,14 +88,18 @@ public struct OrganizationPolicy: Sendable {
             }
         }
         if let organizationID { try result.addRule(organizationID: organizationID, match: .directory(path)) }
-        let match = result.classify(sessionDirectory: path, gitRemote: .unknown)
+        // Another broken rule blocks each send, but not the repair of this one.
+        var holding = result
+        let broken = Set(holding.brokenDirectories)
+        holding.rules.removeAll { if case .directory(let folder) = $0.match { broken.contains(folder) } else { false } }
+        let match = holding.classify(sessionDirectory: path, gitRemote: .unknown)
         if let organizationID {
             guard match == .classified(organizationID: organizationID.uuidString) else { throw OrganizationPolicyError.conflict }
         } else {
             if case .classified = match { throw OrganizationPolicyError.inheritedRule }
             for rule in children {
                 if case .directory(let child) = rule.match,
-                   case .classified = result.classify(sessionDirectory: child, gitRemote: .unknown) {
+                   case .classified = holding.classify(sessionDirectory: child, gitRemote: .unknown) {
                     throw OrganizationPolicyError.inheritedRule
                 }
             }

@@ -86,9 +86,7 @@ func aBrokenFolderRuleIsNamed() throws {
     try FileManager.default.createDirectory(at: folders[0], withIntermediateDirectories: true)
     #expect(try #require(state.brokenRules).contains(folders[0].path))
     #expect(state.policy.classify(sessionDirectory: folders[1].path, gitRemote: .unknown) == .localOnly(.invalidRule))
-    // The steps that the message gives.
-    state.assign(folders[0].path, to: nil)
-    #expect(state.brokenRules == nil)
+    // The step that the message gives.
     state.assign(folders[0].path, to: id)
     #expect(state.brokenRules == nil && state.error == nil)
     for folder in folders { #expect(state.policy.classify(sessionDirectory: folder.path, gitRemote: .unknown) == .classified(organizationID: id.uuidString)) }

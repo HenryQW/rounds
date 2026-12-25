@@ -80,7 +80,7 @@ final class OrganizationSettingsState {
         let folders = policy.brokenDirectories
         guard !folders.isEmpty else { return nil }
         return "All projects stay local, because \(folders.count == 1 ? "this folder is" : "these folders are") gone or replaced: "
-            + folders.joined(separator: ", ") + ". In Organizations, move \(folders.count == 1 ? "it" : "each one") to Keep Local. A folder that exists again can then go back to its organization."
+            + folders.joined(separator: ", ") + ". If the folder is there, choose Move in Organizations, then its organization. If its drive is off, connect the drive. If the folder is gone for good, choose Move, then Keep Local."
     }
 
     func withPolicy<T>(_ body: (OrganizationPolicy) throws -> T) throws -> T {
