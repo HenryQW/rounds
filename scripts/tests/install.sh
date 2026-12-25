@@ -59,7 +59,7 @@ check swap old old "quit "
 grep -q "Rounds is still in /Applications: open it again." "$dir/out" || { echo "The script does not say that the old app is there." >&2; exit 1; }
 # Rounds does not quit: the swap does not start, and the script does not call the old app closed.
 check runs old old "quit "
-if ! grep -q "Rounds is still running" "$dir/out" || grep -q "open it again\|is installed" "$dir/out"; then echo "The script does not say that Rounds still runs." >&2; exit 1; fi
+if ! grep -q "Rounds is still running.*alert.*account" "$dir/out" || grep -q "open it again\|is installed" "$dir/out"; then echo "The script does not say that Rounds still runs." >&2; exit 1; fi
 # The detach fails too: the old app is back all the same.
 check detach old old "quit " image
 # The way back fails too: the script says where the old app is.

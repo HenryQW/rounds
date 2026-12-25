@@ -50,7 +50,7 @@ osascript -e 'quit app id "com.henryqw.rounds"' 2>/dev/null || true
 # A quit can fail (an open alert). A copy that still runs would run on from the moved app, and open would start no new one.
 tries=0
 while pgrep -x Rounds > /dev/null; do
-    if [ "$tries" = 10 ]; then QUIT=""; fail "Rounds is still running. Quit it (right-click its pill, then Quit Rounds), and try again. Nothing is changed."; fi
+    if [ "$tries" = 10 ]; then QUIT=""; fail "Rounds is still running. Close its open alert, if there is one, and quit it (right-click its pill, then Quit Rounds). It can also run in another account of this Mac. Then try again. Nothing is changed."; fi
     tries=$((tries + 1)); sleep 1
 done
 if there "$APP"; then mv "$APP" "$NEW/old.app" || fail "Cannot replace $APP. Sign in as an administrator and try again."; fi
