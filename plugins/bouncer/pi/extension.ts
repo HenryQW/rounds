@@ -431,7 +431,7 @@ export default function bouncerPi(pi: ExtensionAPI, exec: Run = run, watchWith: 
 		return;
 	}
 
-	type Bouncer = { id: string; cwd: string; lane: string; key: string; watch?: { kill(): void }; pending: boolean; sent?: number; due?: string; dueSent?: string; dueRead?: Promise<void> };
+	type Bouncer = { id: string; cwd: string; lane: string; key: string; watch?: { kill(): void }; pending: boolean; unseen: Set<string>; sent?: number; due?: string; dueSent?: string; dueRead?: Promise<void> };
 	let bouncer: Bouncer | undefined;
 	// True in each chat that ran bouncer-start, also when it does not hold the key: the gate asks there.
 	let gated = false;
@@ -453,13 +453,14 @@ export default function bouncerPi(pi: ExtensionAPI, exec: Run = run, watchWith: 
 		const digest = await exec(["/bin/bash", "-lc", 'exec "$0"', script("bouncer-note")], { stdin: notes.text, env: env(b), cwd: b.cwd });
 		const text = digest.code === 0 ? digest.stdout.trim() : "";
 		const take = () => exec([script("bouncer-sessions"), "notes", "--take", "--upto", String(notes.upto)], { env: env(b), cwd: b.cwd });
+		// A turn started while the digest ran: the user answers the list as it is, and the notes go when the turn settles.
+		if (!idle()) { b.pending = true; return; }
 		// As the Claude Code hook does: a NEEDS_INPUT question becomes its questions.md line, and the titles follow the report.
 		for (const { from, report } of digestReports(text)) {
 			if (report.status === "NEEDS_INPUT" && report.question) await ask(b, report.ticket, askLine(report.ticket, from, report.question));
 			await syncTitles(b, report);
 		}
 		if (text && silentDigest(text)) { await take(); return; }
-		// A turn started while the digest ran: the notes stay, and go when it settles.
 		if (!idle()) { b.pending = true; return; }
 		// The notes leave the list only when their turn starts (before_agent_start), as the Claude Code hook takes them
 		// only once the prompt entered: a message that Esc drops from the queue leaves them for the next delivery.
@@ -470,11 +471,12 @@ export default function bouncerPi(pi: ExtensionAPI, exec: Run = run, watchWith: 
 	};
 
 	// As autoAsk in hooks/register.tsx: it replaces only the line that it wrote itself, and writes no line a second time.
+	// unseen: a line whose note started no turn yet. One that left the list before that got the answer to the line before it.
 	const ask = async (b: Bouncer, ticket: string, line: string) => {
 		const old = queueLines(read(join(b.key, "questions.md"))).find(l => questionItem(l).ticket === ticket)?.replace(/ \| at: \S+\s*$/, "");
-		if (asked.get(ticket) === line || (old !== undefined && asked.get(ticket) !== old)) return;
+		if ((asked.get(ticket) === line && (old !== undefined || !b.unseen.has(line))) || (old !== undefined && asked.get(ticket) !== old)) return;
 		const ran = await exec([script("bouncer-questions"), "add", line], { env: env(b), cwd: b.cwd });
-		if (ran.code === 0) asked.set(ticket, line);
+		if (ran.code === 0) { asked.set(ticket, line); b.unseen.add(line); }
 	};
 
 	// The titles match the open questions and the last report (pool.ts synced): the `!` CTA, the status code, the count.
@@ -508,7 +510,7 @@ export default function bouncerPi(pi: ExtensionAPI, exec: Run = run, watchWith: 
 	const start = async (cwd: string, lane: string, id: string) => {
 		const key = await keyDir(cwd, lane);
 		if (!key) return;
-		bouncer = { id, cwd, lane, key, pending: false };
+		bouncer = { id, cwd, lane, key, pending: false, unseen: new Set() };
 		// One Bouncer a key: take the key only when it is free or this session's (bouncer-preflight prints the fix else).
 		const owner = ownerOf(key);
 		if (!owner || owner === id && !heldElsewhere(key)) hold(key, id);
@@ -592,6 +594,7 @@ export default function bouncerPi(pi: ExtensionAPI, exec: Run = run, watchWith: 
 		const upto = event.messageType === "custom" && event.message.customType === "bouncer-note" ? (event.message.details as { upto?: number } | undefined)?.upto : undefined;
 		if (upto !== undefined) {
 			await exec([script("bouncer-sessions"), "notes", "--take", "--upto", String(upto)], { env: env(b), cwd: b.cwd });
+			b.unseen.clear();
 			if (b.sent === upto) b.sent = undefined;
 		}
 		await (b.dueRead ?? Promise.resolve());

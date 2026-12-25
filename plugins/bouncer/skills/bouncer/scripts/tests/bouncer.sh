@@ -199,7 +199,7 @@ ok "questions: list numbers each line, oldest first, with its options (yes/no wh
 nq done N-1 --none
 ok "questions: a done renumbers only the lines after it" "$(nq list | cut -d: -f1 | tr '\n' ';')" "1. N-2;2. N-3;3. N-4;"
 ok "questions: parse maps each numbered line to its item; an option key adds its text" "$(printf '1. b\n 2) later\nnot numbered\n' | nq parse)" "$(printf '%s\n' \
-  '1 | N-2 | self | b | = staging main' '2 | N-3 | local_c | later')"
+  '1 | N-2 | self | b | = staging main | to: Which base?' '2 | N-3 | local_c | later | to: Ship A | or B?')"
 ok "questions: parse of a number with no question says so on stderr" "$(printf '1. A\n9. yes\n' | nq parse 2>&1 >/dev/null)" "no question 9"
 printf '9. yes\n' | nq parse >/dev/null 2>&1; ok "questions: parse of only a missing number exits 0" $? 0
 echo yes | nq parse >/dev/null 2>&1; ok "questions: parse of a reply with no numbered line exits 1" $? 1

@@ -448,6 +448,13 @@ ok M4 pi "the next question replaces the first" "$(ask "add_note '$NEEDS'; taken
 ok M4 pi "a line that the Bouncer wrote stays" "$(ask "add_note '$NEEDS'; taken; '$S/bouncer-questions' add 'T-1 | $cli_id | Mine?'; add_note '$NEXT'; taken")" "Mine?"
 ok M4 pi "an answered question stays answered" "$(ask "add_note '$NEEDS'; taken; '$S/bouncer-questions' done T-1 --none; add_note '$NEEDS'; taken")" ""
 ok M4 pi "a report on the ticket of another Bartender" "$(ask "add_note '$NEEDS'; taken; cli_id=$pi2_id; add_note '$OTHER'; taken")" "Which colour?"
+# The user answers the first question while the plugin handles the note with the next one: that one is still in the list after it.
+answer="'$S/bouncer-questions' list >> '$tmp/turn'; '$S/bouncer-questions' done T-1 --none"
+: > "$tmp/turn"; export PI_DRIVER_TURN="bouncer-note;Ship it now;$answer"
+ok M4 pi "an answer while the digest runs" "$(ask "add_note '$NEEDS'; taken; add_note '$NEXT'; taken") $(grep -c 'Which colour' "$tmp/turn")" "Ship it now? 1"
+export PI_DRIVER_TURN="bouncer-questions;Ship it now;$answer"
+ok M4 pi "an answer after the next question took its place" "$(ask "add_note '$NEEDS'; taken; add_note '$NEXT'; taken")" "Ship it now?"
+unset PI_DRIVER_TURN
 # A note message that Esc drops before its turn starts: the note stays in the list for the next delivery.
 : > "$key/notes.jsonl"
 out=$(PI_DRIVER_NO_START=1 PI_SESSION_ID=bouncer-1 $DRV bouncer 2 "add_note '$NEEDS'")

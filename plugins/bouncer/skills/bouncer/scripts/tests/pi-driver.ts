@@ -17,6 +17,8 @@
 //                                    watches: how many bouncer-watch run; ran=<session>: that session file has its
 //                                    bouncer-start; second=<step> <step>...: another Pi process plays these steps
 //   unread                           a script that ends and does not read its input: its exit code
+// PI_DRIVER_TURN=<script>;<text>;<shell>: the user starts a turn while the first call of <script> with <text> runs; the
+// turn runs <shell>, then settles.
 // A wake of the Bouncer starts its turn (before_agent_start, then agent_settled), unless $PI_DRIVER_NO_START: Esc
 // cleared the queued message before its turn started.
 import { spawn, spawnSync } from "node:child_process";
@@ -48,9 +50,22 @@ const emit = async (name: string, event: unknown, ctx: unknown) => {
 	for (const h of handlers.get(name) ?? []) last = (await h(event, ctx)) ?? last;
 	return last;
 };
-const ctx = (id: string) => ({ cwd: process.cwd(), isIdle: () => true, hasUI: false, sessionManager: { getSessionId: () => id, getEntries: () => entriesOf(id) } });
+const ctx = (id: string) => ({ cwd: process.cwd(), isIdle: () => !busy, hasUI: false, sessionManager: { getSessionId: () => id, getEntries: () => entriesOf(id) } });
 const { default: load, outwardActions, run } = await import(join(plugin!, "pi", "extension.ts"));
-if (kind !== "play") load(pi as never);
+const [, turnScript, turnText, turnShell] = /^([^;]*);([^;]*);(.*)$/s.exec(process.env.PI_DRIVER_TURN ?? "") ?? [];
+let busy = false, turned = false;
+const withTurn: typeof run = async (argv, options) => {
+	const starts = Boolean(turnScript) && !turned && argv.some(a => a.endsWith(turnScript!)) && (argv.join(" ") + (options?.stdin ?? "")).includes(turnText!);
+	if (starts) turned = busy = true;
+	const ran = await run(argv, options);
+	if (starts) setTimeout(async () => {
+		await new Promise(r => spawn("/bin/bash", ["-c", turnShell!], { stdio: "inherit" }).on("close", r));
+		busy = false;
+		await emit("agent_settled", { type: "agent_settled", aborted: false }, ctx(process.env.PI_SESSION_ID!));
+	}, 1000);
+	return ran;
+};
+if (kind !== "play") load(pi as never, withTurn);
 const ownerFile = () => join(spawnSync(join(plugin!, "skills/bouncer/scripts/bouncer-data"), ["--repo"], { encoding: "utf8" }).stdout.trim(), "bouncer");
 
 if (kind === "runtime") {

@@ -50,6 +50,7 @@ M7 pi gate in a resumed chat	pi/extension.ts	if (!started) return;	return;
 M7 pi a grant covers no other target	pi/extension.ts	if (!a.pr || !folder) continue;	if (!a.pr) continue;
 M7 pi each outward form is seen	pi/extension.ts	return branches.some(	return false && branches.some(
 M4 pi the next question replaces the first	pi/extension.ts	asked.get(ticket) !== old)) return;	true)) return;
+M4 pi an answer after the next question	pi/extension.ts	!b.unseen.has(line)	true
 M2 pi after an abort	pi/extension.ts		on("agent_settled", async () => { corrected = false; });		on("agent_settled", async () => {});
 EOF
 )

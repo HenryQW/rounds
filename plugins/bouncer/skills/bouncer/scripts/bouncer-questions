@@ -11,7 +11,7 @@
 # bouncer-questions list     print the open questions, oldest first, numbered as the pane numbers them:
 #   <n>. <TICKET>: <question> [<options, or yes/no>] (pick: <a>; default: <b>). A number holds until a done removes a line above it.
 # bouncer-questions parse    read the user's reply on stdin; print each "<n>. <answer>" line as <n> | <TICKET> | <session_id> | <answer>,
-#   plus " | = <text>" when the answer is an option key. A number with no question goes to stderr as "no question <n>".
+#   plus " | = <text>" when the answer is an option key, then " | to: <question>": the question of that number now. A number with no question goes to stderr as "no question <n>".
 #   Exit 1: no numbered line in the reply.
 # bouncer-questions count    print the number of open questions
 # The list is questions.md in this Bouncer's repo folder of the plugin's data (bouncer-data --repo); the band reads it to show each question.
@@ -83,11 +83,11 @@ case $cmd in
       found=1; n=$((10#${BASH_REMATCH[1]})); a=${BASH_REMATCH[2]}
       row=$(printf '%s\n' "$all" | awk -F'\037' -v n="$n" '$1 == n')
       [ -n "$row" ] || { echo "no question $n" >&2; continue; }
-      IFS=$'\037' read -r _ t s _ o _ _ <<<"$row"
+      IFS=$'\037' read -r _ t s q o _ _ <<<"$row"
       # An answer that is an option key (any case) also prints that option's text.
       text=$(printf '%s\n' "$o" | awk -F';' -v a="$a" '{ for (i = 1; i <= NF; i++) { k = $i; sub(/=.*/, "", k); gsub(/ /, "", k)
         if (tolower(k) == tolower(a)) { v = $i; sub(/^[^=]*= */, "", v); sub(/ +$/, "", v); print v } } }')
-      printf '%s | %s | %s | %s%s\n' "$n" "$t" "$s" "$a" "${text:+ | = $text}"
+      printf '%s | %s | %s | %s%s | to: %s\n' "$n" "$t" "$s" "$a" "${text:+ | = $text}" "$q"
     done
     [ "$found" = 1 ] || { echo "no numbered line: want <n>. <answer> a line" >&2; exit 1; } ;;
   count) grep -c . "$f" || true ;;
