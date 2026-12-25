@@ -282,9 +282,9 @@ timeout 60 git fetch
 bash scripts/test.sh
 if git diff --quiet; then git fetch; fi
 EOF
-seen() { local cmds=() line; while IFS= read -r line; do cmds+=("$(printf '%b' "$line")"); done < <(sed "s/\\\\'/\\\\\\\\'/g"); $DRV outward "${cmds[@]}" | jq -r .actions; }
+seen() { local cmds=() line; while IFS= read -r line; do cmds+=("$(printf '%b' "$line")"); done < <(sed "s/\\\\'/\\\\\\\\'/g"); $DRV outward "${cmds[@]}" | jq -r 'if .actions == "" then "none" else .actions end'; }
 ok M7 pi "each outward form is seen" "$(diff <(paste <(cut -f2- <<<"$outward" | seen) <(cut -f2- <<<"$outward")) <(printf '%s\n' "$outward") | grep '^<')" ""
-ok M7 pi "a read is no outward action" "$(paste <(seen <<<"$reads") <(printf '%s\n' "$reads") | grep -v '^	')" ""
+ok M7 pi "a read is no outward action" "$(paste <(seen <<<"$reads") <(printf '%s\n' "$reads") | grep -v '^none	')" ""
 # Pi loads the extension again after /reload, /new, /resume and /fork, and a restart opens the same chat: the gate stays
 # on in each chat that ran bouncer-start, and the key goes back only to the session that holds it.
 B="bash=$S/bouncer-start" PUSH='bash=git push origin t-10'
@@ -356,11 +356,11 @@ parallel -a list git push origin t-1
 parallel "gh pr merge 7" ::: x
 gh api repos/o/r/pulls/8/comments -f body="T-1 is done"
 EOF
-# The commands of a list that the Bouncer's gate answers with <blocked>.
+# The commands of a list that the Bouncer's gate does not answer with <blocked>; a gate that crashes answers none.
 gated() { local steps=() line; while IFS= read -r line; do steps+=("bash=$line"); done <<<"$2"; : > "$key/bouncer"
-	paste <(PATH="$tmp/bin:$PATH" drv play open=b1,startup "$B" "${steps[@]}" | tr ' ' '\n' | tail -n +2) <(printf '%s\n' "$2") | grep "^$1"; }
-ok M7 pi "a grant covers its own branch and PR" "$(gated true "$covered")" ""
-ok M7 pi "a grant covers no other target" "$(gated false "$asked")" ""
+	paste <(PATH="$tmp/bin:$PATH" drv play open=b1,startup "$B" "${steps[@]}" | tr ' ' '\n' | tail -n +2) <(printf '%s\n' "$2") | grep -v "^$1	"; }
+ok M7 pi "a grant covers its own branch and PR" "$(gated false "$covered")" ""
+ok M7 pi "a grant covers no other target" "$(gated true "$asked")" ""
 # One command that starts the Bouncer and runs an outward action: the gate still sees it.
 ok M7 pi "bouncer gate at start" "$(PATH="$tmp/bin:$PATH" PI_DRIVER_FRESH=1 PI_SESSION_ID=bouncer-1 $DRV gate "$S/bouncer-start && git push origin t-10" | jq -r .blocked)" true
 "$S/bouncer-grants" done T-1 >/dev/null; : > "$key/bouncer"
