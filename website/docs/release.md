@@ -23,7 +23,7 @@ The workflow stops if the tag is not `v` followed by the version in `VERSION`, o
 2. It runs the tests.
 3. The workflow imports the signing certificate with `scripts/import-identity.sh`. It builds and signs `Rounds.app` with `scripts/bundle.sh`. It verifies the "Rounds Self-Signed" identity and makes `Rounds.dmg` with `scripts/dmg.sh`.
 4. It signs `Rounds.dmg` with the Sparkle key and writes `appcast.xml` (`scripts/appcast.sh`), the feed that installed copies of Rounds read for updates. The feed holds the release notes (step 5) as Markdown, so the update window shows them as text. It stops if the key is not set. Then `scripts/verify-update.swift` checks the update as each installed copy will: the signature against `SUPublicEDKey` in the new app, the DMG's length, and the version. It stops on a mismatch.
-5. It publishes a GitHub release with two files: `Rounds.dmg`, which is the download, the Homebrew cask's file and the Sparkle update, and `appcast.xml`. The install script always downloads the `Rounds.dmg` of the latest release. The release notes are the version's section of `CHANGELOG.md` (step 1).
+5. It publishes a GitHub release with two files: `Rounds.dmg`, which is the download, the Homebrew cask's file and the Sparkle update, and `appcast.xml`. The install script always downloads the `Rounds.dmg` of the latest release. The release notes are the version's section of `CHANGELOG.md` (step 1). The release becomes public only when both files are there. If the run stops, run it again: it completes the release.
 6. If `TAP_TOKEN` is set, it writes the new version and checksum into `Casks/rounds.rb` in `HenryQW/homebrew-tap`.
 
 ## Beta builds
