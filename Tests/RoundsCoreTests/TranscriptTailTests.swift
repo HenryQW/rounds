@@ -97,6 +97,24 @@ private func tail(_ lines: [String]) -> LastMessage { LastMessage.parse(Data((li
     #expect(tail([toolUse("s1", "mcp__ccd_session__start_session", ["initiation": "user_asked"])]) == .inProgress)
 }
 
+/// The tools that run with a question can write more than 64 KB after it.
+@Test func aQuestionBehindLargeResultsIsNotAnswered() throws {
+    let file = try tempDir().appending(path: "t.jsonl")
+    func tail(_ size: Int, _ end: [String]) throws -> LastMessage {
+        let big = entry("user", ["role": "user", "content": [["type": "tool_result", "tool_use_id": "r1", "content": String(repeating: "x", count: size)]]])
+        let lines = [toolUse("q1", "AskUserQuestion", [:]), toolUse("r1", "Read", [:]), big, toolUse("r2", "Read", [:]), toolResult("r2")] + end
+        try Data((lines.joined(separator: "\n") + "\n").utf8).write(to: file)
+        return LastMessage.parse(readQuestionTail(file), openQuestion: true)
+    }
+    #expect(try tail(100, []) == .waiting("Question"))
+    #expect(try tail(100_000, []) == .waiting("Question"))
+    #expect(try tail(100_000, [toolResult("q1")]) == .inProgress)
+    // Too far back to find: no proof of an answer. The end of the turn is proof.
+    #expect(try tail(1_100_000, []) == .unknown)
+    #expect(try tail(1_100_000, [assistantText("Done.")]) == .endTurn)
+    #expect(try tail(1_100_000, [user("[Request interrupted by user]")]) == .interrupted)
+}
+
 @Test func firstUserPromptSkipsMetaWrappersAndToolResults() {
     func line(_ extra: [String: Any], _ content: Any) -> String {
         let o: [String: Any] = ["type": "user", "message": ["role": "user", "content": content]].merging(extra) { $1 }

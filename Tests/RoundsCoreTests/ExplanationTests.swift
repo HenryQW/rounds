@@ -81,6 +81,20 @@ func reportHoldsNoTitlePromptOrPath(input: StateInput) throws {
     #expect(!json.contains("/Users"))
 }
 
+/// Codex names the folder of a chat with no project after the prompt. Another agent can run in that folder too.
+@Test func reportHoldsNoFolderNameFromAPrompt() throws {
+    let folder = "/Users/test/Documents/Codex/2026-12-14/\(marker)"
+    let codex = StateInput.codex(CodexThread(id: "t1", title: "", cwd: folder, branch: nil, updatedAt: ago(60), rolloutPath: "", parentId: nil),
+                                 hook: nil, turn: nil, live: true)
+    let pi = StateInput.pi(PiSession(id: "p1", path: "", cwd: folder + "/", parentPath: nil, title: "", updatedAt: ago(60), turn: nil),
+                           state: nil, live: true, aged: false)
+    for input in [codex, pi, claudeInput(session(["cwd": folder]))] {
+        let (json, _) = try roundTrip(input)
+        #expect(!json.contains(marker))
+        #expect(json.contains(#": "Codex""#))
+    }
+}
+
 @Test func reportFileIsPrivateAndNamedByTime() throws {
     let dir = try tempDir()
     let (status, explanation) = claudeInput().explain()

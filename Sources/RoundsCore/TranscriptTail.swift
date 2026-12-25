@@ -7,12 +7,14 @@ public enum LastMessage: Sendable, Equatable {
     case interrupted, endTurn, question, inProgress, unknown
     case waiting(String)
 
-    /// `data` holds whole JSONL lines (see `readTail`); lines that do not decode are skipped.
-    public static func parse(_ data: Data) -> LastMessage {
+    /// `data` holds whole JSONL lines (see `readTail`); lines that do not decode are skipped. `openQuestion`: the hooks have
+    /// an open question or plan. A turn in progress whose question is not in `data` is then `unknown`, not an answer.
+    public static func parse(_ data: Data, openQuestion: Bool = false) -> LastMessage {
         var last: LastMessage = .unknown
         var asked = false
         // Tool calls that wait for the user and have no result yet, by tool_use id.
         var waits: [String: String] = [:]
+        var sawQuestion = false
         for line in data.split(separator: UInt8(ascii: "\n")) {
             guard let e = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any],
                   let type = e["type"] as? String, type == "user" || type == "assistant",
@@ -26,6 +28,7 @@ public enum LastMessage: Sendable, Equatable {
                 for b in blocks where b["type"] as? String == "tool_use" {
                     if let id = b["id"] as? String, let label = waitingToolLabel(toolDetail(b["name"] as? String ?? "", input: b["input"])) {
                         waits[id] = label
+                        sawQuestion = true
                     }
                 }
                 let stop = message["stop_reason"] as? String
@@ -40,6 +43,7 @@ public enum LastMessage: Sendable, Equatable {
             }
         }
         if last == .inProgress, let label = waits.values.first { return .waiting(label) }
+        if last == .inProgress, openQuestion, !sawQuestion { return .unknown }
         return last == .endTurn && asked ? .question : last
     }
 }
@@ -102,4 +106,11 @@ public func readTail(_ url: URL, maxBytes: Int = 65_536) -> Data {
     guard start > 0 else { return data }
     let whole = data.firstIndex(of: UInt8(ascii: "\n")).map { data[data.index(after: $0)...] } ?? Data()
     return whole.isEmpty && maxBytes < largeTailBytes ? readTail(url, maxBytes: largeTailBytes) : whole
+}
+
+/// The tail of a transcript for an open question or plan: 64 KB, or `largeTailBytes` when its call is further back, as the
+/// results of the tools that ran with it can be large.
+public func readQuestionTail(_ url: URL) -> Data {
+    let tail = readTail(url)
+    return LastMessage.parse(tail, openQuestion: true) == .unknown ? readTail(url, maxBytes: largeTailBytes) : tail
 }

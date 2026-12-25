@@ -105,11 +105,17 @@ final class AppModel {
     private(set) var herdrConnection: HerdrMonitor.Status = .notRunning
     /// Agent id to its last status and when that status began (herdr reports no times).
     @ObservationIgnored private var herdrSince: [String: (status: String, since: Date)] = [:]
-    /// Takes the rows of herdr's first answer: their waits are from before Rounds. Tests replace it.
-    @ObservationIgnored var learnHerdrRows: ([SessionRow]) -> Void = { PushStore.shared.learn($0) }
+    /// Takes the rows of herdr and Orca that waited before Rounds started, as both answer after the first check. Tests
+    /// replace it.
+    @ObservationIgnored var learnRows: ([SessionRow]) -> Void = { PushStore.shared.learn($0) }
     @ObservationIgnored private var herdrAnswered = false
+    @ObservationIgnored private let startedAt = Date()
     /// Takes the waits that show under another row id from now on. Tests replace it.
-    @ObservationIgnored var moveAlerts: ([(from: String, to: SessionRow)]) -> Void = { PushStore.shared.move($0) }
+    @ObservationIgnored lazy var moveWaits: ([(from: String, to: SessionRow)]) -> Void = { [unowned self] in
+        PushStore.shared.move($0)
+        history.move($0)
+    }
+    @ObservationIgnored private(set) lazy var history = HistoryStore.shared
     @ObservationIgnored private var herdrAgents: [HerdrAgent] = []
     @ObservationIgnored private var herdr: HerdrMonitor?
     /// Settings > Agents: Orca bot chats are a source (spec 2.5.1); off until the user turns it on.
@@ -131,6 +137,11 @@ final class AppModel {
     @ObservationIgnored private var roots: [String: String] = [:]
     private var lastFailures: Set<URL> = []
     @ObservationIgnored private let tailCache = FileCache<LastMessage>()
+    /// The tails of sessions with an open question: read further back, and only an answer ends the question.
+    @ObservationIgnored private let questionCache = FileCache<LastMessage>()
+    /// The start of the last question whose end Rounds saw in the transcript, by CLI session id. The turn can go on until
+    /// the question and its answer are too far back to read. A session with no hook state has no entry.
+    @ObservationIgnored private var endedQuestions: [String: Date] = [:]
     @ObservationIgnored private var sessionCache = FileCache<Result<DesktopSession, DesktopSessionError>>()
     @ObservationIgnored private let stateCache = FileCache<HookState?>()
     @ObservationIgnored private var watchers: [DirectoryWatcher] = []
@@ -140,6 +151,8 @@ final class AppModel {
 
     /// Off in tests: no store reads or writes the user's data.
     @ObservationIgnored private var usesStores = true
+    /// For tests: takes the rows of each regroup in place of the stores.
+    @ObservationIgnored var checkRows: ([SessionRow]) -> Void = { _ in }
 
     /// For tests: every source is off, and nothing is read, watched or saved.
     init(banner: String?) {
@@ -152,6 +165,7 @@ final class AppModel {
         (self.home, sessionsRoot, stateDir) = (home, home.appending(path: "sessions"), home.appending(path: "state"))
         piSource = PiSource(home: home.appending(path: ".pi/agent"), stateDirectory: home.appending(path: "pi-state"), isRunning: isPi)
         (usesStores, marks) = (false, SessionMarks())
+        history = HistoryStore(directory: home.appending(path: "history"))
         load {}
     }
 
@@ -243,8 +257,12 @@ final class AppModel {
     /// Hook states, every source and the hook install status: at launch and every 30 s (for the time windows).
     private func refreshAll() {
         readHookStates()
-        refresh()
-        refreshHookStatus(force: false)
+        refreshClaude()
+        refreshCodex()
+        refreshPi()
+        // Before the only regroup: the first check learns the rows of the sources that are on (2.9).
+        readHookStatus(force: false)
+        regroup()
     }
 
     /// Reads the sources again, then regroups.
@@ -270,6 +288,7 @@ final class AppModel {
     private func readHookStates() {
         pruneStateFiles(dir: stateDir, liveIds: nil)
         states = loadHookStates(dir: stateDir, cache: stateCache)
+        endedQuestions = endedQuestions.filter { states[$0.key] != nil }
     }
 
     private func refreshClaude() {
@@ -299,7 +318,7 @@ final class AppModel {
             let hook = s.cliSessionId.flatMap { states[$0] }
             // A wrap-up without `needsUser` can still have asked a question; only the transcript holds it.
             let wrapUpQuestion = s.hasWrapUp && s.wrapUpNeedsUser == nil
-            let tail = !s.isArchived && (needsTail(session: s, hook: hook) || wrapUpQuestion) ? cachedTail(s) : nil
+            let tail = !s.isArchived && (needsTail(session: s, hook: hook) || wrapUpQuestion) ? cachedTail(s, question: hook.flatMap { $0.hasOpenQuestion ? $0.last.at : nil }) : nil
             let input = ClassifierInput(session: s, hook: hook, tail: tail, claudeRunning: claude != nil, claudeLaunchedAt: claude?.launchDate, now: now)
             var row = SessionRow(session: s, status: classify(input))
             // A Barback works only while its Bartender works (spec 5.2).
@@ -311,9 +330,19 @@ final class AppModel {
         }
     }
 
-    private func cachedTail(_ s: DesktopSession) -> LastMessage? {
+    /// `question`: when the open question or plan of the hooks began.
+    private func cachedTail(_ s: DesktopSession, question: Date?) -> LastMessage? {
         guard let id = s.cliSessionId, let url = transcriptURL(cwd: s.cwd, cliSessionId: id, projectsRoot: projectsRoot) else { return nil }
-        return tailCache.value(at: url, read: { readTail($0) }, decode: LastMessage.parse)
+        guard let question else { return tailCache.value(at: url, read: { readTail($0) }) { LastMessage.parse($0) } }
+        let tail = questionCache.value(at: url, read: readQuestionTail) { LastMessage.parse($0, openQuestion: true) }
+        switch tail {
+        case .unknown: return endedQuestions[id] == question ? .inProgress : tail
+        // Also after an end: the hook event can come before the question is in the transcript.
+        case .waiting: endedQuestions[id] = nil
+        case .inProgress, .endTurn, .question, .interrupted: endedQuestions[id] = question
+        case nil: break
+        }
+        return tail
     }
 
     private func refreshCodex() {
@@ -356,13 +385,17 @@ final class AppModel {
     }
 
     /// Hook install status: at launch, when Settings opens or changes the hooks, and every 30 s when one of its files
-    /// changed. A change turns a source on or off, so the rows are grouped again.
-    func refreshHookStatus(force: Bool = true) {
+    /// changed. A change turns a source on or off, so the caller groups the rows again.
+    func refreshHookStatus() {
         guard !Demo.isOn else { return }
+        readHookStatus(force: true)
+        regroup()
+    }
+
+    private func readHookStatus(force: Bool) {
         let stamp = Self.stamp([installer(.claude).settingsURL, installer(.codex).settingsURL, codexHome.appending(path: "config.toml"), piExtension])
         guard force || stamp != hookStamp else { return }
         hookStamp = stamp
-        defer { regroup() }
         do {
             hookStatus = try installer(.claude).status(helperPath: helperPath)
             hookError = nil
@@ -460,11 +493,11 @@ final class AppModel {
         updateHerdrRows()
         if herdrOn, !herdrAnswered {
             herdrAnswered = true
-            learnHerdrRows(herdrSnapshot.rows)
+            learnRows(herdrSnapshot.rows)
         }
         // After the learn: a pi wait that still waits to go out is not from before Rounds.
         if herdrOn != wasOn, piOn {
-            moveAlerts(movedWaits(herdr: wasOn ? before : herdrSnapshot.rows, toHerdr: herdrOn))
+            moveWaits(movedWaits(herdr: wasOn ? before : herdrSnapshot.rows, toHerdr: herdrOn))
         }
         regroup()
     }
@@ -508,9 +541,11 @@ final class AppModel {
         if orcaOn { monitor.start() }
     }
 
-    private func updateOrca(_ chats: [OrcaChat], _ status: OrcaMonitor.Status) {
+    func updateOrca(_ chats: [OrcaChat], _ status: OrcaMonitor.Status) {
         orcaStatus = status
         orcaSnapshot = SessionSnapshot(chats) { (SessionRow(orca: $0), .orca($0.signals)) }
+        // By time, not by the first answer: the Items of each bot come in answers of their own.
+        learnRows(orcaSnapshot.rows.filter { $0.status.since < startedAt })
         regroup()
     }
 
@@ -621,13 +656,15 @@ final class AppModel {
     }
 
     private func regroup() {
-        guard usesStores, loaded else { return }
+        guard loaded else { return }
         // A pi session that runs in herdr shows once, as the herdr agent, which can focus its pane.
         let inHerdr = Set(herdrSnapshot.rows.compactMap { if case .herdr(let a) = $0.source { a.sessionPath } else { nil } })
         let pi = piOn ? piSnapshot.rows.filter { if case .pi(let s) = $0.source { !inHerdr.contains(s.path) } else { true } }.map { $0.underHerdr(inHerdr) } : []
+        let listed = (claudeOn ? claudeSnapshot.rows : []) + (codexOn ? codexSnapshot.rows : []) + pi + herdrSnapshot.rows + (orcaOn ? orcaSnapshot.rows : [])
+        guard usesStores else { return checkRows(listed) }
         let tickets = TicketStore.shared
         tickets.piSessions = piSource.sessions
-        let rows = ((claudeOn ? claudeSnapshot.rows : []) + (codexOn ? codexSnapshot.rows : []) + pi + herdrSnapshot.rows + (orcaOn ? orcaSnapshot.rows : [])).map { r in
+        let rows = listed.map { r in
             var r = r
             r.tickets = tickets.tickets(for: r)
             return r
@@ -639,7 +676,7 @@ final class AppModel {
             : group(rows, query: query, marks: marks, includeOlder: includeOlder, trackSeen: seenStopsAlert, rule: lastCall, now: now)
         let sessions = allGroups.sessions
         PushStore.shared.check(sessions)
-        HistoryStore.shared.check(sessions) { URL(fileURLWithPath: root(for: $0.cwd)).lastPathComponent }
+        history.check(sessions) { URL(fileURLWithPath: root(for: $0.cwd)).lastPathComponent }
         publishCounts()
         // Only the rows the window lists are looked up; the older, done and hidden ones only while the Aged filter or a
         // search shows them.

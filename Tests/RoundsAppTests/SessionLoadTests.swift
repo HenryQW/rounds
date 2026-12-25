@@ -151,9 +151,9 @@ func aPiWaitKeepsItsAlertWhenHerdrDoesNotAnswer() async throws {
     defer { home.remove() }
     let (model, pi, agents) = try await piWaitInHerdr(home)
     var moved: [[String]] = []
-    model.learnHerdrRows = { _ in }
+    model.learnRows = { _ in }
     model.updateHerdr(agents, .connected(1))
-    model.moveAlerts = { moved += $0.map { [$0.from, $0.to.id] } }
+    model.moveWaits = { moved += $0.map { [$0.from, $0.to.id] } }
     model.updateHerdr([], .notRunning)
     model.updateHerdr(agents, .connected(1))
     #expect(moved == [[agents[0].id, pi.id], [pi.id, agents[0].id]])
@@ -166,8 +166,8 @@ func aPiWaitFromBeforeTheFirstHerdrAnswerIsSent() async throws {
     defer { home.remove() }
     let (model, pi, agents) = try await piWaitInHerdr(home)
     var queue = PushQueue()
-    model.learnHerdrRows = { queue.learn($0) }
-    model.moveAlerts = { queue.move($0) }
+    model.learnRows = { queue.learn($0) }
+    model.moveWaits = { queue.move($0) }
     func sent(_ rows: [SessionRow], idle: TimeInterval) -> [String] {
         queue.check(rows, states: [.needsInput], idle: idle, awayMinutes: 2).map(\.id)
     }
@@ -178,4 +178,190 @@ func aPiWaitFromBeforeTheFirstHerdrAnswerIsSent() async throws {
     #expect(sent(model.herdrSnapshot.rows, idle: 0).isEmpty)
     #expect(sent(model.herdrSnapshot.rows, idle: 999) == [agents[0].id])
     #expect(sent(model.herdrSnapshot.rows, idle: 999).isEmpty)
+}
+
+/// A question that other tools follow: its call is more than 64 KB before the end of the transcript.
+@Test @MainActor
+func aQuestionBehindLargeResultsStaysOpen() async throws {
+    let home = Home()
+    defer { home.remove() }
+    try home.claude("a")
+    let lines = ["PreToolUse\tAskUserQuestion", "PreToolUse\tRead", "PostToolUse\tRead"].enumerated().map { i, l in
+        "\(Int(Date().timeIntervalSince1970 * 1000) - 1000 + i)\t\(l)\t\t\n"
+    }
+    try home.write("state/a", Data(lines.joined().utf8))
+    let big = String(repeating: "x", count: 100_000)
+    try home.write(".claude/projects/-project/a.jsonl", Data("""
+        {"type":"assistant","message":{"role":"assistant","stop_reason":"tool_use","content":[{"type":"tool_use","id":"q","name":"AskUserQuestion","input":{}}]}}
+        {"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"r","content":"\(big)"}]}}
+        {"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"s","content":"ok"}]}}
+
+        """.utf8))
+    let model = AppModel(home: home.url)
+    #expect(await waitUntil { model.loaded })
+    let row = try #require(model.claudeSnapshot.rows.first)
+    guard case .claude(let input) = model.claudeSnapshot.input(for: row) else { throw CocoaError(.featureUnsupported) }
+    #expect(input.hook?.last.detail == "AskUserQuestion")
+    #expect(input.tail == .waiting("Question"))
+}
+
+/// An answer in the user's own words sends no event, and the rest of the turn can push the question and its answer out of the
+/// part of the transcript that Rounds reads. The session goes on working; a later question waits again.
+@Test @MainActor
+func anAnsweredQuestionStaysAnsweredInALongTurn() async throws {
+    let home = Home()
+    defer { home.remove() }
+    try home.claude("a")
+    let model = AppModel(home: home.url)
+    #expect(await waitUntil { model.loaded })
+    let state = home.states.appending(path: "a"), start = Date()
+    var hooks: [HookLine] = [], log = ""
+    func hook(_ event: String, _ detail: String = "") {
+        hooks.append(HookLine(at: start.addingTimeInterval(Double(hooks.count) / 100), event: event, detail: detail, backgroundTasks: nil, cronSchedules: []))
+    }
+    func entry(_ role: String, _ block: [String: Any]) throws {
+        let line = try JSONSerialization.data(withJSONObject: ["type": role, "message": ["role": role, "stop_reason": "tool_use", "content": [block]]])
+        log += String(decoding: line, as: UTF8.self) + "\n"
+    }
+    func call(_ id: String, _ tool: String) throws {
+        hook("PreToolUse", tool)
+        try entry("assistant", ["type": "tool_use", "id": id, "name": tool, "input": [String: Any]()])
+    }
+    func result(_ id: String, size: Int = 2) throws {
+        try entry("user", ["type": "tool_result", "tool_use_id": id, "content": String(repeating: "x", count: size)])
+    }
+    func shown() throws -> SessionState {
+        try home.write(".claude/projects/-project/a.jsonl", Data(log.utf8))
+        try home.write("state/a", Data(hooks.map(\.encoded).joined().utf8))
+        model.hookStatesChanged([state.path])
+        let row = try #require(model.claudeSnapshot.rows.first)
+        guard case .claude(let i) = model.claudeSnapshot.input(for: row) else { throw CocoaError(.featureUnsupported) }
+        return classify(ClassifierInput(session: i.session, hook: i.hook, tail: i.tail, claudeRunning: true, now: Date())).state
+    }
+    /// 1.5 MB of results of another tool, with a check after each.
+    func work() throws -> Set<SessionState> {
+        var states: Set<SessionState> = []
+        for _ in 1...5 {
+            try call("r", "Read")
+            hook("PostToolUse", "Read")
+            try result("r", size: 300_000)
+            states.insert(try shown())
+        }
+        return states
+    }
+    try call("q1", "AskUserQuestion")
+    #expect(try shown() == .needsInput)
+    try result("q1")
+    try call("r", "Read")
+    #expect(try shown() == .working)
+    #expect(try work() == [.working])
+    // A permission in between hides the answered question; it stays answered.
+    hook("PermissionRequest", "Bash")
+    #expect(try shown() == .needsInput)
+    hook("PostToolUse", "Bash")
+    #expect(try work() == [.working])
+    // A second question in the same turn. Its event comes before its line in the transcript.
+    try call("q2", "AskUserQuestion")
+    #expect(try shown() == .needsInput)
+    #expect(try work() == [.needsInput])
+    try result("q2")
+    // A new turn, with a question of its own.
+    hook("UserPromptSubmit")
+    try entry("user", ["type": "text", "text": "Go on"])
+    #expect(try work() == [.working])
+    try call("q3", "AskUserQuestion")
+    #expect(try work() == [.needsInput])
+}
+
+/// Rounds keeps an answer only while the session has hook events.
+@Test @MainActor
+func anAnswerGoesWithItsSession() async throws {
+    let home = Home()
+    defer { home.remove() }
+    try home.claude("a")
+    let now = Int(Date().timeIntervalSince1970 * 1000)
+    let hooks = Data("\(now)\tPreToolUse\tAskUserQuestion\t\t\n\(now + 1)\tPreToolUse\tRead\t\t\n".utf8)
+    try home.write("state/a", hooks)
+    let question = #"{"type":"assistant","message":{"role":"assistant","stop_reason":"tool_use","content":[{"type":"tool_use","id":"q","name":"AskUserQuestion","input":{}}]}}"# + "\n"
+    let answer = #"{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"q","content":"ok"}]}}"# + "\n"
+    let transcript = ".claude/projects/-project/a.jsonl"
+    try home.write(transcript, Data((question + answer).utf8))
+    let model = AppModel(home: home.url)
+    #expect(await waitUntil { model.loaded })
+    func tail() throws -> LastMessage? {
+        model.hookStatesChanged([home.states.appending(path: "a").path])
+        guard case .claude(let input) = model.claudeSnapshot.input(for: try #require(model.claudeSnapshot.rows.first)) else { return nil }
+        return input.tail
+    }
+    #expect(try tail() == .inProgress)
+    // The question is out of the part that Rounds reads.
+    try home.write(transcript, Data(answer.utf8))
+    #expect(try tail() == .inProgress)
+    try FileManager.default.removeItem(at: home.states.appending(path: "a"))
+    _ = try tail()
+    try home.write("state/a", hooks)
+    #expect(try tail() == .unknown)
+}
+
+/// The first check learns the waits from before launch, so it must have the rows of each source that is on.
+@Test @MainActor
+func aWaitFromBeforeLaunchMakesNoSoundAndANewOneDoes() async throws {
+    let home = Home(in: piHome)
+    defer { home.remove() }
+    func wait(_ id: String) throws {
+        let file = home.url.appending(path: ".pi/agent/sessions/project/\(id).jsonl").path
+        try home.write("pi-state/\(id)", Data("\(Int(Date().timeIntervalSince1970 * 1000))\tblocked\tQuestion\t999999\t\(file)".utf8))
+        try home.write(".pi/agent/sessions/project/\(id).jsonl", Data(#"{"type":"session","id":"\#(id)","cwd":"/project"}"#.utf8))
+    }
+    try home.write(".pi/agent/extensions/rounds.ts", Data("old".utf8))
+    try wait("old")
+    let model = AppModel(home: home.url, isPi: { _ in true })
+    var queue = PushQueue(), checks: [[String]] = [], sounds: [String] = []
+    model.checkRows = { rows in
+        checks.append(rows.map(\.title))
+        sounds += queue.check(rows, states: [.needsInput], idle: 0, awayMinutes: 0).map(\.id)
+    }
+    #expect(await waitUntil { model.loaded })
+    #expect(checks.first?.count == 1)
+    #expect(sounds.isEmpty)
+    try wait("new")
+    #expect(await waitUntil { !sounds.isEmpty })
+    let new = try #require(model.piSnapshot.rows.first { $0.id.contains("new") })
+    #expect(sounds == [new.id])
+}
+
+/// herdr stops while a pi session waits in its pane: History has one wait, not two.
+@Test @MainActor
+func aPiWaitCountsOneTimeWhenHerdrStops() async throws {
+    let home = Home(in: piHome)
+    defer { home.remove() }
+    let (model, pi, agents) = try await piWaitInHerdr(home)
+    var tracker = WaitTracker()
+    model.learnRows = { _ in }
+    model.moveWaits = { tracker.move($0) }
+    func check(_ rows: [SessionRow], after minutes: Double) -> [WaitInterval] {
+        tracker.check(rows, now: pi.status.since.addingTimeInterval(minutes * 60)) { _ in "" }
+    }
+    model.updateHerdr(agents, .connected(1))
+    #expect(check(model.herdrSnapshot.rows, after: 30).isEmpty)
+    model.updateHerdr([], .notRunning)
+    #expect(check([pi], after: 30).isEmpty)
+    #expect(check([], after: 31).map { ($0.duration / 60).rounded() } == [31])
+}
+
+/// The move of a pi wait to another row reaches History with no replacement in the model.
+@Test @MainActor
+func aMovedPiWaitReachesHistory() async throws {
+    let home = Home(in: piHome)
+    defer { home.remove() }
+    let (model, pi, agents) = try await piWaitInHerdr(home)
+    model.learnRows = { _ in }
+    model.updateHerdr(agents, .connected(1))
+    let agent = try #require(model.herdrSnapshot.rows.first)
+    #expect(agent.status.since != pi.status.since)
+    model.history.check([agent]) { _ in "" }
+    model.updateHerdr([], .notRunning)
+    model.history.check([pi]) { _ in "" }
+    // One wait with its first start; a second wait starts at the since of pi.
+    #expect(model.history.tracker.live(now: .distantFuture).map(\.start) == [agent.status.since])
 }

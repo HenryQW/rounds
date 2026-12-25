@@ -600,15 +600,18 @@ struct SettingsView: View {
             // The first header after the page title gets the title's small grey style and no gap; this matches "Remote".
             Text("Sounds").font(.headline).foregroundStyle(.primary).padding(.top, 12)
         }
+        // A broken folder rule blocks each remote message, so a connected channel names it.
+        let broken = OrganizationSettingsState.shared.brokenRules
         Section {
             ForEach(PushChannel.allCases) { channel in
                 let status = push.status(of: channel)
                 let failure: String? = if case .failed(let text) = status { text } else { nil }
-                integrationRow(channel.title, failure ?? channel.line, problem: failure != nil, logo: serviceLogo(channel.rawValue, Self.color(channel.color))) {
+                let problem = status == .notSet ? nil : broken ?? failure
+                integrationRow(channel.title, problem ?? channel.line, problem: problem != nil, logo: serviceLogo(channel.rawValue, Self.color(channel.color))) {
                     if status == .notSet {
                         Button("Connect…") { state.pushSheet = channel }
                     } else {
-                        statusMenu(channel.title, failure == nil ? "Connected" : "Send failed", failure == nil ? .green : .orange) {
+                        statusMenu(channel.title, problem == nil ? "Connected" : broken == nil ? "Send failed" : "Blocked", problem == nil ? .green : .orange) {
                             Button("Send Test") { push.sendTest(channel) }
                             Button("Change…") { state.pushSheet = channel }
                             Button("Remove") { push.remove(channel) }

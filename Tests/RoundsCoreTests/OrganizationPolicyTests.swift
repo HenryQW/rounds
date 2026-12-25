@@ -32,12 +32,6 @@ import Testing
         #expect(policy.allowsTransmission(sessionDirectory: secondFolder.path, gitRemote: .absent, service: "bark", destinationIdentity: "device:second"))
         #expect(!policy.allowsTransmission(sessionDirectory: firstFolder.path, gitRemote: .absent, service: "bark", destinationIdentity: "device:second"))
         #expect(!policy.allowsTransmission(sessionDirectory: base.path, gitRemote: .absent, service: "linear", destinationIdentity: "workspace:first"))
-
-        try store.update { policy in try policy.renameOrganization(id: first, name: "Renamed") }
-        let renamed = try store.load()
-        #expect(renamed.organizations.first?.id == first)
-        #expect(renamed.organizations.first?.name == "Renamed")
-        #expect(renamed.allowsTransmission(sessionDirectory: firstFolder.path, gitRemote: .absent, service: "linear", destinationIdentity: "workspace:first"))
     }
 
     /// The rule rows of the file, changed by `edit`.
@@ -66,7 +60,7 @@ import Testing
         func result(_ url: URL) throws -> OrganizationBoundaryResult { try store.load().classify(sessionDirectory: url.path, gitRemote: .absent) }
         #expect(try result(folder) == .classified(organizationID: id.uuidString))
         // The next save writes the lasting identity of the disk, and the rule still holds.
-        try store.update { try $0.renameOrganization(id: id, name: "Renamed") }
+        try store.update { _ in }
         try editRules(store) { #expect(UUID(uuidString: $0[4]) != nil) }
         #expect(try result(folder) == .classified(organizationID: id.uuidString))
 
@@ -130,9 +124,6 @@ import Testing
         try store.update { policy in try policy.revoke(organizationID: id, service: "linear", destinationIdentity: "workspace:one") }
         policy = try store.load()
         #expect(!policy.allowsTransmission(sessionDirectory: base.path, gitRemote: .absent, service: "linear", destinationIdentity: "workspace:one"))
-        try store.update { policy in try policy.removeOrganization(id: id) }
-        policy = try store.load()
-        #expect(policy.organizations.isEmpty && policy.rules.isEmpty && policy.grants.isEmpty)
     }
 
     @Test func onlyOneInstanceMayUseCachedDestinations() throws {
@@ -323,6 +314,35 @@ import Testing
         try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: second)
         try policy.assignDirectory(alias.path, to: nil)
         #expect(policy.rules.isEmpty)
+    }
+
+    /// The steps that Organizations gives for a broken rule, with two broken rules and a rule on their parent folder.
+    @Test(arguments: [false, true]) func aBrokenRuleIsRepairedWithAnotherBrokenRule(parentRule: Bool) throws {
+        let base = try tempDir()
+        defer { try? FileManager.default.removeItem(at: base) }
+        let there = base.appending(path: "there"), other = base.appending(path: "other"), gone = base.appending(path: "gone")
+        var policy = OrganizationPolicy()
+        let id = try policy.addOrganization(name: "Team")
+        if parentRule { try policy.addRule(organizationID: id, match: .directory(base.path)) }
+        for folder in [there, other, gone] {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try policy.addRule(organizationID: id, match: .directory(folder.path))
+            try FileManager.default.moveItem(at: folder, to: base.appending(path: "old-" + folder.lastPathComponent))
+        }
+        for folder in [there, other] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+        #expect(policy.brokenDirectories == [there.path, other.path, gone.path])
+        try policy.assignDirectory(there.path, to: id)
+        #expect(policy.brokenDirectories == [other.path, gone.path])
+        // The block holds until the last repair.
+        #expect(policy.classify(sessionDirectory: there.path, gitRemote: .unknown) == .localOnly(.invalidRule))
+        // Local is not possible below a parent with a rule, so it does not look as if it were.
+        if parentRule { #expect(throws: OrganizationPolicyError.inheritedRule) { try policy.assignDirectory(other.path, to: nil) } }
+        try policy.assignDirectory(gone.path, to: nil)
+        try policy.assignDirectory(other.path, to: id)
+        #expect(policy.brokenDirectories.isEmpty)
+        for folder in [there, other] {
+            #expect(policy.classify(sessionDirectory: folder.path, gitRemote: .unknown) == .classified(organizationID: id.uuidString))
+        }
     }
 
     @Test func replacedProjectDoesNotInheritGrant() throws {

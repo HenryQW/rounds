@@ -244,6 +244,8 @@ private func classify(_ lines: [HookLine], _ overrides: [String: Any] = [:], tai
     expect(classify(asked + read + [line("PostToolUse", "AskUserQuestion", at: ago(20))]), .working, "Thinking")
     // An answer in the user's own words sends no event of the question's tool, but the transcript has its result.
     expect(classify(asked + read, tail: .inProgress), .working, "Thinking")
+    // The transcript does not show the question.
+    expect(classify(asked + read, tail: .unknown), .needsInput, "Permission: AskUserQuestion")
     let offer = line("PreToolUse", "mcp__ccd_session__start_session:offer", at: ago(30))
     expect(classify([offer] + read, tail: .waiting("New session")), .needsInput, "New session")
     expect(classify([offer] + read + [line("PostToolUse", "mcp__ccd_session__start_session", at: ago(20))]), .working, "Thinking")

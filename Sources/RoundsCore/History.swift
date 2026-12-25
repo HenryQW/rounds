@@ -98,6 +98,20 @@ public struct WaitTracker: Sendable {
         return closed.filter { $0.end > $0.start }.sorted { $0.start < $1.start }
     }
 
+    /// The same waits under another row id: an open wait goes on, and the time of one that ended does not count again.
+    public mutating func move(_ rows: [(from: String, to: SessionRow)]) {
+        for (from, to) in rows {
+            let state = to.status.state, since = to.status.since
+            if let (wait, oldSince) = open.removeValue(forKey: Key(id: from, state: state)) {
+                open[Key(id: to.id, state: state)] = (wait, since)
+                // The old row can come back with the same since; the time until now counts under the new one.
+                ended[Ended(id: from, state: state, since: oldSince)] = wait.end
+            } else if let end = ended.filter({ $0.key.id == from && $0.key.state == state }).values.max() {
+                ended[Ended(id: to.id, state: state, since: since)] = end
+            }
+        }
+    }
+
     /// The waits still open, with `now` as their end, so the time until now counts.
     public func live(now: Date) -> [WaitInterval] {
         open.values.map { o in

@@ -270,11 +270,14 @@ final class TicketStore {
         // One policy read and one destination each for all rows: a regroup can list hundreds of lookups.
         let destinations = Dictionary(uniqueKeysWithValues: [TicketService.linear, .github].compactMap { s in organizationDestination(for: s).map { (s, $0) } })
         let policy = try? organizations.withPolicy { $0 }
+        // The rules read the disk, so each folder is checked one time in a fetch.
+        var boundaries: [String: OrganizationBoundaryResult] = [:]
         for r in rows where folders[r.cwd] != nil {
             for (lookup, service) in lookups(r) {
-                guard let policy, let destination = destinations[service],
-                      policy.allowsTransmission(sessionDirectory: r.cwd, gitRemote: .unknown,
-                                                service: destination.service, destinationIdentity: destination.identity) else { continue }
+                guard let policy, let destination = destinations[service] else { continue }
+                let boundary = boundaries[r.cwd] ?? policy.classify(sessionDirectory: r.cwd, gitRemote: .unknown)
+                boundaries[r.cwd] = boundary
+                guard policy.allowsTransmission(boundary, service: destination.service, destinationIdentity: destination.identity) else { continue }
                 sources[service, default: [:]][lookup, default: []].append(r)
                 guard seen[service, default: []].insert(lookup).inserted,
                       cache.due(lookup, service: service, now: now, hover: hover),

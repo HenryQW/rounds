@@ -124,6 +124,33 @@ private let utc: Calendar = {
     #expect(closed.map(\.start) == [at(300)])
 }
 
+@Test func aWaitThatMovesToAnotherRowIsOneWait() {
+    // herdr reports the wait 60 s after pi began it, then stops, and comes back.
+    var t = WaitTracker()
+    let herdr = row(.needsInput, id: "herdr", since: 160), pi = row(.needsInput, id: "pi", since: 100)
+    _ = t.check(placed([herdr], now: 170), now: at(170), project: project)
+    t.move([(from: "herdr", to: pi)])
+    #expect(t.check(placed([pi], now: 200), now: at(200), project: project).isEmpty)
+    #expect(t.live(now: at(210)).map(\.start) == [at(160)])
+    #expect(t.live(now: at(210)).map(\.rowId) == ["pi"])
+    // Marked as done, then shown under the other id: the time that counted does not count again.
+    #expect(t.check([], now: at(300), project: project).map(\.duration) == [140])
+    t.move([(from: "pi", to: herdr)])
+    #expect(t.check(placed([herdr], now: 400), now: at(400), project: project).isEmpty)
+    #expect(t.check([], now: at(410), project: project).map(\.duration) == [10])
+}
+
+@Test func aMovedWaitThatComesBackCountsItsTimeOnce() {
+    // pi waits, herdr comes and takes the wait, and the user answers. herdr stops before the file of pi shows the answer.
+    var t = WaitTracker()
+    let pi = row(.needsInput, id: "pi", since: 100), herdr = row(.needsInput, id: "herdr", since: 160)
+    _ = t.check(placed([pi], now: 160), now: at(160), project: project)
+    t.move([(from: "pi", to: herdr)])
+    #expect(t.check([], now: at(400), project: project).map(\.duration) == [300])
+    #expect(t.check(placed([pi], now: 410), now: at(410), project: project).isEmpty)
+    #expect(t.check([], now: at(415), project: project).map(\.duration) == [5])
+}
+
 @Test func seenFailedCloses() {
     // A Failed wait measures attention: it ends when the user opens it, though it stays in Last Call.
     var t = WaitTracker()

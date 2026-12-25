@@ -60,3 +60,34 @@ func linearBatchNeedsAGrant() throws {
     try store.update { try $0.grant(organizationID: organization, service: destination.service, destinationIdentity: destination.identity) }
     #expect(linearBatch([lookup], folders: [lookup: [project.path]], policy: try store.load(), destination: destination) == [lookup])
 }
+
+/// A gone or replaced folder of one rule keeps all projects local (2.7.1), so the settings name that folder.
+@Test
+@MainActor
+func aBrokenFolderRuleIsNamed() throws {
+    let base = try tempFolder()
+    defer { try? FileManager.default.removeItem(at: base) }
+    let folders = ["one", "two"].map { base.appending(path: $0) }
+    let state = OrganizationSettingsState(directory: base)
+    _ = try state.store.update { policy in
+        let id = try policy.addOrganization(name: "Team")
+        for folder in folders {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try policy.addRule(organizationID: id, match: .directory(folder.path))
+        }
+    }
+    state.reload()
+    let id = try #require(state.policy.organizations.first?.id)
+    #expect(state.brokenRules == nil)
+    try FileManager.default.removeItem(at: folders[0])
+    #expect(try #require(state.brokenRules).contains(folders[0].path))
+    #expect(!(try #require(state.brokenRules).contains(folders[1].path)))
+    // Made again: another folder at the same path. The other project stays local too.
+    try FileManager.default.createDirectory(at: folders[0], withIntermediateDirectories: true)
+    #expect(try #require(state.brokenRules).contains(folders[0].path))
+    #expect(state.policy.classify(sessionDirectory: folders[1].path, gitRemote: .unknown) == .localOnly(.invalidRule))
+    // The step that the message gives.
+    state.assign(folders[0].path, to: id)
+    #expect(state.brokenRules == nil && state.error == nil)
+    for folder in folders { #expect(state.policy.classify(sessionDirectory: folder.path, gitRemote: .unknown) == .classified(organizationID: id.uuidString)) }
+}

@@ -44,20 +44,6 @@ public struct OrganizationPolicy: Sendable {
         return id
     }
 
-    public mutating func renameOrganization(id: UUID, name: String) throws {
-        guard let index = organizations.firstIndex(where: { $0.id == id }) else { throw OrganizationPolicyError.unknownOrganization }
-        try validateName(name, excluding: id)
-        organizations[index] = Organization(id: id, name: name)
-    }
-
-    /// Removing an organization also removes its rules and grants.
-    public mutating func removeOrganization(id: UUID) throws {
-        guard organizations.contains(where: { $0.id == id }) else { throw OrganizationPolicyError.unknownOrganization }
-        organizations.removeAll { $0.id == id }
-        rules.removeAll { $0.organizationID == id }
-        grants.removeAll { $0.organizationID == id }
-    }
-
     /// Directory rules must exist when added. The caller must supply a secret-free remote; credential-bearing URL
     /// user info, queries, and fragments are rejected. SSH usernames are permitted.
     public mutating func addRule(organizationID: UUID, match: OrganizationBoundaryRule.Match) throws {
@@ -102,14 +88,18 @@ public struct OrganizationPolicy: Sendable {
             }
         }
         if let organizationID { try result.addRule(organizationID: organizationID, match: .directory(path)) }
-        let match = result.classify(sessionDirectory: path, gitRemote: .unknown)
+        // Another broken rule blocks each send, but not the repair of this one.
+        var holding = result
+        let broken = Set(holding.brokenDirectories)
+        holding.rules.removeAll { if case .directory(let folder) = $0.match { broken.contains(folder) } else { false } }
+        let match = holding.classify(sessionDirectory: path, gitRemote: .unknown)
         if let organizationID {
             guard match == .classified(organizationID: organizationID.uuidString) else { throw OrganizationPolicyError.conflict }
         } else {
             if case .classified = match { throw OrganizationPolicyError.inheritedRule }
             for rule in children {
                 if case .directory(let child) = rule.match,
-                   case .classified = result.classify(sessionDirectory: child, gitRemote: .unknown) {
+                   case .classified = holding.classify(sessionDirectory: child, gitRemote: .unknown) {
                     throw OrganizationPolicyError.inheritedRule
                 }
             }
@@ -155,17 +145,20 @@ public struct OrganizationPolicy: Sendable {
         grants.removeAll { $0.organizationID == organizationID && $0.service == service && $0.destinationIdentity == destinationIdentity }
     }
 
+    /// The folders of the rules that no longer hold: gone, replaced, or a link to another place. While there is one,
+    /// `classify` keeps each session local.
+    public var brokenDirectories: [String] {
+        rules.compactMap { rule in
+            guard case .directory(let path) = rule.match else { return nil }
+            if let identity = directoryIdentity(path), identity.path.utf8.elementsEqual((rule.resolvedDirectory ?? "").utf8),
+               identity.volume == rule.directoryVolume, identity.inode == rule.directoryInode { return nil }
+            return path
+        }
+    }
+
     /// Supply the trusted checkout's complete remote list. Resolve again when paths or remotes can change.
     public func classify(sessionDirectory: String?, gitRemote: OrganizationBoundaryRemote) -> OrganizationBoundaryResult {
-        for rule in rules {
-            if case .directory(let path) = rule.match {
-                guard let identity = directoryIdentity(path),
-                      identity.path.utf8.elementsEqual((rule.resolvedDirectory ?? "").utf8),
-                      identity.volume == rule.directoryVolume, identity.inode == rule.directoryInode else {
-                    return .localOnly(.invalidRule)
-                }
-            }
-        }
+        guard brokenDirectories.isEmpty else { return .localOnly(.invalidRule) }
         return resolveOrganizationBoundary(rules: rules.map { OrganizationBoundaryRule(organizationID: $0.organizationID.uuidString, match: $0.match) },
                                            sessionDirectory: sessionDirectory, gitRemote: gitRemote)
     }
@@ -173,8 +166,14 @@ public struct OrganizationPolicy: Sendable {
     /// Reclassifies at the point of the check. Missing, invalid, or changed destinations do not match a grant.
     public func allowsTransmission(sessionDirectory: String?, gitRemote: OrganizationBoundaryRemote,
                                    service: String, destinationIdentity: String?) -> Bool {
+        allowsTransmission(classify(sessionDirectory: sessionDirectory, gitRemote: gitRemote), service: service, destinationIdentity: destinationIdentity)
+    }
+
+    /// The same check for a folder that `classify` just answered for: it reads no file, so many lookups of one folder can
+    /// share that answer. Do not keep the answer after the check.
+    public func allowsTransmission(_ boundary: OrganizationBoundaryResult, service: String, destinationIdentity: String?) -> Bool {
         guard let destinationIdentity, validToken(service), validToken(destinationIdentity),
-              case .classified(let id) = classify(sessionDirectory: sessionDirectory, gitRemote: gitRemote),
+              case .classified(let id) = boundary,
               let organizationID = UUID(uuidString: id) else { return false }
         return grants.contains { $0.organizationID == organizationID && $0.service == service && $0.destinationIdentity == destinationIdentity }
     }
@@ -183,12 +182,12 @@ public struct OrganizationPolicy: Sendable {
         guard organizations.contains(where: { $0.id == id }) else { throw OrganizationPolicyError.unknownOrganization }
     }
 
-    private func validateName(_ name: String, excluding id: UUID? = nil) throws {
+    private func validateName(_ name: String) throws {
         guard !name.isEmpty, name == name.trimmingCharacters(in: .whitespacesAndNewlines),
               !name.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) else {
             throw OrganizationPolicyError.invalidName
         }
-        guard !organizations.contains(where: { $0.id != id && $0.name.caseInsensitiveCompare(name) == .orderedSame }) else {
+        guard !organizations.contains(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) else {
             throw OrganizationPolicyError.duplicateOrganization
         }
     }

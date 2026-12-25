@@ -94,6 +94,27 @@ private let chat = OrcaChat(id: "a", title: "Plan the photo import", bot: "Scout
     model.orcaOn = false
 }
 
+/// Orca answers after the first check, and the Items of each bot after that.
+@Test @MainActor func anOrcaWaitFromBeforeRoundsMakesNoSound() async {
+    let model = AppModel(banner: nil), orca = FakeOrca(), reports = Reports()
+    var queue = PushQueue(), sounds: [String] = [], waits: Set<String> = []
+    model.learnRows = { queue.learn($0) }
+    model.checkRows = { rows in
+        waits.formUnion(rows.filter { $0.status.state == .needsInput }.map(\.id))
+        sounds += queue.check(rows, states: [.needsInput], idle: 0, awayMinutes: 0).map(\.id)
+    }
+    model.checkRows([])
+    model.connect(OrcaMonitor(run: orca.run, isInstalled: { true }, isRunning: { true }) { model.updateOrca($0, $1) })
+    model.orcaOn = true
+    defer { model.orcaOn = false }
+    #expect(await reports.reaches { waits == ["orca:a", "orca:b"] })
+    #expect(sounds.isEmpty)
+    orca.reply("bot item", FakeOrca.item(chat: "c", active: Int(Date().timeIntervalSince1970 * 1000)).replacing(#""uid":"1""#, with: #""uid":"2""#))
+    model.refreshOrca()
+    #expect(await reports.reaches { !sounds.isEmpty })
+    #expect(sounds == ["orca:c"])
+}
+
 @Test func anOrcaRowNamesItsBot() {
     #expect(SessionRow(orca: chat).subtitle(folded: true, label: "Question") == "Question · Scout")
 }
