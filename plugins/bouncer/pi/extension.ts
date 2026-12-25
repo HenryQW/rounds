@@ -8,7 +8,7 @@
 //     digest needs nothing. The due ledger items go with the next turn when they change.
 import { spawn } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -177,11 +177,42 @@ function skipOptions(words: string[], index: number, withValue: readonly string[
 	return index;
 }
 
+// The only options of git push that a grant covers. Each other one can force, delete, or push more than the named branch.
+const PUSH_OPTION = /^(-[uqvn46]+|--(set-upstream|quiet|verbose|dry-run|no-verify|progress|porcelain|atomic|ipv4|ipv6))$/;
+// A name that the shell and Git leave as it is: no variable, no pattern, no `+` (a force).
+const NAME = /^\w[\w./-]*$/;
+/** The branches that `git push <args>` adds commits to, none when it names none; undefined when it does something else. */
+function pushedBranches(args: string[]): string[] | undefined {
+	const [remote = "origin", ...refs] = args.filter(w => !PUSH_OPTION.test(w));
+	if (!/^\w[\w.-]*$/.test(remote)) return undefined;   // another option, or the URL or folder of a repository
+	const branches = refs.map(ref => {
+		const [from, to = from, ...more] = ref.split(":");
+		return !more.length && NAME.test(from!) && NAME.test(to!) ? to!.replace(/^refs\/heads\//, "") : "HEAD";
+	});
+	return branches.some(b => /^(HEAD|main|master|refs\/.*)$/.test(b)) ? undefined : branches;
+}
+
+const PR_NUMBER = /^\d+$/, PR_URL = /^https?:\/\/\S+\/pull\/\d+$/;
+/** What the arguments of `gh pr <verb>` name: a PR number, a PR URL or a branch. undefined when that is not clear. */
+function prTarget(args: string[]): string | undefined {
+	const at = args.findIndex((w, i) => i === 0 ? !w.startsWith("-") : (PR_NUMBER.test(w) || PR_URL.test(w))
+		// Not the value of an option (--subject 7).
+		&& (!args[i - 1]!.startsWith("-") || /^(-s|--(approve|auto|merge|rebase|request-changes|squash))$/.test(args[i - 1]!)));
+	return at < 0 ? undefined : args[at];
+}
+
+/** The folder in which the gh of a command runs, or undefined when that, or its repository, is not clear. */
+function ghFolder(command: string, cwd: string): string | undefined {
+	const cd = /^\s*cd\s+(?:"([^"$`\\]+)"|'([^']+)'|(\/[\w./@+-]*))\s*(?:&&|;|\n)/.exec(command);
+	if (/(^|[^\w-])(cd|chdir|env|popd|pushd|ssh)\s|\bGH_(REPO|HOST)=/.test(command.slice(cd?.[0].length ?? 0))) return undefined;
+	return cd ? resolve(cwd, cd[1] ?? cd[2] ?? cd[3]!) : cwd;
+}
+
 /** The grant action (bouncer-grants) of each outward command in a bash command: push, pr, merge, comment, close, status,
- *  or message for any other write to a PR, an issue, a release or a repo; other (a deploy, a secret, a label) is in no
- *  grant, so the user confirms each. With the words of that command and, for `gh pr <verb> <number or URL>`, that PR.
- *  Empty: the command only reads. */
-export type Outward = { action: string; text: string; words: string[]; pr?: string; repo?: string };
+ *  or message for any other write to a PR or an issue; other (a force push, a delete, a deploy, a secret) is in no
+ *  grant, so the user confirms each. words: what can name the ticket, none when the target is not clear. pr: the number
+ *  or URL of the PR it writes to, whose head branch names the ticket. Empty: the command only reads. */
+export type Outward = { action: string; text: string; words: string[]; pr?: string; repo?: string; branch?: string };
 export function outwardActions(command: string): Outward[] {
 	const out: Outward[] = [];
 	for (const words of callCommands(command)) {
@@ -190,6 +221,7 @@ export function outwardActions(command: string): Outward[] {
 		// Each word can be the command: a shell word (then, do) or a wrapper (timeout, xargs) before it cannot hide a write.
 		for (let at = 0; at < words.length; at++) {
 			if (ASSIGNMENT.test(words[at]!)) continue;
+			const fed = words.slice(0, at).some(w => basename(w) === "xargs");   // it adds arguments that the gate does not see
 			const name = basename(words[at]!), value = words[at - 1]?.startsWith("-");   // sudo -u git: can be no command
 			if (name === "command" && /^-p*[vV]/.test(words[at + 1] ?? "")) break;
 			if (READERS.has(name)) { if (value) continue; break; }
@@ -202,7 +234,13 @@ export function outwardActions(command: string): Outward[] {
 			}
 			if (name === "git") {
 				const next = skipOptions(words, at + 1, gitOptions), verb = words[next] ?? "", rest = words.slice(next + 1);
-				if (["push", "send-pack"].includes(verb) || ["subtree", "lfs"].includes(verb) && rest.includes("push")) out.push({ action: "push", text: "git push", words });
+				if (["push", "send-pack"].includes(verb) || ["subtree", "lfs"].includes(verb) && rest.includes("push")) {
+					const configured = words.slice(at, next).some(w => /^(-c|--config-env=?)?(branch|push|remote|url)\./i.test(w));
+					const branches = verb !== "push" ? [] : configured ? undefined : pushedBranches(rest);
+					if (!branches) out.push({ action: "other", text: "git push", words: [] });
+					else if (fed || !branches.length) out.push({ action: "push", text: "git push", words: [] });
+					else out.push(...branches.map(b => ({ action: "push", text: "git push", words: [b] })));
+				}
 				// Their options and arguments hold a command: foreach 'git push', -x 'git push'.
 				else if (["bisect", "rebase", "submodule"].includes(verb)) out.push(...outwardActions(rest.join(" ")));
 				else if (value) continue;
@@ -218,12 +256,19 @@ export function outwardActions(command: string): Outward[] {
 				const method = args.map((w, i) => /^(-i*X|--method)$/.test(w) ? args[i + 1] : /^(?:-i*X=?|--method=)(.+)$/.exec(w)?.[1]).filter(Boolean).at(-1);
 				const api = kind === "api" && (method ? !/^(GET|HEAD)$/i.test(method) : args.some(w => /^(-i*[fF]|--(raw-)?field(=|$)|--input(=|$))/.test(w)));
 				if (api || writes.includes(verb) || writes.includes(`${verb} ${words[next + 1]}`)) {
-					const action = api ? (args.some(w => API_MESSAGE.test(w)) ? "message" : "other") : !["pr", "issue", "release", "repo"].includes(kind) ? "other"
+					const loses = kind === "pr" && args.some(w => /^(--admin|--delete-branch(=.*)?|-[a-z]*d[a-z]*)$/.test(w)) && ["merge", "close"].includes(verb)
+						|| verb === "delete" || verb === "update-branch" && args.some(w => /^--rebase/.test(w)) || /^delete$/i.test(method ?? "");
+					const path = api ? args.find(w => API_MESSAGE.test(w)) : undefined;
+					const action = loses ? "other" : api ? (path ? "message" : "other") : !["pr", "issue"].includes(kind) ? "other"
 						: kind === "pr" && ["create", "new", "revert"].includes(verb) ? "pr" : verb === "merge" ? "merge" : verb === "update-branch" ? "push"
 						: verb === "comment" || verb === "review" ? "comment" : verb === "close" ? "close" : verb === "edit" ? "status" : "message";
-					const pr = kind === "pr" ? words.slice(group + 2).find(w => /^(\d+|https?:\/\/\S+\/pull\/\d+)$/.test(w)) : undefined;
-					const repo = words.map((w, i) => ghOptions.includes(words[i - 1] ?? "") ? w : /^(?:--repo=|-R)(.+)$/.exec(w)?.[1]).find(Boolean);
-					out.push({ action, text: `gh ${kind}${api ? "" : ` ${verb}`}`, words, ...(pr ? { pr } : {}), ...(repo ? { repo } : {}) });
+					const text = `gh ${kind}${api ? "" : ` ${verb}`}`;
+					const [, apiRepo, apiNumber] = /^\/?repos\/([^/]+\/[^/]+)\/(?:issues|pulls)\/(\d+)(?:\/|$)/.exec(path ?? "") ?? [];
+					const creates = kind !== "pr" || ["create", "new"].includes(verb), target = api ? apiNumber : creates ? undefined : prTarget(words.slice(next + 1));
+					const pr = !fed && target && (PR_NUMBER.test(target) || PR_URL.test(target)) ? target : undefined;
+					const repo = apiRepo ?? words.map((w, i) => ghOptions.includes(words[i - 1] ?? "") ? w : /^(?:--repo=|-R)(.+)$/.exec(w)?.[1]).filter(Boolean).at(-1);
+					const named = !api && creates ? words : target && NAME.test(target) && (api || !pr) ? [target] : [];
+					out.push({ action, text, words: fed ? [] : named, ...(pr ? { pr } : {}), ...(repo ? { repo } : {}) });
 				} else if (value) continue;
 				break;
 			}
@@ -251,15 +296,15 @@ export function startsBouncer(command: string): boolean {
 	return false;
 }
 
-/** The outward actions of a Bouncer's bash command that no grant covers. A grant line (`<TICKET> | <actions> | <words>`)
- *  covers an action when the action is in its list and the outward command itself names the ticket: a word of it (the
- *  branch is the key in lower case), or the head branch of the PR that it names (`branches`: PR to head branch). */
-export function ungranted(command: string, grants: string, branches: Readonly<Record<string, string>> = {}): string[] {
+/** The outward actions that no grant covers. A grant line (`<TICKET> | <actions> | <words>`) covers an action when the
+ *  action is in its list and its target names the ticket: a word of the command (the branch is the key in lower case), or
+ *  the head branch of the PR. */
+export function ungranted(actions: readonly Outward[], grants: string): string[] {
 	const lines = grants.split("\n").map(l => l.split("|").map(x => x.trim())).filter(l => l.length >= 2 && l[0]);
 	const names = (ticket: string, words: string[]) =>
 		new RegExp(`(^|[^A-Za-z0-9-])${ticket.replace(/[^\w-]/g, "\\$&")}($|[^A-Za-z0-9-])`, "i").test(words.join(" "));
-	return outwardActions(command).filter(a => !lines.some(([ticket, actions]) =>
-		actions!.split(/[\s,]+/).includes(a.action) && names(ticket!, [...a.words, ...(a.pr && branches[a.pr] ? [branches[a.pr]!] : [])]))).map(a => a.text);
+	return actions.filter(a => !lines.some(([ticket, granted]) =>
+		granted!.split(/[\s,]+/).includes(a.action) && names(ticket!, [...a.words, a.branch ?? ""]))).map(a => a.text);
 }
 
 type Message = { role?: string; content?: unknown };
@@ -468,13 +513,15 @@ export default function bouncerPi(pi: ExtensionAPI, exec: Run = run, watchWith: 
 		const actions = outwardActions(command);
 		if (actions.length) {
 			const grants = await exec([script("bouncer-grants"), "list"], { env: bouncer ? env(bouncer) : process.env, cwd });
-			// A PR named by its number or URL: its head branch names the ticket; its repo is the one the command names.
-			const branches: Record<string, string> = {};
-			for (const { pr, repo } of actions) if (pr) {
-				const head = await exec(["gh", "pr", "view", pr, ...(repo ? ["-R", repo] : []), "--json", "headRefName", "-q", ".headRefName"], { cwd });
-				if (head.code === 0) branches[pr] = head.stdout.trim();
+			// A PR named by its number or URL: its head branch names the ticket. Its repo is the one that the command names,
+			// else the one of the folder where the command runs gh.
+			for (const a of actions) {
+				const folder = a.repo || PR_URL.test(a.pr ?? "") ? cwd : ghFolder(command, cwd);
+				if (!a.pr || !folder) continue;
+				const head = await exec(["gh", "pr", "view", a.pr, ...(a.repo ? ["-R", a.repo] : []), "--json", "headRefName", "-q", ".headRefName"], { cwd: folder });
+				if (head.code === 0) a.branch = head.stdout.trim();
 			}
-			const asks = ungranted(command, grants.stdout, branches);
+			const asks = ungranted(actions, grants.stdout);
 			if (asks.length && (!ctx.hasUI || !(await ctx.ui.confirm("Bouncer: no grant covers " + asks.join(", "), command))))
 				return { block: true, reason: `No grant covers ${asks.join(", ")} and the user did not confirm: ${command}` };
 		}

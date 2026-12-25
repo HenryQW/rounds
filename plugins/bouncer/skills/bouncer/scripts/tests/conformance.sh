@@ -116,7 +116,7 @@ ok M7 pi "$(env $(bt "$pi_id") $DRV tool "$psid" "$LOOP" | jq -r .blocked) $(env
 # Each form that runs an outward command is seen, and each read is not. A line: the actions, a TAB, the command (\n: a new line).
 outward=$(cat <<'EOF'
 merge	if true; then gh pr merge 5 --squash; fi
-push	for r in a b; do git push origin $r; done
+other	for r in a b; do git push origin $r; done
 push	while ! git push; do sleep 1; done
 push	{ git push; }
 push	function ship { git push; }; ship
@@ -129,7 +129,7 @@ push	an-unknown-wrapper --flag value git push
 push	SHELL=/bin/bash PAGER=/bin/echo git push
 push	env -C /src/bash git push
 merge	echo 5 | xargs -n 1 gh pr merge --squash
-push	find . -name .git -execdir git push \;
+other	find . -name .git -execdir git push \;
 push	sudo -u me env -u X A=1 git -C /x -c a=b push
 push	git push>/dev/null 2>&1
 push	2>&1 git push
@@ -171,6 +171,39 @@ push	eval "git push"
 push	ssh host 'cd x && git push'
 push	git submodule foreach 'git push'
 push	git subtree push --prefix x origin b
+push	git push -u origin t-1
+push	git push -qu origin HEAD:refs/heads/t-1
+push,push	git push origin t-1 t-2
+other	git push --force
+other	git push -fu origin t-1
+other	git push origin t-1 -f
+other	git push --forc origin t-1
+other	git push --force-with-lease=t-1 origin t-1
+other	git push origin +t-1
+other	git push origin +HEAD:t-1
+other	git push --delete origin t-1
+other	git push -d origin t-1
+other	git push origin :t-1
+other	git push --mirror origin
+other	git push --all origin
+other	git push --prune origin t-1
+other	git push --tags origin t-1
+other	git push origin refs/tags/t-1
+other	git push origin HEAD
+other	git push origin HEAD:main
+other	git push origin t-1:refs/heads/master
+other	git push git@github.com:o/other.git t-1
+other	git push origin "t-1$x"
+other	git -c remote.origin.mirror=true push origin t-1
+other	gh repo delete o/t-1 --yes
+other	gh repo sync o/r --force
+other	gh release create t-1
+other	gh issue delete 5
+other	gh pr merge 5 --admin
+other	gh pr merge 5 -sd
+other	gh pr close 5 --delete-branch
+other	gh pr update-branch 5 --rebase
+other	gh api -X DELETE repos/o/r/issues/comments/5
 pr	gh pr new --fill
 push	gh pr update-branch 5
 other	gh workflow run deploy.yml
@@ -179,7 +212,7 @@ other	gh run rerun 5 --failed
 other	gh secret set TOKEN --body x
 other	gh variable set X --body x
 other	gh label create bug
-message	gh repo deploy-key add key.pub
+other	gh repo deploy-key add key.pub
 message	gh api repos/o/r/issues/1/comments -fbody=hi
 message	gh api -iXPOST repos/o/r/issues
 other	gh api repos/o/r -X GET -X PATCH
@@ -253,6 +286,62 @@ ok M7 pi "a script that does not read its input does not end Pi" "$(drv unread 2
 printf '#!/bin/sh\n[ "$4" = -R ] && [ "$5" = o/other ] && { echo t-10; exit; }\ncase "$3" in 7) echo t-1 ;; 8) echo t-10 ;; *) exit 1 ;; esac\n' > "$tmp/bin/gh"; chmod +x "$tmp/bin/gh"
 gate() { PATH="$tmp/bin:$PATH" PI_SESSION_ID=bouncer-1 $DRV gate "$1" | jq -r .blocked; }
 ok M7 pi "bouncer gate" "$(gate 'git push origin t-1') $(gate 'git push origin t-10') $(gate 'gh pr create --head t-1') $(gate 'gh pr view 3') $(gate 'gh pr merge 7 --squash') $(gate 'gh pr merge 8 --squash') $(gate 'gh pr comment 7 -b hi') $(gate 'gh pr merge 7 --repo=o/other')" "false true true false false true true true"
+# Under a grant of every action, a command runs with no question only when the gate can tell what it hits: a branch that
+# names the ticket, or a PR whose head branch does (PR 7 here, but not in the repo of $tmp/elsewhere, nor in o/other).
+mkdir -p "$tmp/elsewhere"
+printf '#!/bin/sh\ncase "$PWD $*" in */elsewhere\ *|*o/other*) [ "$3" = 9 ] && echo t-1 || echo t-10 ;; *) case "$3" in 7|*/pull/7) echo t-1 ;; 8|*/pull/8) echo t-10 ;; *) exit 1 ;; esac ;; esac\n' > "$tmp/bin/gh"
+"$S/bouncer-grants" add "T-1 | push, pr, merge, comment, status, link, close, message | yes, all of it" >/dev/null
+covered=$(cat <<EOF
+git push origin t-1
+git -C /w/x push -u origin t-1
+git push -u origin HEAD:t-1 2>&1 | tail -3
+gh pr create --head t-1 --title "T-1 fix" --body-file /tmp/b
+gh pr merge 7 --squash
+gh pr merge --squash 7
+gh pr merge t-1 --squash
+gh pr merge https://github.com/o/r/pull/7 --squash
+gh pr comment 7 -b "hi, 8"
+gh pr close 7
+gh pr merge 9 -R o/other
+cd $tmp/web && gh pr merge 7 --squash
+cd "$tmp/elsewhere" && gh pr merge 9 --squash
+gh api repos/o/r/issues/7/comments -f body=hi
+gh issue comment 5 -b "T-1 is done"
+gh pr view 8
+git log --oneline t-10
+EOF
+)
+asked=$(cat <<EOF
+git push origin t-10
+git push origin t-1 t-10
+git push origin t-1:dev
+git -C /w/t-1 push
+git -C /w/t-1 push -u origin
+git push --force origin t-1
+git push origin HEAD:main
+echo main | xargs git push origin t-1
+gh repo delete o/t-1
+gh pr merge 8 --squash --subject "T-1 fix"
+gh pr merge --squash --subject "T-1 fix"
+gh pr merge --subject 7
+gh pr merge "\$n" --subject T-1
+gh pr merge 7 -d
+gh pr merge 7 -R o/other
+gh pr merge 7 -R o/r && gh pr merge 7 -R o/other
+cd $tmp/elsewhere && gh pr merge 7 --squash
+cd $tmp/web; cd ../elsewhere; gh pr merge 7
+GH_REPO=o/x gh pr merge 7
+export GH_REPO=o/x; gh pr merge 7
+ssh host 'gh pr merge 7'
+echo 7 | xargs gh pr merge --subject T-1
+gh api repos/o/r/pulls/8/comments -f body="T-1 is done"
+EOF
+)
+# The commands of a list that the Bouncer's gate answers with <blocked>.
+gated() { local steps=() line; while IFS= read -r line; do steps+=("bash=$line"); done <<<"$2"; : > "$key/bouncer"
+	paste <(PATH="$tmp/bin:$PATH" drv play open=b1,startup "$B" "${steps[@]}" | tr ' ' '\n' | tail -n +2) <(printf '%s\n' "$2") | grep "^$1"; }
+ok M7 pi "a grant covers its own branch and PR" "$(gated true "$covered")" ""
+ok M7 pi "a grant covers no other target" "$(gated false "$asked")" ""
 # One command that starts the Bouncer and runs an outward action: the gate still sees it.
 ok M7 pi "bouncer gate at start" "$(PATH="$tmp/bin:$PATH" PI_DRIVER_FRESH=1 PI_SESSION_ID=bouncer-1 $DRV gate "$S/bouncer-start && git push origin t-10" | jq -r .blocked)" true
 "$S/bouncer-grants" done T-1 >/dev/null; : > "$key/bouncer"
