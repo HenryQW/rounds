@@ -95,6 +95,33 @@ struct TicketStoreGitHubTests {
         #expect(!store.github.ready(Date()))
     }
 
+    /// The check of a folder is shared only in one fetch. `auth` is the first call of a lookup.
+    @Test func aRuleThatChangesCountsAtTheNextFetch() async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let organizations = OrganizationSettingsState(directory: folder)
+        let destination = try #require(makeOrganizationDestination(
+            service: "ticket-github", fields: ["endpoint": "https://api.github.com", "account": "tester"], title: "", detail: ""))
+        let session = try DesktopSession(json: JSONSerialization.data(withJSONObject: [
+            "sessionId": "s", "cliSessionId": "c", "cwd": folder.path, "title": "t", "isArchived": false, "lastActivityAt": 1,
+            "prs": [["prNumber": 1, "url": "https://github.com/o/r/pull/1"], ["prNumber": 2, "url": "https://github.com/o/r/pull/2"]],
+        ] as [String: Any]))
+        let row = SessionRow(session: session, status: SessionStatus(.finished, since: Date()))
+        let store = TicketStore(gh: try fakeGH(in: folder), organizations: organizations)
+        #expect(await waitUntil { store.githubStatus == .signedIn("tester") })
+        for _ in 0..<20 {
+            store.list([row])
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(!calls().contains("auth"))
+        _ = try organizations.store.update { policy in
+            let id = try policy.addOrganization(name: "Team")
+            try policy.assignDirectory(folder.path, to: id)
+            try policy.grant(organizationID: id, service: destination.service, destinationIdentity: destination.identity)
+        }
+        store.list([row])
+        #expect(await waitUntil { calls().contains("auth") })
+    }
+
     @Test func offlineGitHubIsCheckedAgainAfterItsWait() async throws {
         defer { try? FileManager.default.removeItem(at: folder) }
         let down = folder.appending(path: "down")

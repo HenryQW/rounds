@@ -176,8 +176,14 @@ public struct OrganizationPolicy: Sendable {
     /// Reclassifies at the point of the check. Missing, invalid, or changed destinations do not match a grant.
     public func allowsTransmission(sessionDirectory: String?, gitRemote: OrganizationBoundaryRemote,
                                    service: String, destinationIdentity: String?) -> Bool {
+        allowsTransmission(classify(sessionDirectory: sessionDirectory, gitRemote: gitRemote), service: service, destinationIdentity: destinationIdentity)
+    }
+
+    /// The same check for a folder that `classify` just answered for: it reads no file, so many lookups of one folder can
+    /// share that answer. Do not keep the answer after the check.
+    public func allowsTransmission(_ boundary: OrganizationBoundaryResult, service: String, destinationIdentity: String?) -> Bool {
         guard let destinationIdentity, validToken(service), validToken(destinationIdentity),
-              case .classified(let id) = classify(sessionDirectory: sessionDirectory, gitRemote: gitRemote),
+              case .classified(let id) = boundary,
               let organizationID = UUID(uuidString: id) else { return false }
         return grants.contains { $0.organizationID == organizationID && $0.service == service && $0.destinationIdentity == destinationIdentity }
     }
