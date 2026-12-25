@@ -317,6 +317,8 @@ export default function bouncerPi(pi: ExtensionAPI, exec: Run = run, watchWith: 
 	const global = globalThis as Record<symbol, boolean>;
 	if (global[LOADED]) return;
 	global[LOADED] = true;
+	// Pi loads the extension again after /reload, /new, /resume and /fork, in the same process.
+	pi.on("session_shutdown", async () => { global[LOADED] = false; });
 	// Every command of this session, and each script that the extension runs, reads the runtime from here (bouncer_config).
 	process.env.BOUNCER_RUNTIME = "pi";
 	const script = (name: string) => join(SCRIPTS, name);

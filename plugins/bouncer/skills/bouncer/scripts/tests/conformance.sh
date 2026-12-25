@@ -233,6 +233,15 @@ EOF
 seen() { local cmds=() line; while IFS= read -r line; do cmds+=("$(printf '%b' "${line//\\\'/\\\\\'}")"); done; $DRV outward "${cmds[@]}" | jq -r .actions; }
 ok M7 pi "each outward form is seen" "$(diff <(paste <(cut -f2- <<<"$outward" | seen) <(cut -f2- <<<"$outward")) <(printf '%s\n' "$outward") | grep '^<')" ""
 ok M7 pi "a read is no outward action" "$(paste <(seen <<<"$reads") <(printf '%s\n' "$reads") | grep -v '^	')" ""
+# Pi loads the extension again after /reload, /new, /resume and /fork, and a restart opens the same chat: the gate stays
+# on in each chat that ran bouncer-start, and the key goes back only to the session that holds it.
+B="bash=$S/bouncer-start" PUSH='bash=git push origin t-10'
+play() { : > "$key/bouncer"; drv play "$@"; }
+ok M7 pi "gate in a new chat" "$(play open=b1,startup "$B" close=new open=b2,new owner "$PUSH" "$B" "$PUSH" owner)" "false free false false true b2"
+ok M7 pi "a chat that ran no bouncer-start has no gate" "$(play open=b1,startup "$PUSH" close=reload open=b1,reload "$PUSH")" "false false"
+ok M7 pi "one copy of two that Pi loads" "$(play open=b1,startup copy "$B" "$PUSH" watches)" "false true 1"
+ok M7 pi "Bartender after a reload" "$(BOUNCER_BARTENDER=1 drv play open=p1,startup "$PUSH" close=reload open=p1,reload "$PUSH" close=new open=p2,new "$PUSH")" "true true true"
+: > "$key/bouncer"
 ok M7 pi "a script that does not read its input does not end Pi" "$(drv unread 2>/dev/null | jq -r .code)" 0
 # Pi has no auto mode: the Bouncer runs an outward command only under the ticket's grant; else the user confirms it.
 "$S/bouncer-grants" add "T-1 | push, merge | yes, ship it" >/dev/null

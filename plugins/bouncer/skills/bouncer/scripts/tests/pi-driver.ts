@@ -8,16 +8,28 @@
 //   bouncer <seconds> <shell>        the Bouncer: bouncer-start, then <shell> (it adds notes), then <seconds> of quiet; prints each wake
 //   gate <command>                   the Bouncer, with no interface: is its bash call blocked ($PI_DRIVER_FRESH: no
 //                                    bouncer-start before it, so the command itself may start the Bouncer)
+//   play <step>...                   a chat over more than one load of the extension; prints the answer of each bash, owner and
+//                                    watches step. open=<session>,<reason>: Pi loads the extension, then session_start;
+//                                    copy: Pi loads it from a second place;
+//                                    close=<reason>: session_shutdown; crash: Pi ends with no event; bash=<command>: blocked or
+//                                    not; owner: the session that holds the key; owner=<session>: that session takes it;
+//                                    watches: how many bouncer-watch run
 //   unread                           a script that ends and does not read its input: its exit code
 // A wake of the Bouncer starts its turn (before_agent_start, then agent_settled), unless $PI_DRIVER_NO_START: Esc
 // cleared the queued message before its turn started.
 import { spawn, spawnSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const [plugin, kind, ...args] = process.argv.slice(2);
 const handlers = new Map<string, ((event: unknown, ctx: unknown) => unknown)[]>();
 const wakes: { content: string; triggerTurn?: boolean; at: number }[] = [];
+type Entry = { type: "custom"; customType: string; data?: unknown };
+const chats = new Map<string, Entry[]>();   // what Pi keeps in each session file
+const entriesOf = (id: string) => { if (!chats.has(id)) chats.set(id, []); return chats.get(id)!; };
+let current = process.env.PI_SESSION_ID ?? "";
 const pi = {
+	appendEntry: (customType: string, data?: unknown) => { entriesOf(current).push({ type: "custom", customType, data }); },
 	on: (name: string, handler: (event: unknown, ctx: unknown) => unknown) => handlers.set(name, [...(handlers.get(name) ?? []), handler]),
 	sendMessage: (message: { content: string; customType?: string; details?: unknown }, options: { triggerTurn?: boolean }) => {
 		wakes.push({ content: message.content, triggerTurn: options?.triggerTurn, at: Date.now() });
@@ -34,9 +46,10 @@ const emit = async (name: string, event: unknown, ctx: unknown) => {
 	for (const h of handlers.get(name) ?? []) last = (await h(event, ctx)) ?? last;
 	return last;
 };
-const ctx = (id: string) => ({ cwd: process.cwd(), isIdle: () => true, hasUI: false, sessionManager: { getSessionId: () => id } });
+const ctx = (id: string) => ({ cwd: process.cwd(), isIdle: () => true, hasUI: false, sessionManager: { getSessionId: () => id, getEntries: () => entriesOf(id) } });
 const { default: load, outwardActions, run } = await import(join(plugin!, "pi", "extension.ts"));
-load(pi as never);
+if (kind !== "play") load(pi as never);
+const ownerFile = () => join(spawnSync(join(plugin!, "skills/bouncer/scripts/bouncer-data"), ["--repo"], { encoding: "utf8" }).stdout.trim(), "bouncer");
 
 if (kind === "runtime") {
 	console.log(JSON.stringify({ runtime: spawnSync(join(plugin!, "skills/bouncer/scripts/bouncer-sessions"), ["runtime"], { encoding: "utf8" }).stdout.trim() }));
@@ -57,6 +70,28 @@ if (kind === "runtime") {
 	console.log(JSON.stringify({ blocked: Boolean(out?.block), reason: out?.reason ?? "" }));
 } else if (kind === "outward") {
 	for (const command of args) console.log(JSON.stringify({ command, actions: outwardActions(command).map((a: { action: string }) => a.action).join(",") }));
+} else if (kind === "play") {
+	const answers: unknown[] = [];
+	let watches = 0;
+	const again = () => load(pi as never, undefined, () => { watches++; return { kill: () => { watches--; } }; });
+	for (const step of args) {
+		const [, name, value] = /^(\w+)=?(.*)$/s.exec(step)!;
+		if (name === "open") {
+			const [id, reason] = value!.split(",");
+			current = id!;
+			handlers.clear();
+			again();
+			await emit("session_start", { type: "session_start", reason }, ctx(current));
+		} else if (name === "copy") again();
+		else if (name === "close") await emit("session_shutdown", { type: "session_shutdown", reason: value }, ctx(current));
+		else if (name === "crash") { delete (globalThis as Record<symbol, unknown>)[Symbol.for("rounds.bouncer.pi")]; watches = 0; }
+		else if (name === "bash") answers.push(Boolean((await emit("tool_call", { toolName: "bash", input: { command: value } }, ctx(current)) as { block?: boolean } | undefined)?.block));
+		else if (name === "owner" && value) writeFileSync(ownerFile(), value);
+		else if (name === "owner") answers.push(readFileSync(ownerFile(), "utf8").trim() || "free");
+		else if (name === "watches") answers.push(watches);
+		else throw new Error(`no step ${step}`);
+	}
+	console.log(answers.join(" "));
 } else if (kind === "unread") {
 	console.log(JSON.stringify({ code: (await run(["/usr/bin/true"], { stdin: "x".repeat(1 << 20) })).code }));
 } else if (kind === "gate") {
