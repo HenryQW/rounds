@@ -49,6 +49,10 @@ M7 pi a second Pi on the session	pi/extension.ts	return pid !== process.pid;	ret
 M7 pi gate in a resumed chat	pi/extension.ts	if (!started) return;	return;
 M7 pi a grant covers no other target	pi/extension.ts	if (!a.pr || !folder) continue;	if (!a.pr) continue;
 M7 pi each outward form is seen	pi/extension.ts	return branches.some(	return false && branches.some(
+M7 pi each outward form is seen	pi/extension.ts				joined = true;				break;
+M7 pi a grant covers no other target	pi/extension.ts	creates ? headOption(rest)	creates ? rest.at(-1)
+M7 pi a grant for an issue covers no other issue	pi/extension.ts	(w => ISSUE.test(w)).length === 1	(w => ISSUE.test(w)).length
+M7 pi a grant covers no other target	pi/extension.ts	popd|pushd|set-default|ssh	popd|pushd|ssh
 M4 pi the next question replaces the first	pi/extension.ts	asked.get(ticket) !== old)) return;	true)) return;
 M4 pi an answer after the next question	pi/extension.ts	!b.unseen.has(line)	true
 M2 pi after an abort	pi/extension.ts		on("agent_settled", async () => { corrected = false; });		on("agent_settled", async () => {});
