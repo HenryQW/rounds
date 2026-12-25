@@ -139,6 +139,9 @@ final class AppModel {
     /// The tails of sessions with an open question: read further back, and only an answer ends the question.
     @ObservationIgnored private let questionCache = FileCache<LastMessage>()
     @ObservationIgnored private var sessionCache = FileCache<Result<DesktopSession, DesktopSessionError>>()
+    /// The start of the last question whose end Rounds saw in the transcript, by CLI session id. The turn can go on until
+    /// the question and its answer are too far back to read. A session with no hook state has no entry.
+    @ObservationIgnored private var endedQuestions: [String: Date] = [:]
     @ObservationIgnored private let stateCache = FileCache<HookState?>()
     @ObservationIgnored private var watchers: [DirectoryWatcher] = []
     /// Nil while the session folder does not exist: a watcher on a missing folder never reports.
@@ -285,6 +288,7 @@ final class AppModel {
         states = loadHookStates(dir: stateDir, cache: stateCache)
     }
 
+        endedQuestions = endedQuestions.filter { states[$0.key] != nil }
     private func refreshClaude() {
         guard FileManager.default.fileExists(atPath: sessionsRoot.path) else {
             banner = "Claude desktop session data not found at \(sessionsRoot.path)"
@@ -312,7 +316,7 @@ final class AppModel {
             let hook = s.cliSessionId.flatMap { states[$0] }
             // A wrap-up without `needsUser` can still have asked a question; only the transcript holds it.
             let wrapUpQuestion = s.hasWrapUp && s.wrapUpNeedsUser == nil
-            let tail = !s.isArchived && (needsTail(session: s, hook: hook) || wrapUpQuestion) ? cachedTail(s, openQuestion: hook?.hasOpenQuestion == true) : nil
+            let tail = !s.isArchived && (needsTail(session: s, hook: hook) || wrapUpQuestion) ? cachedTail(s, question: hook.flatMap { $0.hasOpenQuestion ? $0.last.at : nil }) : nil
             let input = ClassifierInput(session: s, hook: hook, tail: tail, claudeRunning: claude != nil, claudeLaunchedAt: claude?.launchDate, now: now)
             var row = SessionRow(session: s, status: classify(input))
             // A Barback works only while its Bartender works (spec 5.2).
@@ -324,10 +328,19 @@ final class AppModel {
         }
     }
 
-    private func cachedTail(_ s: DesktopSession, openQuestion: Bool) -> LastMessage? {
+    /// `question`: when the open question or plan of the hooks began.
+    private func cachedTail(_ s: DesktopSession, question: Date?) -> LastMessage? {
         guard let id = s.cliSessionId, let url = transcriptURL(cwd: s.cwd, cliSessionId: id, projectsRoot: projectsRoot) else { return nil }
-        if openQuestion { return questionCache.value(at: url, read: readQuestionTail) { LastMessage.parse($0, openQuestion: true) } }
-        return tailCache.value(at: url, read: { readTail($0) }) { LastMessage.parse($0) }
+        guard let question else { return tailCache.value(at: url, read: { readTail($0) }) { LastMessage.parse($0) } }
+        let tail = questionCache.value(at: url, read: readQuestionTail) { LastMessage.parse($0, openQuestion: true) }
+        switch tail {
+        case .unknown: return endedQuestions[id] == question ? .inProgress : tail
+        // Also after an end: the hook event can come before the question is in the transcript.
+        case .waiting: endedQuestions[id] = nil
+        case .inProgress, .endTurn, .question, .interrupted: endedQuestions[id] = question
+        case nil: break
+        }
+        return tail
     }
 
     private func refreshCodex() {

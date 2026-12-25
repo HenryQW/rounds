@@ -205,6 +205,104 @@ func aQuestionBehindLargeResultsStaysOpen() async throws {
     #expect(input.tail == .waiting("Question"))
 }
 
+/// An answer in the user's own words sends no event, and the rest of the turn can push the question and its answer out of the
+/// part of the transcript that Rounds reads. The session goes on working; a later question waits again.
+@Test @MainActor
+func anAnsweredQuestionStaysAnsweredInALongTurn() async throws {
+    let home = Home()
+    defer { home.remove() }
+    try home.claude("a")
+    let model = AppModel(home: home.url)
+    #expect(await waitUntil { model.loaded })
+    let state = home.states.appending(path: "a"), start = Date()
+    var hooks: [HookLine] = [], log = ""
+    func hook(_ event: String, _ detail: String = "") {
+        hooks.append(HookLine(at: start.addingTimeInterval(Double(hooks.count) / 100), event: event, detail: detail, backgroundTasks: nil, cronSchedules: []))
+    }
+    func entry(_ role: String, _ block: [String: Any]) throws {
+        let line = try JSONSerialization.data(withJSONObject: ["type": role, "message": ["role": role, "stop_reason": "tool_use", "content": [block]]])
+        log += String(decoding: line, as: UTF8.self) + "\n"
+    }
+    func call(_ id: String, _ tool: String) throws {
+        hook("PreToolUse", tool)
+        try entry("assistant", ["type": "tool_use", "id": id, "name": tool, "input": [String: Any]()])
+    }
+    func result(_ id: String, size: Int = 2) throws {
+        try entry("user", ["type": "tool_result", "tool_use_id": id, "content": String(repeating: "x", count: size)])
+    }
+    func shown() throws -> SessionState {
+        try home.write(".claude/projects/-project/a.jsonl", Data(log.utf8))
+        try home.write("state/a", Data(hooks.map(\.encoded).joined().utf8))
+        model.hookStatesChanged([state.path])
+        let row = try #require(model.claudeSnapshot.rows.first)
+        guard case .claude(let i) = model.claudeSnapshot.input(for: row) else { throw CocoaError(.featureUnsupported) }
+        return classify(ClassifierInput(session: i.session, hook: i.hook, tail: i.tail, claudeRunning: true, now: Date())).state
+    }
+    /// 1.5 MB of results of another tool, with a check after each.
+    func work() throws -> Set<SessionState> {
+        var states: Set<SessionState> = []
+        for _ in 1...5 {
+            try call("r", "Read")
+            hook("PostToolUse", "Read")
+            try result("r", size: 300_000)
+            states.insert(try shown())
+        }
+        return states
+    }
+    try call("q1", "AskUserQuestion")
+    #expect(try shown() == .needsInput)
+    try result("q1")
+    try call("r", "Read")
+    #expect(try shown() == .working)
+    #expect(try work() == [.working])
+    // A permission in between hides the answered question; it stays answered.
+    hook("PermissionRequest", "Bash")
+    #expect(try shown() == .needsInput)
+    hook("PostToolUse", "Bash")
+    #expect(try work() == [.working])
+    // A second question in the same turn. Its event comes before its line in the transcript.
+    try call("q2", "AskUserQuestion")
+    #expect(try shown() == .needsInput)
+    #expect(try work() == [.needsInput])
+    try result("q2")
+    // A new turn, with a question of its own.
+    hook("UserPromptSubmit")
+    try entry("user", ["type": "text", "text": "Go on"])
+    #expect(try work() == [.working])
+    try call("q3", "AskUserQuestion")
+    #expect(try work() == [.needsInput])
+}
+
+/// Rounds keeps an answer only while the session has hook events.
+@Test @MainActor
+func anAnswerGoesWithItsSession() async throws {
+    let home = Home()
+    defer { home.remove() }
+    try home.claude("a")
+    let now = Int(Date().timeIntervalSince1970 * 1000)
+    let hooks = Data("\(now)\tPreToolUse\tAskUserQuestion\t\t\n\(now + 1)\tPreToolUse\tRead\t\t\n".utf8)
+    try home.write("state/a", hooks)
+    let question = #"{"type":"assistant","message":{"role":"assistant","stop_reason":"tool_use","content":[{"type":"tool_use","id":"q","name":"AskUserQuestion","input":{}}]}}"# + "\n"
+    let answer = #"{"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"q","content":"ok"}]}}"# + "\n"
+    let transcript = ".claude/projects/-project/a.jsonl"
+    try home.write(transcript, Data((question + answer).utf8))
+    let model = AppModel(home: home.url)
+    #expect(await waitUntil { model.loaded })
+    func tail() throws -> LastMessage? {
+        model.hookStatesChanged([home.states.appending(path: "a").path])
+        guard case .claude(let input) = model.claudeSnapshot.input(for: try #require(model.claudeSnapshot.rows.first)) else { return nil }
+        return input.tail
+    }
+    #expect(try tail() == .inProgress)
+    // The question is out of the part that Rounds reads.
+    try home.write(transcript, Data(answer.utf8))
+    #expect(try tail() == .inProgress)
+    try FileManager.default.removeItem(at: home.states.appending(path: "a"))
+    _ = try tail()
+    try home.write("state/a", hooks)
+    #expect(try tail() == .unknown)
+}
+
 /// The first check learns the waits from before launch, so it must have the rows of each source that is on.
 @Test @MainActor
 func aWaitFromBeforeLaunchMakesNoSoundAndANewOneDoes() async throws {
