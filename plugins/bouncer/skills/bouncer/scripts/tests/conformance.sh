@@ -377,16 +377,16 @@ done
 # delivers its own notes, so the watch prints nothing there.
 : > "$key/notes.jsonl"; : > "$key/bouncer"; rm -f "$key/watch.lock"
 watch() { in_rt "$1" bouncer-1 env CLAUDE_PID=4242 "$S/bouncer-watch" > "$tmp/watch.$1" 2>/dev/null & echo $! > "$tmp/watch.pid.$1"; }
-add_note() { env $(bt "$cli_id") python3 - "$key/notes.jsonl" "$cli_id" "$1" <<'EOF'
+add_note() { env $(bt "$cli_id") python3 - "$key/notes.jsonl" "$cli_id" "$@" <<'EOF'
 import json, sys, time
-open(sys.argv[1], "a").write(json.dumps({"seq": time.time_ns(), "sessionId": sys.argv[2], "title": "🍸 [T-1] [Dev] Fix it", "text": sys.argv[3]}) + "\n")
+open(sys.argv[1], "a").write("".join(json.dumps({"seq": time.time_ns() + i, "sessionId": sys.argv[2], "title": "🍸 [T-1] [Dev] Fix it", "text": t}) + "\n" for i, t in enumerate(sys.argv[3:])))
 EOF
 }
 echo bouncer-1 > "$key/bouncer"; echo 4242 > "$key/bouncer.pid"
 watch desktop; sleep 1; add_note "$R"; sleep 1.5
 ok M4 desktop "$(wc -l < "$tmp/watch.desktop" | tr -d ' ')" 0
 unwatch; rm -f "$key/watch.lock"; : > "$key/notes.jsonl"
-BOUNCER_WATCH_SETTLE=1 watch cli; sleep 1.5; add_note "$R"; add_note "$R"; sleep 3
+watch cli; add_note "$R" "$R"; for _ in $(seq 100); do [ -s "$tmp/watch.cli" ] && break; sleep 0.2; done; sleep 1
 ok M4 cli "one line a batch" "$(grep -c 'notes\? waits\?' "$tmp/watch.cli")" 1
 sleep 2; ok M4 cli "quiet" "$(grep -c . "$tmp/watch.cli")" 1
 unwatch; rm -f "$key/watch.lock" "$key/bouncer.pid"; : > "$key/notes.jsonl"; : > "$key/bouncer"
