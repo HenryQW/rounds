@@ -3,13 +3,25 @@ import AutoGitCore
 import Foundation
 import Synchronization
 
-/// A plain alert. Without the Rounds window the app has no Dock icon, so it comes to the front first.
-@MainActor func showAlert(_ title: String, _ message: String) {
-    NSApp.activate(ignoringOtherApps: true)
-    let alert = NSAlert()
-    alert.messageText = title
-    alert.informativeText = message
-    alert.runModal()
+/// The alerts that wait or are open, by title and message.
+@MainActor private var openAlerts: Set<[String]> = []
+
+/// A plain alert, without a wait for its answer. Without the Rounds window the app has no Dock icon, so it comes to the
+/// front first. The run loop starts it: a modal session inside a job of the main queue holds all later jobs, and with
+/// them every session state, pass and message to the phone, until the user clicks OK. A second alert waits for the first;
+/// the same alert again does not show, because each pass and each refresh can report the same fault with nobody at the Mac.
+@MainActor func showAlert(_ title: String, _ message: String,
+                          run: @escaping @MainActor (NSAlert) -> Void = { NSApp.activate(ignoringOtherApps: true); $0.runModal() }) {
+    guard openAlerts.insert([title, message]).inserted else { return }
+    RunLoop.main.perform {
+        MainActor.assumeIsolated {
+            let alert = NSAlert()
+            alert.messageText = title
+            alert.informativeText = message
+            run(alert)
+            openAlerts.remove([title, message])
+        }
+    }
 }
 
 /// The answer to `confirm`: the button that names the action, the second button, or Cancel.

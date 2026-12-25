@@ -68,9 +68,11 @@ private func config(approve: Bool = true, merge: Bool = false) -> ConfigFields {
 @MainActor @Test func performWritesEachActionThenStopsWhenItsRecordFails() async {
     let skip = Pass.Action.skip(url: URL(string: "https://github.com/o/r/pull/3")!, who: "alice", reason: "draft", title: "")
     let plan: [Pass.Action] = [skip, .approve(candidate(1)), .approve(candidate(2))]
+    var c = config()
+    c.approve.reviewBody = "ok"
     var writes: [[String]] = []
     var errors: [String?] = []
-    let stop = await Pass.perform(plan, reviewBody: "ok", settings: { (config(), nil) }, write: { writes.append($0); return "HTTP 422" }) { _, error in
+    let stop = await Pass.perform(plan, config: c, settings: { (c, nil) }, off: { nil }, write: { writes.append($0); return "HTTP 422" }) { _, error in
         errors.append(error)
         return errors.count < 2
     }
@@ -123,7 +125,7 @@ private func sent(_ pr: ApproveCandidate) -> [String: EventNotice] {
     #expect(plan[0].line(done: true) == "queued a review by bot:Checker of https://github.com/o/r/pull/1 (alice)")
     #expect(plan[0].line(done: false) == "would ask bot:Checker to review https://github.com/o/r/pull/1 (alice)")
     var writes = 0, recorded = 0
-    _ = await Pass.perform(plan, reviewBody: "ok", settings: { (config(), nil) }, write: { _ in writes += 1; return nil }) { _, _ in recorded += 1; return true }
+    _ = await Pass.perform(plan, config: reviewConfig(), settings: { (reviewConfig(), nil) }, off: { nil }, write: { _ in writes += 1; return nil }) { _, _ in recorded += 1; return true }
     #expect(writes == 0 && recorded == 1)
 }
 
@@ -165,8 +167,10 @@ private func sent(_ pr: ApproveCandidate) -> [String: EventNotice] {
         == ["would ask a bot to review https://github.com/o/r/pull/1 (alice)"])
 }
 
-@Test func theUsersOwnPRInTheAuthorListIsNeverAsked() {
-    #expect(lines([theirs(author: "Me")]) == ["skip https://github.com/o/r/pull/1 (Me): your own PR"])
+@Test(arguments: ["", "bot:Checker"]) func theUsersOwnPRInTheAuthorListIsNeverAskedOrApproved(reviewer: String) {
+    var c = reviewConfig()
+    c.approve.reviewer = reviewer
+    #expect(lines([theirs(author: "Me")], c) == ["skip https://github.com/o/r/pull/1 (Me): your own PR"])
 }
 
 @Test(arguments: ["", "bot:Checker"]) func aPRInARepositoryOutsideTheListIsNotAskedAndNotApproved(reviewer: String) {
@@ -177,26 +181,24 @@ private func sent(_ pr: ApproveCandidate) -> [String: EventNotice] {
 }
 
 @Test func aRuleThatChangesDuringAPassStopsTheApprovalsLeft() async {
-    var off = config(approve: false)
-    off.approve.authors = ["alice"]
     var unlisted = config()
     unlisted.approve.repos = ["o/other"]
+    let changed = "Auto Review settings changed during the pass"
     let changes: [(ConfigFields, String?, String)] = [
-        (reviewConfig(), nil, "not approved: Auto Review now asks a bot"),
-        (off, nil, "not approved: Auto Review was turned off during the pass"),
-        (noBotConfig(), nil, "not approved: Auto Review now asks a bot"),
-        (unlisted, nil, "not approved: o/r was taken out of Repositories during the pass"),
-        (ConfigFields(), "Cannot read the settings", "not approved: Cannot read the settings"),
+        (reviewConfig(), nil, changed), (noBotConfig(), nil, changed), (unlisted, nil, changed),
+        (config(approve: false), nil, "Auto Review is off"),
+        (ConfigFields(), "Cannot read the settings", "cannot read current Auto Review settings"),
     ]
     for (after, error, why) in changes {
         var now: (ConfigFields, String?) = (config(), nil)
-        var writes = 0, errors: [String?] = []
-        _ = await Pass.perform([1, 2, 3].map { .approve(theirs($0)) }, reviewBody: "", settings: { now }, write: { _ in
+        var writes = 0, lines: [String] = []
+        _ = await Pass.perform([1, 2, 3].map { .approve(theirs($0)) }, config: config(), settings: { now }, off: { nil }, write: { _ in
             writes += 1
             now = (after, error)
             return nil
-        }) { _, e in errors.append(e); return true }
-        #expect(writes == 1 && errors == [nil, why, why])
+        }) { a, e in lines.append(e ?? a.line(done: true)); return true }
+        #expect(writes == 1)
+        #expect(lines.dropFirst() == ["skip https://github.com/o/r/pull/2 (alice): \(why)", "skip https://github.com/o/r/pull/3 (alice): \(why)"])
     }
 }
 
@@ -269,7 +271,7 @@ func stagingIsCheckedAgainBeforeEachWrite(canRead: Bool) async throws {
     var current: (ConfigFields, String?) = (c, nil)
     var writes: [[String]] = []
     var lines: [String] = []
-    let stopped = await Pass.perform(plan, reviewBody: "", settings: { current }, write: { args in
+    let stopped = await Pass.perform(plan, config: c, settings: { current }, off: { nil }, write: { args in
         writes.append(args)
         if args.starts(with: ["pr", "merge", "7"]) {
             if canRead { current.0.merge.stagingPaused = true } else { current.1 = "Cannot read the settings" }
@@ -285,7 +287,7 @@ func stagingIsCheckedAgainBeforeEachWrite(canRead: Bool) async throws {
     #expect(writes == [
         Pass.approveArguments(approval, body: ""),
         ["pr", "merge", "7", "-R", first.repo, "--squash", "--match-head-commit", first.headOid],
-        ["pr", "merge", "9", "-R", dev.repo, "--squash", "--match-head-commit", dev.headOid],
-    ])
-    #expect(lines == [plan[0].line(done: true), plan[1].line(done: true), "skip \(second.url) (merge): \(reason)", plan[3].line(done: true)])
+    ] + (canRead ? [["pr", "merge", "9", "-R", dev.repo, "--squash", "--match-head-commit", dev.headOid]] : []))
+    #expect(lines == [plan[0].line(done: true), plan[1].line(done: true), "skip \(second.url) (merge): \(reason)",
+                      canRead ? plan[3].line(done: true) : "skip \(dev.url) (merge): \(reason)"])
 }

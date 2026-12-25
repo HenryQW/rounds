@@ -73,7 +73,7 @@ public enum AutoGitFeature {
 
     @MainActor public static var myPRsCount: Int { isEnabled ? AutoGitModel.shared.prs.prs.count : 0 }
 
-    /// The text of an action or a pass that stopped because the user turned House Rules off.
+    /// The text of an action that did not start because the user turned House Rules off.
     static let turnedOff = "House Rules was turned off"
 }
 
@@ -95,12 +95,12 @@ final class SharedStore: RecordStore {
         if Demo.isOn { try Demo.seed(opened, now: Date()) }
         store = opened
         if let moved = opened.movedAside {
-            alertLater("Record Was Damaged", "House Rules moved the damaged record to \(moved.path) and started a new one.")
+            showAlert("Record Was Damaged", "House Rules moved the damaged record to \(moved.path) and started a new one.")
         }
         do {
             try opened.prune(now: Date())
         } catch {
-            alertLater("Cannot Prune the Record", "\(path.path): \(error.localizedDescription)")
+            showAlert("Cannot Prune the Record", "\(path.path): \(error.localizedDescription)")
         }
         return opened
     }
@@ -111,14 +111,9 @@ final class SharedStore: RecordStore {
         do {
             return try body(get())
         } catch {
-            alertLater("Cannot Write the Record", "\(path.path): \(error.localizedDescription)")
+            showAlert("Cannot Write the Record", "\(path.path): \(error.localizedDescription)")
             return nil
         }
-    }
-
-    /// NSApp is nil while the app starts, so the alert waits for the run loop.
-    private func alertLater(_ title: String, _ message: String) {
-        DispatchQueue.main.async { showAlert(title, message) }
     }
 }
 
@@ -146,6 +141,7 @@ final class AutoGitModel {
     @ObservationIgnored private var logFailed = false
     @ObservationIgnored private lazy var sweep = EventSweep(store: store, calls: .init(
         isOn: { !Demo.isOn && AutoGitFeature.isEnabled },
+        isStarted: { [unowned self] in isOn },
         settings: { loadConfig().0 },
         orca: { [unowned self] program in
             let orca = await Orca.state(program: program, env: GitHub.environment)
@@ -156,7 +152,7 @@ final class AutoGitModel {
             guard let gh = GitHub.ghPath() else { return nil }
             return (try? await GitHub.read(gh, Events.mergeCommitArguments(p))).flatMap(Events.mergeCommit)
         },
-        send: { await Events.send($0, command: $1, env: GitHub.environment) },
+        send: { await Events.send($0, command: $1, env: GitHub.environment, isolation: MainActor.shared) },
         log: { [unowned self] in log($0, $1) }))
     let dryRun: DryRunModel
     let prs: PRsModel
@@ -252,6 +248,11 @@ final class AutoGitModel {
         await prs.refresh(olderThan: 300)
     }
 
+    /// Why no write of a pass can start now (GEN-2, JOB-8); nil while House Rules is on and started.
+    private var off: String? {
+        !AutoGitFeature.isEnabled ? AutoGitFeature.turnedOff : isOn ? nil : "House Rules was stopped"
+    }
+
     /// One live pass: approve and merge, each action to the record and the log. Two passes never overlap.
     private func pass(_ trigger: PassTrigger) async {
         // Demo mode never writes to GitHub.
@@ -268,10 +269,11 @@ final class AutoGitModel {
         // Also after a pass that could not fetch: the command does not need GitHub.
         sendEvents()
         // One notice for the fetch and the actions of the pass (NTF-1).
-        // The same error as the pass before (offline, after a wake) is not news again.
+        // The same error as the pass before (offline, after a wake) is not news again, and no error is after Stop.
+        let news = off == nil ? error : nil
         Notifier.post(Notice.summary(before: change.before, after: change.after, done: change.done,
-                                     error: error == lastPassError ? nil : error))
-        lastPassError = error
+                                     error: news == lastPassError ? nil : news))
+        lastPassError = news
         refreshSummary()
         // Once a pass, not once an action: a reload reads up to 100 passes on the main thread.
         activity.reloadIfShown()
@@ -296,12 +298,10 @@ final class AutoGitModel {
             log(started, "error \(text)")
             return text
         }
-        // The user can turn House Rules off during the fetch: the pass stops here. `GitHub.write` refuses each later write.
-        guard AutoGitFeature.isEnabled else { return AutoGitFeature.turnedOff }
         // Each action goes to the record as soon as it is done, so a crash or quit mid-pass loses none. A failed record
         // write (alerted) stops the pass.
         let stopped = await Pass.run(snap, config: config, store: store, settings: loadConfig,
-                                     off: { AutoGitFeature.isEnabled ? nil : AutoGitFeature.turnedOff }, sending: { self.sweep.sending },
+                                     off: { self.off }, sending: { self.sweep.sending },
                                      write: { await GitHub.write(gh, $0) }) { action, err in
             let r = action.record(passID: passID, error: err, at: Date(), dryRun: false)
             change.done.add(action, error: err)
@@ -317,13 +317,13 @@ final class AutoGitModel {
                 prs.prs.removeAll { $0.url == pr.url }
             }
             // At once, so a quit later in the pass does not lose the event of a merge that is done.
-            if case .merge(let pr, _) = action, err != AutoGitFeature.turnedOff {
+            if case .merge(let pr, _) = action {
                 queueEvents(Events.changes(prs: [], merges: [(pr, err)], config: config, at: Date()))
             }
             return true
         }
-        // A PR that merged had no block, so it gets no blocked event here.
-        queueEvents(Events.changes(prs: snap.prs, merges: [], config: config, at: Date()))
+        // A PR that merged had no block, so it gets no blocked event here. After Stop, the next pass finds the blocks.
+        if off == nil { queueEvents(Events.changes(prs: snap.prs, merges: [], config: config, at: Date())) }
         store.write { try $0.clearBlockedEvents(open: snap.prs) }
         return stopped
     }

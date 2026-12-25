@@ -34,6 +34,13 @@ public struct ApproveSettings: Equatable, Sendable {
     public func allows(repo: String) -> Bool {
         repos.isEmpty || repos.contains { EventRoute.matches($0, repo: repo) }
     }
+
+    /// Whether the lists still let a review notice through that waits: its search ran with the lists of its pass.
+    func allows(_ p: EventPayload) -> Bool {
+        func has(_ logins: [String], _ login: String) -> Bool { logins.contains { $0.caseInsensitiveCompare(login) == .orderedSame } }
+        return allows(repo: p.repo) && !excludeBases.contains(p.base) && has(authors, p.author ?? "")
+            && (owners.isEmpty || has(owners, String(p.repo.prefix { $0 != "/" })))
+    }
 }
 
 /// One base branch that Auto Merge merges into, and the label that a PR into it needs besides `requireLabel`.
@@ -102,7 +109,7 @@ public struct ConfigFields: Equatable, Sendable {
     /// Who gets the notice `p` now; nil keeps it waiting.
     public func recipient(of p: EventPayload) -> String? {
         guard p.kind == .review else { return events.recipient(repo: p.repo, base: p.base, kind: p.kind) }
-        return approve.enabled && !approve.reviewer.isEmpty && !approve.needsBot && approve.allows(repo: p.repo) ? approve.reviewer : nil
+        return approve.enabled && !approve.reviewer.isEmpty && !approve.needsBot && approve.allows(p) ? approve.reviewer : nil
     }
 }
 

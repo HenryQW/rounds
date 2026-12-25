@@ -10,12 +10,15 @@ private let t0 = Date(timeIntervalSince1970: 1_796_637_600)
     let store: ActionStore
     var config = ConfigFields()
     var isOn = true
+    var isStarted = true
     var orca = Orca.State.running
     var sendError: String?
     var duringSend: () async -> Void = {}
     var sent: [EventPayload] = []
     var log: [String] = []
     var approvals = 0
+    var merges: [[String]] = []
+    var done = Notice.Done()
     private(set) var sweep: EventSweep!
 
     init() throws {
@@ -26,7 +29,7 @@ private let t0 = Date(timeIntervalSince1970: 1_796_637_600)
         config.approve.reviewer = "bot:Checker"
         config.events.command = Orca.command
         sweep = EventSweep(store: self, calls: .init(
-            isOn: { [unowned self] in isOn }, settings: { [unowned self] in config }, orca: { [unowned self] _ in orca },
+            isOn: { [unowned self] in isOn }, isStarted: { [unowned self] in isStarted }, settings: { [unowned self] in config }, orca: { [unowned self] _ in orca },
             mergeCommit: { _ in nil },
             send: { [unowned self] p, _ in
                 sent.append(p)
@@ -42,15 +45,20 @@ private let t0 = Date(timeIntervalSince1970: 1_796_637_600)
         do { return try body(store) } catch { Issue.record(error); return nil }
     }
 
-    /// One live pass. `duringApproval` runs in each approval. Returns the log lines of its actions.
+    /// One live pass. `duringWrite` runs in each approval and merge. Returns the log lines of its actions.
     @discardableResult
-    func pass(_ prs: [ApproveCandidate], duringApproval: () -> Void = {}) async throws -> [String] {
+    func pass(_ prs: [ApproveCandidate], merging: [PullRequest] = [], duringWrite: () -> Void = {}) async throws -> [String] {
         let id = try store.beginPass(source: .app, trigger: .schedule, dryRun: false, at: t0)
         var lines: [String] = []
-        let stopped = await Pass.run(.init(user: GitHubUser(login: "me", avatarURL: nil), prs: [], approveCandidates: prs), config: config,
-                                     store: self, settings: { (config, nil) }, off: { isOn ? nil : "off" },
+        let stopped = await Pass.run(.init(user: GitHubUser(login: "me", avatarURL: nil), prs: merging, approveCandidates: prs), config: config,
+                                     store: self, settings: { (config, nil) }, off: { !isOn ? "off" : isStarted ? nil : "stopped" },
                                      sending: { sweep.sending },
-                                     write: { _ in approvals += 1; duringApproval(); return nil }) { action, error in
+                                     write: { args in
+                                         if args.first == "pr" { merges.append(args) } else { approvals += 1 }
+                                         duringWrite()
+                                         return nil
+                                     }) { action, error in
+            done.add(action, error: error)
             lines.append(error ?? action.line(done: true))
             return write { try $0.insert(action.record(passID: id, error: error, at: t0, dryRun: false)) } != nil
         }
@@ -85,7 +93,7 @@ private func pr(_ n: Int, head: String = "a1", rollup: String = "SUCCESS") -> Ap
     app.config.approve.reviewer = ""
     let lines = try await app.pass([pr(1), pr(2)]) { app.config.approve.reviewer = "bot:Checker" }
     #expect(app.approvals == 1)
-    #expect(lines.last == "not approved: Auto Review now asks a bot")
+    #expect(lines.last == "skip https://github.com/acme/api/pull/2 (alice): Auto Review settings changed during the pass")
     #expect(try app.store.pendingEvents().isEmpty)
     // GitHub's search leaves out PR 1, which got the approval.
     try await app.pass([pr(2)])
@@ -143,7 +151,7 @@ private func pr(_ n: Int, head: String = "a1", rollup: String = "SUCCESS") -> Ap
 @MainActor @Test func aPassWithHouseRulesOffQueuesNothing() async throws {
     let app = try App()
     app.isOn = false
-    #expect(try await app.pass([pr(1)]) == ["off"])
+    #expect(try await app.pass([pr(1)]) == ["skip https://github.com/acme/api/pull/1 (alice): off"])
     #expect(try app.store.pendingEvents().isEmpty)
 }
 
@@ -232,4 +240,139 @@ private func pr(_ n: Int, head: String = "a1", rollup: String = "SUCCESS") -> Ap
     try await app.pass([pr(1)])
     await app.sweep.run()
     #expect(app.sent.count == 1)
+}
+
+// MARK: Stop and a changed rule during a pass
+
+private func mine(_ n: Int, base: String = "dev") -> PullRequest {
+    var pr = mergeablePR()
+    pr.number = n
+    pr.url = URL(string: "https://github.com/\(pr.repo)/pull/\(n)")!
+    pr.base = base
+    return pr
+}
+
+/// Approves, merges and asks nobody.
+@MainActor private func directApp() throws -> App {
+    let app = try App()
+    app.config.approve.reviewer = ""
+    app.config.merge.enabled = true
+    return app
+}
+
+@MainActor @Test(arguments: [true, false]) func stopEndsTheWritesLeftWithNoError(duringTheFetch: Bool) async throws {
+    let app = try directApp()
+    if duringTheFetch { app.isStarted = false }
+    let lines = try await app.pass([pr(1), pr(2)], merging: [mine(7), mine(8)]) { app.isStarted = false }
+    #expect(app.approvals == (duringTheFetch ? 0 : 1) && app.merges.isEmpty)
+    #expect(lines.suffix(3) == ["skip https://github.com/acme/api/pull/2 (alice): stopped",
+                                "skip \(mine(7).url) (merge): stopped", "skip \(mine(8).url) (merge): stopped"])
+    #expect(app.done.errors == 0)
+}
+
+@MainActor @Test func stopQueuesNoReview() async throws {
+    let app = try App()
+    app.isStarted = false
+    #expect(try await app.pass([pr(1)]) == ["skip https://github.com/acme/api/pull/1 (alice): stopped"])
+    #expect(try app.store.pendingEvents().isEmpty && app.done.errors == 0)
+}
+
+@MainActor @Test func aMergeUsesTheRulesOfItsStart() async throws {
+    let changes: [(String, (inout ConfigFields) -> Void)] = [
+        ("Auto Merge is off", { $0.merge.enabled = false }),
+        ("no Auto Merge into dev", { $0.merge.bases = ["develop"] }),
+        ("label ship missing", { $0.merge.requireLabel = "ship" }),
+    ]
+    for (why, change) in changes {
+        let app = try directApp()
+        let lines = try await app.pass([], merging: [mine(7), mine(8), mine(9)]) { change(&app.config) }
+        #expect(app.merges.count == 1)
+        #expect(lines.dropFirst() == ["skip \(mine(8).url) (merge): \(why)", "skip \(mine(9).url) (merge): \(why)"])
+    }
+    let app = try directApp()
+    app.config.merge.deleteBranch = true
+    try await app.pass([], merging: [mine(7), mine(8)]) {
+        app.config.merge.deleteBranch = false
+        app.config.merge.method = [mine(8).repo: "rebase"]
+    }
+    #expect(app.merges.last == MergeRules.ghArguments(mine(8), settings: app.config.merge))
+    #expect(app.merges.count == 2 && app.merges[0].contains("--delete-branch") && !app.merges[1].contains("--delete-branch"))
+}
+
+@MainActor @Test func anApprovalNeedsTheRulesOfItsPlan() async throws {
+    let changes: [(inout ApproveSettings) -> Void] = [
+        { $0.authors = ["bob"] }, { $0.owners = ["other"] }, { $0.excludeBases = ["dev"] }, { $0.skipKeywords = ["hold"] },
+    ]
+    for change in changes {
+        let app = try directApp()
+        let lines = try await app.pass([pr(1), pr(2)]) { change(&app.config.approve) }
+        #expect(app.approvals == 1)
+        #expect(lines.last == "skip https://github.com/acme/api/pull/2 (alice): Auto Review settings changed during the pass")
+        #expect(app.done.errors == 0)
+    }
+}
+
+@MainActor @Test func aReviewWaitsWhileStoppedAndAMergeNoticeGoes() async throws {
+    let app = try App()
+    app.config.events.routes = [EventRoute(repo: "o/*", recipient: "bot:Mine")]
+    try await app.pass([pr(1)])
+    for e in Events.changes(prs: [], merges: [(mine(7), nil)], config: app.config, at: t0) { try app.store.apply(e, at: t0) }
+    app.isStarted = false
+    await app.sweep.run()
+    #expect(app.sent.map(\.kind) == [.merged])
+    app.isStarted = true
+    await app.sweep.run()
+    #expect(app.sent.map(\.kind) == [.merged, .review])
+}
+
+@MainActor @Test func aReviewIsNotSentAfterItsRuleIsTakenAway() async throws {
+    let changes: [(inout ApproveSettings) -> Void] = [
+        { $0.authors = ["bob"] }, { $0.owners = ["other"] }, { $0.excludeBases = ["dev"] },
+    ]
+    for change in changes {
+        let app = try App()
+        try await app.pass([pr(1)])
+        change(&app.config.approve)
+        await app.sweep.run()
+        #expect(app.sent.isEmpty)
+    }
+}
+
+@MainActor @Test func aRuleThatChangesDuringAPassTakesBackItsReviews() async throws {
+    let app = try App()
+    app.config.merge.enabled = true
+    try await app.pass([pr(1)], merging: [mine(7)]) { app.config.approve.skipKeywords = ["export"] }
+    #expect(app.merges.count == 1)
+    #expect(try app.store.pendingEvents().isEmpty)
+}
+
+@MainActor @Test func stopDuringAnEarlierSendHoldsTheReview() async throws {
+    let app = try App()
+    app.config.events.routes = [EventRoute(repo: "o/*", recipient: "bot:Mine")]
+    for e in Events.changes(prs: [], merges: [(mine(7), nil)], config: app.config, at: t0) { try app.store.apply(e, at: t0) }
+    try await app.pass([pr(1)])
+    app.duringSend = { app.isStarted = false }
+    await app.sweep.run()
+    #expect(app.sent.map(\.kind) == [.merged])
+    app.isStarted = true
+    app.duringSend = {}
+    await app.sweep.run()
+    #expect(app.sent.map(\.kind) == [.merged, .review])
+}
+
+/// The thread pool is full, so a send that leaves the main actor starts its program late. The job below stands for a
+/// Stop: when it runs, the program must be started.
+@MainActor @Test func aSendStartsItsProgramBeforeAStopCanRun() async throws {
+    let app = try App()
+    let mark = app.dir.appending(path: "ran").path
+    guard case .queue(let review, _) = Events.review(pr(1), reviewer: "bot:Checker", reasons: [], config: app.config, at: t0) else { return }
+    for _ in 0..<ProcessInfo.processInfo.activeProcessorCount * 2 { Task.detached { usleep(1_500_000) } }
+    usleep(50_000)
+    let stop = Task { @MainActor in
+        // The main actor is held here: only a program that is started already can make the file.
+        for _ in 0..<50 where !FileManager.default.fileExists(atPath: mark) { usleep(20_000) }
+        return FileManager.default.fileExists(atPath: mark)
+    }
+    _ = await Events.send(review, command: ["/usr/bin/touch", mark], env: nil, isolation: MainActor.shared)
+    #expect(await stop.value)
 }
