@@ -131,6 +131,8 @@ final class AppModel {
     @ObservationIgnored private var roots: [String: String] = [:]
     private var lastFailures: Set<URL> = []
     @ObservationIgnored private let tailCache = FileCache<LastMessage>()
+    /// The tails of sessions with an open question: read further back, and only an answer ends the question.
+    @ObservationIgnored private let questionCache = FileCache<LastMessage>()
     @ObservationIgnored private var sessionCache = FileCache<Result<DesktopSession, DesktopSessionError>>()
     @ObservationIgnored private let stateCache = FileCache<HookState?>()
     @ObservationIgnored private var watchers: [DirectoryWatcher] = []
@@ -299,7 +301,7 @@ final class AppModel {
             let hook = s.cliSessionId.flatMap { states[$0] }
             // A wrap-up without `needsUser` can still have asked a question; only the transcript holds it.
             let wrapUpQuestion = s.hasWrapUp && s.wrapUpNeedsUser == nil
-            let tail = !s.isArchived && (needsTail(session: s, hook: hook) || wrapUpQuestion) ? cachedTail(s) : nil
+            let tail = !s.isArchived && (needsTail(session: s, hook: hook) || wrapUpQuestion) ? cachedTail(s, openQuestion: hook?.hasOpenQuestion == true) : nil
             let input = ClassifierInput(session: s, hook: hook, tail: tail, claudeRunning: claude != nil, claudeLaunchedAt: claude?.launchDate, now: now)
             var row = SessionRow(session: s, status: classify(input))
             // A Barback works only while its Bartender works (spec 5.2).
@@ -311,9 +313,10 @@ final class AppModel {
         }
     }
 
-    private func cachedTail(_ s: DesktopSession) -> LastMessage? {
+    private func cachedTail(_ s: DesktopSession, openQuestion: Bool) -> LastMessage? {
         guard let id = s.cliSessionId, let url = transcriptURL(cwd: s.cwd, cliSessionId: id, projectsRoot: projectsRoot) else { return nil }
-        return tailCache.value(at: url, read: { readTail($0) }, decode: LastMessage.parse)
+        if openQuestion { return questionCache.value(at: url, read: readQuestionTail) { LastMessage.parse($0, openQuestion: true) } }
+        return tailCache.value(at: url, read: { readTail($0) }) { LastMessage.parse($0) }
     }
 
     private func refreshCodex() {

@@ -104,9 +104,14 @@ private let backgroundWindow: TimeInterval = 2 * 3600
 public func needsTail(session: DesktopSession, hook: HookState?) -> Bool {
     guard !session.isRemote else { return false }
     guard let hook else { return true }
-    if !hook.later.isEmpty, waitingToolLabel(hook.last.detail) != nil { return true }
+    if hook.hasOpenQuestion { return true }
     guard let edge = session.lastTurnEdgeAt else { return false }
     return edge > hook.last.at.addingTimeInterval(0.5)
+}
+
+extension HookState {
+    /// A question or plan that other events follow, with no event of its own answer.
+    public var hasOpenQuestion: Bool { !later.isEmpty && waitingToolLabel(last.detail) != nil }
 }
 
 func blockedLabel(_ l: HookLine) -> String? {
@@ -150,7 +155,7 @@ private func current(_ hook: HookState, _ input: ClassifierInput) -> HookState {
     let began = [input.session.lastTurnEdgeAt, input.claudeLaunchedAt].contains { start in
         start.map { $0 > hook.last.at.addingTimeInterval(0.5) && $0 <= hook.newest.at } ?? false
     }
-    let answered = waitingToolLabel(hook.last.detail) != nil && [.inProgress, .endTurn, .question].contains(input.tail)
+    let answered = hook.hasOpenQuestion && [.inProgress, .endTurn, .question].contains(input.tail)
     return began || answered ? HookState(last: hook.newest) : hook
 }
 

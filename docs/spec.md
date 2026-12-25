@@ -71,7 +71,7 @@ Questions (plugin 0.12.0, decided 2026-12-02): each open question is one line of
 
 ### 2.2 Transcript tail (read only)
 
-Path: `~/.claude/projects/<cwd with "/" and "." replaced by "-">/<cliSessionId>.jsonl`. Read the last 64 KiB only. When the last line is longer than that (no complete line), read the last 1 MiB one time. Used for:
+Path: `~/.claude/projects/<cwd with "/" and "." replaced by "-">/<cliSessionId>.jsonl`. Read the last 64 KiB only. When the last line is longer than that (no complete line), read the last 1 MiB one time. While a question or plan is open and other events follow it (2.3), and its call is not in the last 64 KiB, read the last 1 MiB too: the tools that ran with it can write large results (decided 2026-12-26). Used for:
 
 - Reconcile when `lastTurnEdgeAt` is later than the last hook event, or when the session has no hook state (it started before hook install; Claude Code reads changed hooks with its settings file watcher, so its next hook event writes a line). Skip non-message entries (`attachment`, `api-request`, `cost-state`, ...). The interrupt marker is a `user` message that starts with `[Request interrupted by user`.
 - Wrap-up question: the desktop keeps `turnWrapUp.needsUser` only when the turn is marked as blocked. So when `turnWrapUp` has no `needsUser`, read the tail too: an `mcp__ccd_turn__wrap_up` tool call with a non-empty `ask`, with no user prompt after it, in a turn that ended, is a question (rule 9).
@@ -304,7 +304,7 @@ The labels in the rules below are now details; the state each rule returns is in
 
 ### 3.1 Turn edge reconcile
 
-Runs before rule 5 when rules 0 to 4 did not match, and also for rule 3: an interrupt marker after a turn edge that is later than the wait ends the wait (a denied permission). When other events follow a wait (2.3), it also ends if a turn edge or a start of Claude desktop lies between the wait and the newest event, or if the transcript tail shows no open question, plan or offer any more (an answer in the user's own words sends no event of the tool); the newest event then decides. If `lastTurnEdgeAt` is later than the last hook event time + 500 ms, or the session has no hook state, read the transcript tail. The result replaces the last hook event:
+Runs before rule 5 when rules 0 to 4 did not match, and also for rule 3: an interrupt marker after a turn edge that is later than the wait ends the wait (a denied permission). When other events follow a wait (2.3), it also ends if a turn edge or a start of Claude desktop lies between the wait and the newest event, or if the transcript tail shows no open question, plan or offer any more (an answer in the user's own words sends no event of the tool); the newest event then decides. A tail that shows a turn in progress but not the call of the question is no answer: the wait stays (decided 2026-12-26). If `lastTurnEdgeAt` is later than the last hook event time + 500 ms, or the session has no hook state, read the transcript tail. The result replaces the last hook event:
 
 - Last message is the interrupt marker: Finished/idle, "Stopped by you" (skip rules 5 to 9).
 - Last message is an `assistant` entry with `stop_reason == end_turn`: treat as `Stop`, go on to rule 6.

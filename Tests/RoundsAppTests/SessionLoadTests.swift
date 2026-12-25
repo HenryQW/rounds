@@ -179,3 +179,28 @@ func aPiWaitFromBeforeTheFirstHerdrAnswerIsSent() async throws {
     #expect(sent(model.herdrSnapshot.rows, idle: 999) == [agents[0].id])
     #expect(sent(model.herdrSnapshot.rows, idle: 999).isEmpty)
 }
+
+/// A question that other tools follow: its call is more than 64 KB before the end of the transcript.
+@Test @MainActor
+func aQuestionBehindLargeResultsStaysOpen() async throws {
+    let home = Home()
+    defer { home.remove() }
+    try home.claude("a")
+    let lines = ["PreToolUse\tAskUserQuestion", "PreToolUse\tRead", "PostToolUse\tRead"].enumerated().map { i, l in
+        "\(Int(Date().timeIntervalSince1970 * 1000) - 1000 + i)\t\(l)\t\t\n"
+    }
+    try home.write("state/a", Data(lines.joined().utf8))
+    let big = String(repeating: "x", count: 100_000)
+    try home.write(".claude/projects/-project/a.jsonl", Data("""
+        {"type":"assistant","message":{"role":"assistant","stop_reason":"tool_use","content":[{"type":"tool_use","id":"q","name":"AskUserQuestion","input":{}}]}}
+        {"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"r","content":"\(big)"}]}}
+        {"type":"user","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"s","content":"ok"}]}}
+
+        """.utf8))
+    let model = AppModel(home: home.url)
+    #expect(await waitUntil { model.loaded })
+    let row = try #require(model.claudeSnapshot.rows.first)
+    guard case .claude(let input) = model.claudeSnapshot.input(for: row) else { throw CocoaError(.featureUnsupported) }
+    #expect(input.hook?.last.detail == "AskUserQuestion")
+    #expect(input.tail == .waiting("Question"))
+}
