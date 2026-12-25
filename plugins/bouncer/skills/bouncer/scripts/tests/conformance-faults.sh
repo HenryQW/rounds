@@ -38,8 +38,8 @@ M7 cli	skills/bouncer/scripts/wait-guard	    if background: return False	    ret
 M7 pi	pi/extension.ts	if (out?.permissionDecision === "deny")	if (out?.permissionDecision === "never")
 M7 pi bouncer gate	pi/extension.ts			if (asks.length && (!ctx.hasUI			if (false && (!ctx.hasUI
 M7 pi bouncer gate	pi/extension.ts			if (head.code === 0) a.branch = head.stdout.trim();			a.branch = "";
-M7 pi bouncer gate	pi/extension.ts				const head = await exec(["gh", "pr", "view", pr, ...(repo ? ["-R", repo] : []),				const head = await exec(["gh", "pr", "view", pr,
-M7 pi bouncer gate at start	pi/extension.ts		if (!bouncer && !starts) return;		if (!bouncer) { if (starts) await start(ctx.cwd, "", ctx.sessionManager.getSessionId()); return; }
+M7 pi bouncer gate	pi/extension.ts				const head = await exec(["gh", "pr", "view", a.pr, ...(a.repo ? ["-R", a.repo] : []),				const head = await exec(["gh", "pr", "view", a.pr,
+M7 pi bouncer gate at start	pi/extension.ts		if (!gated && !starts) return;		if (!gated) { if (starts) await start(ctx.cwd, "", ctx.sessionManager.getSessionId()); return; }
 M4 pi a note whose turn never started stays	pi/extension.ts		b.sent = notes.upto;		await take(); b.sent = notes.upto;
 M7 pi gate after a reload	pi/extension.ts	pi.on("session_shutdown", async () => { global[LOADED] = false; });	
 M7 pi Bartender after a reload	pi/extension.ts	pi.on("session_shutdown", async () => { global[LOADED] = false; });	
