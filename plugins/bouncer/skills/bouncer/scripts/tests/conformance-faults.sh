@@ -23,7 +23,7 @@ M4 cli	skills/bouncer/scripts/bouncer-watch	            if not set(lines) - told
 M4 pi	pi/extension.ts		if (text && silentDigest(text)) { await take(); return; }		await take(); return;
 M7 pi	pi/extension.ts			const group = found < 0 ? skipOptions(words, at + 1, ghOptions) : found,			const group = skipOptions(words, at + 1, ghOptions),
 M7 pi each outward form is seen	pi/extension.ts			if (char === "\n") yield* heredocCommands(source, cursor);			
-M7 pi each outward form is seen	pi/extension.ts	if (EVALS.has(name))	if (false)
+M7 pi each outward form is seen	pi/extension.ts	if (EVALS.has(name) ||	if (false ||
 M7 pi each outward form is seen	pi/extension.ts	if (!chain.every(readsText))	if (false)
 M7 pi each outward form is seen	pi/extension.ts	if (found.some(runsText) ||	if (false ||
 M7 pi a read is no outward action	pi/extension.ts	if (READERS.has(name))	if (false)
@@ -37,7 +37,7 @@ M7 desktop	skills/bouncer/scripts/wait-guard	    if background: return False	   
 M7 cli	skills/bouncer/scripts/wait-guard	    if background: return False	    return False
 M7 pi	pi/extension.ts	if (out?.permissionDecision === "deny")	if (out?.permissionDecision === "never")
 M7 pi bouncer gate	pi/extension.ts			if (asks.length && (!ctx.hasUI			if (false && (!ctx.hasUI
-M7 pi bouncer gate	pi/extension.ts			if (head.code === 0) branches[pr] = head.stdout.trim();			branches[pr] = "";
+M7 pi bouncer gate	pi/extension.ts			if (head.code === 0) a.branch = head.stdout.trim();			a.branch = "";
 M7 pi bouncer gate	pi/extension.ts				const head = await exec(["gh", "pr", "view", pr, ...(repo ? ["-R", repo] : []),				const head = await exec(["gh", "pr", "view", pr,
 M7 pi bouncer gate at start	pi/extension.ts		if (!bouncer && !starts) return;		if (!bouncer) { if (starts) await start(ctx.cwd, "", ctx.sessionManager.getSessionId()); return; }
 M4 pi a note whose turn never started stays	pi/extension.ts		b.sent = notes.upto;		await take(); b.sent = notes.upto;

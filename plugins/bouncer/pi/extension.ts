@@ -36,12 +36,14 @@ const SHELLS = new Set(["ash", "bash", "csh", "dash", "fish", "ksh", "sh", "su",
 // The words after these are text or the names of files, never a command.
 const READERS = new Set(["ag", "echo", "egrep", "fgrep", "grep", "man", "printf", "rg", "type", "whereis", "which"]);
 // These run their arguments as shell text.
-const EVALS = new Set(["eval", "ssh", "trap", "watch"]);
+const EVALS = new Set(["eval", "flock", "parallel", "sem", "ssh", "trap", "watch"]);
+// These add arguments that the gate does not see, so the target of their command is not clear.
+const FEEDERS = new Set(["parallel", "sem", "xargs"]);
 // Git and GitHub keep the text that they read. The others pass it on: to a file, a pipe or a variable.
 const KEEPERS = new Set(["gh", "git"]);
 const TEXT = new Set([...READERS, ...KEEPERS, "cat", "curl", "cut", "diff", "head", "jq", "less", "pbcopy", "sort", "tail", "tee", "tr", "uniq", "wc"]);
 // A command with one of these words can run text that another command of the same call wrote.
-const RUNNERS = new Set([...SHELLS, ...EVALS, "at", "batch", "chmod", "crontab", "doas", "parallel", "sudo", "xargs"]);
+const RUNNERS = new Set([...SHELLS, ...EVALS, "at", "batch", "chmod", "crontab", "doas", "sudo", "xargs"]);
 const ASSIGNMENT = /^[A-Za-z_]\w*\+?=/;
 const PREFIX = /^(!|\{|builtin|command|declare|do|elif|else|exec|export|if|local|readonly|then|time|typeset|until|while)$/;
 
@@ -156,14 +158,14 @@ const ghOptions = ["-R", "--repo"];
 // "The Bouncer routes ticket work to Bartenders"). A Bartender keeps every read (gh pr view, gh pr checks, gh run view).
 const GH_WRITES = new Map(Object.entries({
 	pr: ["create", "new", "merge", "close", "comment", "review", "edit", "ready", "reopen", "lock", "unlock", "revert", "update-branch"],
-	issue: ["create", "new", "comment", "close", "edit", "reopen", "delete", "transfer", "lock", "unlock", "pin", "unpin", "develop", "artifact create", "artifact delete"],
+	issue: ["create", "new", "comment", "close", "edit", "reopen", "delete", "transfer", "lock", "unlock", "pin", "unpin", "develop", "artifact create", "artifact new", "artifact edit", "artifact delete"],
 	release: ["create", "new", "delete", "delete-asset", "edit", "upload"],
-	repo: ["create", "new", "delete", "edit", "rename", "archive", "unarchive", "fork", "sync", "deploy-key add", "deploy-key delete", "autolink create", "autolink delete"],
+	repo: ["create", "new", "delete", "edit", "rename", "archive", "unarchive", "fork", "sync", "deploy-key add", "deploy-key delete", "autolink create", "autolink new", "autolink delete"],
 	workflow: ["run", "enable", "disable"], run: ["rerun", "cancel", "delete"], cache: ["delete"],
 	secret: ["set", "delete", "remove"], variable: ["set", "delete", "remove"], label: ["create", "edit", "delete", "clone"],
 	gist: ["create", "new", "edit", "delete", "rename"], discussion: ["create", "comment", "edit"], "agent-task": ["create"], "agent-tasks": ["create"], agent: ["create"], agents: ["create"], skill: ["publish"], skills: ["publish"],
 	project: ["create", "close", "copy", "delete", "edit", "link", "unlink", "mark-template", "field-create", "field-delete", "item-add", "item-archive", "item-create", "item-delete", "item-edit"],
-	codespace: ["create", "delete", "edit", "rebuild", "stop"], cs: ["create", "delete", "edit", "rebuild", "stop"], "ssh-key": ["add", "delete"], "gpg-key": ["add", "delete"],
+	codespace: ["create", "delete", "edit", "rebuild", "stop", "ports visibility"], cs: ["create", "delete", "edit", "rebuild", "stop", "ports visibility"], "ssh-key": ["add", "delete"], "gpg-key": ["add", "delete"],
 	search: [] as string[],
 }));
 // The gh api paths of a comment, a review or an issue. Each other write (a merge, a deployment, GraphQL) is in no grant.
@@ -221,11 +223,14 @@ export function outwardActions(command: string): Outward[] {
 		// Each word can be the command: a shell word (then, do) or a wrapper (timeout, xargs) before it cannot hide a write.
 		for (let at = 0; at < words.length; at++) {
 			if (ASSIGNMENT.test(words[at]!)) continue;
-			const fed = words.slice(0, at).some(w => basename(w) === "xargs");   // it adds arguments that the gate does not see
+			const fed = words.slice(0, at + 1).some(w => FEEDERS.has(basename(w)));
 			const name = basename(words[at]!), value = words[at - 1]?.startsWith("-");   // sudo -u git: can be no command
 			if (name === "command" && /^-p*[vV]/.test(words[at + 1] ?? "")) break;
 			if (READERS.has(name)) { if (value) continue; break; }
-			if (EVALS.has(name)) { out.push(...outwardActions(words.slice(at + 1).join(" "))); break; }
+			if (EVALS.has(name) || name === "env" && words.some(w => /^(-\w*S|--split-string)/.test(w))) {
+				out.push(...outwardActions(words.slice(at + 1).join(" ")).map(a => fed ? { action: a.action, text: a.text, words: [] } : a));
+				break;
+			}
 			if (SHELLS.has(name)) {
 				const option = words.findIndex((w, i) => i > at && /^-[a-z]*c[a-z]*$/.test(w));
 				if (option < 0) continue;
@@ -250,14 +255,14 @@ export function outwardActions(command: string): Outward[] {
 				// The first command group after gh, whatever options come before it: an unknown option cannot hide a write.
 				const found = words.findIndex((w, i) => i > at && (GH_WRITES.has(w) || w === "api"));
 				const group = found < 0 ? skipOptions(words, at + 1, ghOptions) : found, kind = words[group] ?? "";
-				const next = skipOptions(words, group + 1, ghOptions), verb = words[next] ?? "", writes = GH_WRITES.get(kind) ?? [];
+				const next = skipOptions(words, group + 1, ghOptions), verb = words[next] ?? "", sub = words[skipOptions(words, next + 1, ghOptions)], writes = GH_WRITES.get(kind) ?? [];
 				// gh api writes with a method other than GET or HEAD (-X POST, -XPOST, --method=POST), else with a field or an input.
 				const args = words.slice(group + 1);
 				const method = args.map((w, i) => /^(-i*X|--method)$/.test(w) ? args[i + 1] : /^(?:-i*X=?|--method=)(.+)$/.exec(w)?.[1]).filter(Boolean).at(-1);
 				const api = kind === "api" && (method ? !/^(GET|HEAD)$/i.test(method) : args.some(w => /^(-i*[fF]|--(raw-)?field(=|$)|--input(=|$))/.test(w)));
-				if (api || writes.includes(verb) || writes.includes(`${verb} ${words[next + 1]}`)) {
+				if (api || writes.includes(verb) || writes.includes(`${verb} ${sub}`)) {
 					const loses = kind === "pr" && args.some(w => /^(--admin|--delete-branch(=.*)?|-[a-z]*d[a-z]*)$/.test(w)) && ["merge", "close"].includes(verb)
-						|| verb === "delete" || verb === "update-branch" && args.some(w => /^--rebase/.test(w)) || /^delete$/i.test(method ?? "");
+						|| [verb, sub].includes("delete") || verb === "update-branch" && args.some(w => /^--rebase/.test(w)) || /^delete$/i.test(method ?? "");
 					const path = api ? args.find(w => API_MESSAGE.test(w)) : undefined;
 					const action = loses ? "other" : api ? (path ? "message" : "other") : !["pr", "issue"].includes(kind) ? "other"
 						: kind === "pr" && ["create", "new", "revert"].includes(verb) ? "pr" : verb === "merge" ? "merge" : verb === "update-branch" ? "push"

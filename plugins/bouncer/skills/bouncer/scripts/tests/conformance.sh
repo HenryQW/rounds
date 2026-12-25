@@ -171,6 +171,17 @@ push	eval "git push"
 push	ssh host 'cd x && git push'
 push	git submodule foreach 'git push'
 push	git subtree push --prefix x origin b
+merge	parallel "gh pr merge {}" ::: 5 6
+merge	parallel -j 2 gh pr merge ::: 5 6
+push	sem -j 1 "git push"
+push	flock /tmp/l -c "git push"
+push	env -S "git push"
+message	gh issue artifact edit 5 1 --name x
+message	gh issue artifact new 5 --body x
+message	gh issue artifact -R o/r edit 5 1
+other	gh issue artifact delete 5 1
+other	gh repo autolink new J- "https://x.y/<num>"
+other	gh cs ports visibility 80:public
 push	git push -u origin t-1
 push	git push -qu origin HEAD:refs/heads/t-1
 push,push	git push origin t-1 t-2
@@ -237,6 +248,14 @@ gh workflow list
 gh workflow view deploy.yml
 gh repo deploy-key list
 gh label list
+gh issue artifact list 5
+gh issue artifact -R o/r view 5 1
+gh repo autolink list
+gh cs ports
+parallel "gh pr view {}" ::: 5 6
+parallel echo ::: git push
+flock /tmp/l git fetch
+env -u X git log
 gh search prs release create
 gh api repos/o/r/pulls/3
 gh api -X GET search/issues -f q=is:open
@@ -334,6 +353,8 @@ GH_REPO=o/x gh pr merge 7
 export GH_REPO=o/x; gh pr merge 7
 ssh host 'gh pr merge 7'
 echo 7 | xargs gh pr merge --subject T-1
+parallel -a list git push origin t-1
+parallel "gh pr merge 7" ::: x
 gh api repos/o/r/pulls/8/comments -f body="T-1 is done"
 EOF
 )
