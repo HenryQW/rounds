@@ -12,7 +12,7 @@ private func agents(_ status: String...) throws -> [HerdrAgent] {
 @Test @MainActor
 func aFailedHerdrReadDoesNotStartAWaitAgain() throws {
     let model = AppModel(banner: nil)
-    model.learnHerdrRows = { _ in }
+    model.learnRows = { _ in }
     model.updateHerdr(try agents("blocked"), .connected(1))
     let since = try #require(model.herdrSnapshot.rows.first).status.since
     model.updateHerdr([], .notRunning)
@@ -25,7 +25,7 @@ func aFailedHerdrReadDoesNotStartAWaitAgain() throws {
 func onlyTheFirstHerdrAnswerIsLearned() throws {
     let model = AppModel(banner: nil)
     var learned: [[String]] = []
-    model.learnHerdrRows = { learned.append($0.map(\.id)) }
+    model.learnRows = { learned.append($0.map(\.id)) }
     model.updateHerdr([], .notRunning)
     #expect(learned.isEmpty)
     let first = try agents("blocked")
@@ -64,7 +64,7 @@ func aWriteToAHerdrThatQuitIsAnError() throws {
 @Test @MainActor
 func aWaitFromBeforeRoundsSendsNoPushAndPlaysNoSound() throws {
     let store = PushStore(), model = AppModel(banner: nil)
-    model.learnHerdrRows = { store.learn($0) }
+    model.learnRows = { store.learn($0) }
     #expect(store.queue.check([], states: [.needsInput], idle: 0, awayMinutes: 0).isEmpty)
     #expect(store.soundQueue.check([], states: [.needsInput], idle: 0, awayMinutes: 0).isEmpty)
     model.updateHerdr(try agents("blocked"), .connected(1))

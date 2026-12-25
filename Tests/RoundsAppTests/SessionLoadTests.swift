@@ -151,7 +151,7 @@ func aPiWaitKeepsItsAlertWhenHerdrDoesNotAnswer() async throws {
     defer { home.remove() }
     let (model, pi, agents) = try await piWaitInHerdr(home)
     var moved: [[String]] = []
-    model.learnHerdrRows = { _ in }
+    model.learnRows = { _ in }
     model.updateHerdr(agents, .connected(1))
     model.moveAlerts = { moved += $0.map { [$0.from, $0.to.id] } }
     model.updateHerdr([], .notRunning)
@@ -166,7 +166,7 @@ func aPiWaitFromBeforeTheFirstHerdrAnswerIsSent() async throws {
     defer { home.remove() }
     let (model, pi, agents) = try await piWaitInHerdr(home)
     var queue = PushQueue()
-    model.learnHerdrRows = { queue.learn($0) }
+    model.learnRows = { queue.learn($0) }
     model.moveAlerts = { queue.move($0) }
     func sent(_ rows: [SessionRow], idle: TimeInterval) -> [String] {
         queue.check(rows, states: [.needsInput], idle: idle, awayMinutes: 2).map(\.id)
@@ -203,4 +203,31 @@ func aQuestionBehindLargeResultsStaysOpen() async throws {
     guard case .claude(let input) = model.claudeSnapshot.input(for: row) else { throw CocoaError(.featureUnsupported) }
     #expect(input.hook?.last.detail == "AskUserQuestion")
     #expect(input.tail == .waiting("Question"))
+}
+
+/// The first check learns the waits from before launch, so it must have the rows of each source that is on.
+@Test @MainActor
+func aWaitFromBeforeLaunchMakesNoSoundAndANewOneDoes() async throws {
+    let home = Home(in: piHome)
+    defer { home.remove() }
+    func wait(_ id: String) throws {
+        let file = home.url.appending(path: ".pi/agent/sessions/project/\(id).jsonl").path
+        try home.write("pi-state/\(id)", Data("\(Int(Date().timeIntervalSince1970 * 1000))\tblocked\tQuestion\t999999\t\(file)".utf8))
+        try home.write(".pi/agent/sessions/project/\(id).jsonl", Data(#"{"type":"session","id":"\#(id)","cwd":"/project"}"#.utf8))
+    }
+    try home.write(".pi/agent/extensions/rounds.ts", Data("old".utf8))
+    try wait("old")
+    let model = AppModel(home: home.url, isPi: { _ in true })
+    var queue = PushQueue(), checks: [[String]] = [], sounds: [String] = []
+    model.checkRows = { rows in
+        checks.append(rows.map(\.title))
+        sounds += queue.check(rows, states: [.needsInput], idle: 0, awayMinutes: 0).map(\.id)
+    }
+    #expect(await waitUntil { model.loaded })
+    #expect(checks.first?.count == 1)
+    #expect(sounds.isEmpty)
+    try wait("new")
+    #expect(await waitUntil { !sounds.isEmpty })
+    let new = try #require(model.piSnapshot.rows.first { $0.id.contains("new") })
+    #expect(sounds == [new.id])
 }
