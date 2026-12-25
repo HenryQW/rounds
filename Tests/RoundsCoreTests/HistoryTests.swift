@@ -140,6 +140,17 @@ private let utc: Calendar = {
     #expect(t.check([], now: at(410), project: project).map(\.duration) == [10])
 }
 
+@Test func aMovedWaitThatComesBackCountsItsTimeOnce() {
+    // pi waits, herdr comes and takes the wait, and the user answers. herdr stops before the file of pi shows the answer.
+    var t = WaitTracker()
+    let pi = row(.needsInput, id: "pi", since: 100), herdr = row(.needsInput, id: "herdr", since: 160)
+    _ = t.check(placed([pi], now: 160), now: at(160), project: project)
+    t.move([(from: "pi", to: herdr)])
+    #expect(t.check([], now: at(400), project: project).map(\.duration) == [300])
+    #expect(t.check(placed([pi], now: 410), now: at(410), project: project).isEmpty)
+    #expect(t.check([], now: at(415), project: project).map(\.duration) == [5])
+}
+
 @Test func seenFailedCloses() {
     // A Failed wait measures attention: it ends when the user opens it, though it stays in Last Call.
     var t = WaitTracker()

@@ -102,8 +102,10 @@ public struct WaitTracker: Sendable {
     public mutating func move(_ rows: [(from: String, to: SessionRow)]) {
         for (from, to) in rows {
             let state = to.status.state, since = to.status.since
-            if let wait = open.removeValue(forKey: Key(id: from, state: state))?.wait {
+            if let (wait, oldSince) = open.removeValue(forKey: Key(id: from, state: state)) {
                 open[Key(id: to.id, state: state)] = (wait, since)
+                // The old row can come back with the same since; the time until now counts under the new one.
+                ended[Ended(id: from, state: state, since: oldSince)] = wait.end
             } else if let end = ended.filter({ $0.key.id == from && $0.key.state == state }).values.max() {
                 ended[Ended(id: to.id, state: state, since: since)] = end
             }
