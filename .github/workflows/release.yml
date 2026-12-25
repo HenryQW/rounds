@@ -31,7 +31,7 @@ jobs:
         env:
           TAP_TOKEN: ${{ secrets.TAP_TOKEN }}
         if: env.TAP_TOKEN != ''
-        # Before anything is published: an expired token would leave the cask on the old version.
+        # Before anything is published: a token that expired or cannot write would leave the cask on the old version.
         run: scripts/check-tap-token.sh 0
 
       - name: Test
@@ -68,10 +68,20 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # Create only once, so a failed run can run again; the upload replaces the files.
-          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 ||
-            gh release create "$GITHUB_REF_NAME" --title "Rounds $VERSION" --notes-file build/notes.md
-          gh release upload "$GITHUB_REF_NAME" build/Rounds.dmg build/appcast.xml --clobber
+          # With files, create keeps the release a draft until they are there, so the latest links never miss a file.
+          # An earlier run can leave the release, public or draft, with any of the files. It is a draft while the files
+          # change, so the latest links give the release before it. A release that is published again becomes the
+          # latest one, unless a newer version is out.
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            TAGS="$(gh release list --exclude-drafts --exclude-pre-releases --json tagName --jq '.[].tagName')"
+            NEWEST="$(printf '%s\n' "$TAGS" "$GITHUB_REF_NAME" | sort -V | tail -n 1)"
+            if [ "$NEWEST" = "$GITHUB_REF_NAME" ]; then LATEST=true; else LATEST=false; fi
+            gh release edit "$GITHUB_REF_NAME" --draft
+            gh release upload "$GITHUB_REF_NAME" build/Rounds.dmg build/appcast.xml --clobber
+            gh release edit "$GITHUB_REF_NAME" --draft=false "--latest=$LATEST"
+          else
+            gh release create "$GITHUB_REF_NAME" build/Rounds.dmg build/appcast.xml --title "Rounds $VERSION" --notes-file build/notes.md
+          fi
 
       - name: Update the Homebrew tap
         env:

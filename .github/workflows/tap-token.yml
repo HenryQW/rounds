@@ -1,7 +1,7 @@
 name: Tap token
 
-# Each Monday, and on demand: fails (and GitHub emails the owner) when TAP_TOKEN does not work or expires within
-# 30 days, so a release never finds it expired. See scripts/check-tap-token.sh and website/docs/release.md.
+# Each Monday, and on demand: fails (and GitHub emails the owner) when TAP_TOKEN does not work, cannot write or
+# expires within 30 days, so a release never finds a bad token. See scripts/check-tap-token.sh and website/docs/release.md.
 on:
   schedule:
     - cron: "0 9 * * 1"

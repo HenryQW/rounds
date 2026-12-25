@@ -24,6 +24,9 @@ mkdir -p "$2/Rounds.app"; echo new > "$2/Rounds.app/version"'
     stub codesign ':'
     stub shasum "echo $cert"
     stub osascript 'echo quit >> "$LOG"'
+    # Rounds runs until the third look; "runs": it does not quit.
+    stub pgrep '[ "$*" = "-x Rounds" ] || exit 2; [ "$FAIL" != runs ] || exit 0; echo >> "$LOG.looks"; [ "$(wc -l < "$LOG.looks")" -lt 3 ]'
+    stub sleep ':'
     stub env 'echo open >> "$LOG"'
     stub ditto 'mkdir -p "$2"; [ "$FAIL" != copy ] || { echo "No space left on device" >&2; exit 1; }; cp -R "$1/." "$2/"'
     # The second rename puts the new app in place: it fails, the user presses Control-C there, or the way back fails too.
@@ -32,12 +35,12 @@ mkdir -p "$2/Rounds.app"; echo new > "$2/Rounds.app/version"'
 /bin/mv "$@" || exit 1
 case "$FAIL $1" in "other "*/Applications/Rounds.app) mkdir "$1"; echo other > "$1/version" ;; esac'
 }
-for name in osascript env ditto mv hdiutil mktemp; do
+for name in osascript pgrep sleep env ditto mv hdiutil mktemp; do
     [ "$(PATH="$dir/bin:$PATH" command -v "$name")" = "$dir/bin/$name" ] || { echo "No stand-in for $name." >&2; exit 1; }
 done
 # check <failure> <version before, link or none> <version after, or none> <log> [<what stays: copy, image>]
 check() {
-    [ ! -e "$apps" ] || chmod u+w "$apps"; rm -rf "$apps"; mkdir "$apps"; : > "$dir/log"
+    [ ! -e "$apps" ] || chmod u+w "$apps"; rm -rf "$apps"; mkdir "$apps"; : > "$dir/log"; : > "$dir/log.looks"
     [ "$2" != link ] || ln -s "$dir/no-app" "$apps/Rounds.app"
     [ "$2" = none ] || [ "$2" = link ] || { mkdir "$apps/Rounds.app"; echo "$2" > "$apps/Rounds.app/version"; }
     [ "$1" != rights ] || chmod a-w "$apps"
@@ -54,6 +57,9 @@ check copy none none ""
 check rights old old ""
 check swap old old "quit "
 grep -q "Rounds is still in /Applications: open it again." "$dir/out" || { echo "The script does not say that the old app is there." >&2; exit 1; }
+# Rounds does not quit: the swap does not start, and the script does not call the old app closed.
+check runs old old "quit "
+if ! grep -q "Rounds is still running.*alert.*account" "$dir/out" || grep -q "open it again\|is installed" "$dir/out"; then echo "The script does not say that Rounds still runs." >&2; exit 1; fi
 # The detach fails too: the old app is back all the same.
 check detach old old "quit " image
 # The way back fails too: the script says where the old app is.
@@ -65,4 +71,4 @@ check swap link none "quit "
 check "" link new "quit open "
 check other old other "quit "
 [ ! -e "$apps/Rounds.app/Rounds.app" ] || { echo "One app is inside the other." >&2; exit 1; }
-echo "The install script replaces the app, and keeps the old one when the copy, the rights or the swap fail."
+echo "The install script replaces the app, and keeps the old one when the copy, the rights, the quit or the swap fail."
