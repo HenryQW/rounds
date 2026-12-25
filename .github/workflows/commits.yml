@@ -48,4 +48,5 @@ jobs:
           sh scripts/tests/newest-version.sh
           sh scripts/tests/release-beta.sh
           sh scripts/tests/release-files.sh
+          sh scripts/tests/check-tap-token.sh
           bash scripts/check-style.sh

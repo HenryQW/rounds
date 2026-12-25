@@ -19,7 +19,7 @@ The workflow stops if the tag is not `v` followed by the version in `VERSION`, o
 
 ## What the workflow does
 
-1. If `TAP_TOKEN` is set, it checks that the token works (`scripts/check-tap-token.sh`), before it publishes anything.
+1. If `TAP_TOKEN` is set, it checks that the token works and can write to the tap (`scripts/check-tap-token.sh`, a `git push --dry-run` that changes nothing), before it publishes anything.
 2. It runs the tests.
 3. The workflow imports the signing certificate with `scripts/import-identity.sh`. It builds and signs `Rounds.app` with `scripts/bundle.sh`. It verifies the "Rounds Self-Signed" identity and makes `Rounds.dmg` with `scripts/dmg.sh`.
 4. It signs `Rounds.dmg` with the Sparkle key and writes `appcast.xml` (`scripts/appcast.sh`), the feed that installed copies of Rounds read for updates. The feed holds the release notes (step 5) as Markdown, so the update window shows them as text. It stops if the key is not set. Then `scripts/verify-update.swift` checks the update as each installed copy will: the signature against `SUPublicEDKey` in the new app, the DMG's length, and the version. It stops on a mismatch.
@@ -36,7 +36,7 @@ The workflow stops if the tag is not `v` followed by the version in `VERSION`, o
 - **Pull request checks** (`.github/workflows/checks.yml`): the Swift module boundaries and the Rounds tests. They run only when a pull request changes `Sources/`, `Tests/`, `Resources/`, `scripts/`, `Package.swift`, `Package.resolved` or this workflow.
 - **Bouncer plugin checks** (`.github/workflows/bouncer.yml`): the Bouncer script tests. They run only when a pull request changes `plugins/` or this workflow.
 - A skipped workflow reports no status. `main` has no rule that requires a check by name, so a skipped check does not block a merge.
-- **Tap token** (`.github/workflows/tap-token.yml`): each Monday, it fails when `TAP_TOKEN` does not work or expires within 30 days. GitHub emails the owner about a failed scheduled run. Run it by hand from the Actions tab after you set a new token.
+- **Tap token** (`.github/workflows/tap-token.yml`): each Monday, it fails when `TAP_TOKEN` does not work, cannot write to the tap, or expires within 30 days. GitHub emails the owner about a failed scheduled run. Run it by hand from the Actions tab after you set a new token.
 
 ## Signing
 
