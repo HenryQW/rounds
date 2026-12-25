@@ -88,9 +88,9 @@ jobs:
           git push
 
   beta:
-    # The Beta channel gets each release too: the rolling prerelease "beta" takes the same files (beta.yml). The group
-    # of beta.yml, so only one run writes the beta release at a time. A newer beta build can still cancel this job; that
-    # build then publishes the same commit or a later one.
+    # The Beta channel gets each release too: the rolling prerelease "beta" takes the same files (beta.yml), unless a
+    # later commit already put a newer build there. The group of beta.yml, so only one run writes the beta release at a
+    # time. A newer beta build can still cancel this job; that build then publishes the same commit or a later one.
     needs: release
     runs-on: ubuntu-latest
     concurrency:
@@ -106,7 +106,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           VERSION="$(cat VERSION)"
-          mkdir -p build
+          mkdir -p build/beta
+          # A call that fails stops the step, so an older build never replaces a newer one. No beta release yet is no failure.
+          ASSETS="$(gh release view beta --json assets --jq '.assets[].name' 2>build/beta/error)" ||
+            grep -x "release not found" build/beta/error || { cat build/beta/error >&2; exit 1; }
+          if printf '%s\n' "$ASSETS" | grep -x appcast.xml > /dev/null; then
+            gh release download beta --pattern appcast.xml --dir build/beta
+            NEWEST="$(scripts/newest-version.sh build/beta/appcast.xml "$VERSION")"
+            if [ "$NEWEST" != "$VERSION" ]; then echo "The Beta channel already has $NEWEST. It stays."; exit 0; fi
+          fi
           gh release download "$GITHUB_REF_NAME" --pattern Rounds.dmg --pattern appcast.xml --dir build
           gh release view "$GITHUB_REF_NAME" --json body --jq .body > build/notes.md
           # A versioned name, like beta.yml. This appcast names the DMG of the tag release.

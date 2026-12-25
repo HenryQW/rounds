@@ -4,6 +4,7 @@
 //   settle <session> <answer>...     Bartender turns: agent_before_settle with each answer; a run that does not continue
 //                                    settles (agent_settled); ABORT is a run that Esc ends; prints the corrections
 //   tool <session> <command>         a Bartender's bash call: blocked or not
+//   outward <command>...             the outward actions of each command, one JSON line each
 //   bouncer <seconds> <shell>        the Bouncer: bouncer-start, then <shell> (it adds notes), then <seconds> of quiet; prints each wake
 //   gate <command>                   the Bouncer, with no interface: is its bash call blocked ($PI_DRIVER_FRESH: no
 //                                    bouncer-start before it, so the command itself may start the Bouncer)
@@ -33,7 +34,7 @@ const emit = async (name: string, event: unknown, ctx: unknown) => {
 	return last;
 };
 const ctx = (id: string) => ({ cwd: process.cwd(), isIdle: () => true, hasUI: false, sessionManager: { getSessionId: () => id } });
-const { default: load } = await import(join(plugin!, "pi", "extension.ts"));
+const { default: load, outwardActions } = await import(join(plugin!, "pi", "extension.ts"));
 load(pi as never);
 
 if (kind === "runtime") {
@@ -53,6 +54,8 @@ if (kind === "runtime") {
 	const [id, command] = args;
 	const out = await emit("tool_call", { toolName: "bash", input: { command } }, ctx(id!)) as { block?: boolean; reason?: string } | undefined;
 	console.log(JSON.stringify({ blocked: Boolean(out?.block), reason: out?.reason ?? "" }));
+} else if (kind === "outward") {
+	for (const command of args) console.log(JSON.stringify({ command, actions: outwardActions(command).map((a: { action: string }) => a.action).join(",") }));
 } else if (kind === "gate") {
 	const id = process.env.PI_SESSION_ID!;
 	if (!process.env.PI_DRIVER_FRESH) await emit("tool_call", { toolName: "bash", input: { command: join(plugin!, "skills/bouncer/scripts/bouncer-start") } }, ctx(id));

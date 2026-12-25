@@ -61,7 +61,8 @@ case $cmd in
       shift 2
     done
     [ $# -eq 1 ] || usage
-    IFS='|' read -r s dom d why w <<<"$1"   # w keeps any further | of the source
+    about=$(printf '%s' "$about" | tr '\r\n' '  ')
+    IFS='|' read -r s dom d why w <<<"$(printf '%s' "$1" | tr '\r\n' '  ')"   # read takes one line; tr: ${x//} is slow in bash 3.2; w keeps any further | of the source
     s=$(trim "$s"); dom=$(trim "${dom:-}"); d=$(trim "${d:-}"); why=$(trim "${why:-}"); w=$(trim "${w:-}")
     [ -n "$s" ] && [ -n "$dom" ] && [ -n "$d" ] && [ -n "$why" ] && [ -n "$w" ] || { echo "bad line: want scope | domain | decision | why | source" >&2; exit 2; }
     [[ $dom =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "bad domain: $dom (want a-z, 0-9, -)" >&2; exit 2; }

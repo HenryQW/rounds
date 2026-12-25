@@ -112,6 +112,126 @@ wg() { jq -nc --arg sid "$2" --arg c "$LOOP" '{hook_event_name: "PreToolUse", se
 ok M7 desktop "$(wg CLAUDE_CODE_HOST_SESSION_ID=local_d dsid)" deny
 ok M7 cli "$(wg "$(bt "$cli_id")" "$csid")" deny
 ok M7 pi "$(env $(bt "$pi_id") $DRV tool "$psid" "$LOOP" | jq -r .blocked) $(env $(bt "$pi_id") $DRV tool "$psid" 'git status' | jq -r .blocked) $(env $(bt "$pi_id") $DRV tool "$psid" 'git push origin t-1' | jq -r .blocked) $(env $(bt "$pi_id") $DRV tool "$psid" 'gh --hostname github.com pr merge 1' | jq -r .blocked) $(env $(bt "$pi_id") $DRV tool "$psid" 'gh api repos/o/r -X GET' | jq -r .blocked)" "true false true true false"
+# Each form that runs an outward command is seen, and each read is not. A line: the actions, a TAB, the command (\n: a new line).
+outward=$(cat <<'EOF'
+merge	if true; then gh pr merge 5 --squash; fi
+push	for r in a b; do git push origin $r; done
+push	while ! git push; do sleep 1; done
+push	{ git push; }
+push	function ship { git push; }; ship
+push	case x in x) git push;; esac
+push	timeout 60 git push
+push	timeout -k 5 60 git push
+push	nice -n 10 nohup git push
+push	time -p git push
+push	an-unknown-wrapper --flag value git push
+push	SHELL=/bin/bash PAGER=/bin/echo git push
+push	env -C /src/bash git push
+merge	echo 5 | xargs -n 1 gh pr merge --squash
+push	find . -name .git -execdir git push \;
+push	sudo -u me env -u X A=1 git -C /x -c a=b push
+push	git push>/dev/null 2>&1
+push	2>&1 git push
+push	git commit -F - <<'EOM'\nit's done\nEOM\ngit push
+push	git commit -F - <<-EOM && git push\n	it's done\n	EOM
+push	git commit -m "$(cat <<'EOM'\nit's done\nEOM\n)" && git push
+push	cat <<A <<'B'\nit's $(git push)\nA\n$(git push)\nB
+push	bash <<'EOM'\ngit push\nEOM
+push	bash <<< "git push"
+push	ssh host <<'EOM'\ncd x\ngit push\nEOM
+push	ssh host 'bash -s' <<EOM\ngit push\nEOM
+push	sudo -s <<'EOM'\ngit push\nEOM
+push	sudo -i <<'EOM'\ngit push\nEOM
+push	. /dev/stdin <<'EOM'\ngit push\nEOM
+push	source /dev/stdin <<'EOM'\ngit push\nEOM
+push	docker exec -i x sh <<'EOM'\ngit push\nEOM
+push	an-unknown-command <<'EOM'\ngit push\nEOM
+push	while read -r l; do $l; done <<'EOM'\ngit push\nEOM
+push	sudo -s <<< "git push"
+push	cat <<'EOM' | bash\ngit push\nEOM
+push	cat <<'EOM' | sudo -s\ngit push\nEOM
+push	{ cat <<'EOM'\ngit push\nEOM\n} | bash
+push	(cat <<'EOM'\ngit push\nEOM\n) | an-unknown-command
+push	bash <(cat <<'EOM'\ngit push\nEOM\n)
+push	bash -c "$(cat <<'EOM'\ngit push\nEOM\n)"
+push	eval "$(cat <<'EOM'\ngit push\nEOM\n)"
+push	ssh host "$(cat <<'EOM'\ngit push\nEOM\n)"
+push	$(cat <<'EOM'\ngit push\nEOM\n)
+push	x=$(cat <<'EOM'\ngit push\nEOM\n); eval "$x"
+push	cat > ship.sh <<'EOM' && . ./ship.sh\ngit push\nEOM
+push	cat > ship.sh <<'EOM'\ngit push\nEOM\nchmod +x ship.sh
+push	sudo -u git git push
+push	sudo -u man git push
+push	echo $((1<<2))\ngit push
+push	git commit -m $'it\'s done' && git push
+push	bash -lc 'cd x && git push'
+push	bash -o pipefail -c "git push | tail"
+push	eval "git push"
+push	ssh host 'cd x && git push'
+push	git submodule foreach 'git push'
+push	git subtree push --prefix x origin b
+pr	gh pr new --fill
+push	gh pr update-branch 5
+other	gh workflow run deploy.yml
+other	gh workflow run deploy.yml --ref t-1 -f env=production
+other	gh run rerun 5 --failed
+other	gh secret set TOKEN --body x
+other	gh variable set X --body x
+other	gh label create bug
+message	gh repo deploy-key add key.pub
+message	gh api repos/o/r/issues/1/comments -fbody=hi
+message	gh api -iXPOST repos/o/r/issues
+other	gh api repos/o/r -X GET -X PATCH
+other	gh api graphql -f query='mutation { mergePullRequest(input: {}) { clientMutationId } }'
+other	gh api repos/o/r/deployments -f ref=main
+other	gh api -X POST repos/o/r/issues/../pulls/5/merge
+other	gh api graphql -f body=/repos/o/r/issues/1/comments
+other	gh cs delete -c x
+other	gh agent create "do it"
+message	gh api repos/o/r/pulls/5/comments/7/replies -f body=hi
+other	gh api -X PUT repos/o/r/pulls/5/merge
+other	gh api repos/o/r/actions/workflows/d.yml/dispatches -f ref=main
+EOF
+)
+reads=$(cat <<'EOF'
+gh pr view 3 --json title 2>&1 | tail -5
+gh pr checks 3 --watch
+gh pr diff 3 > /tmp/push
+gh run view 5 --log-failed
+gh run watch 5
+gh workflow list
+gh workflow view deploy.yml
+gh repo deploy-key list
+gh label list
+gh search prs release create
+gh api repos/o/r/pulls/3
+gh api -X GET search/issues -f q=is:open
+gh api repos/o/r/pulls/3/merge
+git log --oneline --grep push
+git log --all -- push
+git status && git stash push -m wip
+git remote -v show push
+git commit -m "git push; gh pr merge 5"
+git commit -F - <<'EOM'\ngit push\ngh pr merge 5\nEOM
+git rebase main
+cat > notes.md <<EOM\ngit push\nEOM
+cat > notes.md <<'EOM'\ngit push\nEOM
+tee notes.md <<'EOM' | head -1\ngit push\nEOM
+git add . && git commit -m "$(cat <<'EOM'\ngit push\nEOM\n)" && bash scripts/test.sh
+x="$(cat <<'EOM'\ngit push\nEOM\n)"; echo "$x" > notes.md
+python3 - <<'EOM'\ngit push\nEOM
+bouncer-ledger add <<'EOM'\ngit push\nEOM
+grep -rn git push docs
+echo git push
+command -v git push
+timeout 60 git fetch
+bash scripts/test.sh
+if git diff --quiet; then git fetch; fi
+EOF
+)
+seen() { local cmds=() line; while IFS= read -r line; do cmds+=("$(printf '%b' "${line//\\\'/\\\\\'}")"); done; $DRV outward "${cmds[@]}" | jq -r .actions; }
+ok M7 pi "each outward form is seen" "$(diff <(paste <(cut -f2- <<<"$outward" | seen) <(cut -f2- <<<"$outward")) <(printf '%s\n' "$outward") | grep '^<')" ""
+ok M7 pi "a read is no outward action" "$(paste <(seen <<<"$reads") <(printf '%s\n' "$reads") | grep -v '^	')" ""
 # Pi has no auto mode: the Bouncer runs an outward command only under the ticket's grant; else the user confirms it.
 "$S/bouncer-grants" add "T-1 | push, merge | yes, ship it" >/dev/null
 # A PR named by its number: its head branch (gh pr view) names the ticket.

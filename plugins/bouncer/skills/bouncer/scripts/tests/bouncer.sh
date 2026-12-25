@@ -132,6 +132,8 @@ ok "queue: list keeps order, stale line replaced" "$(./bouncer-queue list | tr '
 ok "queue: the file is queue.md in the repo folder" "$(head -n 1 "$tmp/data/r/queue.md")" "ABC-2 | b | Spike | notion"
 ok "queue: pop prints the first line" "$(./bouncer-queue pop)" "ABC-2 | b | Spike | notion"
 ok "queue: pop removes it" "$(./bouncer-queue list)" "ABC-1 | a | Mechanical | doc"
+./bouncer-queue add $'NL-1 | a | Code | the doc\nand the thread'
+ok "queue: a second line of the brief source is kept" "$(./bouncer-queue list | tail -1)" "NL-1 | a | Code | the doc and the thread"; ./bouncer-queue remove NL-1
 ./bouncer-queue remove 2>/dev/null; ok "queue: remove without a ticket exits 2" $? 2
 ./bouncer-queue remove ABC-7 2>/dev/null; ok "queue: remove of a missing ticket exits 1" $? 1
 ./bouncer-queue add "ABC-3 | c | Code | x"
@@ -170,6 +172,8 @@ ok "questions: the file is questions.md in the repo folder" "$(noat < "$tmp/q/r/
 ok "questions: a key matches literally, not as a regex" "$(./bouncer-questions count)" 3
 ./bouncer-questions done cleanup.old --none; ok "questions: done matches the key literally" "$(qf | noat | tr '\n' ';')" "ABC-1 | local_a | Post it or not?;cleanup-old | local_c | Keep A?;"
 ./bouncer-questions done cleanup-old --none
+./bouncer-questions add $'NL-1 | local_a | Merge it?\nIt skips the QA check. | Options: A=yes; B=no'
+ok "questions: a second line of the question is kept" "$(./bouncer-questions list | tail -1)" "2. NL-1: Merge it? It skips the QA check. [A=yes; B=no]"; ./bouncer-questions done NL-1 --none
 ./bouncer-questions add "ABC-4 | self | Pin Node 24? Default: yes"
 ./bouncer-questions done ABC-4 2>/dev/null; ok "questions: done without --decision or --none exits 2" $? 2
 ./bouncer-questions done ABC-4 --decision D99 2>/dev/null; ok "questions: done with an unknown decision exits 2" $? 2
@@ -234,6 +238,12 @@ ok "grants: an explicit grant replaces both saved grants" "$(./bouncer-grants ge
 printf '%s\n' 'clean*up | push | old grant' >> "$tmp/q/grants.md"
 ./bouncer-grants done 'clean*up'; ok "grants: duplicate saved grants can be removed" $? 0
 ok "grants: removal drops all grants for that key" "$(./bouncer-grants list)" 'ABC-1 | close, link, comment | yes, close it'
+./bouncer-grants add $'NL-1 | push, merge | push and merge\r\nbut do not merge into main'
+ok "grants: a second line of the user's words is kept" "$(./bouncer-grants get NL-1)" "NL-1 | push, merge | push and merge  but do not merge into main"; ./bouncer-grants done NL-1
+long=$(for i in {1..80}; do printf 'line %s: %070d\n' "$i" "$i"; done); start=$SECONDS
+quick() { BOUNCER_DATA="$tmp/long" LC_ALL=en_US.UTF-8 PATH="/bin:$PATH" ./bouncer-"$@" >/dev/null; }   # /bin/bash is 3.2
+quick grants add "NL-2 | push | $long" && quick questions add "NL-2 | local_x | $long" && quick queue add "NL-2 | app | Code | $long" && quick decisions add --about "$long" "global | nl | $long | why | source"
+ok "a text of 80 lines is quick with the bash 3.2 of macOS" "$? $((SECONDS - start < 8))" "0 1"
 
 # bouncer-decisions (memory.md and decisions/ in the data folder)
 export BOUNCER_TODAY=2026-11-27
@@ -268,6 +278,8 @@ ok "decisions: ids count superseded lines" "$(./bouncer-decisions add "web | rel
 BOUNCER_DECISIONS_CAP=300 ./bouncer-decisions add "web | release | Pin Node 24 | new CI image | default: new CI image" 2>/dev/null; ok "decisions: an add over the cap exits 3" $? 3
 ok "decisions: an add over the cap writes nothing" "$(./bouncer-decisions history | wc -l | tr -d ' ') $(grep -c '^## D' "$tmp/q/decisions/release.md")" "6 3"
 ok "decisions: a supersede frees its old line from the cap" "$(BOUNCER_DECISIONS_CAP=300 ./bouncer-decisions add --supersedes D6 "web | release | Pin Node 24 | new CI image | default: new CI image")" D7
+./bouncer-decisions add --about $'Two\nlines' $'all | lines | Merge on green\nonly after QA | why | user: merge\nbut never on Friday' >/dev/null
+ok "decisions: a second line of the decision, the source and --about is kept" "$(./bouncer-decisions why D8 | tr '\n' ';')$(./bouncer-decisions domains | grep '^- lines')" "## D8 (2026-11-27, all);Merge on green only after QA;Why: why;Source: user: merge but never on Friday;- lines: Two lines (1 active) decisions/lines.md"
 
 # bouncer-lock: Bouncers of several lanes write the same data folder at once (12-04: two lanes took the same D19)
 (cd "$tmp" && mkdir -p lk && export BOUNCER_DATA="$tmp/lk" BOUNCER_REPO=r BOUNCER_LANE= S="$OLDPWD"
@@ -311,6 +323,22 @@ ok "ledger: stale by age" "$(BOUNCER_NOW=$(date -j -f %Y%m%d%H%M 202611260000 +%
 ok "ledger: stale by the Bartender's last turn" "$(BOUNCER_NOW=$(date -j -f %Y%m%d%H%M 202611260000 +%s) lg stale --days 30 --turn K-2=2026-11-02T00:00:00 | sed "s#$tmp/rec/##")" "K-2.md: older than its Bartender's last turn"
 ok "ledger: a fresh record is not stale" "$(lg stale --turn K-1=2020-01-01T00:00:00 | /usr/bin/grep -c K-1.md)" 0
 lg stale --turn K-1 2>/dev/null; ok "ledger: stale --turn without a time exits 2" $? 2
+for i in 1 2 3 4 5 6 7 8 9 10; do lg add P-1 follow-up "old-$i" t "" n >/dev/null; done
+for i in 1 2 3 4 5 6 7 8 9 10; do lg add P-1 follow-up "new-$i" t "" n >/dev/null & lg done P-1 "old-$i" & done; wait
+ok "ledger: parallel adds and dones of one record keep each change" "$(/usr/bin/grep -c '^- \[open\].*| new-' "$tmp/rec/P-1.md") $(/usr/bin/grep -c '^- \[done\].*| old-' "$tmp/rec/P-1.md")" "10 10"
+# The race above can pass with no lock, so this one is sure: another writer has the lock, and the add waits for it.
+python3 -c 'import fcntl, os, sys; fcntl.flock(os.open(sys.argv[1], os.O_RDONLY), fcntl.LOCK_EX); print("held", flush=True); sys.stdin.read()' "$tmp/rec" < <(until [ -e "$tmp/free" ]; do sleep 0.1; done) > "$tmp/holder" & holder=$!
+until [ -s "$tmp/holder" ]; do sleep 0.1; done; lg add P-1 follow-up waits t "" n >/dev/null & adder=$!; sleep 2
+before=$(/usr/bin/grep -c '| waits |' "$tmp/rec/P-1.md"); touch "$tmp/free"; wait $holder $adder
+ok "ledger: a writer waits for the lock of the records folder" "$before $(/usr/bin/grep -c '| waits |' "$tmp/rec/P-1.md")" "0 1"
+cp "$tmp/rec/P-1.md" "$tmp/P-1.before"; (ulimit -f 1; lg add P-1 follow-up lost t "" "$(printf '%2000s' x)" >/dev/null 2>&1)   # a full disk
+ok "ledger: a write that fails keeps the record" "$? $(cmp "$tmp/rec/P-1.md" "$tmp/P-1.before" && echo same)" "1 same"
+mv "$tmp/rec/P-1.md" "$tmp/P-1.real"; chmod 600 "$tmp/P-1.real"; ln -s "$tmp/P-1.real" "$tmp/rec/P-1.md"; lg add P-1 follow-up linked t "" n >/dev/null
+ok "ledger: a linked record stays a link and keeps its mode" "$([ -L "$tmp/rec/P-1.md" ] && echo link) $(/usr/bin/grep -c '| linked |' "$tmp/P-1.real") $(stat -f %Lp "$tmp/P-1.real")" "link 1 600"
+# A caller that holds the lock of the data folder can still write a record: the ledger must not wait for its own caller.
+./bouncer-lock ./bouncer-ledger add P-2 follow-up held t "" n > "$tmp/held" & held=$!; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do kill -0 $held 2>/dev/null || break; sleep 0.25; done
+kill $held 2>/dev/null; wait $held 2>/dev/null; ok "ledger: a caller that holds the data lock does not block it" "$(/usr/bin/grep -c 'P-2.md: - \[open\]' "$tmp/held")" 1
+rm "$tmp/rec/P-1.md" "$tmp/rec/P-2.md"
 unset BOUNCER_TODAY BOUNCER_RECORDS
 mkdir -p "$tmp/optcfg"; echo "{\"pluginConfigs\": {\"bouncer@rounds\": {\"options\": {\"records_dir\": \"$tmp/rec\"}}}}" > "$tmp/optcfg/settings.json"
 ok "ledger: list --all also prints done items" "$(CLAUDE_CONFIG_DIR="$tmp/optcfg" ./bouncer-ledger list --all | /usr/bin/grep -c '\[done\]')" "$(cat "$tmp"/rec/*.md | /usr/bin/grep -c '^- \[done\]')"
@@ -436,6 +464,8 @@ mkdir -p "$pf/sub"; ok "preflight: a subfolder needs a fix" "$(pre "$pf/sub" | /
 echo '{}' > "$tmp/pfcfg/settings.json"; ok "preflight: clear_session not allowed needs a fix" "$(pre "$pf" | /usr/bin/grep -c '^fix clear-allowed')" 1
 for v in 1.0.0 1.10.0; do c="$tmp/cache/plugins/cache/m/bouncer/$v/skills/bouncer/scripts"; mkdir -p "$c"; cp bouncer-preflight "$c/"; done
 ok "preflight: an old cached version needs a fix" "$(pre "$pf" "$tmp/cache/plugins/cache/m/bouncer/1.0.0/skills/bouncer/scripts/bouncer-preflight" | /usr/bin/grep -c 'runs 1.0.0 but 1.10.0')" 1
+touch "$tmp/cache/plugins/cache/m/bouncer/.DS_Store"   # Finder makes it when the user opens the folder
+ok "preflight: a file of Finder is no version" "$(pre "$pf" "$tmp/cache/plugins/cache/m/bouncer/1.0.0/skills/bouncer/scripts/bouncer-preflight" 2>&1 | /usr/bin/grep -c 'runs 1.0.0 but 1.10.0\|clear-allowed')" 2
 # one-bouncer: the owner file of the key (repo, or repo:lane) names another session: refuse; the same session or another lane: fine
 pk() { (cd "$pf" && CLAUDE_CONFIG_DIR="$tmp/pfcfg" BOUNCER_DATA="$tmp/pfd" CLAUDE_CODE_SESSION_ID=me "$@" "$S/bouncer-preflight"); }
 mkdir -p "$tmp/pfd/pf/oncall"; echo other > "$tmp/pfd/pf/oncall/bouncer"
@@ -862,6 +892,7 @@ ok "stop: a later Stop of a turn that has its note adds no second note, and last
 ok "stop: the next CLI report clears the check-back item" "$("$S/bouncer-ledger" list | /usr/bin/grep -c ':waiting')" 0
 ss notes --take >/dev/null; hd fake "$(bt "$id")" working >/dev/null   # the user typed in the pane: the record opened no turn
 ok "stop: a turn that the user typed in the pane gets its note after its one correction" "$(hook "$id" "$uuid" Finished | jq -r .decision) $(turn "$id" "${A/fixed the reply button/typed in the pane}" '{"stop_hook_active":true}'; ss notes --take | grep -c 'typed in the pane')" "block 1"
+rec="$cs/data/web/sessions/$id.json"; jq '.inbox = ["an order for the old ticket"]' "$rec" > "$rec.t" && mv "$rec.t" "$rec"   # a message that its session never took
 was=$(pane "$id"); ss clear "$id"
 ok "sessions: clear closes the pane and gives a new Claude session id" "$(calls) $([ "$(ss get "$id" | jq -r .claudeSessionId)" != "$uuid" ] && echo new) $(ss get "$id" | jq -r .state)" "pane close $was; new none"
 printf 'fresh' | ss send "$id" >/dev/null
@@ -1012,6 +1043,12 @@ ok "start: the CLI names its runtime first, and lists the Bartenders" "$(printf 
 ok "start: the CLI sets the Bouncer's own title, with the number of open questions" "$(ss get self | jq -r '.title+"|"+.sessionId')" "🚪 Bouncer web|bouncer-1"
 echo other > "$cs/data/web/bouncer"; ss title self "!1 🚪 Bouncer web"; cse env CLAUDE_CODE_SESSION_ID=bouncer-2 "$S/bouncer-start" >/dev/null
 ok "start: a session that does not hold the key leaves the title" "$(ss get self | jq -r '.title+"|"+.sessionId')" "!1 🚪 Bouncer web|bouncer-1"; rm "$cs/data/web/bouncer"
+cp -R ../../.. "$tmp/crash"; printf '#!/usr/bin/env python3\nprint("runtime: cli")\nprint("fix main-checkout: x", flush=True)\nraise TypeError("boom")\n' > "$tmp/crash/skills/bouncer/scripts/bouncer-preflight"
+out=$(cse env CLAUDE_CODE_SESSION_ID=bouncer-2 "$tmp/crash/skills/bouncer/scripts/bouncer-start")
+ok "start: a preflight that crashes is a fix, exits 1 and sets no title" "$? $(/usr/bin/grep -cE '^fix (main-checkout: x$|preflight: .*TypeError: boom)' <<<"$out") $(jq -r .sessionId "$cs/data/web/self.json")" "1 2 bouncer-1"
+printf '#!/bin/sh\necho "runtime: cli"; echo "xcrun: error: no tools" >&2; exit 1\n' > "$tmp/crash/skills/bouncer/scripts/bouncer-preflight"
+out=$(cse env CLAUDE_CODE_SESSION_ID=bouncer-2 "$tmp/crash/skills/bouncer/scripts/bouncer-start")
+ok "start: a preflight that fails with no fix line counts as stopped" "$? $(/usr/bin/grep -c 'fix preflight: .*xcrun: error' <<<"$out") $(jq -r .sessionId "$cs/data/web/self.json")" "1 1 bouncer-1"
 ok "start: the CLI takes each Bartender's last turn for the stale check" "$(printf '%s\n' "$B" | /usr/bin/grep -c "^stale: .*CS-11.md: older than its Bartender's last turn")" 1
 
 # bouncer-watch: one line a batch of notes, for the key that this Claude Code process holds
