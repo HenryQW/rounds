@@ -306,6 +306,8 @@ ok M7 pi "gate after a crash, the key its own" "$(play open=b1,startup "$B" cras
 ok M7 pi "gate after a crash, the key another's" "$(play open=b1,startup "$B" crash owner=b2 open=b1,startup "$PUSH" owner watches close=quit owner)" "false true b2 0 b2"
 ok M7 pi "a chat that ran no bouncer-start has no gate" "$(play open=b1,startup "$PUSH" close=reload open=b1,reload "$PUSH")" "false false"
 ok M7 pi "one copy of two that Pi loads" "$(play open=b1,startup copy "$B" "$PUSH" watches)" "false true 1"
+ok M7 pi "Pi keeps only the second copy" "$(play drop=b1,startup "$B" "$PUSH" watches close=reload drop=b1,reload "$PUSH" watches)" "false true 1 true 1"
+ok M7 pi "Bartender, Pi keeps only the second copy" "$(BOUNCER_BARTENDER=1 drv play drop=p1,startup "$PUSH")" true
 ok M7 pi "Bartender after a reload" "$(BOUNCER_BARTENDER=1 drv play open=p1,startup "$PUSH" close=reload open=p1,reload "$PUSH" close=new open=p2,new "$PUSH")" "true true true"
 : > "$key/bouncer"
 ok M7 pi "a script that does not read its input does not end Pi" "$(drv unread 2>/dev/null | jq -r .code)" 0

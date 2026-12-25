@@ -10,7 +10,8 @@
 //                                    bouncer-start before it, so the command itself may start the Bouncer)
 //   play <step>...                   a chat over more than one load of the extension; prints the answer of each bash, owner and
 //                                    watches step. open=<session>,<reason>: Pi loads the extension, then session_start;
-//                                    copy: Pi loads it from a second place;
+//                                    copy: Pi loads it from a second place; drop=<session>,<reason>: Pi loads it from two
+//                                    places and keeps only the second copy, then session_start;
 //                                    close=<reason>: session_shutdown; crash: Pi ends with no event; bash=<command>: blocked or
 //                                    not; owner: the session that holds the key; owner=<session>: that session takes it;
 //                                    watches: how many bouncer-watch run
@@ -76,11 +77,12 @@ if (kind === "runtime") {
 	const again = () => load(pi as never, undefined, () => { watches++; return { kill: () => { watches--; } }; });
 	for (const step of args) {
 		const [, name, value] = /^(\w+)=?(.*)$/s.exec(step)!;
-		if (name === "open") {
+		if (name === "open" || name === "drop") {
 			const [id, reason] = value!.split(",");
 			current = id!;
 			handlers.clear();
 			again();
+			if (name === "drop") { handlers.clear(); again(); }
 			await emit("session_start", { type: "session_start", reason }, ctx(current));
 		} else if (name === "copy") again();
 		else if (name === "close") await emit("session_shutdown", { type: "session_shutdown", reason: value }, ctx(current));

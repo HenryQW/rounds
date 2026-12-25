@@ -380,18 +380,25 @@ export const watchNotes: Watch = (cwd, env, onLine) => {
 };
 
 export default function bouncerPi(pi: ExtensionAPI, exec: Run = run, watchWith: Watch = watchNotes): void {
-	const global = globalThis as Record<symbol, boolean>;
-	if (global[LOADED]) return;
-	global[LOADED] = true;
+	const global = globalThis as Record<symbol, symbol | undefined>;
+	// Pi can load two copies and keep only one, so not the load but the first event decides which copy works.
+	const copy = Symbol();
+	const on = ((name: "session_start", handler: (event: unknown, ctx: unknown) => unknown) =>
+		pi.on(name, (async (event: unknown, ctx: unknown) => (global[LOADED] ??= copy) === copy ? handler(event, ctx) : undefined) as never)) as unknown as ExtensionAPI["on"];
+	let stop = (_reason: string) => {};
 	// Pi loads the extension again after /reload, /new, /resume and /fork, in the same process.
-	pi.on("session_shutdown", async () => { global[LOADED] = false; });
+	pi.on("session_shutdown", async event => {
+		if (global[LOADED] !== copy) return;
+		global[LOADED] = undefined;
+		stop(event.reason);
+	});
 	// Every command of this session, and each script that the extension runs, reads the runtime from here (bouncer_config).
 	process.env.BOUNCER_RUNTIME = "pi";
 	const script = (name: string) => join(SCRIPTS, name);
 
 	if (process.env.BOUNCER_BARTENDER === "1") {
 		let corrected = false;
-		pi.on("tool_call", async (event, ctx) => {
+		on("tool_call", async (event, ctx) => {
 			if (event.toolName !== "bash") return;
 			const command = String((event.input as { command?: unknown }).command ?? "");
 			const refused = bartenderRefusal(command);
@@ -404,7 +411,7 @@ export default function bouncerPi(pi: ExtensionAPI, exec: Run = run, watchWith: 
 			} catch { /* a check that fails allows the call, as in Claude Code */ }
 		});
 		// The Stop hook of hooks/hooks.json. An aborted run (Esc) ends with no note, as Esc does in Claude Code.
-		pi.on("agent_before_settle", async (event, ctx) => {
+		on("agent_before_settle", async (event, ctx) => {
 			if (event.outcome === "aborted") return;
 			const answer = lastAnswer(event.context.contextMessages as Message[]);
 			const stop = {
@@ -420,7 +427,7 @@ export default function bouncerPi(pi: ExtensionAPI, exec: Run = run, watchWith: 
 			return { entries: [...event.entries, { type: "custom_message", customType: "bouncer-report", content: reason, display: true }], continue: true };
 		});
 		// A turn that settles (also one that Esc aborts during its correction) ends the correction: the next turn gets its own.
-		pi.on("agent_settled", async () => { corrected = false; });
+		on("agent_settled", async () => { corrected = false; });
 		return;
 	}
 
@@ -504,7 +511,7 @@ export default function bouncerPi(pi: ExtensionAPI, exec: Run = run, watchWith: 
 			else if (line.startsWith("bouncer-watch: ")) pi.sendMessage({ customType: "bouncer", content: line, display: true }, { triggerTurn: true, deliverAs: "followUp" });
 		});
 	};
-	const stop = (reason: string) => {
+	stop = reason => {
 		const b = bouncer;
 		bouncer = undefined;
 		if (!b) return;
@@ -513,7 +520,7 @@ export default function bouncerPi(pi: ExtensionAPI, exec: Run = run, watchWith: 
 		if (reason !== "reload" && ownerOf(b.key) === b.id) writeFileSync(join(b.key, "bouncer"), "");
 	};
 
-	pi.on("session_start", async (_event, ctx) => {
+	on("session_start", async (_event, ctx) => {
 		idle = () => ctx.isIdle();
 		const started = ctx.sessionManager.getEntries().filter(e => e.type === "custom" && e.customType === STARTED).at(-1) as { data?: { lane?: string } } | undefined;
 		if (!started) return;
@@ -523,14 +530,14 @@ export default function bouncerPi(pi: ExtensionAPI, exec: Run = run, watchWith: 
 		if (key && ownerOf(key) === id) await start(ctx.cwd, lane, id);
 	});
 	// After the Bouncer's own bouncer-questions call (add, done), as the Claude Code hook does after it.
-	pi.on("tool_result", async event => {
+	on("tool_result", async event => {
 		if (bouncer && event.toolName === "bash" && /bouncer-questions/.test(String((event.input as { command?: unknown }).command ?? ""))) await syncTitles(bouncer);
 	});
 	// Pi has no auto mode. The Bouncer runs an outward command (a push, a PR, a merge, a comment) with no question only
 	// under the ticket's grant, which holds the user's yes; else the user confirms the exact command. No interface: refused.
 	// The skill's first step is bouncer-start: from then on this session is the Bouncer of its key. One handler, so a
 	// command that runs bouncer-start and an outward command together passes the gate first.
-	pi.on("tool_call", async (event, ctx) => {
+	on("tool_call", async (event, ctx) => {
 		if (event.toolName !== "bash") return;
 		const command = String((event.input as { command?: unknown }).command ?? "");
 		const starts = !bouncer && startsBouncer(command);
@@ -558,7 +565,7 @@ export default function bouncerPi(pi: ExtensionAPI, exec: Run = run, watchWith: 
 		await start(ctx.cwd, lane, ctx.sessionManager.getSessionId());
 	});
 	// A note that came while a turn ran goes when the session settles; due is read once a turn, never on a render.
-	pi.on("agent_settled", async event => {
+	on("agent_settled", async event => {
 		const b = bouncer;
 		if (!b) return;
 		// A note message that never started its turn (Esc cleared the queue): its notes are still in the list. They go at
@@ -570,7 +577,7 @@ export default function bouncerPi(pi: ExtensionAPI, exec: Run = run, watchWith: 
 			if (due.code === 0) b.due = [due.stdout.trim(), ...due.stderr.split("\n").filter(l => l.startsWith("unsure"))].filter(Boolean).join("\n");
 		});
 	});
-	pi.on("before_agent_start", async event => {
+	on("before_agent_start", async event => {
 		const b = bouncer;
 		if (!b) return;
 		const upto = event.messageType === "custom" && event.message.customType === "bouncer-note" ? (event.message.details as { upto?: number } | undefined)?.upto : undefined;
@@ -583,5 +590,4 @@ export default function bouncerPi(pi: ExtensionAPI, exec: Run = run, watchWith: 
 		b.dueSent = b.due;
 		if (b.due) return { message: { customType: "bouncer-due", content: `${DUE}\n${b.due}`, display: false } };
 	});
-	pi.on("session_shutdown", async event => stop(event.reason));
 }
