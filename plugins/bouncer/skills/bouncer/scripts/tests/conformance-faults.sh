@@ -46,7 +46,7 @@ M7 pi Bartender after a reload	pi/extension.ts	pi.on("session_shutdown", async (
 M7 pi gate after a crash	pi/extension.ts	if (key && ownerOf(key) === id) await start(ctx.cwd, lane, id);	
 M7 pi gate in a resumed chat	pi/extension.ts	if (!started) return;	return;
 M7 pi a grant covers no other target	pi/extension.ts	if (!a.pr || !folder) continue;	if (!a.pr) continue;
-M7 pi a grant covers no other target	pi/extension.ts	return branches.some(	return false && branches.some(
+M7 pi each outward form is seen	pi/extension.ts	return branches.some(	return false && branches.some(
 M4 pi the next question replaces the first	pi/extension.ts	asked.get(ticket) !== old)) return;	true)) return;
 M2 pi after an abort	pi/extension.ts		pi.on("agent_settled", async () => { corrected = false; });		pi.on("agent_settled", async () => {});
 EOF

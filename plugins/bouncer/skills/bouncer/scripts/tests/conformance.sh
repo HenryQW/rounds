@@ -113,8 +113,10 @@ wg() { jq -nc --arg sid "$2" --arg c "$LOOP" '{hook_event_name: "PreToolUse", se
 ok M7 desktop "$(wg CLAUDE_CODE_HOST_SESSION_ID=local_d dsid)" deny
 ok M7 cli "$(wg "$(bt "$cli_id")" "$csid")" deny
 ok M7 pi "$(env $(bt "$pi_id") $DRV tool "$psid" "$LOOP" | jq -r .blocked) $(env $(bt "$pi_id") $DRV tool "$psid" 'git status' | jq -r .blocked) $(env $(bt "$pi_id") $DRV tool "$psid" 'git push origin t-1' | jq -r .blocked) $(env $(bt "$pi_id") $DRV tool "$psid" 'gh --hostname github.com pr merge 1' | jq -r .blocked) $(env $(bt "$pi_id") $DRV tool "$psid" 'gh api repos/o/r -X GET' | jq -r .blocked)" "true false true true false"
+# Not $(cat <<EOF): bash 3.2, the bash of macOS, cannot read a case in it.
+lines() { IFS= read -r -d '' "$1"; eval "$1=\${$1%\$'\n'}"; }
 # Each form that runs an outward command is seen, and each read is not. A line: the actions, a TAB, the command (\n: a new line).
-outward=$(cat <<'EOF'
+lines outward <<'EOF'
 merge	if true; then gh pr merge 5 --squash; fi
 other	for r in a b; do git push origin $r; done
 push	while ! git push; do sleep 1; done
@@ -237,8 +239,7 @@ message	gh api repos/o/r/pulls/5/comments/7/replies -f body=hi
 other	gh api -X PUT repos/o/r/pulls/5/merge
 other	gh api repos/o/r/actions/workflows/d.yml/dispatches -f ref=main
 EOF
-)
-reads=$(cat <<'EOF'
+lines reads <<'EOF'
 gh pr view 3 --json title 2>&1 | tail -5
 gh pr checks 3 --watch
 gh pr diff 3 > /tmp/push
@@ -281,8 +282,7 @@ timeout 60 git fetch
 bash scripts/test.sh
 if git diff --quiet; then git fetch; fi
 EOF
-)
-seen() { local cmds=() line; while IFS= read -r line; do cmds+=("$(printf '%b' "${line//\\\'/\\\\\'}")"); done; $DRV outward "${cmds[@]}" | jq -r .actions; }
+seen() { local cmds=() line; while IFS= read -r line; do cmds+=("$(printf '%b' "$line")"); done < <(sed "s/\\\\'/\\\\\\\\'/g"); $DRV outward "${cmds[@]}" | jq -r .actions; }
 ok M7 pi "each outward form is seen" "$(diff <(paste <(cut -f2- <<<"$outward" | seen) <(cut -f2- <<<"$outward")) <(printf '%s\n' "$outward") | grep '^<')" ""
 ok M7 pi "a read is no outward action" "$(paste <(seen <<<"$reads") <(printf '%s\n' "$reads") | grep -v '^	')" ""
 # Pi loads the extension again after /reload, /new, /resume and /fork, and a restart opens the same chat: the gate stays
@@ -310,7 +310,7 @@ ok M7 pi "bouncer gate" "$(gate 'git push origin t-1') $(gate 'git push origin t
 mkdir -p "$tmp/elsewhere"
 printf '#!/bin/sh\ncase "$PWD $*" in */elsewhere\ *|*o/other*) [ "$3" = 9 ] && echo t-1 || echo t-10 ;; *) case "$3" in 7|*/pull/7) echo t-1 ;; 8|*/pull/8) echo t-10 ;; *) exit 1 ;; esac ;; esac\n' > "$tmp/bin/gh"
 "$S/bouncer-grants" add "T-1 | push, pr, merge, comment, status, link, close, message | yes, all of it" >/dev/null
-covered=$(cat <<EOF
+lines covered <<EOF
 git push origin t-1
 git -C /w/x push -u origin t-1
 git push -u origin HEAD:t-1 2>&1 | tail -3
@@ -329,8 +329,7 @@ gh issue comment 5 -b "T-1 is done"
 gh pr view 8
 git log --oneline t-10
 EOF
-)
-asked=$(cat <<EOF
+lines asked <<EOF
 git push origin t-10
 git push origin t-1 t-10
 git push origin t-1:dev
@@ -357,7 +356,6 @@ parallel -a list git push origin t-1
 parallel "gh pr merge 7" ::: x
 gh api repos/o/r/pulls/8/comments -f body="T-1 is done"
 EOF
-)
 # The commands of a list that the Bouncer's gate answers with <blocked>.
 gated() { local steps=() line; while IFS= read -r line; do steps+=("bash=$line"); done <<<"$2"; : > "$key/bouncer"
 	paste <(PATH="$tmp/bin:$PATH" drv play open=b1,startup "$B" "${steps[@]}" | tr ' ' '\n' | tail -n +2) <(printf '%s\n' "$2") | grep "^$1"; }
