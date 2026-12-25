@@ -178,6 +178,13 @@ merge	parallel -j 2 gh pr merge ::: 5 6
 push	sem -j 1 "git push"
 push	flock /tmp/l -c "git push"
 push	env -S "git push"
+other	flock /tmp/l bash -c 'git push origin main'
+merge	flock -n /tmp/l sh -c 'gh pr merge 8'
+push,other	flock /tmp/l bash -c 'git push origin main && git push origin t-1'
+push	sem -q bash -c 'git push origin t-1'
+push	parallel -q bash -c 'git push origin t-1' ::: x
+push	env -S -i bash -c 'git push origin t-1'
+push	flock /tmp/a flock /tmp/b git push origin t-1
 message	gh issue artifact edit 5 1 --name x
 message	gh issue artifact new 5 --body x
 message	gh issue artifact -R o/r edit 5 1
@@ -318,6 +325,7 @@ gh pr create --head t-1 --title "T-1 fix" --body-file /tmp/b
 gh pr merge 7 --squash
 gh pr merge --squash 7
 gh pr merge t-1 --squash
+flock /tmp/l git push origin t-1
 gh pr merge https://github.com/o/r/pull/7 --squash
 gh pr comment 7 -b "hi, 8"
 gh pr close 7
@@ -354,6 +362,8 @@ ssh host 'gh pr merge 7'
 echo 7 | xargs gh pr merge --subject T-1
 parallel -a list git push origin t-1
 parallel "gh pr merge 7" ::: x
+xargs bash -c 'git push origin t-1'
+flock /tmp/l bash -c 'git push origin main && git push origin t-1'
 gh api repos/o/r/pulls/8/comments -f body="T-1 is done"
 EOF
 # The commands of a list that the Bouncer's gate does not answer with <blocked>; a gate that crashes answers none.

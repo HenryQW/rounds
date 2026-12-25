@@ -222,6 +222,7 @@ export function outwardActions(command: string): Outward[] {
 	for (const words of callCommands(command)) {
 		const here = words.indexOf("<<<");
 		if (here >= 0 && !readsText(words)) out.push(...outwardActions(words[here + 1] ?? ""));
+		let joined = false;
 		// Each word can be the command: a shell word (then, do) or a wrapper (timeout, xargs) before it cannot hide a write.
 		for (let at = 0; at < words.length; at++) {
 			if (ASSIGNMENT.test(words[at]!)) continue;
@@ -229,14 +230,17 @@ export function outwardActions(command: string): Outward[] {
 			const name = basename(words[at]!), value = words[at - 1]?.startsWith("-");   // sudo -u git: can be no command
 			if (name === "command" && /^-p*[vV]/.test(words[at + 1] ?? "")) break;
 			if (READERS.has(name)) { if (value) continue; break; }
+			const nested = (text: string) => outwardActions(text).map(a => fed ? { action: a.action, text: a.text, words: [] } : a);
 			if (EVALS.has(name) || name === "env" && words.some(w => /^(-\w*S|--split-string)/.test(w))) {
-				out.push(...outwardActions(words.slice(at + 1).join(" ")).map(a => fed ? { action: a.action, text: a.text, words: [] } : a));
-				break;
+				// Once a command: the joined text holds the next wrappers. The joined words lose their quotes, so the words count too.
+				if (!joined) out.push(...nested(words.slice(at + 1).join(" ")));
+				joined = true;
+				continue;
 			}
 			if (SHELLS.has(name)) {
 				const option = words.findIndex((w, i) => i > at && /^-[a-z]*c[a-z]*$/.test(w));
 				if (option < 0) continue;
-				out.push(...outwardActions(words[option + 1] ?? ""));
+				out.push(...nested(words[option + 1] ?? ""));
 				break;
 			}
 			if (name === "git") {
@@ -281,7 +285,7 @@ export function outwardActions(command: string): Outward[] {
 			}
 		}
 	}
-	return out;
+	return [...new Map(out.map(a => [JSON.stringify(a), a])).values()];   // the joined text and the words can give one action twice
 }
 
 /** Why a Bartender may not run this bash command, or undefined. */
