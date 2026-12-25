@@ -17,6 +17,8 @@ import { askLine, BOUNCER, queueLines, questionItem, synced, type Report } from 
 export const SCRIPTS = join(dirname(fileURLToPath(import.meta.url)), "..", "skills", "bouncer", "scripts");
 // One copy a process: Pi loads this file from an installed package and from `-e <plugin>` (bouncer-sessions) alike.
 const LOADED = Symbol.for("rounds.bouncer.pi");
+// The questions.md line that the extension last wrote for each ticket. Pi reads this file again at /reload, so it is global.
+const ASKED = Symbol.for("rounds.bouncer.pi.asked");
 
 export type Ran = { code: number; stdout: string; stderr: string };
 export type Run = (argv: string[], options?: { stdin?: string; env?: NodeJS.ProcessEnv; cwd?: string }) => Promise<Ran>;
@@ -336,6 +338,7 @@ export function digestReports(digest: string): { from: string; report: Report }[
 	let from = "";
 	const out: { from: string; report: Report }[] = [];
 	for (const line of digest.split("\n")) {
+		if (/^ticket: /.test(line)) out.pop();   // bouncer-note: the report is on the ticket of another session
 		from = /^session: ((?:local|cli)_[\w-]+)$/.exec(line)?.[1] ?? from;
 		const json = /^report: (\{.*\}) \(from /.exec(line)?.[1];
 		if (json && from) try { out.push({ from, report: JSON.parse(json) }); } catch { /* not a report */ }
@@ -415,6 +418,7 @@ export default function bouncerPi(pi: ExtensionAPI, exec: Run = run, watchWith: 
 	// True in each chat that ran bouncer-start, also when it does not hold the key: the gate asks there.
 	let gated = false;
 	let idle = () => true;
+	const asked = (globalThis as unknown as Record<symbol, Map<string, string>>)[ASKED] ??= new Map();
 	const env = (b: Bouncer) => ({ ...process.env, PI_SESSION_ID: b.id, ...(b.lane ? { BOUNCER_LANE: b.lane } : {}) });
 
 	// The notes that wait go as one turn with their digest; a digest that needs nothing leaves them taken, with no turn.
@@ -433,9 +437,7 @@ export default function bouncerPi(pi: ExtensionAPI, exec: Run = run, watchWith: 
 		const take = () => exec([script("bouncer-sessions"), "notes", "--take", "--upto", String(notes.upto)], { env: env(b), cwd: b.cwd });
 		// As the Claude Code hook does: a NEEDS_INPUT question becomes its questions.md line, and the titles follow the report.
 		for (const { from, report } of digestReports(text)) {
-			const questions = read(join(b.key, "questions.md"));
-			if (report.status === "NEEDS_INPUT" && report.question && !queueLines(questions).some(l => questionItem(l).ticket === report.ticket))
-				await exec([script("bouncer-questions"), "add", askLine(report.ticket, from, report.question)], { env: env(b), cwd: b.cwd });
+			if (report.status === "NEEDS_INPUT" && report.question) await ask(b, report.ticket, askLine(report.ticket, from, report.question));
 			await syncTitles(b, report);
 		}
 		if (text && silentDigest(text)) { await take(); return; }
@@ -447,6 +449,14 @@ export default function bouncerPi(pi: ExtensionAPI, exec: Run = run, watchWith: 
 		await (b.dueRead ?? Promise.resolve());
 		pi.sendMessage({ customType: "bouncer-note", content: text ? `${notes.text}\n\n${NOTE}\n${text}` : notes.text, display: true, details: { upto: notes.upto } },
 			{ triggerTurn: true, deliverAs: "followUp" });
+	};
+
+	// As autoAsk in hooks/register.tsx: it replaces only the line that it wrote itself, and writes no line a second time.
+	const ask = async (b: Bouncer, ticket: string, line: string) => {
+		const old = queueLines(read(join(b.key, "questions.md"))).find(l => questionItem(l).ticket === ticket)?.replace(/ \| at: \S+\s*$/, "");
+		if (asked.get(ticket) === line || (old !== undefined && asked.get(ticket) !== old)) return;
+		const ran = await exec([script("bouncer-questions"), "add", line], { env: env(b), cwd: b.cwd });
+		if (ran.code === 0) asked.set(ticket, line);
 	};
 
 	// The titles match the open questions and the last report (pool.ts synced): the `!` CTA, the status code, the count.

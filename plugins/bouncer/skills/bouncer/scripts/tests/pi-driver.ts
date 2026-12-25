@@ -108,6 +108,8 @@ if (kind === "runtime") {
 	await new Promise(r => setTimeout(r, 1500));   // bouncer-watch finds its key
 	// Not spawnSync: the extension reads the watch's lines while the shell adds notes.
 	await new Promise(r => spawn("/bin/bash", ["-c", shell!], { stdio: "inherit" }).on("close", r));
+	// With $PI_DRIVER_NO_START its note stays in the list, so the shell cannot see that the wake came.
+	for (let i = 0; process.env.PI_DRIVER_NO_START && !wakes.length && i < 100; i++) await new Promise(r => setTimeout(r, 200));
 	await new Promise(r => setTimeout(r, Number(seconds) * 1000));
 	await turns;
 	const owner = spawnSync("/bin/bash", ["-c", 'cat "$(BOUNCER_LANE= "$0"/skills/bouncer/scripts/bouncer-data --repo)/bouncer"', plugin!], { encoding: "utf8" }).stdout.trim();

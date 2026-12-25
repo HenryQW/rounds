@@ -386,22 +386,34 @@ echo bouncer-1 > "$key/bouncer"; echo 4242 > "$key/bouncer.pid"
 watch desktop; sleep 1; add_note "$R"; sleep 1.5
 ok M4 desktop "$(wc -l < "$tmp/watch.desktop" | tr -d ' ')" 0
 unwatch; rm -f "$key/watch.lock"; : > "$key/notes.jsonl"
-watch cli; sleep 1.5; add_note "$R"; add_note "$R"; sleep 1.5
+BOUNCER_WATCH_SETTLE=1 watch cli; sleep 1.5; add_note "$R"; add_note "$R"; sleep 3
 ok M4 cli "one line a batch" "$(grep -c 'notes\? waits\?' "$tmp/watch.cli")" 1
 sleep 2; ok M4 cli "quiet" "$(grep -c . "$tmp/watch.cli")" 1
 unwatch; rm -f "$key/watch.lock" "$key/bouncer.pid"; : > "$key/notes.jsonl"; : > "$key/bouncer"
 NEEDS=$'STATUS: NEEDS_INPUT\nTICKET: T-1\nLINEAR: In Progress\nRESULT: none\nQUESTION: Which colour? Options: A=red; B=green. Default: A\nEVIDENCE: a.md:1'
 SILENT=$'STATUS: BLOCKED\nTICKET: T-1\nLINEAR: In Progress\nRESULT: none\nQUESTION: none\nEVIDENCE: none'
-export -f add_note bt; export key cli_id
-out=$(PI_SESSION_ID=bouncer-1 drv bouncer 2 "add_note '$NEEDS'; sleep 1.5; add_note '$SILENT'; sleep 1.5")
+# The Bouncer got each note.
+taken() { for _ in $(seq 100); do [ -s "$key/notes.jsonl" ] || return 0; sleep 0.2; done; }
+export -f add_note bt taken; export key cli_id
+out=$(PI_SESSION_ID=bouncer-1 drv bouncer 2 "add_note '$NEEDS'; taken; add_note '$SILENT'; taken")
 ok M4 pi "owner" "$(jq -r .owner <<<"$out")" bouncer-1
 ok M4 pi "one wake with its digest, none for a note that needs nothing" "$(jq -c '[.wakes[] | [.triggerTurn, .digest]]' <<<"$out")" "[[true,true]]"
 ok M4 pi "the question is its line" "$(cut -d'|' -f1,2 "$key/questions.md" | tr -d ' ')" "T-1|$cli_id"
 ok M4 pi "the CTA follows it" "$(jq -r .title "$key/sessions/$cli_id.json")" "!🍸 [T-1] [Dev] Fix it"
 ok M4 pi "the key is free after the session" "$(cat "$key/bouncer")" ""
+# The next question of a ticket replaces the line that the extension wrote. A line that the Bouncer wrote stays, an answered
+# question that comes again stays answered, and a report on another Bartender's ticket changes nothing.
+NEXT=${NEEDS/Which colour? Options: A=red; B=green. Default: A/Ship it now? Default: yes} OTHER=${NEXT/Ship it now/Drop the table}
+pi2_id=$(printf 'the brief' | in_rt pi bouncer-1 "$S/bouncer-sessions" start --title "🍸 [T-2] [Dev] Other" --model claude-opus-5-5 --effort medium | sed -nE '1s/.*session_id: (cli_[0-9a-f]{8}).*/\1/p')
+ask() { : > "$key/notes.jsonl"; : > "$key/questions.md"; rm -f "$key/watch.lock"
+	PI_SESSION_ID=bouncer-1 drv bouncer 0 "$1" >/dev/null; cut -d'|' -f3 "$key/questions.md" | sed 's/^ *//; s/ *$//' | paste -sd';' -; }
+ok M4 pi "the next question replaces the first" "$(ask "add_note '$NEEDS'; taken; add_note '$NEXT'; taken")" "Ship it now?"
+ok M4 pi "a line that the Bouncer wrote stays" "$(ask "add_note '$NEEDS'; taken; '$S/bouncer-questions' add 'T-1 | $cli_id | Mine?'; add_note '$NEXT'; taken")" "Mine?"
+ok M4 pi "an answered question stays answered" "$(ask "add_note '$NEEDS'; taken; '$S/bouncer-questions' done T-1 --none; add_note '$NEEDS'; taken")" ""
+ok M4 pi "a report on the ticket of another Bartender" "$(ask "add_note '$NEEDS'; taken; cli_id=$pi2_id; add_note '$OTHER'; taken")" "Which colour?"
 # A note message that Esc drops before its turn starts: the note stays in the list for the next delivery.
 : > "$key/notes.jsonl"
-out=$(PI_DRIVER_NO_START=1 PI_SESSION_ID=bouncer-1 $DRV bouncer 2 "add_note '$NEEDS'; sleep 1.5")
+out=$(PI_DRIVER_NO_START=1 PI_SESSION_ID=bouncer-1 $DRV bouncer 2 "add_note '$NEEDS'")
 ok M4 pi "a note whose turn never started stays" "$(notes) $(jq '.wakes | length' <<<"$out")" "1 1"
 [ -n "${KEEP:-}" ] && { echo "kept $tmp"; trap - EXIT; }
 exit $fail
