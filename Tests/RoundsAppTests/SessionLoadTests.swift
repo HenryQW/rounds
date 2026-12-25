@@ -348,3 +348,20 @@ func aPiWaitCountsOneTimeWhenHerdrStops() async throws {
     #expect(check([pi], after: 30).isEmpty)
     #expect(check([], after: 31).map { ($0.duration / 60).rounded() } == [31])
 }
+
+/// The move of a pi wait to another row reaches History with no replacement in the model.
+@Test @MainActor
+func aMovedPiWaitReachesHistory() async throws {
+    let home = Home(in: piHome)
+    defer { home.remove() }
+    let (model, pi, agents) = try await piWaitInHerdr(home)
+    model.learnRows = { _ in }
+    model.updateHerdr(agents, .connected(1))
+    let agent = try #require(model.herdrSnapshot.rows.first)
+    #expect(agent.status.since != pi.status.since)
+    model.history.check([agent]) { _ in "" }
+    model.updateHerdr([], .notRunning)
+    model.history.check([pi]) { _ in "" }
+    // One wait with its first start; a second wait starts at the since of pi.
+    #expect(model.history.tracker.live(now: .distantFuture).map(\.start) == [agent.status.since])
+}

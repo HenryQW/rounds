@@ -111,10 +111,11 @@ final class AppModel {
     @ObservationIgnored private var herdrAnswered = false
     @ObservationIgnored private let startedAt = Date()
     /// Takes the waits that show under another row id from now on. Tests replace it.
-    @ObservationIgnored var moveWaits: ([(from: String, to: SessionRow)]) -> Void = {
+    @ObservationIgnored lazy var moveWaits: ([(from: String, to: SessionRow)]) -> Void = { [unowned self] in
         PushStore.shared.move($0)
-        HistoryStore.shared.move($0)
+        history.move($0)
     }
+    @ObservationIgnored private(set) lazy var history = HistoryStore.shared
     @ObservationIgnored private var herdrAgents: [HerdrAgent] = []
     @ObservationIgnored private var herdr: HerdrMonitor?
     /// Settings > Agents: Orca bot chats are a source (spec 2.5.1); off until the user turns it on.
@@ -138,10 +139,10 @@ final class AppModel {
     @ObservationIgnored private let tailCache = FileCache<LastMessage>()
     /// The tails of sessions with an open question: read further back, and only an answer ends the question.
     @ObservationIgnored private let questionCache = FileCache<LastMessage>()
-    @ObservationIgnored private var sessionCache = FileCache<Result<DesktopSession, DesktopSessionError>>()
     /// The start of the last question whose end Rounds saw in the transcript, by CLI session id. The turn can go on until
     /// the question and its answer are too far back to read. A session with no hook state has no entry.
     @ObservationIgnored private var endedQuestions: [String: Date] = [:]
+    @ObservationIgnored private var sessionCache = FileCache<Result<DesktopSession, DesktopSessionError>>()
     @ObservationIgnored private let stateCache = FileCache<HookState?>()
     @ObservationIgnored private var watchers: [DirectoryWatcher] = []
     /// Nil while the session folder does not exist: a watcher on a missing folder never reports.
@@ -164,6 +165,7 @@ final class AppModel {
         (self.home, sessionsRoot, stateDir) = (home, home.appending(path: "sessions"), home.appending(path: "state"))
         piSource = PiSource(home: home.appending(path: ".pi/agent"), stateDirectory: home.appending(path: "pi-state"), isRunning: isPi)
         (usesStores, marks) = (false, SessionMarks())
+        history = HistoryStore(directory: home.appending(path: "history"))
         load {}
     }
 
@@ -286,9 +288,9 @@ final class AppModel {
     private func readHookStates() {
         pruneStateFiles(dir: stateDir, liveIds: nil)
         states = loadHookStates(dir: stateDir, cache: stateCache)
+        endedQuestions = endedQuestions.filter { states[$0.key] != nil }
     }
 
-        endedQuestions = endedQuestions.filter { states[$0.key] != nil }
     private func refreshClaude() {
         guard FileManager.default.fileExists(atPath: sessionsRoot.path) else {
             banner = "Claude desktop session data not found at \(sessionsRoot.path)"
@@ -674,7 +676,7 @@ final class AppModel {
             : group(rows, query: query, marks: marks, includeOlder: includeOlder, trackSeen: seenStopsAlert, rule: lastCall, now: now)
         let sessions = allGroups.sessions
         PushStore.shared.check(sessions)
-        HistoryStore.shared.check(sessions) { URL(fileURLWithPath: root(for: $0.cwd)).lastPathComponent }
+        history.check(sessions) { URL(fileURLWithPath: root(for: $0.cwd)).lastPathComponent }
         publishCounts()
         // Only the rows the window lists are looked up; the older, done and hidden ones only while the Aged filter or a
         // search shows them.
