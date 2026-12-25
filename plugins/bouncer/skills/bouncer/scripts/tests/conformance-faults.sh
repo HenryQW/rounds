@@ -44,7 +44,8 @@ M4 pi a note whose turn never started stays	pi/extension.ts		b.sent = notes.upto
 M7 pi gate after a reload	pi/extension.ts	global[LOADED] = undefined;	
 M7 pi Bartender after a reload	pi/extension.ts	global[LOADED] = undefined;	
 M7 pi Pi keeps only the second copy	pi/extension.ts	const copy = Symbol();	const copy = Symbol(); global[LOADED] ??= copy;
-M7 pi gate after a crash	pi/extension.ts	if (key && ownerOf(key) === id) await start(ctx.cwd, lane, id);	
+M7 pi gate after a crash	pi/extension.ts	if (key && ownerOf(key) === id && !heldElsewhere(key)) await start(ctx.cwd, lane, id);	
+M7 pi a second Pi on the session	pi/extension.ts	return pid !== process.pid;	return false;
 M7 pi gate in a resumed chat	pi/extension.ts	if (!started) return;	return;
 M7 pi a grant covers no other target	pi/extension.ts	if (!a.pr || !folder) continue;	if (!a.pr) continue;
 M7 pi each outward form is seen	pi/extension.ts	return branches.some(	return false && branches.some(

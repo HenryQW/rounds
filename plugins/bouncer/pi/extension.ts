@@ -496,13 +496,22 @@ export default function bouncerPi(pi: ExtensionAPI, exec: Run = run, watchWith: 
 		return data.code === 0 ? data.stdout.trim() : undefined;
 	};
 	const ownerOf = (key: string) => read(join(key, "bouncer")).trim();
+	// Two Pi processes can open one session file: the key also has the process that holds it.
+	// shortcut: a new process can get the number of a dead one; the chat then needs bouncer-start again. Keep the start time too if that happens.
+	const heldElsewhere = (key: string) => {
+		const pid = Number(read(join(key, "bouncer.pid")));
+		if (!pid) return false;
+		try { process.kill(pid, 0); } catch { return false; }
+		return pid !== process.pid;
+	};
+	const hold = (key: string, id: string) => { for (const [file, value] of [["bouncer.pid", id && String(process.pid)], ["bouncer", id]]) writeFileSync(join(key, file!), value!); };
 	const start = async (cwd: string, lane: string, id: string) => {
 		const key = await keyDir(cwd, lane);
 		if (!key) return;
 		bouncer = { id, cwd, lane, key, pending: false };
 		// One Bouncer a key: take the key only when it is free or this session's (bouncer-preflight prints the fix else).
 		const owner = ownerOf(key);
-		if (!owner || owner === id) writeFileSync(join(key, "bouncer"), id);
+		if (!owner || owner === id && !heldElsewhere(key)) hold(key, id);
 		// bouncer-watch blocks on the notes file (no timer wakes the model) and prints one line a batch, or a check-back.
 		const b = bouncer;
 		b.watch = watchWith(cwd, env(b), line => {
@@ -517,7 +526,7 @@ export default function bouncerPi(pi: ExtensionAPI, exec: Run = run, watchWith: 
 		if (!b) return;
 		b.watch?.kill();
 		// After /reload the same chat goes on: it keeps its key, and session_start finds it.
-		if (reason !== "reload" && ownerOf(b.key) === b.id) writeFileSync(join(b.key, "bouncer"), "");
+		if (reason !== "reload" && ownerOf(b.key) === b.id && !heldElsewhere(b.key)) hold(b.key, "");
 	};
 
 	on("session_start", async (_event, ctx) => {
@@ -525,9 +534,9 @@ export default function bouncerPi(pi: ExtensionAPI, exec: Run = run, watchWith: 
 		const started = ctx.sessionManager.getEntries().filter(e => e.type === "custom" && e.customType === STARTED).at(-1) as { data?: { lane?: string } } | undefined;
 		if (!started) return;
 		gated = true;
-		// The key is still this session's after /reload or a crash: it goes on as the Bouncer. Else only bouncer-start takes it.
+		// The key is still this session's after /reload or a crash, and no other Pi has this chat: it goes on as the Bouncer. Else only bouncer-start takes it.
 		const lane = started.data?.lane ?? "", id = ctx.sessionManager.getSessionId(), key = await keyDir(ctx.cwd, lane);
-		if (key && ownerOf(key) === id) await start(ctx.cwd, lane, id);
+		if (key && ownerOf(key) === id && !heldElsewhere(key)) await start(ctx.cwd, lane, id);
 	});
 	// After the Bouncer's own bouncer-questions call (add, done), as the Claude Code hook does after it.
 	on("tool_result", async event => {

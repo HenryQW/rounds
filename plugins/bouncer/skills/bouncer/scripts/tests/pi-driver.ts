@@ -14,7 +14,8 @@
 //                                    places and keeps only the second copy, then session_start;
 //                                    close=<reason>: session_shutdown; crash: Pi ends with no event; bash=<command>: blocked or
 //                                    not; owner: the session that holds the key; owner=<session>: that session takes it;
-//                                    watches: how many bouncer-watch run
+//                                    watches: how many bouncer-watch run; ran=<session>: that session file has its
+//                                    bouncer-start; second=<step> <step>...: another Pi process plays these steps
 //   unread                           a script that ends and does not read its input: its exit code
 // A wake of the Bouncer starts its turn (before_agent_start, then agent_settled), unless $PI_DRIVER_NO_START: Esc
 // cleared the queued message before its turn started.
@@ -86,7 +87,9 @@ if (kind === "runtime") {
 			await emit("session_start", { type: "session_start", reason }, ctx(current));
 		} else if (name === "copy") again();
 		else if (name === "close") await emit("session_shutdown", { type: "session_shutdown", reason: value }, ctx(current));
-		else if (name === "crash") { delete (globalThis as Record<symbol, unknown>)[Symbol.for("rounds.bouncer.pi")]; watches = 0; }
+		else if (name === "crash") { delete (globalThis as Record<symbol, unknown>)[Symbol.for("rounds.bouncer.pi")]; watches = 0; writeFileSync(`${ownerFile()}.pid`, String(spawnSync("/usr/bin/true").pid)); }   // that process ended
+		else if (name === "ran") entriesOf(value!).push({ type: "custom", customType: "bouncer-start", data: { lane: "" } });
+		else if (name === "second") answers.push(spawnSync(process.execPath, [...process.execArgv, process.argv[1]!, plugin!, "play", ...value!.split(" ")], { encoding: "utf8" }).stdout.trim());
 		else if (name === "bash") answers.push(Boolean((await emit("tool_call", { toolName: "bash", input: { command: value } }, ctx(current)) as { block?: boolean } | undefined)?.block));
 		else if (name === "owner" && value) writeFileSync(ownerFile(), value);
 		else if (name === "owner") answers.push(readFileSync(ownerFile(), "utf8").trim() || "free");

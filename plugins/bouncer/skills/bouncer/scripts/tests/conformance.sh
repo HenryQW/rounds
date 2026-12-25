@@ -304,6 +304,8 @@ ok M7 pi "gate in a new chat" "$(play open=b1,startup "$B" close=new open=b2,new
 ok M7 pi "gate in a resumed chat, the key free" "$(play open=b1,startup "$B" close=quit crash open=b1,resume "$PUSH" owner watches "$B" owner watches)" "false true free 0 false b1 1"
 ok M7 pi "gate after a crash, the key its own" "$(play open=b1,startup "$B" crash open=b1,startup "$PUSH" owner watches)" "false true b1 1"
 ok M7 pi "gate after a crash, the key another's" "$(play open=b1,startup "$B" crash owner=b2 open=b1,startup "$PUSH" owner watches close=quit owner)" "false true b2 0 b2"
+# A second Pi opens the session file of the Bouncer and quits: the first one keeps the key, also after a bouncer-start there.
+ok M7 pi "a second Pi on the session of the Bouncer" "$(play open=b1,startup "$B" "second=ran=b1 open=b1,resume watches close=quit" owner "second=open=b1,resume $B close=quit" owner close=quit owner)" "false 0 b1 false b1 free"
 ok M7 pi "a chat that ran no bouncer-start has no gate" "$(play open=b1,startup "$PUSH" close=reload open=b1,reload "$PUSH")" "false false"
 ok M7 pi "one copy of two that Pi loads" "$(play open=b1,startup copy "$B" "$PUSH" watches)" "false true 1"
 ok M7 pi "Pi keeps only the second copy" "$(play drop=b1,startup "$B" "$PUSH" watches close=reload drop=b1,reload "$PUSH" watches)" "false true 1 true 1"
