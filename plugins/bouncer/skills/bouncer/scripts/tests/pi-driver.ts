@@ -8,6 +8,7 @@
 //   bouncer <seconds> <shell>        the Bouncer: bouncer-start, then <shell> (it adds notes), then <seconds> of quiet; prints each wake
 //   gate <command>                   the Bouncer, with no interface: is its bash call blocked ($PI_DRIVER_FRESH: no
 //                                    bouncer-start before it, so the command itself may start the Bouncer)
+//   unread                           a script that ends and does not read its input: its exit code
 // A wake of the Bouncer starts its turn (before_agent_start, then agent_settled), unless $PI_DRIVER_NO_START: Esc
 // cleared the queued message before its turn started.
 import { spawn, spawnSync } from "node:child_process";
@@ -34,7 +35,7 @@ const emit = async (name: string, event: unknown, ctx: unknown) => {
 	return last;
 };
 const ctx = (id: string) => ({ cwd: process.cwd(), isIdle: () => true, hasUI: false, sessionManager: { getSessionId: () => id } });
-const { default: load, outwardActions } = await import(join(plugin!, "pi", "extension.ts"));
+const { default: load, outwardActions, run } = await import(join(plugin!, "pi", "extension.ts"));
 load(pi as never);
 
 if (kind === "runtime") {
@@ -56,6 +57,8 @@ if (kind === "runtime") {
 	console.log(JSON.stringify({ blocked: Boolean(out?.block), reason: out?.reason ?? "" }));
 } else if (kind === "outward") {
 	for (const command of args) console.log(JSON.stringify({ command, actions: outwardActions(command).map((a: { action: string }) => a.action).join(",") }));
+} else if (kind === "unread") {
+	console.log(JSON.stringify({ code: (await run(["/usr/bin/true"], { stdin: "x".repeat(1 << 20) })).code }));
 } else if (kind === "gate") {
 	const id = process.env.PI_SESSION_ID!;
 	if (!process.env.PI_DRIVER_FRESH) await emit("tool_call", { toolName: "bash", input: { command: join(plugin!, "skills/bouncer/scripts/bouncer-start") } }, ctx(id));

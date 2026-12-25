@@ -233,6 +233,7 @@ EOF
 seen() { local cmds=() line; while IFS= read -r line; do cmds+=("$(printf '%b' "${line//\\\'/\\\\\'}")"); done; $DRV outward "${cmds[@]}" | jq -r .actions; }
 ok M7 pi "each outward form is seen" "$(diff <(paste <(cut -f2- <<<"$outward" | seen) <(cut -f2- <<<"$outward")) <(printf '%s\n' "$outward") | grep '^<')" ""
 ok M7 pi "a read is no outward action" "$(paste <(seen <<<"$reads") <(printf '%s\n' "$reads") | grep -v '^	')" ""
+ok M7 pi "a script that does not read its input does not end Pi" "$(drv unread 2>/dev/null | jq -r .code)" 0
 # Pi has no auto mode: the Bouncer runs an outward command only under the ticket's grant; else the user confirms it.
 "$S/bouncer-grants" add "T-1 | push, merge | yes, ship it" >/dev/null
 # A PR named by its number: its head branch (gh pr view) names the ticket.
