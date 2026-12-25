@@ -69,6 +69,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # A run of an old commit, started again, never replaces a newer build. The same check as in release.yml.
+          mkdir -p build/beta
+          ASSETS="$(gh release view beta --json assets --jq '.assets[].name' 2>build/beta/error)" ||
+            grep -x "release not found" build/beta/error || { cat build/beta/error >&2; exit 1; }
+          if printf '%s\n' "$ASSETS" | grep -x appcast.xml > /dev/null; then
+            gh release download beta --pattern appcast.xml --dir build/beta
+            NEWEST="$(scripts/newest-version.sh build/beta/appcast.xml "$ROUNDS_VERSION")"
+            if [ "$NEWEST" != "$ROUNDS_VERSION" ]; then echo "The Beta channel already has $NEWEST. It stays."; exit 0; fi
+          fi
           # The tag "beta" follows the build; the release keeps its name and gets the new files.
           git tag -f beta && git push -f origin refs/tags/beta
           gh release view beta > /dev/null 2>&1 || gh release create beta --prerelease --latest=false --title "Rounds beta" --notes "Beta"
