@@ -1,5 +1,12 @@
 import Foundation
 
+/// The name of a session folder for a message or a report. Codex names the folder of a chat with no project
+/// (`~/Documents/Codex/<date>/<words>`) after the prompt, so that one is "Codex". An empty path (a herdr agent without
+/// a folder) has no name.
+func sharedFolderName(_ path: String) -> String {
+    path.isEmpty ? "" : path.contains(/\/Documents\/Codex\/\d{4}-\d{2}-\d{2}\/[^\/]+\/?$/) ? "Codex" : URL(fileURLWithPath: path).lastPathComponent
+}
+
 /// What a channel sends for one push event.
 public struct PushMessage: Equatable, Sendable {
     public var title: String
@@ -15,10 +22,7 @@ public struct PushMessage: Equatable, Sendable {
     public init?(_ row: SessionRow) {
         guard row.orcaChat == nil else { return nil }
         let detail = row.status.detail
-        // An empty cwd (a herdr agent without one) has no folder. Codex names the folder of a chat with no project
-        // (`~/Documents/Codex/<date>/<words>`) after the prompt.
-        let folder = row.cwd.isEmpty ? "" : row.cwd.contains(/\/Documents\/Codex\/\d{4}-\d{2}-\d{2}\/[^\/]+\/?$/) ? "Codex"
-            : URL(fileURLWithPath: row.cwd).lastPathComponent
+        let folder = sharedFolderName(row.cwd)
         let name = row.titleIsPrompt ? folder : String(row.title.prefix(120))
         title = row.status.state.title + (name.isEmpty ? "" : ": \(name)")
         body = folder.isEmpty ? detail : detail.isEmpty ? "In \(folder)" : "\(detail) in \(folder)"

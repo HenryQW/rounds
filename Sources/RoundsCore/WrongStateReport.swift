@@ -2,7 +2,7 @@ import Foundation
 
 /// A wrong-state report (Report Wrong State…, spec 2.10): the classifier input, redacted, so a test can run the
 /// classifier again; the state Rounds showed, the explanation, and the state the user says is correct. It holds no
-/// title, prompt, reply, branch, token or path; of a folder, only its last component.
+/// title, prompt, reply, branch, token or path; of a folder, only its last component (`sharedFolderName`).
 public struct WrongStateReport: Codable, Sendable {
     public var version = 1
     public let savedAt: Date
@@ -130,7 +130,7 @@ public struct WrongStateReport: Codable, Sendable {
             case .claude(let c):
                 let s = c.session
                 let session = Session(
-                    sessionId: s.id, cliSessionId: s.cliSessionId, cwd: folderName(s.cwd), title: "", isArchived: s.isArchived,
+                    sessionId: s.id, cliSessionId: s.cliSessionId, cwd: sharedFolderName(s.cwd), title: "", isArchived: s.isArchived,
                     lastActivityAt: s.lastActivityAt, lastTurnEdgeAt: s.lastTurnEdgeAt, lastAssistantUuid: s.lastAssistantUuid,
                     turnWrapUp: s.hasWrapUp ? Session.WrapUp(needsUser: s.wrapUpNeedsUser.map { _ in "redacted" }) : nil,
                     postTurnSummary: s.summary.map {
@@ -141,10 +141,10 @@ public struct WrongStateReport: Codable, Sendable {
                 claude = Claude(session: session, hookLines: records(c.hook), tail: c.tail?.code, claudeRunning: c.claudeRunning,
                                 claudeLaunchedAt: c.claudeLaunchedAt, now: c.now)
             case .codex(let thread, let hook, let turn, let live, let aged):
-                codex = Codex(id: thread.id, folder: folderName(thread.cwd), updatedAt: thread.updatedAt, hookLines: records(hook),
+                codex = Codex(id: thread.id, folder: sharedFolderName(thread.cwd), updatedAt: thread.updatedAt, hookLines: records(hook),
                               turn: turn.map { Turn(kind: $0.kind.rawValue, at: $0.at) }, live: live, aged: aged)
             case .pi(let session, let state, let live, let aged):
-                pi = Pi(id: session.id, folder: folderName(session.cwd), updatedAt: session.updatedAt,
+                pi = Pi(id: session.id, folder: sharedFolderName(session.cwd), updatedAt: session.updatedAt,
                         turn: session.turn.map { Turn(kind: $0.kind.rawValue, at: $0.at) }, state: state?.state, stateAt: state?.at,
                         live: live, aged: aged)
             case .herdr(let status, let since):
@@ -175,8 +175,6 @@ public struct WrongStateReport: Codable, Sendable {
         }
     }
 }
-
-private func folderName(_ path: String) -> String { URL(fileURLWithPath: path).lastPathComponent }
 
 /// The lines that the classifier reads: the one that decides the state, and while a wait is open those after it.
 private func records(_ hook: HookState?) -> [WrongStateReport.Input.HookLineRecord] {
