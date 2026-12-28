@@ -28,7 +28,7 @@ enum Demo {
     /// The content size of the Rounds window: `--demo-size`, else the first size, larger for
     /// `settings-organizations`, which then shows both columns and both demo organizations.
     static var windowSize: NSSize {
-        snapshotSize ?? (scene == "settings-organizations" ? NSSize(width: 1180, height: 900) : NSSize(width: 960, height: 780))
+        snapshotSize ?? (scene == "settings-organizations" ? NSSize(width: 1180, height: 900) : NSSize(width: 960, height: 812))
     }
     /// `--demo-size <width>x<height>`: the content size in points of the Rounds window, and of the window that the snapshot draws.
     private static let snapshotSize: NSSize? = argument("--demo-size").flatMap { text in

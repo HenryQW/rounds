@@ -1,5 +1,4 @@
 import AppKit
-import CoreGraphics
 import Foundation
 import Observation
 import RoundsCore
@@ -64,7 +63,10 @@ final class PushStore {
     /// A channel with no readable values shows this, not Ready.
     static let unreadable = "Could not read the values from Keychain. Choose Change… to enter them again."
 
-    init() {
+    @ObservationIgnored private let input: UserInput
+
+    init(input: UserInput = .shared) {
+        self.input = input
         let defaultStates: [SessionState] = [.needsInput, .failed, .ready]
         states = Set(appDefaults.stringArray(forKey: "pushStates")?.compactMap(SessionState.init) ?? defaultStates)
         awayMinutes = appDefaults.object(forKey: "pushAwayMinutes") as? Int ?? 2
@@ -86,8 +88,7 @@ final class PushStore {
         guard !channels.isEmpty, OrganizationSettingsState.shared.hasLease else { return }
         // The first check after the read only learns, so events from before it do not send.
         guard let values, !loading else { if !loading { load() }; return }
-        let idle = CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: CGEventType(rawValue: ~0)!)
-        for row in queue.check(rows, states: states, idle: idle, awayMinutes: awayMinutes) {
+        for row in due(rows) {
             guard let message = PushMessage(row) else { continue }
             for channel in channels {
                 let current = values[channel] ?? [:]
@@ -103,6 +104,9 @@ final class PushStore {
             }
         }
     }
+
+    /// The new events, once the user has been away long enough.
+    func due(_ rows: [SessionRow]) -> [SessionRow] { queue.check(rows, states: states, idle: input.idle, awayMinutes: awayMinutes) }
 
     /// The first rows of herdr, which answers after the first check: their events are from before Rounds.
     func learn(_ rows: [SessionRow]) {

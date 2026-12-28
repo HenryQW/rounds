@@ -45,9 +45,8 @@ public struct AwakeSession: Equatable, Sendable {
 
 /// The small mouse move while the Mac is awake and nobody uses it (spec 5.9).
 public enum MouseMove {
-    /// The time until the next move; 0 is now. Real input and our own move both reset `idle`. `sinceMove` stops a loop
-    /// when macOS drops the event.
+    /// The time until the next move; 0 is now. `idle` counts from the last real input.
     public static func wait(idle: TimeInterval, sinceMove: TimeInterval?, interval: TimeInterval) -> TimeInterval {
-        max(0, interval - min(idle, max(0, sinceMove ?? .infinity)))
+        max(0, interval - min(idle, sinceMove ?? .infinity))
     }
 }

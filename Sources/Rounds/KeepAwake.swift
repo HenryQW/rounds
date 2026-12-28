@@ -25,8 +25,8 @@ final class AwakeHold {
     }
 }
 
-/// Keep Awake (spec 5.9). `AwakeSession` decides if the Mac stays awake; this owns the hold, the mouse move, the timer and
-/// the settings. The session is never saved: it ends when Rounds quits.
+/// Keep Awake (spec 5.9). `AwakeSession` decides if the Mac stays awake; this owns the hold, the timer and the settings, and
+/// tells `UserInput` when to move the mouse. The session is never saved: it ends when Rounds quits.
 @MainActor @Observable
 final class KeepAwake {
     static let shared: KeepAwake = KeepAwake(mac: Demo.isOn ? .demo : .real)
@@ -38,10 +38,9 @@ final class KeepAwake {
     struct Mac {
         var now: @MainActor () -> Date
         var running: @MainActor () -> Set<String>
-        var idle: @MainActor () -> TimeInterval
+        var input: UserInput
         var buttonDown: @MainActor () -> Bool
         var canPost: @MainActor () -> Bool
-        var postMove: @MainActor () -> Void
     }
 
     private(set) var session = AwakeSession()
@@ -70,7 +69,6 @@ final class KeepAwake {
     /// Seconds from the last tick to the next one; nil with no session.
     @ObservationIgnored private(set) var nextTick: TimeInterval?
     @ObservationIgnored private var timer: Task<Void, Never>?
-    @ObservationIgnored private var lastMove: Date?
     @ObservationIgnored private var appsObserver: NSKeyValueObservation?
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let mac: Mac
@@ -129,7 +127,7 @@ final class KeepAwake {
         canMove = mac.canPost()
         guard let held = session.hold else { return }
 
-        var next = moveIfDue(now: now)
+        var next = moveIfDue()
         if case .until(let end) = held, let minutesLeft {
             // The next change of the minutes left; the last one is the end.
             next = min(next, end.timeIntervalSince(now) - TimeInterval(minutesLeft - 1) * 60)
@@ -146,43 +144,37 @@ final class KeepAwake {
     // MARK: Mouse move
 
     /// Returns the seconds until the next check.
-    private func moveIfDue(now: Date) -> TimeInterval {
+    private func moveIfDue() -> TimeInterval {
         let interval = TimeInterval(moveMinutes) * 60
         // The user can give the permission meanwhile.
         guard canMove else { return interval }
-        let wait = MouseMove.wait(idle: mac.idle(), sinceMove: lastMove.map { now.timeIntervalSince($0) }, interval: interval)
+        let wait = MouseMove.wait(idle: mac.input.idle, sinceMove: mac.input.sinceMove, interval: interval)
         guard wait == 0 else { return wait }
         // A move now would be a drag.
         guard !mac.buttonDown() else { return 5 }
-        mac.postMove()
-        lastMove = now
+        mac.input.moveMouse()
         return interval
     }
 
     /// Only the button in Settings calls this: Rounds never asks at launch or at the start of a session.
     func askForAccess() {
-        guard !Demo.isOn, !CGRequestPostEventAccess() else { return }
+        // The value of `kAXTrustedCheckOptionPrompt`, a global variable that Swift 6 does not let us read.
+        guard !Demo.isOn, !AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary) else { return }
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
     }
 }
 
 extension KeepAwake.Mac {
-    static let real: Self = Self(
+    @MainActor static let real: Self = Self(
         now: { Date() },
         running: { Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier)) },
-        // ~0 is any input event (`kCGAnyInputEventType`, which Swift does not import).
-        idle: { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!) },
+        input: .shared,
         buttonDown: { NSEvent.pressedMouseButtons != 0 },
-        canPost: { CGPreflightPostEventAccess() },
-        postMove: {
-            guard let pointer = CGEvent(source: nil)?.location else { return }
-            for place in [CGPoint(x: pointer.x + 1, y: pointer.y), pointer] {
-                CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: place, mouseButton: .left)?.post(tap: .cghidEventTap)
-            }
-        })
+        // Not `CGPreflightPostEventAccess`: it keeps its first answer until Rounds quits. This one follows a change in System Settings.
+        canPost: { AXIsProcessTrusted() })
 
     /// Demo mode reads nothing and does nothing: a selected app always runs, and there is no permission.
-    static let demo: Self = Self(now: { Date() }, running: { Set(KeepAwake.shared.apps) }, idle: { 0 }, buttonDown: { false }, canPost: { false }, postMove: {})
+    @MainActor static let demo: Self = Self(now: { Date() }, running: { Set(KeepAwake.shared.apps) }, input: .shared, buttonDown: { false }, canPost: { false })
 }
 
 // MARK: Text
