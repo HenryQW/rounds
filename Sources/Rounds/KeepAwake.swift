@@ -138,8 +138,9 @@ final class KeepAwake {
         }
         nextTick = next
         timer = Task { [weak self] in
-            // This clock goes on while the Mac sleeps, so an end that passed in that time applies at wake.
-            try? await Task.sleep(for: .seconds(next), clock: .continuous)
+            // This clock goes on while the Mac sleeps, so an end that passed in that time applies at wake. With no
+            // tolerance given, macOS ended a session of 1 minute 4 s late.
+            try? await Task.sleep(for: .seconds(next), tolerance: .seconds(1), clock: .continuous)
             if !Task.isCancelled { self?.tick() }
         }
     }
@@ -179,9 +180,7 @@ extension KeepAwake.Mac {
             // One point to the right and back.
             guard let pointer = CGEvent(source: nil)?.location else { return }
             for place in [CGPoint(x: pointer.x + 1, y: pointer.y), pointer] {
-                let event = CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: place, mouseButton: .left)
-                event?.setIntegerValueField(.eventSourceUserData, value: MouseMove.mark)
-                event?.post(tap: .cghidEventTap)
+                CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: place, mouseButton: .left)?.post(tap: .cghidEventTap)
             }
         })
 

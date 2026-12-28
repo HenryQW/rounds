@@ -46,11 +46,6 @@ public struct AwakeSession: Equatable, Sendable {
 
 /// The small mouse move while the Mac is awake and nobody uses it (spec 5.9).
 public enum MouseMove {
-    /// "ROUNDS", in `CGEventField.eventSourceUserData` of each simulated event. A feature that takes input as the sign
-    /// of a person at the Mac must ignore events with this mark, and must not use the idle counters of the system,
-    /// which the move resets.
-    public static let mark: Int64 = 0x524F_554E_4453
-
     /// The time until the next move; 0 is now. Real input resets `idle`, so a move comes only `interval` after the last
     /// input. Our own move resets it too, which starts the next interval. `sinceMove` stops a loop when macOS drops the event.
     public static func wait(idle: TimeInterval, sinceMove: TimeInterval?, interval: TimeInterval) -> TimeInterval {

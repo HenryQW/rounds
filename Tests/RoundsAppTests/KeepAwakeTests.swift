@@ -1,4 +1,5 @@
 import Foundation
+import IOKit.pwr_mgt
 import RoundsCore
 import Testing
 @testable import Rounds
@@ -49,6 +50,25 @@ import Testing
     let awake = KeepAwake(defaults: defaults, mac: fake.mac)
     defer { awake.apps = []; awake.stop() }
     try body(awake, fake, defaults)
+}
+
+/// The names of the display assertions that macOS has for this process.
+private func displayAssertions() throws -> [String] {
+    var all: Unmanaged<CFDictionary>?
+    try #require(IOPMCopyAssertionsByProcess(&all) == kIOReturnSuccess)
+    let byProcess = try #require(all?.takeRetainedValue() as? [Int: [[String: Any]]])
+    return (byProcess[Int(getpid())] ?? []).filter { $0[kIOPMAssertionTypeKey] as? String == kIOPMAssertPreventUserIdleDisplaySleep }
+        .compactMap { $0[kIOPMAssertionNameKey] as? String }.filter { $0.hasPrefix("Rounds test: ") }
+}
+
+@MainActor @Test func aHoldStaysWhenAnotherFeatureReleasesItsOwn() throws {
+    let first = AwakeHold("Rounds test: first"), second = AwakeHold("Rounds test: second")
+    (first.isOn, second.isOn) = (true, true)
+    #expect(try displayAssertions().sorted() == ["Rounds test: first", "Rounds test: second"])
+    first.isOn = false
+    #expect(try displayAssertions() == ["Rounds test: second"])
+    second.isOn = false
+    #expect(try displayAssertions() == [])
 }
 
 @MainActor @Test func keepAwakeHoldsTheMacOnlyDuringASession() {
