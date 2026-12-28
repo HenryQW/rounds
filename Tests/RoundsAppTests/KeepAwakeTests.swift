@@ -52,7 +52,6 @@ import Testing
     try body(awake, fake, defaults)
 }
 
-/// The names of the display assertions that macOS has for this process.
 private func displayAssertions() throws -> [String] {
     var all: Unmanaged<CFDictionary>?
     try #require(IOPMCopyAssertionsByProcess(&all) == kIOReturnSuccess)
@@ -136,7 +135,6 @@ private func displayAssertions() throws -> [String] {
         #expect(fake.moves == [])
         fake.run(awake, to: 10)
         #expect(fake.moves == [8])
-        // Input after a move counts too.
         fake.input()
         fake.run(awake, to: 16)
         #expect(fake.moves == [8, 15])
@@ -163,7 +161,6 @@ private func displayAssertions() throws -> [String] {
         #expect(fake.run(awake, to: 60) <= 12)
         #expect(fake.moves == [])
         #expect(awake.hold.isOn)
-        // The user gives the permission: the next tick sees it.
         fake.canPost = true
         fake.run(awake, to: 66)
         #expect(!fake.moves.isEmpty)
@@ -192,7 +189,6 @@ private func displayAssertions() throws -> [String] {
             #expect(awake.shortTime == short)
         }
         awake.stop()
-        // Apps that are not on this Mac show their bundle ids.
         fake.running = ["no.such.b", "no.such.a", "no.such.other"]
         awake.apps = ["no.such.a", "no.such.b"]
         #expect(awake.status == "Awake for no.such.a and no.such.b")

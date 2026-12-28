@@ -64,7 +64,6 @@ final class KeepAwake {
             tick()
         }
     }
-    /// What went wrong with the last Add App…, for the footer.
     var addError: String?
 
     @ObservationIgnored let hold = AwakeHold("Rounds: Keep Awake")
@@ -106,7 +105,6 @@ final class KeepAwake {
         tick()
     }
 
-    /// Adds the apps at these places, each one time.
     func add(_ urls: [URL]) {
         var ids = apps, unknown: [String] = []
         for url in urls {
@@ -139,7 +137,7 @@ final class KeepAwake {
         nextTick = next
         timer = Task { [weak self] in
             // This clock goes on while the Mac sleeps, so an end that passed in that time applies at wake. With no
-            // tolerance given, macOS ended a session of 1 minute 4 s late.
+            // tolerance given, macOS ended a 1-minute session 4 s late.
             try? await Task.sleep(for: .seconds(next), tolerance: .seconds(1), clock: .continuous)
             if !Task.isCancelled { self?.tick() }
         }
@@ -177,7 +175,6 @@ extension KeepAwake.Mac {
         buttonDown: { NSEvent.pressedMouseButtons != 0 },
         canPost: { CGPreflightPostEventAccess() },
         postMove: {
-            // One point to the right and back.
             guard let pointer = CGEvent(source: nil)?.location else { return }
             for place in [CGPoint(x: pointer.x + 1, y: pointer.y), pointer] {
                 CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: place, mouseButton: .left)?.post(tap: .cghidEventTap)
@@ -205,7 +202,7 @@ extension KeepAwake {
         }
     }
 
-    /// The time under the cup on the pill: minutes up to 99, then the nearest hour.
+    /// The time under the cup on the pill (spec 5.9).
     var shortTime: String? {
         minutesLeft.map { $0 <= 99 ? "\($0)m" : "\(Int((Double($0) / 60).rounded()))h" }
     }

@@ -433,7 +433,8 @@ final class EdgeDrawer {
 /// a shaker on orange and a broken glass on red.
 /// Both are flat colour with a hairline dark edge, so no wallpaper shows through and the tab reads on any wallpaper. Every 2 s it peeks: it eases `peek` points out from the edge
 /// with a small bounce, rests, and slides back; never a colour change.
-/// While Keep Awake holds the Mac, a cup is at the bottom, with the time left under it (spec 5.9).
+/// While Keep Awake holds the Mac, a cup is at the bottom, with the time left of a timed session under it, and
+/// a pill with no count is an opaque neutral tab (spec 5.9).
 /// Right-click opens the menu. ⌘-drag moves the pill along the edge. Holding ⌘ prevents hover from opening the window.
 private struct EdgePill: View {
     static let peek: CGFloat = 12, ripple: CGFloat = 30

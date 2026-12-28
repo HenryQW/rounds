@@ -30,14 +30,13 @@ public struct AwakeSession: Equatable, Sendable {
         stopped = !running.isEmpty
     }
 
-    /// The end of the time and an app that quits can come in one call.
     public mutating func update(now: Date, running: Set<String>) {
         if case .until(let end) = user, end <= now { user = nil }
         self.running = running
         if running.isEmpty { stopped = false }
     }
 
-    /// Started minutes until the end, only for a timed session.
+    /// Minutes until the end, rounded up; nil with no timed session.
     public func minutesLeft(now: Date) -> Int? {
         guard case .until(let end) = hold else { return nil }
         return Int((end.timeIntervalSince(now) / 60).rounded(.up))
@@ -46,8 +45,8 @@ public struct AwakeSession: Equatable, Sendable {
 
 /// The small mouse move while the Mac is awake and nobody uses it (spec 5.9).
 public enum MouseMove {
-    /// The time until the next move; 0 is now. Real input resets `idle`, so a move comes only `interval` after the last
-    /// input. Our own move resets it too, which starts the next interval. `sinceMove` stops a loop when macOS drops the event.
+    /// The time until the next move; 0 is now. Real input and our own move both reset `idle`. `sinceMove` stops a loop
+    /// when macOS drops the event.
     public static func wait(idle: TimeInterval, sinceMove: TimeInterval?, interval: TimeInterval) -> TimeInterval {
         max(0, interval - min(idle, max(0, sinceMove ?? .infinity)))
     }

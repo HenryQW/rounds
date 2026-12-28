@@ -98,7 +98,7 @@ struct KeepAwakeMenu: View {
     }
 }
 
-/// Asks for the minutes of a session (Other…). Start is off while the field has no whole number in the range.
+/// Asks for the minutes of a session (Other…).
 @MainActor private final class TimeAlert: NSObject, NSTextFieldDelegate {
     private let alert = NSAlert(), field = NSTextField(string: "60")
 
