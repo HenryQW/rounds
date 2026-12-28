@@ -33,6 +33,7 @@ struct RoundsApp: App {
             EdgeDrawer.shared.start()
             PanelController.shared.prepare()
             Demo.start()
+            KeepAwake.shared.start()
             Updater.shared.start()
             AutoGitFeature.start()
         }

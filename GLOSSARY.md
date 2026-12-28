@@ -198,6 +198,14 @@ Claude Code's record of a session's messages.
 The tab at a screen edge that shows the counts and opens the session window. It shows the Your Turn count: red while a session in it failed, orange while one needs input, and green while it holds only results (Ready, Finished, Stopped); with no Your Turn session it turns blue with the running count while sessions run. It rings (peeks out) only while a wait is not yet seen. It is the app's only entry point.
 _Avoid_: handle, badge, edge tab
 
+**Keep Awake**:
+The feature that stops the idle sleep of the Mac and its displays: until the user stops it, for a time, or while a selected app runs. A cup on the pill shows that it is on.
+_Avoid_: caffeinate, no-sleep mode
+
+**Hold**:
+One request to macOS to stay awake, with its reason. Each feature has its own hold; the Mac can sleep when no hold is on.
+_Avoid_: lock, assertion (the macOS word)
+
 **Session window**:
 The window that slides out from the pill's edge with the filter bar and the list.
 _Avoid_: drawer, panel, popover
