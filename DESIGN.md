@@ -57,6 +57,7 @@ spacing:
 components:
   pill-idle: { size: 28x100pt, shape: "square on the screen side, 12pt round inside", fill: clear glass, hairline: "primary at 25%, 1pt" }
   pill-running: { fill: "{colors.rounds-blue}", hairline: "black at 30%, 0.5pt", content: "the working rows' tumbler in white (11x14pt, 1.5pt outline) over the running count; it fills and empties, and two white fizz bubbles rise behind it" }
+  pill-awake: { mark: "cup.and.saucer.fill, 9pt medium, 6pt from the bottom, in the ink of the tab (primary on clear glass)", content: "the time left under it (42m, 2h), 9pt medium, only for a timed session", motion: "none, also while the pill peeks" }
   pill-ready: { fill: "{colors.ready}", ink: "#062910", content: "a still wine glass over the Your Turn count", motion: "none" }
   pill-attention: { fill: "{colors.attention}", ink: "{colors.attention-ink}", content: "a cocktail shaker over the count", motion: "peek 12pt, ring and the shaker shakes every 2s" }
   pill-failed: { fill: "{colors.failed}", ink: "{colors.failed-ink}", content: "a broken glass over the count", motion: "peek 12pt, red ring; the glass is whole, shakes and breaks every 2s" }

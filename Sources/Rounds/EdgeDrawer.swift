@@ -433,6 +433,7 @@ final class EdgeDrawer {
 /// a shaker on orange and a broken glass on red.
 /// Both are flat colour with a hairline dark edge, so no wallpaper shows through and the tab reads on any wallpaper. Every 2 s it peeks: it eases `peek` points out from the edge
 /// with a small bounce, rests, and slides back; never a colour change.
+/// While Keep Awake holds the Mac, a cup is at the bottom, with the time left under it (spec 5.9).
 /// Right-click opens the menu. ⌘-drag moves the pill along the edge. Holding ⌘ prevents hover from opening the window.
 private struct EdgePill: View {
     static let peek: CGFloat = 12, ripple: CGFloat = 30
@@ -455,25 +456,39 @@ private struct EdgePill: View {
         let waiting = model.yourTurnCount, running = model.runningCount
         let ringing = model.ringing, failing = model.failedCount > 0
         let peeking = ringing && !reduceMotion
+        // Red wins over orange: a failed turn stopped and does not go on by itself.
+        let waitInk = failing ? NSColor(srgbRed: 0.2, green: 0.02, blue: 0.02, alpha: 1) : NSColor(srgbRed: 0.17, green: 0.1, blue: 0, alpha: 1)
+        let ink: Color = model.waitCount > 0 ? Color(nsColor: waitInk) : waiting > 0 ? Color(red: 0.02, green: 0.16, blue: 0.06) : running > 0 ? .white : .primary
+        let awake = KeepAwake.shared
         Button(action: open) {
             ZStack {
                 if model.waitCount > 0 {
-                    // Red wins over orange: a failed turn stopped and does not go on by itself.
                     let fill: NSColor = failing ? .systemRed : .systemOrange
-                    let ink = failing ? NSColor(srgbRed: 0.2, green: 0.02, blue: 0.02, alpha: 1) : NSColor(srgbRed: 0.17, green: 0.1, blue: 0, alpha: 1)
                     if peeking {
-                        RingingTab(fill: fill, ink: ink, count: waiting, broken: failing, right: DrawerSettings.shared.edge == .right)
+                        RingingTab(fill: fill, ink: waitInk, count: waiting, broken: failing, right: DrawerSettings.shared.edge == .right)
                     } else {
-                        tab(Color(nsColor: fill), count: waiting, ink: Color(nsColor: ink), broken: failing)
+                        tab(Color(nsColor: fill), count: waiting, ink: ink, broken: failing)
                     }
                 } else if waiting > 0 {
-                    tab(Color(nsColor: .systemGreen), count: waiting, ink: Color(red: 0.02, green: 0.16, blue: 0.06), symbol: "wineglass.fill")
+                    tab(Color(nsColor: .systemGreen), count: waiting, ink: ink, symbol: "wineglass.fill")
                 } else if running > 0 {
-                    tab(.roundsBlue, count: running, ink: .white, pour: true)
+                    tab(.roundsBlue, count: running, ink: ink, pour: true)
                 }
             }
             // A ringing pill keeps its rest width; its layers peek and ring past it, into the panel's spare room.
             .frame(maxWidth: peeking ? EdgePill.width : .infinity, maxHeight: ringing ? EdgePill.height : .infinity)
+            // Over the layers of a ringing pill, so it is still while they peek.
+            .overlay(alignment: .bottom) {
+                if awake.session.hold != nil {
+                    VStack(spacing: 0) {
+                        Image(systemName: "cup.and.saucer.fill")
+                        if let time = awake.shortTime { Text(time).monospacedDigit() }
+                    }
+                    .font(.system(size: 9, weight: .medium))
+                    .foregroundStyle(ink)
+                    .padding(.bottom, 6)
+                }
+            }
             .contentShape(EdgePill.shape)
             .animation(reduceMotion ? nil : .smooth(duration: 0.6), value: ringing)
         }
@@ -488,6 +503,8 @@ private struct EdgePill: View {
             .onEnded { _ in drag(true) })
         .onHover { hover($0 && !NSEvent.modifierFlags.contains(.command)) }
         .contextMenu {
+            KeepAwakeMenu()
+            Divider()
             Button("Settings…") { SettingsState.shared.showSettings() }
             Button("Check for Updates…") { Updater.shared.check() }
             Divider()
@@ -495,7 +512,8 @@ private struct EdgePill: View {
         }
         .help("Open Rounds. ⌘-drag to move.")
         .accessibilityLabel("Open Rounds")
-        .accessibilityValue(waiting > 0 ? "\(waiting) in Last Call" + (failing ? ", \(model.failedCount) failed" : "") : running > 0 ? "\(running) running" : "")
+        .accessibilityValue([waiting > 0 ? "\(waiting) in Last Call" + (failing ? ", \(model.failedCount) failed" : "") : running > 0 ? "\(running) running" : nil,
+                             awake.status].compactMap(\.self).joined(separator: ", "))
     }
 
     /// An opaque tab with the count under a symbol: a pouring tumbler with fizz behind it (`pour`), a still `symbol`, a
