@@ -13,7 +13,7 @@ struct KeepAwakeSettings: View {
             LabeledContent {
                 Button("Add App…", action: addApps)
             } label: {
-                described("While an app runs", "The Mac stays awake while one of these apps runs.", column: false)
+                described("While an app runs", "The Mac stays awake while one of these apps runs.")
             }
         } footer: {
             if let error = awake.addError {
