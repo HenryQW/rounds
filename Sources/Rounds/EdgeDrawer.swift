@@ -473,6 +473,9 @@ private struct EdgePill: View {
                     tab(Color(nsColor: .systemGreen), count: waiting, ink: ink, symbol: "wineglass.fill")
                 } else if running > 0 {
                     tab(.roundsBlue, count: running, ink: ink, pour: true)
+                } else if awake.session.hold != nil {
+                    // Opaque: on clear glass, a wallpaper of the other brightness makes the cup unreadable.
+                    EdgePill.shape.fill(Color(nsColor: .windowBackgroundColor))
                 }
             }
             // A ringing pill keeps its rest width; its layers peek and ring past it, into the panel's spare room.
@@ -493,7 +496,7 @@ private struct EdgePill: View {
             .animation(reduceMotion ? nil : .smooth(duration: 0.6), value: ringing)
         }
         .buttonStyle(.plain)
-        .glassEffect(waiting > 0 || running > 0 ? .identity : .clear, in: EdgePill.shape)
+        .glassEffect(waiting > 0 || running > 0 || awake.session.hold != nil ? .identity : .clear, in: EdgePill.shape)
         .overlay { if waiting == 0 && running == 0 { EdgePill.shape.strokeBorder(.primary.opacity(0.25), lineWidth: 1) } }
         // The pill keeps to the screen edge; the panel's spare room around it is where it peeks and the ring grows.
         // Only the pill takes the hover and the click.
