@@ -28,6 +28,7 @@ final class SettingsModel {
     @ObservationIgnored weak var undoManager: UndoManager?
     @ObservationIgnored var onStagingPauseChange: (MergeSettings) -> Void = { _ in }
     let authors = ListEditorModel()
+    let requestAuthors = ListEditorModel()
     let owners = ListEditorModel()
     let repos = ListEditorModel()
     let bases = ListEditorModel()
@@ -35,6 +36,7 @@ final class SettingsModel {
     let paths = ListEditorModel()
     let teams = ListEditorModel()
     let mergeBases = ListEditorModel()
+    let reviewChart = FlowChartState()
     let mergeChart = FlowChartState()
 
     init(defaults: UserDefaults = .standard, importing importURL: URL = Paths.oldConfigFileToImport) {
@@ -95,7 +97,7 @@ final class SettingsModel {
         var pauseOnly = fields
         pauseOnly.merge.stagingPaused = paused
         let changesOnlyStagingPause = paused != fields.merge.stagingPaused && new == pauseOnly
-        let valid = changesOnlyStagingPause ? new : try Validation.validate(new)
+        let valid = changesOnlyStagingPause ? new : try Validation.validate(new, stored: fields)
         guard valid != fields else { return }
         if !Demo.isOn {
             guard let doc else { return }
@@ -361,7 +363,9 @@ struct SettingsView: View {
                 case .autoGit:
                     EnableSection()
                     general
-                case .autoApprove: approve
+                case .autoApprove:
+                    Section { FlowChartView(.autoReview(model.fields), state: model.reviewChart) { show($0, scroll) } }
+                    approve
                 case .autoMerge:
                     Section { FlowChartView(.autoMerge(model.fields), state: model.mergeChart) { show($0, scroll) } }
                     merge
@@ -389,7 +393,8 @@ struct SettingsView: View {
         switch setting {
         case .requireLabel: focus = .requireLabel
         case .baseLabel: focus = model.fields.merge.basesWithOwnLabel.first.map { .baseLabel($0.base) }
-        case .autoMerge, .staging, .noChecks, .deleteBranch, .mergeBases, .routes: break
+        case .autoReview, .reviewer, .skipDrafts, .requireCI, .authors, .requestAuthors, .owners, .repos, .excludeBases, .skipKeywords, .skipPaths,
+             .autoMerge, .staging, .noChecks, .deleteBranch, .mergeBases, .routes: break
         }
     }
 
@@ -438,15 +443,18 @@ struct SettingsView: View {
             Toggle(isOn: model.binding(\.approve.enabled)) {
                 described("Review teammates' PRs", off ? Self.offNote : "Checks open PRs from the authors below against these rules.")
             }
-            ReviewerRows(model: workflow, settings: model).dimmed(off)
+            .flowSetting(.autoReview, $spoken)
+            ReviewerRows(model: workflow, settings: model, spoken: $spoken).dimmed(off)
         }
         Section {
             Toggle(isOn: model.binding(\.approve.skipDrafts)) {
                 described("Skip drafts", "Draft PRs are never \(done).")
             }
+            .flowSetting(.skipDrafts, $spoken)
             Toggle(isOn: model.binding(\.approve.requireCIGreen)) {
                 described("Require green CI", "\(verb) only when every check passed.")
             }
+            .flowSetting(.requireCI, $spoken)
             Toggle(isOn: model.binding(\.approve.approveWithoutChecks)) {
                 described("\(verb) PRs with no checks", "A PR with no checks counts as green.")
             }
@@ -466,23 +474,29 @@ struct SettingsView: View {
         Group {
             ListEditor(title: "Authors", help: "\(verb) open PRs from these GitHub users.",
                        placeholder: "GitHub login", items: model.fields.approve.authors, model: model.authors,
-                       add: Validation.add(login:to:), save: { try model.save(\.approve.authors, $0) })
+                       add: Validation.add(login:to:), save: { try model.save(\.approve.authors, $0) }, place: (.authors, $spoken))
+            ListEditor(title: "Authors on request", help: "Review open PRs from these GitHub users only when you are asked for a review. A request to a team does not count.",
+                       placeholder: "GitHub login", items: model.fields.approve.requestAuthors, model: model.requestAuthors,
+                       add: Validation.add(login:to:), save: { try model.save(\.approve.requestAuthors, $0) },
+                       warning: reviewer.isEmpty ? "No effect while House Rules approves by itself. Pick Ask a Bot to Review It." : nil, warningIsRisk: false,
+                       place: (.requestAuthors, $spoken))
+                .dimmed(off || reviewer.isEmpty)
             ListEditor(title: "Owners", help: "Only PRs in repos of these organizations. Empty: all.",
                        placeholder: "Organization", items: model.fields.approve.owners, model: model.owners,
-                       add: Validation.add(login:to:), save: { try model.save(\.approve.owners, $0) })
+                       add: Validation.add(login:to:), save: { try model.save(\.approve.owners, $0) }, place: (.owners, $spoken))
             ListEditor(title: "Repositories", help: "Only PRs in these repositories, owner/name or owner/*. Empty: all. Owners applies too.",
                        placeholder: "owner/name", items: model.fields.approve.repos, model: model.repos,
-                       add: Validation.add(repo:to:), save: { try model.save(\.approve.repos, $0) })
+                       add: Validation.add(repo:to:), save: { try model.save(\.approve.repos, $0) }, place: (.repos, $spoken))
             ListEditor(title: "Excluded base branches", help: "PRs into these branches are never \(done).",
                        placeholder: "Branch name", items: model.fields.approve.excludeBases, model: model.bases,
-                       add: Validation.add(branch:to:), save: { try model.save(\.approve.excludeBases, $0) })
+                       add: Validation.add(branch:to:), save: { try model.save(\.approve.excludeBases, $0) }, place: (.excludeBases, $spoken))
             ListEditor(title: "Skip keywords", help: "PRs with one of these in the title or body are never \(done). Any case.",
                        placeholder: "Keyword", items: model.fields.approve.skipKeywords, model: model.keywords,
-                       add: Validation.add(keyword:to:), save: { try model.save(\.approve.skipKeywords, $0) })
+                       add: Validation.add(keyword:to:), save: { try model.save(\.approve.skipKeywords, $0) }, place: (.skipKeywords, $spoken))
             ListEditor(title: reviewer.isEmpty ? "Skip paths" : "Risk paths",
                        help: "\(reviewer.isEmpty ? "PRs that change a matching file are never approved." : "These files do not stop a PR. They tell the reviewer where to look, 20 at most.") **/ is any folder, * any name, ! an exception.",
                        placeholder: "**/Migrations/**", items: model.fields.approve.skipPaths, model: model.paths,
-                       add: Validation.add(path:to:), save: { try model.save(\.approve.skipPaths, $0) })
+                       add: Validation.add(path:to:), save: { try model.save(\.approve.skipPaths, $0) }, place: (.skipPaths, $spoken))
         }
         .dimmed(off)
     }

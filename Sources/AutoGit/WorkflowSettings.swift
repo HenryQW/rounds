@@ -335,6 +335,7 @@ struct WorkflowSection: View {
 struct ReviewerRows: View {
     let model: WorkflowModel
     let settings: SettingsModel
+    let spoken: AccessibilityFocusState<FlowSetting?>.Binding
 
     var body: some View {
         let reviewer = settings.fields.approve.reviewer
@@ -351,6 +352,7 @@ struct ReviewerRows: View {
             described("When a PR passes the rules", reviewer.isEmpty ? "House Rules approves it with your GitHub login."
                 : "House Rules approves nothing. The bot reviews with your GitHub login.")
         }
+        .flowSetting(.reviewer, spoken)
         if !reviewer.isEmpty {
             LabeledContent {
                 BotPicker(title: "Bot", recipient: Binding(get: { reviewer }, set: { model.setReviewer($0, settings: settings) }),
