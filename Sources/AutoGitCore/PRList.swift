@@ -199,6 +199,9 @@ public struct PRSection: Identifiable, Equatable, Sendable {
         /// The pass whose rows load when the line opens (`ActionStore.actions(passID:)`, `ActivityFeed.rows`).
         public var passID: Int64?
 
+        /// The rows in the line and in every line in it.
+        var allRows: [PRRow] { rows + folds.flatMap(\.allRows) }
+
         /// The fold with only the matching rows; nil when nothing in it matches. A line with nothing in it yet matches by
         /// its own words.
         func search(_ query: String) -> Fold? {

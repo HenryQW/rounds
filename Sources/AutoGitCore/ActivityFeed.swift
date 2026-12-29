@@ -103,6 +103,35 @@ public enum ActivityFeed {
         }
     }
 
+    // MARK: Search
+
+    /// The rows of `ActionStore.skips(matching:since:dryRun:)`, each with when the pass skipped the PR.
+    public static func earlier(_ skips: [ActionRecord], now: Date, calendar: Calendar) -> [PRRow] {
+        let words = Words(now: now, calendar: calendar)
+        return skips.map { a in
+            var row = skipRow(a)
+            row.id = "earlier \(a.url?.absoluteString ?? "")"
+            row.time = words.time(a.at)
+            return row
+        }
+    }
+
+    /// The page while a search runs. The other PRs get a section of their own, because they do not wait for CI, and the PRs
+    /// of `earlier` that do not show already are the last section.
+    public static func search(_ sections: [PRSection], _ query: String, earlier: [PRRow], dryRun: Bool) -> [PRSection] {
+        var found: [PRSection] = []
+        for var section in PRSection.search(sections, query) {
+            let others = section.folds.firstIndex { $0.id == "others" }.map { section.folds.remove(at: $0) }
+            if !section.rows.isEmpty || !section.folds.isEmpty || others == nil { found.append(section) }
+            if let others { found.append(PRSection(id: "others", title: "Skipped in the last pass", note: section.note, rows: others.allRows)) }
+        }
+        let shown = Set(found.flatMap { $0.rows + $0.folds.flatMap(\.allRows) }.compactMap(\.url))
+        let rest = PRSection(id: "earlier", title: dryRun ? "Skipped in dry runs" : "Skipped in earlier passes",
+                             rows: earlier.filter { !($0.url.map(shown.contains) ?? false) })
+        // An answer for the text before the last key can still be here.
+        return found + PRSection.search([rest], query)
+    }
+
     // MARK: Rows
 
     private struct Event {

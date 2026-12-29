@@ -436,3 +436,29 @@ private func ending(_ after: (Record) throws -> Void) throws -> String? {
     try empty.pass(at(9))
     #expect(try PRSection.search(empty.sections(at(9, 1)), "x").isEmpty)
 }
+
+@Test func searchFindsThePRsThatEarlierPassesSkipped() throws {
+    let r = try Record()
+    try r.pass(at(8, day: -8), [notMerged(7, "changes requested")])
+    try r.pass(at(8, day: -1), [notMerged(1, "changes requested; needs approval"), notReviewed(30, "draft")])
+    try r.pass(at(8), [notMerged(1, "changes requested; CI failing"), notMerged(2, "changes requested")])
+    try r.pass(at(8, 30), [notMerged(5, "changes requested")], trigger: .dryRun)
+    try r.pass(at(9), [notMerged(1, "draft"), notMerged(2, "changes requested"), notMerged(3, "title has \"50%_a\\b\"")])
+    func found(_ query: String, dryRun: Bool = false) throws -> [String] {
+        let now = at(9, 5), since = ActivityFeed.start(now: now, calendar: utc)
+        let rows = ActivityFeed.earlier(try r.store.skips(matching: query, since: since, dryRun: dryRun), now: now, calendar: utc)
+        return text(ActivityFeed.search(try r.sections(now, dryRun: dryRun), query, earlier: rows, dryRun: dryRun))
+    }
+    // The newest skip that has the text, one time for each PR, and only a PR that the page does not show.
+    #expect(try found("changes REQUESTED") == [
+        "Skipped in the last pass", "- Mine 2 | Changes requested | acme/api #2",
+        "Skipped in earlier passes", "- Mine 1 | Changes requested | CI failing | acme/api #1 | 08:00",
+    ])
+    for query in ["Theirs 30", "octocat", "acme/web #30", "#30"] {
+        #expect(try found(query) == ["Skipped in earlier passes", "- Theirs 30 | Draft | acme/web #30 · octocat | age"], "\(query)")
+    }
+    #expect(try found("changes requested", dryRun: true) == ["Skipped in dry runs", "- Mine 5 | Changes requested | acme/api #5 | 08:30"])
+    // A percent sign, an underscore and a backslash are only themselves.
+    #expect(try r.store.skips(matching: "50%_a\\b", since: at(0), dryRun: false).map(\.number) == [3])
+    for query in ["%", "_", "\\"] { #expect(try r.store.skips(matching: query, since: at(0), dryRun: false).map(\.number) == [3], "\(query)") }
+}

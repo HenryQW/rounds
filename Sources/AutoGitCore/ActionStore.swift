@@ -486,6 +486,23 @@ public final class ActionStore {
         return out
     }
 
+    /// The PRs that the passes from `since` on skipped and whose title, repository, number, author or reason has `text`: for
+    /// each PR its newest such skip, newest first.
+    /// shortcut: SQLite ignores the case of ASCII letters only, use a function of the app when a title needs more.
+    public func skips(matching text: String, since: Date, dryRun: Bool) throws -> [ActionRecord] {
+        let like = "%" + text.replacing(/[%_\\]/) { "\\" + $0.output } + "%"
+        return try rows("""
+            a.id IN (
+                SELECT max(a.id) FROM actions a JOIN passes p ON p.id = a.pass_id
+                WHERE p.dry_run = ? AND p.started_at >= ? AND \(Self.plainSkip) AND a.repo IS NOT NULL
+                    AND a.repo || ' #' || a.number || ' · ' || ifnull(json_extract(a.data, '$.author'), '') || char(10)
+                        || ifnull(json_extract(a.data, '$.title'), '') || char(10) || ifnull(json_extract(a.data, '$.reason'), '')
+                        LIKE ? ESCAPE '\\'
+                GROUP BY a.repo, a.number)
+            ORDER BY a.id DESC
+            """, [dryRun, since, like]).map(\.record)
+    }
+
     // MARK: The user's PRs
 
     /// Stores the open PRs of one fetch. A stored open PR missing from the list becomes `left`. Each change of a
