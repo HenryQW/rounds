@@ -54,7 +54,6 @@ public struct FlowChart: Equatable, Sendable {
         (self.starts, self.clock, self.note, self.checks, self.end, self.next) = (starts, clock, note, checks, end, next)
     }
 
-    /// Nothing runs: the clock says why, one time.
     var isOff: Bool { clock.isOff }
 
     /// An outcome tile with the checks that lead to it.
@@ -177,10 +176,9 @@ struct FlowArrow: View {
     }
 }
 
-/// The places of the wide chart for one width. Pure, so a test can check that no two lines cross.
+/// The places of the wide chart for one width.
 struct FlowLayout {
     struct Track: Equatable {
-        /// Where the line of each check starts, where the outcome tile is, and the height of the line between them.
         var stubs: [CGFloat], target: CGFloat, level = 0, width: CGFloat = 0
         var span: ClosedRange<CGFloat> { min(stubs.min()!, target)...max(stubs.max()!, target) }
     }
@@ -201,7 +199,6 @@ struct FlowLayout {
         let groups = chart.groups
         var tracks = groups.indices.map { g in
             let stubs = groups[g].checks.map { i in
-                // The lines of one check with more than one outcome start side by side, in the order of the tiles.
                 let own = groups.indices.filter { groups[$0].checks.contains(i) }
                 return column * (CGFloat(i) + 0.5) + (CGFloat(own.firstIndex(of: g)!) - CGFloat(own.count - 1) / 2) * 11
             }
@@ -252,7 +249,6 @@ private struct AcrossLayout: Layout {
 /// The view state of one chart; its page owns it (docs/auto-git/adr/0001-command-line-tools-only.md).
 @MainActor @Observable public final class FlowChartState {
     var width: CGFloat = 0
-    /// The part whose popover is open.
     var open: String?
     public init() {}
 }
@@ -283,7 +279,7 @@ public struct FlowChartView: View {
     /// The colour of a line or a name; grey in a chart that is off.
     private func live(_ style: some ShapeStyle) -> AnyShapeStyle { chart.isOff ? AnyShapeStyle(.secondary) : AnyShapeStyle(style) }
 
-    private static let small = Font.subheadline // 11 pt: the smallest text of the chart
+    private static let small = Font.subheadline
 
     /// A tile that opens the popover of its part.
     private func button(_ id: String, _ part: FlowChart.Part, size: CGFloat, says label: String) -> some View {
@@ -325,8 +321,6 @@ public struct FlowChartView: View {
                 if let only = chart.checks[i].only { FlowTile(part: badge(chart.starts[only]), size: 15).offset(x: 5, y: -5).allowsHitTesting(false).accessibilityHidden(true) }
             }
     }
-
-    // MARK: the line
 
     private static let startTile: CGFloat = 44, clockTile: CGFloat = 34, checkTile: CGFloat = 38, outcomeTile: CGFloat = 34, endTile: CGFloat = 50
     private static let startY: CGFloat = 24, joinY: CGFloat = 60, clockY: CGFloat = 107, checkY: CGFloat = 188
@@ -434,8 +428,6 @@ public struct FlowChartView: View {
         .frame(width: FlowLayout.endWidth - 4, height: 50, alignment: .top).position(x: l.endX, y: Self.checkY + Self.endTile / 2 + 4 + 25).accessibilityHidden(true)
     }
 
-    // MARK: one column
-
     private var narrow: some View {
         VStack(alignment: .leading, spacing: 0) {
             let rail = chart.starts.count > 1
@@ -454,7 +446,7 @@ public struct FlowChartView: View {
                     if i == chart.starts.count - 1 { down(FlowChart.Role.start.fill, 20) }
                 }
             }
-            row("clock", chart.clock, size: 34, says: chart.clock.phrase, next: FlowChart.Role.start.fill) { PartText(part: chart.clock) }
+            row("clock", chart.clock, size: 34, says: chart.clock.phrase, arrow: (FlowChart.Role.start.fill, false)) { PartText(part: chart.clock) }
             ForEach(chart.checks.indices, id: \.self) { i in
                 let c = chart.checks[i]
                 HStack(alignment: .top, spacing: Space.xs) {
@@ -484,9 +476,9 @@ public struct FlowChartView: View {
                     GeometryReader { g in FlowArrow([CGPoint(x: 17, y: 26), CGPoint(x: 17, y: g.size.height - 2)], color, dashed: chart.isOff) }
                 }
             }
-            row("end", chart.end, size: 34, says: "End: \(chart.end.phrase)", next: chart.next.map { _ in nil }) { PartText(part: chart.end) }
+            row("end", chart.end, size: 34, says: "End: \(chart.end.phrase)", arrow: chart.next.map { ($0.isOff ? .secondary : $0.role.fill, $0.isOff) }) { PartText(part: chart.end) }
             if let next = chart.next {
-                row("next", next, size: 34, says: ([next.phrase] + off(next)).joined(separator: " "), next: nil) {
+                row("next", next, size: 34, says: ([next.phrase] + off(next)).joined(separator: " "), arrow: nil) {
                     PartText(part: next)
                 }
             }
@@ -498,15 +490,15 @@ public struct FlowChartView: View {
         FlowArrow([CGPoint(x: 17, y: 0), CGPoint(x: 17, y: height - 2)], live(color), dashed: dashed || chart.isOff).frame(width: 34, height: height)
     }
 
-    /// `next`: the colour of the arrow to the next row; nil inside: a dashed grey one; nil: none.
-    private func row(_ id: String, _ part: FlowChart.Part, size: CGFloat, says label: String, next: Color??, @ViewBuilder text: () -> some View) -> some View {
+    /// `arrow`: the line to the next row.
+    private func row(_ id: String, _ part: FlowChart.Part, size: CGFloat, says label: String, arrow: (color: Color, dashed: Bool)?, @ViewBuilder text: () -> some View) -> some View {
         HStack(spacing: Space.xs) {
             button(id, part, size: size, says: label)
             text()
         }
-        .padding(.bottom, next.map { $0 == nil ? 30 : 20 } ?? 6)
+        .padding(.bottom, arrow.map { $0.dashed ? 30 : 20 } ?? 6)
         .overlay(alignment: .bottomLeading) {
-            if let next { if let next { down(next, 20) } else { down(.secondary, 30, dashed: true) } }
+            if let arrow { down(arrow.color, arrow.dashed ? 30 : 20, dashed: arrow.dashed) }
         }
     }
 }

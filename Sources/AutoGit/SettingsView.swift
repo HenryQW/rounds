@@ -304,7 +304,6 @@ struct SettingsView: View {
     @Environment(\.undoManager) private var undoManager
     /// The text field that has focus; when it loses focus, its draft saves.
     @FocusState private var focus: TextSetting?
-    /// The setting that VoiceOver goes to from a flow chart.
     @AccessibilityFocusState private var spoken: FlowSetting?
 
     init(model: SettingsModel, workflow: WorkflowModel, content: Content) {
@@ -384,13 +383,12 @@ struct SettingsView: View {
     /// Show Setting of a flow chart: scrolls to the setting, with the keyboard focus in its text field when it has one.
     private func show(_ name: String, _ scroll: ScrollViewProxy) {
         guard let setting = FlowSetting(rawValue: name) else { return }
-        // A label of a base is a cell in the list of the bases.
         let place = setting == .baseLabel ? .mergeBases : setting
         scroll.scrollTo(place, anchor: .center)
         spoken = place
         switch setting {
         case .requireLabel: focus = .requireLabel
-        case .baseLabel: focus = model.fields.merge.ownLabels.first.map { .baseLabel($0.base) }
+        case .baseLabel: focus = model.fields.merge.basesWithOwnLabel.first.map { .baseLabel($0.base) }
         case .autoMerge, .staging, .noChecks, .deleteBranch, .mergeBases, .routes: break
         }
     }

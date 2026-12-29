@@ -21,7 +21,6 @@ extension FlowChart {
         let s = c.merge, off = !s.enabled
         let checks = MergeCheck.allCases.compactMap { check -> Check? in
             let blocks = check.blocks(for: s)
-            // An empty label shows as off; a check that a list or a pause adds shows only while it applies.
             guard !blocks.isEmpty || check == .label else { return nil }
             var part = check.part(s)
             part.isOff = off || blocks.isEmpty
@@ -59,12 +58,9 @@ extension FlowChart {
     /// The chart of the Workflow page: `Events.decision` for a blocked PR, then the route, then `EventSweep`.
     static func workflow(_ c: ConfigFields) -> FlowChart {
         let e = c.events
-        // The repo and base of a route stand for a PR that only this route names, so a route that an earlier one hides
-        // finds the earlier one. No branch has the name "*".
-        func base(_ r: EventRoute) -> String { r.base ?? "*" }
-        let reached = e.routes.filter { e.route(repo: $0.repo, base: base($0)) == $0 }
+        let reached = e.reachedRoutes
         let on = reached.filter(\.enabled)
-        func kinds(_ r: EventRoute) -> [EventKind] { EventKind.routable.filter { e.recipient(repo: r.repo, base: base(r), kind: $0) != nil } }
+        func kinds(_ r: EventRoute) -> [EventKind] { EventKind.routable.filter(r.events.contains) }
         let sending = on.filter { !kinds($0).isEmpty }
         let bots = sending.map(\.recipient).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }.map(botName)
         // No owner first: Add Owner writes the command too.
@@ -187,7 +183,7 @@ extension MergeCheck {
             return part("tag.fill", "Label", s.requireLabel.isEmpty ? "Off" : s.requireLabel,
                         s.requireLabel.isEmpty ? "Auto Merge asks for no label." : "The PR has the label \(s.requireLabel).", .requireLabel)
         case .baseLabel:
-            let own = s.ownLabels
+            let own = s.basesWithOwnLabel
             return part("tag.square.fill", "By base", own.count == 1 ? own[0].label : "\(own.count) labels",
                         own.map { "A PR into \($0.base) has the label \($0.label)." }.joined(separator: " "), .baseLabel)
         case .method: return part("arrow.triangle.merge", "Method", "Known", "The merge method of the repo is merge, squash or rebase.")
