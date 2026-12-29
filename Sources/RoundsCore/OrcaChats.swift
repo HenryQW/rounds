@@ -97,6 +97,18 @@ private struct OrcaReply<Result: Decodable>: Decodable {
     static func read(_ json: Data) throws -> Result { try JSONDecoder().decode(Self.self, from: json).result }
 }
 
+/// The log line of a failed call: the command, its bot, the exit status and the `error.code` of Orca. It leaves out
+/// `error.message`, which can hold text of the user.
+public func orcaFailure(_ arguments: [String], exit: Int32?, reply: Data) -> String {
+    struct Reply: Decodable {
+        struct Failure: Decodable { let code: String }
+        let error: Failure
+    }
+    let bot = arguments.first { $0.hasPrefix("--bot=") }.map { " for bot " + $0.dropFirst("--bot=".count) } ?? ""
+    let code = (try? JSONDecoder().decode(Reply.self, from: reply)).map { ", " + $0.error.code } ?? ""
+    return "orca \(arguments.prefix(2).joined(separator: " ")) failed\(bot): exit \(exit ?? -1)\(code)"
+}
+
 /// A worker at work, also while it waits.
 private func orcaRuns(_ state: String?) -> Bool { ["working", "waiting", "blocked"].contains(state) }
 

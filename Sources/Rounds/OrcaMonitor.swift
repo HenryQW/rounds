@@ -162,19 +162,19 @@ final class OrcaMonitor {
         }
     }
 
-    /// The parsed reply, or nil when the call failed. The log has the command and the exit status, never a reply.
+    /// The parsed reply, or nil when the call failed. The log has the line of `orcaFailure`, never a reply.
     private func answer<Value: Sendable>(_ arguments: [String], parse: @escaping @Sendable (Data) throws -> Value) async -> Value? {
         let run = run
         return await Task.detached(priority: .utility) {
-            var status: Int32?
+            var status: Int32?, reply = Data()
             do {
                 let result = try await run(arguments)
-                status = result.status
-                if result.status == 0 { return try parse(Data(result.out.utf8)) }
+                (status, reply) = (result.status, Data(result.out.utf8))
+                if result.status == 0 { return try parse(reply) }
             } catch {
                 // Not logged: a parse error can hold text of the reply.
             }
-            log.error("orca \(arguments[0], privacy: .public) \(arguments[1], privacy: .public) failed: exit \(status ?? -1)")
+            log.error("\(orcaFailure(arguments, exit: status, reply: reply), privacy: .public)")
             return nil
         }.value
     }
