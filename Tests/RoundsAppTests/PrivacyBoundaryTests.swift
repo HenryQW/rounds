@@ -28,6 +28,15 @@ func pushChannelWithMissingValuesIsNotReady() async {
     #expect(store.status(of: .telegram) == .failed(PushStore.unreadable))
 }
 
+/// The tests run without the Keychain service. The item is not one of Rounds, so a direct call never reaches a real item.
+@Test
+func withoutTheServiceThereIsNoKeychainItem() throws {
+    let item = KeychainItem(service: "com.henryqw.rounds.test-no-service", account: "dummy")
+    #expect(try item.read() == nil)
+    #expect(throws: KeychainItem.StatusError.self) { try item.save(Data("dummy".utf8)) }
+    #expect(throws: KeychainItem.StatusError.self) { try item.delete() }
+}
+
 @Test
 func versionOfACommandThatHangsIsEmptyAfterTheTimeout() async throws {
     let base = try tempFolder()
