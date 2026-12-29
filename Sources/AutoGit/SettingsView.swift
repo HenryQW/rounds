@@ -95,7 +95,7 @@ final class SettingsModel {
         var pauseOnly = fields
         pauseOnly.merge.stagingPaused = paused
         let changesOnlyStagingPause = paused != fields.merge.stagingPaused && new == pauseOnly
-        let valid = changesOnlyStagingPause ? new : try Validation.validate(new)
+        let valid = changesOnlyStagingPause ? new : try Validation.validate(new, stored: fields)
         guard valid != fields else { return }
         if !Demo.isOn {
             guard let doc else { return }

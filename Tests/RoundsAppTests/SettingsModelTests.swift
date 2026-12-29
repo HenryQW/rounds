@@ -205,3 +205,29 @@ private func remove(_ s: (defaults: UserDefaults, file: URL, name: String)) {
     #expect(model.fields.merge.stagingPaused)
     #expect(throws: ConfigError.self) { try ConfigDocument.load(from: s.defaults, importing: s.file) }
 }
+
+/// The entries that Remove takes out of a list of authors, one step for each click, and what stays.
+@MainActor @Test(arguments: ["authors", "request_authors"], [
+    (["@x", "Alice"], [["@x"]], ["Alice"]),
+    (["@x", "a b", "Alice"], [["@x"], ["a b"]], ["Alice"]),
+    (["", "Alice"], [[""]], ["Alice"]),
+    (["Alice", "alice"], [["alice"]], ["Alice"]),
+] as [([String], [Set<String>], [String])])
+func aBadStoredAuthorCanBeRemoved(key: String, repair: (stored: [String], removes: [Set<String>], left: [String])) throws {
+    let s = try testSettings()
+    defer { remove(s) }
+    // The bad entry of another list must not keep this one in.
+    let other = key == "authors" ? "request_authors" : "authors"
+    s.defaults.set(["approve": [key: repair.stored, other: ["@y"]]], forKey: "houseRules")
+    let model = SettingsModel(defaults: s.defaults, importing: s.file)
+    model.load()
+    let paths: [String: WritableKeyPath<ConfigFields, [String]>] = ["authors": \.approve.authors, "request_authors": \.approve.requestAuthors]
+    let list = try #require(paths[key]), second = try #require(paths[other])
+    #expect(throws: ConfigError.self) { try model.save(\.intervalMinutes, 15) }
+    #expect(throws: ConfigError.self) { try model.save(list, model.fields[keyPath: list] + ["@z"]) }
+    for gone in repair.removes { try model.save(list, model.fields[keyPath: list].filter { !gone.contains($0) }) }
+    try model.save(second, [])
+    try model.save(\.intervalMinutes, 15)
+    let saved = try ConfigDocument.load(from: s.defaults, importing: s.file).fields
+    #expect(saved.approve.enabled && saved[keyPath: list] == repair.left && saved[keyPath: second].isEmpty && saved.intervalMinutes == 15)
+}

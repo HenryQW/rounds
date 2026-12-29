@@ -424,7 +424,7 @@ public struct ConfigDocument {
 
     /// Validates `fields` and returns the dictionary to store, sectioned, with every unknown key kept.
     public func dictionary(with fields: ConfigFields) throws -> [String: Any] {
-        let f = try Validation.validate(fields)
+        let f = try Validation.validate(fields, stored: self.fields)
         var out = raw
         var approve = (raw["approve"] as? [String: Any]) ?? [:]
         if isFlat { for k in Self.approveKeys { out[k] = nil } }
@@ -609,8 +609,10 @@ public enum Validation {
         return t
     }
 
-    /// Trims and checks every list again, because the settings can hold values that the app did not add.
-    public static func validate(_ fields: ConfigFields) throws -> ConfigFields {
+    /// Trims and checks every list again, because the settings can hold values that the app did not add. A change of
+    /// `stored` that only removes entries of one list passes as it is: else two bad entries keep each other in.
+    public static func validate(_ fields: ConfigFields, stored: ConfigFields? = nil) throws -> ConfigFields {
+        if let stored, onlyRemoves(fields, from: stored) { return fields }
         var f = fields
         f.approve.authors = try f.approve.authors.reduce([]) { try add(login: $1, to: $0) }
         f.approve.requestAuthors = try f.approve.requestAuthors.reduce([]) { try add(login: $1, to: $0) }
@@ -628,5 +630,15 @@ public enum Validation {
         guard f.linearWorkspace.isEmpty || f.linearWorkspace.wholeMatch(of: /[a-z0-9][a-z0-9-]*/) != nil else { throw ConfigError.invalidWorkspace(f.linearWorkspace) }
         guard (1...1440).contains(f.intervalMinutes) else { throw ConfigError.invalidInterval(f.intervalMinutes) }
         return f
+    }
+
+    private static func onlyRemoves(_ new: ConfigFields, from old: ConfigFields) -> Bool {
+        func removes<T: Equatable>(_ list: WritableKeyPath<ConfigFields, [T]>) -> Bool {
+            var rest = new
+            rest[keyPath: list] = old[keyPath: list]
+            return rest == old && new[keyPath: list].count < old[keyPath: list].count && new[keyPath: list].allSatisfy(old[keyPath: list].contains)
+        }
+        return [\.approve.authors, \.approve.requestAuthors, \.approve.owners, \.approve.repos, \.approve.excludeBases, \.approve.skipKeywords,
+                \.approve.skipPaths, \.linearTeamKeys].contains(where: removes) || removes(\.merge.branches)
     }
 }
