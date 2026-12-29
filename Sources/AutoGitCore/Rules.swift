@@ -111,6 +111,29 @@ public enum ApproveRules {
     }
 }
 
+/// The checks of Auto Merge, in the order that its flow chart shows.
+public enum MergeCheck: CaseIterable, Sendable {
+    case draft, staging, base, ci, approval, mergeState, threads, label, baseLabel, method
+
+    /// One example of each block that this check can give with these settings; empty when the check does not apply.
+    public func blocks(for s: MergeSettings) -> [MergeBlock] {
+        switch self {
+        case .draft: [.draft]
+        case .staging: s.isStagingPaused ? [.stagingPaused] : []
+        case .base: [.base("")]
+        case .ci: [.ciRunning] + (s.allowWithoutChecks ? [] : [.noChecks]) + [.ciFailing]
+        case .approval: [.notApproved(nil), .notApproved("CHANGES_REQUESTED")]
+        // `MergeRules.blocks` drops BLOCKED and UNSTABLE beside another block, and with no base each PR has the base block.
+        case .mergeState:
+            (s.bases.isEmpty ? ["UNKNOWN", "DIRTY", "BEHIND"] : ["BLOCKED", "UNKNOWN", "DIRTY", "UNSTABLE", "BEHIND"]).map(MergeBlock.mergeState)
+        case .threads: [.unresolvedThreads(1)]
+        case .label: s.requireLabel.isEmpty ? [] : [.missingLabel(s.requireLabel)]
+        case .baseLabel: s.basesWithOwnLabel.prefix(1).map { .missingBaseLabel(label: $0.label, base: $0.base) }
+        case .method: [.unknownMethod("")]
+        }
+    }
+}
+
 /// Why one of the user's own PRs is not merged.
 public enum MergeBlock: Equatable, Sendable {
     case draft
@@ -125,6 +148,21 @@ public enum MergeBlock: Equatable, Sendable {
     case missingLabel(String)
     case missingBaseLabel(label: String, base: String)
     case unknownMethod(String)
+
+    public var check: MergeCheck {
+        switch self {
+        case .draft: .draft
+        case .base: .base
+        case .stagingPaused: .staging
+        case .ciFailing, .ciRunning, .noChecks: .ci
+        case .notApproved: .approval
+        case .mergeState: .mergeState
+        case .unresolvedThreads: .threads
+        case .missingLabel: .label
+        case .missingBaseLabel: .baseLabel
+        case .unknownMethod: .method
+        }
+    }
 
     /// Several reasons as one text for the log and the record (`ActionInfo.reason`); `Chip.reasons` splits it again.
     public static func joined(_ blocks: [MergeBlock]) -> String {

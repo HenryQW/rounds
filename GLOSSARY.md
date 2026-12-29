@@ -261,6 +261,10 @@ _Avoid_: job, run
 Auto Review or Auto Merge, the two rules of House Rules; each has its own section in the rules (the Rounds setting `houseRules`) and its own Settings page, with an enabled switch. The two names have capitals and no hyphen in every text the user sees.
 _Avoid_: function (the code comments and the older decisions use it), auto-merge, Auto Approve (the old name of Auto Review)
 
+**Flow chart**:
+The picture at the top of the Settings page Auto Merge or Workflow: what starts it, its checks in order, where each check that fails leads, and the end (SET-13). A **check** is one condition that must hold; an **outcome** is what happens when it fails (Waits, Needs you, Failed, No notice, Not sent).
+_Avoid_: diagram, pipeline, graph
+
 **Started / Stopped**:
 Started means passes run every interval while the app is open; Stopped means no pass runs. The state line shows the words "Running" and "Stopped" with one Start or Stop button, in the status row of the session window and the head of the sidebar of the Rounds window. Start asks first and says what the first pass does.
 _Avoid_: running, loaded

@@ -37,6 +37,18 @@ A quiet switch. One line at the foot of the session window of Rounds says if Hou
 - A list row is dense: a state mark, the title, the subtitle, state as chips (`ChipView`), and the time at the trailing edge. The sizes are in LST-2.
 - Density is compact and aligned. No boxes for decoration. Content comes first, and the toolbar and the sidebar stay quiet.
 
+## Flow charts
+
+The page of a rule starts with a chart of what the rule does (SET-13, D73). The chart is the one place where colour fills a tile and a line. Its background stays that of a settings row.
+
+- One colour has one meaning. Blue is a start and the clock, indigo is a check, green is done, purple is merged. The outcomes of a check are yellow (waits), grey (skipped), orange (needs the user) and red (failed). Indigo and yellow exist only in a chart. In a list, a PR that waits stays grey.
+- A part is a white SF Symbol on a tile with the colour of its meaning. The glyph on yellow is black. A tile whose white glyph would have too little contrast is a darker step of the system colour. A name or a value goes with each tile, so colour is never the only cue.
+- A line has the colour of the part that it goes to, and an arrowhead at its end. The arrows do not move.
+- The checks are on one line, in their order. Under them are the outcome tiles, each with its reasons. An outcome comes again as a second tile where one tile would make lines cross.
+- Dashed and grey is off: a check that the settings turn off, or a step that does not run. A rule that is off makes the whole chart dashed and shows no outcomes. The line of the clock says why, one time.
+- When the checks do not fit across, the chart is one column, with the outcomes of each check under it.
+- A click on a part opens a popover with one sentence, and Show Setting when the page has the setting. VoiceOver reads the parts in order, each check with its outcomes and their reasons.
+
 ## Type, symbols and numbers
 
 - System text styles only, in three weights: regular, medium and semibold. No tracking: the system font tracks each size itself. The one exception is a section label, which is taxonomy and not a title: caption, semibold, tracked 0.4, secondary (`sectionLabel()`).
