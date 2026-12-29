@@ -79,7 +79,7 @@ actor ActivityReader {
     }
 }
 
-/// The state of the Activity page (D74).
+/// The state of the Activity page (D75).
 @MainActor @Observable
 final class ActivityModel {
     enum Scope: String { case live, dryRuns }

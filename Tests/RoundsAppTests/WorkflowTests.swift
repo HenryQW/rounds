@@ -229,7 +229,7 @@ func renderWorkflow() throws {
                                      error: tries > 0 ? error : nil, sentAt: tries > 0 ? nil : now)]
         try s.save { $0.approve.reviewer = reviewer; $0.events.command = command }
         for dark in [false, true] {
-            let content = Form { Section { ReviewerRows(model: model, settings: s) } }.formStyle(.grouped)
+            let content = Form { Section { ReviewerRows(model: model, settings: s, spoken: AccessibilityFocusState<FlowSetting?>().projectedValue) } }.formStyle(.grouped)
             try render(content, dark: dark, to: dir.appending(path: "reviewer-\(name)\(dark ? "-dark" : "").png"))
         }
     }

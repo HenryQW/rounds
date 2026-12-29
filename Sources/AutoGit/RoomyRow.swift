@@ -7,7 +7,7 @@ extension Color {
     static let quiet = Color.readable(.secondaryLabelColor, light: 0.18, dark: 0.1)
 }
 
-/// A row of Activity (LST-2, D74).
+/// A row of Activity (LST-2, D75).
 struct RoomyRowView: View {
     static let markWidth: CGFloat = 22
     /// From the mark to the title.

@@ -55,7 +55,7 @@ private func exits(_ chart: FlowChart) -> [String: Set<String>] {
     })
 }
 
-@Test(arguments: [
+private let mergeConfigs = [
     everyCondition,
     mergeConfig { _ in },
     mergeConfig { $0.branches = [] },
@@ -63,7 +63,9 @@ private func exits(_ chart: FlowChart) -> [String: Set<String>] {
     mergeConfig { ($0.branches, $0.stagingPaused) = ([MergeBranch(base: "staging")], true) },
     // A pause with no staging base, and a base label that is the required label: neither is a check.
     mergeConfig { ($0.branches, $0.stagingPaused, $0.requireLabel) = ([MergeBranch(base: "dev", label: "ready")], true, "ready") },
-])
+]
+
+@Test(arguments: mergeConfigs)
 func theAutoMergeChartGivesTheBlocksOfThePass(_ c: ConfigFields) {
     var given: [String: Set<String>] = [:]
     for base in ["dev", "staging", "other"] {
@@ -105,7 +107,7 @@ private func stop(_ kind: EventKind, _ p: PullRequest, _ c: ConfigFields) -> (ch
     return (route.enabled ? "Event" : "Route", "No notice")
 }
 
-@Test(arguments: [
+private let eventConfigs = [
     events([builder]),
     events([builder], autoMerge: false),
     events([builder, EventRoute(repo: "acme-labs/*", recipient: "bot:Reviewer", events: [.merged])]),
@@ -117,7 +119,9 @@ private func stop(_ kind: EventKind, _ p: PullRequest, _ c: ConfigFields) -> (ch
     events([EventRoute(repo: "acme/*", recipient: "bot:None", events: [])]),
     events([]),
     events([builder], command: []),
-])
+]
+
+@Test(arguments: eventConfigs)
 func theWorkflowChartTellsWhatThePassSends(_ c: ConfigFields) {
     let chart = FlowChart.workflow(c)
     var stops: [String: Set<String>] = [:], told: Set<String> = []
@@ -170,4 +174,229 @@ func theWorkflowChartTellsWhatThePassSends(_ c: ConfigFields) {
     // Only Orca's program makes a notice wait for Orca.
     #expect(FlowChart.workflow(events([builder])).checks.contains { $0.part.title == "Orca" })
     #expect(!FlowChart.workflow(events([builder], command: ["/bin/cat"])).checks.contains { $0.part.title == "Orca" })
+}
+
+/// A PR for Auto Merge that has this block; nil when such a PR cannot have it, or when it waits in the check CI.
+private func forAutoMerge(with block: MergeBlock) -> PullRequest? {
+    switch block {
+    case .draft, .base, .notApproved, .missingLabel, .ciRunning, .mergeState("UNKNOWN"): nil
+    case .stagingPaused: pr(base: "staging")
+    case .ciFailing: pr { $0.rollupState = "FAILURE" }
+    case .noChecks: pr { $0.rollupState = nil }
+    case .mergeState(let state): pr { $0.mergeStateStatus = state }
+    case .unresolvedThreads: pr { $0.unresolvedThreads = 1 }
+    case .missingBaseLabel: pr(labels: ["ready"])
+    case .unknownMethod: pr { $0.defaultMergeMethod = "ODD" }
+    }
+}
+
+@Test func theReasonCheckNamesEachBlockThatSendsNoNotice() throws {
+    var c = events([builder])
+    c.merge.branches = [MergeBranch(base: "dev", label: "go"), MergeBranch(base: "staging")]
+    (c.merge.stagingPaused, c.merge.requireLabel) = (true, "ready")
+    var silent: Set<MergeCheck> = []
+    for block in MergeCheck.allCases.flatMap({ $0.blocks(for: c.merge) }) {
+        guard let p = forAutoMerge(with: block) else { continue }
+        #expect(MergeRules.blocks(p, settings: c.merge).map(\.check) == [block.check])
+        if case .clear = Events.changes(prs: [p], merges: [], config: c, at: .distantPast).first { silent.insert(block.check) }
+    }
+    let phrase = try #require(FlowChart.workflow(c).checks.first { $0.part.title == "Reason" }).part.phrase
+    let words: [MergeCheck: String] = [.staging: "a pause of staging", .baseLabel: "a missing label of its base", .ci: "no checks",
+                                       .mergeState: "merge state", .threads: "review thread", .method: "merge method"]
+    #expect(Set(words.filter { phrase.contains($0.value) }.keys) == silent)
+}
+
+private func reviewConfig(_ change: (inout ApproveSettings) -> Void = { _ in }) -> ConfigFields {
+    var c = ConfigFields()
+    c.approve.authors = ["octocat", "monalisa"]
+    c.approve.requestAuthors = ["hubot", "monalisa"]
+    c.approve.reviewer = "bot:Checker"
+    c.events.command = Orca.command
+    change(&c.approve)
+    return c
+}
+
+private func everyRule(_ s: inout ApproveSettings) {
+    (s.owners, s.repos, s.excludeBases, s.skipKeywords, s.skipPaths) = (["acme"], ["acme/api"], ["main"], ["WIP"], ["db/**"])
+}
+
+private let reviewConfigs = [
+    reviewConfig(everyRule),
+    reviewConfig { everyRule(&$0); $0.reviewer = "" },
+    reviewConfig { everyRule(&$0); $0.excludeBases.append("release"); $0.skipKeywords.append("hold"); $0.owners.append("acme-labs") },
+    reviewConfig { ($0.skipDrafts, $0.requireCIGreen) = (false, false) },
+    reviewConfig { ($0.skipDrafts, $0.requireCIGreen, $0.reviewer) = (false, false, "") },
+    reviewConfig { $0.approveWithoutChecks = true },
+    reviewConfig { $0.authors = [] },
+    reviewConfig { $0.requestAuthors = [] },
+    reviewConfig { ($0.reviewer, $0.requestAuthors) = ("", []) },
+    reviewConfig { ($0.reviewer, $0.skipPaths) = ("", ["!docs/**"]) },
+    reviewConfig { $0.enabled = false },
+    reviewConfig { ($0.authors, $0.requestAuthors) = ([], []) },
+    reviewConfig { ($0.authors, $0.reviewer) = ([], "") },
+    reviewConfig { $0.reviewer = ApproveSettings.noBot },
+]
+
+/// A teammate's PR that passes every rule, and what the record has about it.
+private struct Theirs {
+    enum Notice: CaseIterable { case none, sent, queued, failed }
+    var byAuthors = true, author = "monalisa", repo = "acme/api", base = "dev", title = "Add a widget", body = "", draft = false
+    var rollup: String? = "SUCCESS", files: [String]? = ["src/a.swift"], count = 1, request: ReviewRequest?, notice = Notice.none
+
+    func plan(_ c: ConfigFields) -> [Pass.Action] {
+        let url = URL(string: "https://github.com/\(repo)/pull/7")!
+        let pr = ApproveCandidate(number: 7, url: url, repo: repo, author: author, isDraft: draft, base: base, headOid: "a1", rollupState: rollup,
+                                  title: title, body: body, files: files, changedFiles: files == nil ? nil : count, byAuthors: byAuthors, request: request)
+        var asked: [String: EventNotice] = [:]
+        if notice != .none, case .queue(let payload, let state) = Events.review(pr, reviewer: "bot:Checker", reasons: [], requestedAt: request?.at, config: c, at: .distantPast) {
+            asked[EventNotice.pr(repo: repo, number: 7)] = EventNotice(repo: repo, number: 7, state: state, payload: payload, tries: notice == .failed ? Events.maxTries : 0,
+                                                                       at: .distantPast, sentAt: notice == .sent ? .distantPast : nil)
+        }
+        return Pass.plan(.init(user: GitHubUser(login: "me", avatarURL: nil), prs: [], approveCandidates: [pr]), config: c, asked: asked)
+    }
+}
+
+private func theirs(_ s: ApproveSettings) -> (passing: [Theirs], changes: [(inout Theirs) -> Void]) {
+    let asked = ReviewRequest(at: Date(timeIntervalSince1970: 1_798_622_142))
+    var passing = s.authors.isEmpty ? [] : [Theirs()]
+    if s.readsRequests {
+        passing.append(Theirs(byAuthors: false, request: asked))
+        if !s.authors.isEmpty { passing.append(Theirs(request: ReviewRequest(at: asked.at, reviewedBefore: true))) }
+    }
+    let long = (1...100).map { "src/\($0).swift" }
+    var changes: [(inout Theirs) -> Void] = [{ $0.author = "Me" }, { $0.repo = "acme/web" }, { $0.draft = true }, { $0.title = "wip" }, { $0.body = "On HOLD" }, { $0.body = "WIP" }]
+    changes += ["main", "release"].map { v in { $0.base = v } }
+    changes += [nil, "PENDING", "FAILURE"].map { v in { $0.rollup = v } }
+    changes += [{ ($0.files, $0.count) = (["db/1.sql"], 1) }, { $0.files = nil }, { ($0.files, $0.count) = (long, 101) }]
+    changes += [{ $0.request?.approvedByUser = true }, { $0.request?.enoughApprovals = true }, { $0.request?.changesAskedByUser = true },
+                { $0.request?.reviewInProgress = true }, { $0.request?.at = nil }]
+    changes += Theirs.Notice.allCases.map { v in { $0.notice = v } }
+    return (passing, changes)
+}
+
+/// The check and the words of the chart for a skip reason of a pass; nil for a reason that no check names.
+private func shown(_ reason: String, _ s: ApproveSettings) -> (check: String, words: String)? {
+    let reason = reason.hasPrefix("review requested; ") ? String(reason.dropFirst(18)) : reason
+    return switch reason {
+    case "your own PR": ("Author", reason)
+    case "you approved it already", "has enough approvals", "you asked for changes", "you have a review in progress", "request time not known": ("Approval", reason)
+    case "repository not in the list": ("Repos", reason)
+    case "draft": ("Draft", reason)
+    case let r where r.hasPrefix("base ") && r.hasSuffix(" excluded"): ("Base", s.excludeBases.count == 1 ? reason : "base excluded")
+    case let r where r.hasPrefix("title has ") || r.hasPrefix("body has "): ("Keyword", "keyword in the title or body")
+    case "CI running", "CI failing", "no checks": ("CI", reason)
+    case "changed files not known": ("Skip paths", "files not known")
+    case "more than 100 changed files": ("Skip paths", "over 100 files")
+    case let r where r.hasPrefix("changes "): ("Skip paths", "changes a skip path")
+    case "review sent for this commit and base", "review sent for this request": ("Review", "already sent")
+    case "review queued, not sent yet": ("Review", "queued")
+    case "review not sent after 5 tries": ("Review", "5 tries failed")
+    default: nil
+    }
+}
+
+@Test(arguments: reviewConfigs)
+func theAutoReviewChartTellsWhatThePassDoes(_ c: ConfigFields) throws {
+    let chart = FlowChart.autoReview(c), (passing, changes) = theirs(c.approve)
+    guard !chart.clock.isOff else {
+        #expect((passing.isEmpty ? [Theirs()] : passing).allSatisfy { $0.plan(c).isEmpty })
+        #expect(StartPlan.text(c).hasPrefix(chart.clock.title + ","))
+        #expect((chart.starts + [chart.end] + chart.checks.map(\.part)).allSatisfy { $0.isOff })
+        return
+    }
+    var given: [String: Set<String>] = [:], ends: Set<String> = [], risks = false
+    /// The place in the chart of the check that stops the PR; nil when the plan acts on it.
+    func stop(_ pr: Theirs) throws -> Int? {
+        let plan = pr.plan(c)
+        try #require(plan.count == 1)
+        switch plan[0] {
+        case .skip(_, _, let reason, _):
+            let (check, words) = try #require(shown(reason, c.approve), "no check for: \(reason)")
+            given[check, default: []].insert("\(check == "CI" ? "Waits" : "Skipped"): \(words)")
+            let place: Int = try #require(chart.checks.firstIndex { $0.part.title == check && !$0.part.isOff }, "no check that is on for: \(reason)")
+            #expect(chart.checks[place].only == nil || !pr.byAuthors, "a PR of Authors stops at a check of Requests: \(reason)")
+            return place
+        case .approve: ends.insert("Approve It")
+        case .review(_, let reviewer, let reasons, _):
+            ends.insert(String(reviewer.dropFirst(4)))
+            if !reasons.isEmpty { risks = true }
+        case .merge, .close: Issue.record("\(plan)")
+        }
+        return nil
+    }
+    for start in passing {
+        let stopped = try stop(start)
+        #expect(stopped == nil)
+        let one = try changes.map { change in var pr = start; change(&pr); return try stop(pr) }
+        for (i, a) in changes.enumerated() {
+            for (j, b) in changes.enumerated().dropFirst(i + 1) {
+                var pr = start, turned = start
+                a(&pr); b(&pr)
+                b(&turned); a(&turned)
+                let first = try stop(pr), again = try stop(turned)
+                // Two values of one field: only the last one counts.
+                guard first == again else { continue }
+                let places = [one[i], one[j]].compactMap(\.self)
+                // A review that was sent waits for no CI, so its reason comes first (EVT-9).
+                let isSent = pr.notice == .sent && places.min() == chart.checks.firstIndex { $0.part.title == "CI" }
+                #expect(first == (isSent ? places.max() : places.min()), "not the first check of the chart: \(pr)")
+            }
+        }
+    }
+    #expect(exits(chart).filter { !["Owner", "Age"].contains($0.key) && !$0.value.isEmpty } == given)
+    #expect(ends == [chart.end.title] && !chart.end.isOff && chart.other?.isOff == true)
+    #expect(chart.checks.contains { $0.part.title == "Risk paths" } == risks)
+}
+
+@Test(arguments: reviewConfigs)
+func theAutoReviewChartTellsWhatTheSearchFinds(_ c: ConfigFields) throws {
+    let chart = FlowChart.autoReview(c), now = Date(timeIntervalSince1970: 1_800_000_000)
+    guard !chart.clock.isOff else { return }
+    let fields = GitHubData.searchFields(c.approve, now: now)
+    func values(_ key: String, in name: String) -> [String] {
+        fields.filter { $0.hasPrefix(name + "=") }.flatMap { $0.split(separator: " ") }.filter { $0.hasPrefix(key) }.map { String($0.dropFirst(key.count)) }
+    }
+    for (start, name) in zip(chart.starts, ["q", "asks"]) {
+        #expect(start.isOff == !fields.contains { $0.hasPrefix(name + "=") })
+        if !start.isOff { #expect(values("author:", in: name).allSatisfy { start.phrase.contains($0) }) }
+        let orgs = values("org:", in: name), owner = chart.checks[0].part
+        if !start.isOff { #expect(owner.title == "Owner" && owner.isOff == orgs.isEmpty && orgs.allSatisfy { owner.phrase.contains($0) }) }
+        for created in values("created:>=", in: name) {
+            let hours = try Int(now.timeIntervalSince(Date(created, strategy: .iso8601)) / 3600)
+            #expect(chart.checks[1].part.detail == "Under \(hours) h" && !chart.checks[1].part.isOff)
+        }
+    }
+    #expect(chart.checks[...1].allSatisfy { $0.exits.map(\.outcome.title) == ["Not looked at"] })
+}
+
+@Test func theAutoReviewChartShowsTheNamesThatFit() {
+    let few = FlowChart.autoReview(reviewConfig { everyRule(&$0); $0.requestAuthors = ["hubot"] })
+    #expect(few.starts.map(\.title) == ["Authors: octocat, monalisa", "Requests: hubot"])
+    #expect(few.checks.map(\.part.detail) == ["acme", "Under 72 h", "Not you", "Needed", "acme/api", "No", "Not main", "No WIP", "Green", "New", "Flagged"])
+    let many = FlowChart.autoReview(reviewConfig {
+        ($0.authors, $0.owners) = ((1...9).map { "octocat-\($0)" }, ["an-owner-with-a-long-name"])
+    })
+    #expect(many.starts[0].title == "Authors: 9 users" && many.checks[0].part.detail == "1 owner")
+}
+
+@Test func theAutoReviewChartSaysWhenAReviewWaits() {
+    func end(_ command: [String]) -> FlowChart.Part {
+        var c = reviewConfig { _ in }
+        c.events.command = command
+        return FlowChart.autoReview(c).end
+    }
+    #expect(end([]).detail == "Each review waits" && end([]).phrase.contains("command is empty"))
+    #expect(end(Orca.command).detail == "Once for each commit or request" && end(Orca.command).phrase.contains("Orca is not running"))
+    #expect(!end(["/bin/cat"]).phrase.contains("wait"))
+}
+
+@Test func anOutcomeTileHasItsReasonsInTheOrderOfTheChecks() {
+    for chart in mergeConfigs.map(FlowChart.autoMerge) + eventConfigs.map(FlowChart.workflow) + reviewConfigs.map(FlowChart.autoReview) {
+        for group in chart.groups {
+            #expect(group.checks == Set(group.checks).sorted())
+            #expect(group.reasons == group.checks.flatMap { i in chart.checks[i].exits.filter { $0.outcome == group.outcome }.map(\.reason) })
+        }
+        let on = chart.checks.filter { !$0.part.isOff }
+        #expect(chart.groups.flatMap(\.checks).count == on.flatMap(\.exits).count)
+    }
 }

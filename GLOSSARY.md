@@ -262,7 +262,7 @@ Auto Review or Auto Merge, the two rules of House Rules; each has its own sectio
 _Avoid_: function (the code comments and the older decisions use it), auto-merge, Auto Approve (the old name of Auto Review)
 
 **Flow chart**:
-The picture at the top of the Settings page Auto Merge or Workflow: what starts it, its checks in order, where each check that fails leads, and the end (SET-13). A **check** is one condition that must hold; an **outcome** is what happens when it fails (Waits, Needs you, Failed, No notice, Not sent).
+The picture at the top of the Settings page Auto Review, Auto Merge or Workflow: what starts it, its checks in order, where each check that fails leads, and the end (SET-13). A **check** is one condition that must hold; an **outcome** is what happens when it fails (Not looked at, Skipped, Waits, Needs you, Failed, No notice, Not sent).
 _Avoid_: diagram, pipeline, graph
 
 **Started / Stopped**:
@@ -313,7 +313,7 @@ The Orca bot that Auto Review asks to review a teammate's PR in place of the app
 _Avoid_: approver (a login that approved a PR), previewer (only the marker in the review body)
 
 **Review request**:
-A request on GitHub that names the user as a reviewer of a teammate's PR; a request to a team is not one. For an author on request (`approve.request_authors`), each one starts one review by the Reviewer, unless a rule stops it (EVT-9, D72).
+A request on GitHub that names the user as a reviewer of a teammate's PR; a request to a team is not one. For an author on request (the list Authors on request, `approve.request_authors`), each one starts one review by the Reviewer, unless a rule stops it (EVT-9, D72).
 _Avoid_: ask, ping
 
 **Needs you**:

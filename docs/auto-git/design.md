@@ -4,7 +4,7 @@ How House Rules should feel, and the ideas behind each screen. Specific rules (s
 
 ## Character
 
-A quiet switch. One line at the foot of the session window of Rounds says if House Rules is started and what the last pass did; the head of the sidebar of the Rounds window says the same, with when the next pass runs. It asks before it starts, because a pass approves and merges real pull requests. After that it speaks with an alert only when a command fails. The Rounds window holds every list and every settings page behind one sidebar, as Mail or Reminders do, and what a service needs is on the page of that service. Its lists are one list view with two looks; colour only where it names who acts. My PRs is dense and Linear-style: a state mark, a title, the reason as a chip, a time. Activity is roomy, because the user reads it like a page (D74): headings by urgency and then by day, and what happened in words.
+A quiet switch. One line at the foot of the session window of Rounds says if House Rules is started and what the last pass did; the head of the sidebar of the Rounds window says the same, with when the next pass runs. It asks before it starts, because a pass approves and merges real pull requests. After that it speaks with an alert only when a command fails. The Rounds window holds every list and every settings page behind one sidebar, as Mail or Reminders do, and what a service needs is on the page of that service. Its lists are one list view with two looks; colour only where it names who acts. My PRs is dense and Linear-style: a state mark, a title, the reason as a chip, a time. Activity is roomy, because the user reads it like a page (D75): headings by urgency and then by day, and what happened in words.
 
 ## Principles
 
@@ -42,11 +42,13 @@ A quiet switch. One line at the foot of the session window of Rounds says if Hou
 
 The page of a rule starts with a chart of what the rule does (SET-13, D73). The chart is the one place where colour fills a line. It fills a tile here and on the mark of a state that holds now in Activity. Its background stays that of a settings row.
 
-- One colour has one meaning. Blue is a start and the clock, indigo is a check, green is done, purple is merged. The outcomes of a check are yellow (waits), grey (skipped), orange (needs the user) and red (failed). Indigo exists only in a chart, and yellow only in a chart and for a review that waits for CI in Activity (D74). In My PRs, a PR that waits stays grey.
+- One colour has one meaning. Blue is a start and the clock, indigo is a check, green is done, purple is merged. The outcomes of a check are yellow (waits), grey (skipped), orange (needs the user) and red (failed). Indigo exists only in a chart, and yellow only in a chart and for a review that waits for CI in Activity (D75). In My PRs, a PR that waits stays grey.
 - A part is a white SF Symbol on a tile with the colour of its meaning. The glyph on yellow is black. A tile whose white glyph would have too little contrast is a darker step of the system colour. A name or a value goes with each tile, so colour is never the only cue.
 - A line has the colour of the part that it goes to, and an arrowhead at its end. The arrows do not move.
 - The checks are on one line, in their order. Under them are the outcome tiles, each with its reasons. An outcome comes again as a second tile where one tile would make lines cross.
-- Dashed and grey is off: a check that the settings turn off, or a step that does not run. A rule that is off makes the whole chart dashed and shows no outcomes. The line of the clock says why, one time.
+- Dashed and grey is off: a check that the settings turn off, or a step that does not run. A start that is off has its own dashed line; the lines of the other starts stay blue. A rule that is off makes the whole chart dashed and shows no outcomes. The line of the clock says why, one time.
+- An end that is not picked is a small dashed tile under the picked end. A dashed branch goes to it from the line after the last check, and no line goes from one end to the other.
+- The check tiles get a little smaller when there are many, so that each arrow keeps its head.
 - When the checks do not fit across, the chart is one column, with the outcomes of each check under it.
 - A click on a part opens a popover with one sentence, and Show Setting when the page has the setting. VoiceOver reads the parts in order, each check with its outcomes and their reasons.
 

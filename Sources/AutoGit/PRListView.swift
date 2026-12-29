@@ -70,7 +70,7 @@ private struct MetadataWidthKey: PreferenceKey {
 /// one primary action), and rows that select (arrow keys), open (Return or double-click), copy their link (Command-C),
 /// open in place (Space, PRS-9) and have a row menu. The dense look of My PRs has sections that fold and edges as in
 /// Rounds: 16 pt for the chevron, 40 pt for the section name and the row mark, 60 pt for the row title. The roomy look
-/// of Activity (`RoomyRowView`, D74) has headings that stay open and lines that fold (`PRSection.Fold`). Fills start 8 pt
+/// of Activity (`RoomyRowView`, D75) has headings that stay open and lines that fold (`PRSection.Fold`). Fills start 8 pt
 /// from the edge.
 struct PRListView<Empty: View>: View {
     let title: String
