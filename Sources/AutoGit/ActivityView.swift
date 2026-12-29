@@ -3,13 +3,12 @@ import Observation
 import RoundsUI
 import SwiftUI
 
-/// When the user last looked at Activity: what came after it is new (ACT-1). A visit starts when the page opens and ends
-/// when it closes, and a return within 10 minutes goes on with it.
+/// When the user last looked at Activity: what came after is new (ACT-1). A return within 10 minutes is the same visit.
 struct ActivityVisit {
     static let key = "activityLastVisit"
     /// Nil in demo mode: nothing is read or saved.
     let defaults: UserDefaults?
-    /// The end of the visit before this one. Nil: no visit on record, so nothing shows as new.
+    /// The last good load of the visit before this one. Nil: no visit on record, so nothing shows as new.
     private(set) var since: Date?
     private var left: Date?
     /// The time of the last good load, which is what the user saw.
@@ -80,7 +79,7 @@ actor ActivityReader {
     }
 }
 
-/// Activity: what failed, what waits for CI, what is new, and what each day did (D74). It replaces the text log for people.
+/// The state of the Activity page (D74).
 @MainActor @Observable
 final class ActivityModel {
     enum Scope: String { case live, dryRuns }
@@ -105,7 +104,7 @@ final class ActivityModel {
         }
     }
     private(set) var sections: [PRSection] = []
-    /// The last good load of the scope; nil before the first one, when the page cannot say that it is empty.
+    /// The last good load of the scope; nil before the first one.
     private(set) var updated: Date?
     private(set) var error: String?
     /// The passes that the user opened.
@@ -156,7 +155,7 @@ final class ActivityModel {
         if isShown { load() }
     }
 
-    /// Reads the page and the search again. The newest load wins: it cancels the one before.
+    /// The newest load wins: it cancels the one before.
     private func load() {
         loading?.cancel()
         let at = now(), dryRun = scope == .dryRuns
@@ -254,8 +253,7 @@ final class ActivityModel {
     }()
 }
 
-/// Activity by day (ACT-1, D74). The dry run of this launch, in progress and then its result, is the first section, above
-/// the days of each scope (D55). Scope: Live, or Dry Runs (the earlier dry runs in the record).
+/// Activity by day (ACT-1). The dry run of this launch is the first section of each scope, above the days (D55).
 struct ActivityPage: View {
     @Bindable var model: ActivityModel
     let dryRun: DryRunModel
@@ -302,7 +300,6 @@ struct ActivityPage: View {
         .onDisappear { model.close() }
     }
 
-    /// The sections of the page: the dry run of this launch, then those of the scope.
     static func sections(_ model: ActivityModel, _ dryRun: DryRunModel) -> [PRSection] {
         (dryRun.section.map { [$0] } ?? []) + model.sections
     }
@@ -352,7 +349,7 @@ struct ActivityDetailsView: View {
         }
     }
 
-    /// One line for each change, not for each pass: when it came, what it was, and what started the pass or how many had it.
+    /// One line for each change, not for each pass.
     private func entries(_ entries: [PRHistoryEntry]) -> some View {
         Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: Space.md, verticalSpacing: Space.xs) {
             ForEach(Array(entries.enumerated()), id: \.offset) { _, e in

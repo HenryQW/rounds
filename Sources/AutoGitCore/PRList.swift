@@ -76,7 +76,7 @@ extension RowMark.Tone {
         }
     }
 
-    /// Lower acts first: failed, the user's move, running, then everything else.
+    /// Lower acts first.
     var urgency: Int {
         switch self {
         case .failed: 0
@@ -174,7 +174,7 @@ public struct PRRow: Identifiable, Equatable, Sendable {
 
 /// A section of the shared list: a header that folds, its rows, and rows behind fold lines ("Not merged").
 public struct PRSection: Identifiable, Equatable, Sendable {
-    /// Rows and lines behind one fold line, closed until the user opens it.
+    /// Rows and lines behind one fold line.
     public struct Fold: Identifiable, Equatable, Sendable {
         /// A part of the content in the line: "34" and "drafts".
         public struct Count: Equatable, Sendable {
@@ -198,11 +198,9 @@ public struct PRSection: Identifiable, Equatable, Sendable {
         /// Why the rows of the pass did not load.
         public var problem: String?
 
-        /// The rows in the line and in every line in it.
         var allRows: [PRRow] { rows + folds.flatMap(\.allRows) }
 
-        /// The fold with only the matching rows; nil when nothing in it matches. A line with nothing in it yet matches by
-        /// its own words.
+        /// Only the matching rows, or nil. A line with nothing in it yet matches by its own words.
         func search(_ query: String) -> Fold? {
             if rows.isEmpty && folds.isEmpty {
                 let line = ([label, note ?? ""] + counts.map { "\($0.number) \($0.label)" }).joined(separator: " ")

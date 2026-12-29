@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import AutoGitCore
 
-/// 2026-12-09, a Wednesday, 00:00 UTC. The tests give a time as minutes from here.
+/// 2026-12-09, a Wednesday, 00:00 UTC.
 private let midnight = Date(timeIntervalSince1970: 1_796_774_400)
 private func at(_ hour: Int, _ minute: Int = 0, day: Int = 0) -> Date {
     midnight.addingTimeInterval(TimeInterval(((day * 24 + hour) * 60 + minute) * 60))
@@ -301,6 +301,8 @@ private func ending(_ after: (Record) throws -> Void) throws -> String? {
         PRHistoryEntry(at: at(9, 10) + 1, status: "Not reviewed: CI running", trigger: "Schedule", passes: 2),
         PRHistoryEntry(at: at(9) + 1, status: "Not reviewed: draft", trigger: "Schedule", passes: 1),
     ])
+    try r.pass(at(9, 35), [notReviewed(20, "review sent for this commit and base")])
+    #expect(try r.store.history(repo: "acme/web", number: 20).first?.status == "Review sent for this commit and base")
     // The next commit takes the notice of the PR; the row keeps its stamp.
     try r.pass(at(9, 40), [.review(theirs(20, head: "def"), reviewer: "bot:Checker", reasons: [])])
     #expect(try r.page(at(9, 41))[2...3] == ["- Theirs 20 | Queued for Checker | acme/web #20 · octocat | 09:40", sent])
@@ -390,7 +392,7 @@ private func ending(_ after: (Record) throws -> Void) throws -> String? {
         "No reviews waiting for CI", "Yesterday", "- Mine 3 | Merged | acme/api #3 | 23:50", "> 1 pass",
         "Friday", "- Mine 1 | Merged | acme/api #1 | 08:00", "> 1 pass",
     ])
-    // The first of the 7 days left; the failure has no day limit.
+    // Every day is out of the 7; the failure has no day limit.
     #expect(try r.page(at(0, 5, day: 9)) == [
         "Failed", "- Mine 2 | Merge failed | acme/api #2 | HTTP 405 | age", "No reviews waiting for CI (As of December 9 at 11:50 PM)",
     ])

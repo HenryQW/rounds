@@ -187,7 +187,6 @@ struct PRListView<Empty: View>: View {
         }
     }
 
-    /// A section's header and, unless it is folded, its rows. A click on the header folds it.
     @ViewBuilder
     private func section(_ s: PRSection) -> some View {
         foldButton(s).padding(.top, 12)
@@ -223,7 +222,7 @@ struct PRListView<Empty: View>: View {
             .help("Open its Settings page")
     }
 
-    /// The fold button of a dense section: the chevron, the title and the count.
+    /// The fold button of a dense section.
     private func foldButton(_ s: PRSection) -> some View {
         let folded = state.isFolded(s), hoverID = "section " + s.id
         return Button {
@@ -258,7 +257,7 @@ struct PRListView<Empty: View>: View {
     /// From the edge of a fill to the row mark, so the mark is 24 pt from the edge of the list, and 16 pt when narrow.
     private var inset: CGFloat { state.narrow ? Space.xs : Space.md }
 
-    /// A heading, its rows and its fold lines. It has no fold of its own.
+    /// It has no fold of its own.
     @ViewBuilder
     private func roomySection(_ s: PRSection, isFirst: Bool) -> some View {
         Flow(spacing: Space.sm, lineSpacing: 2) {
@@ -293,7 +292,6 @@ struct PRListView<Empty: View>: View {
         })
     }
 
-    /// The line, and its note as a link at its end (a dry run's "Auto Review is off"), beside the button and not in it.
     @ViewBuilder
     private func foldLine(_ fold: PRSection.Fold, nested: Bool) -> some View {
         if let note = fold.note, let target = fold.noteTarget {
@@ -306,7 +304,6 @@ struct PRListView<Empty: View>: View {
         }
     }
 
-    /// A click shows or hides what is in the line.
     private func foldLineButton(_ fold: PRSection.Fold, nested: Bool) -> some View {
         let open = state.isOpen(fold), hoverID = "fold " + fold.id
         let isGroup = nested && fold.passID == nil
@@ -351,8 +348,7 @@ struct PRListView<Empty: View>: View {
         .accessibilityValue(open ? "Open" : "Closed")
     }
 
-    /// A section's footnote: plain grey text under its rows. Only a dry run has one, so the symbol is the eye of the Dry
-    /// Run button.
+    /// Only a dry run has a footnote, so the symbol is the eye of the Dry Run button.
     private func footnote(_ text: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.sm) {
             Image(systemName: "eye").frame(width: RoomyRowView.markWidth)
@@ -782,6 +778,6 @@ extension RowMark.Tone {
         }
     }
 
-    /// The role colour for small text on its chip (`Color.readable`). Yellow needs more black to reach 4.5:1.
+    /// The role colour for small text (`Color.readable`). Yellow needs more black to reach 4.5:1.
     var textColor: Color { self == .waits ? Color.readable(nsColor, light: 0.58, dark: 0.10) : Color.readable(nsColor) }
 }

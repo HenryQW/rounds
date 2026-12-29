@@ -11,7 +11,6 @@ private func tempDB() throws -> URL {
 }
 
 private extension ActionStore {
-    /// The newest passes first.
     func passes(limit: Int, dryRun: Bool? = nil) throws -> [PassSummary] {
         try summaries(where: dryRun.map { "dry_run = \($0 ? 1 : 0)" } ?? "1", limit: limit)
     }

@@ -55,8 +55,7 @@ public enum Pass {
     /// The error of a pass that stopped after an action: the action is done, and the record does not have it.
     static let recordFailed = "cannot write the record"
 
-    /// The reasons of a skip that a stop, a rule turned off or the settings caused (`current`, and `off` of the app): such a
-    /// skip says nothing about the PR. A test holds the list against `perform`.
+    /// Skip reasons from a stop, a rule turned off or the settings: they say nothing about the PR. A test checks them.
     static let interruptions = [
         "House Rules was stopped", "House Rules was turned off", "Auto Review is off", "Auto Merge is off",
         "cannot read current Auto Review settings", "cannot read current Auto Merge settings", "Auto Review settings changed during the pass",

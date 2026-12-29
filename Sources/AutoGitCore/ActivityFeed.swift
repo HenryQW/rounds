@@ -47,8 +47,7 @@ public enum ActivityFeed {
         calendar.date(byAdding: .day, value: -6, to: calendar.startOfDay(for: now)) ?? now
     }
 
-    /// The sections of the page. `visit`: when the user last looked; nil shows no group of new rows. The id of a failed
-    /// review row is its `EventNotice.id`, for Send Again.
+    /// `visit`: the last look (nil: no new group). A failed review row has its `EventNotice.id`, for Send Again.
     public static func sections(_ s: ActivitySnapshot, now: Date, calendar: Calendar, visit: Date?) -> [PRSection] {
         let words = Words(now: now, calendar: calendar)
         let sent = Sent(s.actions, s.reviews), notSent = s.reviews.filter { $0.failed && !$0.held }
@@ -118,8 +117,7 @@ public enum ActivityFeed {
         }
     }
 
-    /// The page while a search runs. The other PRs get a section of their own, because they do not wait for CI, and the PRs
-    /// of `earlier` that do not show already are the last section.
+    /// The page while a search runs. The other PRs get a section of their own, because they do not wait for CI.
     public static func search(_ sections: [PRSection], _ query: String, earlier: [PRRow], dryRun: Bool) -> [PRSection] {
         var found: [PRSection] = []
         for var section in PRSection.search(sections, query) {
@@ -237,7 +235,9 @@ public enum ActivityFeed {
         guard a.kind == .skip else { return outcome(a, dryRun: false, sent: sent).1.text }
         guard let info = a.info, let reason = info.reason else { return a.detail }
         if reason == ownPR { return nil }
-        return "\(info.author == nil ? "Not merged" : "Not reviewed"): \(reason.replacing(Chip.separator, with: ", "))"
+        let text = reason.replacing(Chip.separator, with: ", ")
+        // "Not reviewed: review sent" would say two things.
+        return reason.hasPrefix("review ") ? PRList.sentence(text) : "\(info.author == nil ? "Not merged" : "Not reviewed"): \(text)"
     }
 
     // MARK: Failures
@@ -361,7 +361,7 @@ public enum ActivityFeed {
             (self.title, self.one, self.many) = (title, one, many ?? one)
         }
 
-        /// The texts of `MergeBlock.text`, `ApproveRules` and `Events.askedReason`. Another reason is its own category.
+        /// The texts of `MergeBlock.text`, `ApproveRules` and `Events.askedReason`.
         init(_ reason: String) {
             switch reason {
             case "draft": self.init(title: "Drafts", "draft", "drafts")

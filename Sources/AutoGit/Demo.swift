@@ -6,8 +6,7 @@ import AutoGitCore
 /// real data or settings: the record is a new placeholder file in the temp folder, and the settings are not read.
 /// `--demo-scene <my-prs|activity|merged>` opens the Rounds window at that page after launch; it stays open.
 /// `--demo-scene dry-run` opens Activity and runs a dry run, which is its first section.
-/// `--demo-activity normal|busy|quiet` sets the day that Activity shows (normal when missing): the busy one has failures, and
-/// on the quiet one nothing waits and nothing happened.
+/// `--demo-activity normal|busy|quiet` sets today in Activity (default normal): busy has failures, quiet nothing new.
 /// The settings pages are scenes of Rounds: `settings-house-rules`, `settings-auto-approve`, `settings-auto-merge`,
 /// `settings-workflow`. `--demo-workflow normal|error|orca-off|empty` sets the state of the Workflow page (normal when
 /// missing): two owners with a sent notice, a notice with no more tries, Orca not running with two notices that wait, or
@@ -35,7 +34,6 @@ enum Demo {
                         || CommandLine.arguments.contains("--demo-house-rules"))
     }
 
-    /// The scene of a dry run: Activity, with the dry run as its first section.
     private static let dryRunScene = "dry-run"
     private static var page: Page? { scene == dryRunScene ? .activity : scene.flatMap(Page.init(rawValue:)) }
 
@@ -57,7 +55,7 @@ enum Demo {
                        Orca.Bot(name: "Reviewer", specialty: "Reviews the PRs of the side projects.")]
 
     enum Activity: String { case normal, busy, quiet }
-    /// 2 hours and 20 minutes ago, so a part of the seeded day is new. Nothing is read or saved.
+    /// So that a part of the seeded day is new.
     static var visit: ActivityVisit { ActivityVisit(defaults: nil, since: Date().addingTimeInterval(-8400)) }
 
     /// Approve is off without `--demo-review`, so a dry run shows its note and grey marks; merge is on.
@@ -323,7 +321,6 @@ enum Demo {
             .activity: (model.lists.activity, ActivityPage.sections(model.activity, model.dryRun)),
         ]
         guard let (list, sections) = lists[page] else { return }
-        // Open: every fold line that is closed at first, and the last pass.
         if args.contains("--demo-open") {
             func lines(_ folds: [PRSection.Fold]) -> [PRSection.Fold] { folds.flatMap { [$0] + lines($0.folds) } }
             let all = lines(sections.flatMap(\.folds)), pass = all.first { $0.passID != nil }

@@ -7,8 +7,7 @@ extension Color {
     static let quiet = Color.readable(.secondaryLabelColor, light: 0.18, dark: 0.1)
 }
 
-/// A row of Activity (LST-2, D74): the mark, the title, what happened with the PR beside it, and plain lines for the risk
-/// paths and the errors. The time and a button are at the end, or under the text when the list is narrow.
+/// A row of Activity (LST-2, D74).
 struct RoomyRowView: View {
     static let markWidth: CGFloat = 22
     /// From the mark to the title.
@@ -54,7 +53,7 @@ struct RoomyRowView: View {
         ForEach(commands) { Button($0.title, action: $0.action).fixedSize() }
     }
 
-    /// A state that holds now has a filled tile; a thing that happened has a plain symbol. A skip has none: its words say it.
+    /// A skip has no symbol: its words say it.
     @ViewBuilder private var mark: some View {
         let shape = Image(systemName: row.mark.symbol).frame(width: Self.markWidth, height: Self.markWidth)
         if row.mark.filled {

@@ -309,7 +309,7 @@ public final class ActionStore {
 
     /// A review is stored as a skip whose data names the reviewer. A Rounds from before the reviewer stops at a kind that
     /// it does not know, so a new kind would need a new schema version, and that Rounds would not open the record (D64).
-    /// Only a review has a head commit, so the JSON of the many plain skips is not read.
+    /// Of the skips, only a review has a head commit, so the JSON of the many plain skips is not read.
     private static let actionKind =
         "CASE WHEN a.kind = 'skip' AND a.head_sha IS NOT NULL AND json_extract(a.data, '$.reviewer') IS NOT NULL THEN 'review' ELSE a.kind END"
 
@@ -409,7 +409,6 @@ public final class ActionStore {
     private static let plainSkip = "(a.kind = 'skip' AND a.ok = 1 AND a.head_sha IS NULL)"
     /// A row of Auto Merge or of My PRs; the others are of Auto Review. The log line tells a skip, also from before `data`.
     private static let isOwn = "(a.kind IN ('merge', 'close') OR (a.kind = 'skip' AND instr(a.detail, ' (merge): ') > 0))"
-    /// A skip of `Pass.interruptions`.
     private static let interrupted =
         "ifnull(json_extract(a.data, '$.reason') IN (\(Pass.interruptions.map { "'\($0)'" }.joined(separator: ","))), 0)"
 
@@ -486,8 +485,7 @@ public final class ActionStore {
         return out
     }
 
-    /// The PRs that the passes from `since` on skipped and whose title, repository, number, author or reason has `text`: for
-    /// each PR its newest such skip, newest first.
+    /// Each PR's newest skip from `since` on whose title, repo, number, author or reason has `text`, newest first.
     /// shortcut: SQLite ignores the case of ASCII letters only, use a function of the app when a title needs more.
     public func skips(matching text: String, since: Date, dryRun: Bool) throws -> [ActionRecord] {
         let like = "%" + text.replacing(/[%_\\]/) { "\\" + $0.output } + "%"

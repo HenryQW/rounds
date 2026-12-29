@@ -49,7 +49,7 @@ import Testing
         return id
     }
 
-    /// The titles of the rows by section; a section with no row counts its lines.
+    /// The titles of the rows by section.
     var shown: [String] { titles(model.sections) }
     func titles(_ sections: [PRSection]) -> [String] {
         sections.map { "\($0.id.hasPrefix("day") ? "day" : $0.id): " + $0.rows.map(\.title).joined(separator: ", ") }

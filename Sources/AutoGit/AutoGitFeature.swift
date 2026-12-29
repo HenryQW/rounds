@@ -273,8 +273,7 @@ final class AutoGitModel {
         var change = (before: prs.prs, after: prs.prs, done: Notice.Done())
         let error = await actions(trigger, passID: passID, started: started, change: &change)
         store.write { try $0.finishPass(passID, at: Date(), error: error) }
-        // Also after a pass that could not fetch: the command does not need GitHub. It loads Activity again: once a pass,
-        // not once an action.
+        // Also after a pass that could not fetch: the command does not need GitHub.
         sendEvents()
         // One notice for the fetch and the actions of the pass (NTF-1).
         // The same error as the pass before (offline, after a wake) is not news again, and no error is after Stop.
@@ -379,8 +378,7 @@ final class AutoGitModel {
         store.write { s in for e in events { try s.apply(e, at: Date()) } }
     }
 
-    /// Sends the pending event notices in a task of its own, so the caller does not wait for the command. Activity loads
-    /// before and after it: Send Again takes a review out of Failed at once, and a queued review is sent at the end.
+    /// Sends pending notices in a new task. Activity loads before (for Send Again) and after (a queued review is sent).
     private func sendEvents() {
         activity.reloadIfShown()
         Task {

@@ -392,7 +392,7 @@ private func ask(_ pr: ApproveCandidate, _ c: ConfigFields = requestConfig(), as
     #expect(ask(plain(), asked: sent(plain())) == already)
     #expect(ask(requested(rollup: rollup), asked: sent(requested())) == already)
     #expect(ask(requested(later, byAuthors: true, rollup: rollup), asked: sent(requested(later, byAuthors: true))) == already)
-    // A block before CI is still first, a new commit and a new request still wait, and so does a review that is not sent.
+    // A block before CI is still first, and a new commit and a new request still wait.
     #expect(ask(plain(draft: true), asked: sent(plain())) == "draft")
     #expect(ask(plain(head: "b2"), asked: sent(plain())) == ci)
     #expect(ask(requested(later, byAuthors: true, head: "b2", rollup: rollup), asked: sent(requested(later, byAuthors: true))) == ci)
