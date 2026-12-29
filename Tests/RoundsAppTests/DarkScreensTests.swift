@@ -184,7 +184,6 @@ import Testing
             dark.tick()
         }
         #expect(dark.isDark && fake.locks == 0)
-        // Only the time was missing.
         fake.run(dark, seconds: 2.5)
         #expect(fake.locks == 1)
     }
@@ -196,7 +195,6 @@ import Testing
         dark.toggle()
         fake.run(dark, seconds: 30)
         #expect(dark.isDark && fake.locks == 0)
-        // The time starts at the unlock.
         fake.locked = false
         fake.run(dark, seconds: 1.5)
         #expect(fake.locks == 0)
@@ -269,8 +267,6 @@ import Testing
     dark.followsSharing = false
     dark.toggle()
 }
-
-// MARK: Sessions
 
 /// As macOS 27.0.1 gives them.
 private func assertion(_ name: String, id: Int?) -> [String: Any] {

@@ -29,7 +29,7 @@ import Testing
     #expect(state.isDark)
 }
 
-/// macOS gives no id, so each session has the same one.
+/// When macOS gives no id, each session has the same one.
 @Test func aSessionWithNoIDAfterADisconnectIsNew() {
     var state = DarkState()
     state.update(sessions: [0])

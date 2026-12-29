@@ -4,7 +4,6 @@ import Testing
 
 @MainActor @Test func aBlackWindowCoversItsDisplayAndStaysOutOfCapture() {
     let main = CGDisplayBounds(CGMainDisplayID())
-    // Never shown. The second is a display to the left of the main one, and lower.
     let left = CGRect(x: -1512, y: 200, width: 1512, height: 982)
     let window = BlackWindows.window(over: main), second = BlackWindows.window(over: left)
     #expect(!window.isVisible)
@@ -42,10 +41,8 @@ import Testing
     #expect(await covers([1: one]))
     let first = shown()
     #expect(first.count == 1)
-    // A new display gets a window, and the window of the other one stays.
     #expect(await covers([1: one, 2: two]))
     #expect(shown().count == 2 && first.allSatisfy(shown().contains))
-    // A display that moved gets a new window.
     #expect(black.covered([1: two]) == [])
     #expect(await covers([1: two]))
     #expect(shown().count == 1)

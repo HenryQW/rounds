@@ -17,14 +17,12 @@ final class DarkScreens {
         var displays: @MainActor () -> [CGDirectDisplayID: CGRect]?
         /// Makes these displays black, and no other.
         var cover: @MainActor ([CGDirectDisplayID: CGRect]) -> Void
-        /// Which of these displays are black now.
         var covered: @MainActor ([CGDirectDisplayID: CGRect]) -> Set<CGDirectDisplayID>
         var isLocked: @MainActor () -> Bool
         var lock: @MainActor () -> Void
         /// Tells the user that a display stayed bare.
         var tell: @MainActor () -> Void
         var setShortcut: @MainActor (_ on: Bool) -> Void
-        /// Seconds; it does not follow a change of the system clock.
         var uptime: @MainActor () -> TimeInterval
     }
 
@@ -43,7 +41,6 @@ final class DarkScreens {
     @ObservationIgnored let hold = AwakeHold("Rounds: Dark Screens")
     /// Seconds from the last tick to the next one; nil while the switch is off and the screens are not dark.
     @ObservationIgnored private(set) var nextTick: TimeInterval?
-    /// The uptime since which a display is bare.
     @ObservationIgnored private var bareSince: TimeInterval?
     @ObservationIgnored private var timer: Task<Void, Never>?
     @ObservationIgnored private var appsObserver: NSKeyValueObservation?
@@ -96,7 +93,7 @@ final class DarkScreens {
         if new != state { state = new }
     }
 
-    /// Brings all up to date and sets the time of the next tick. It can run at any time, and again.
+    /// It can run at any time, and again.
     func tick() {
         timer?.cancel()
         (timer, nextTick) = (nil, nil)
@@ -107,7 +104,6 @@ final class DarkScreens {
         let displays = isDark ? mac.displays() : [:]
         if let displays { mac.cover(displays) }
 
-        // Displays that macOS does not name count as bare.
         let isBare = isDark && !mac.isLocked() && (displays.map { !mac.covered($0).isSuperset(of: $0.keys) } ?? true)
         if !isBare {
             bareSince = nil
@@ -136,8 +132,6 @@ final class DarkScreens {
         mac.tell()
     }
 }
-
-// MARK: The real Mac
 
 extension DarkScreens.Mac {
     @MainActor private static let windows = BlackWindows()
@@ -177,12 +171,10 @@ extension DarkScreens.Mac {
         setShortcut: { HotkeyManager.darkScreens.isOn = $0 },
         uptime: { ProcessInfo.processInfo.systemUptime })
 
-    /// Demo mode reads nothing and does nothing.
     @MainActor static let demo: Self = Self(sessions: { nil }, displays: { [:] }, cover: { _ in }, covered: { _ in [] }, isLocked: { false },
                                             lock: {}, tell: {}, setShortcut: { _ in }, uptime: { 0 })
 
-    /// From the assertions of each process: `screensharingd` holds this one while another Mac is connected to this Mac. A
-    /// session from this Mac to another one does not make it.
+    /// `screensharingd` holds this assertion for a connection to this Mac, not for one from this Mac (spec 5.10).
     static func incomingSessions(_ assertions: [Int: [[String: Any]]], name: (pid_t) -> String) -> Set<Int> {
         Set(assertions.flatMap { pid, list in
             let connected = list.filter { $0[kIOPMAssertionNameKey] as? String == "Remote user is connected" }
@@ -228,7 +220,7 @@ final class BlackWindows {
         }
     }
 
-    /// The displays that a window of these covers, as the window server shows it.
+    /// The covered displays, as the window server shows them.
     func covered(_ displays: [CGDirectDisplayID: CGRect]) -> Set<CGDirectDisplayID> {
         Set(displays.filter { id, bounds in
             guard let window = windows[id], window.windowNumber > 0,
@@ -239,7 +231,6 @@ final class BlackWindows {
         }.keys)
     }
 
-    /// Does not show it.
     static func window(over bounds: CGRect) -> NSWindow {
         let frame = NSRect(x: bounds.minX, y: CGDisplayBounds(CGMainDisplayID()).height - bounds.maxY, width: bounds.width, height: bounds.height)
         let window = BlackWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)

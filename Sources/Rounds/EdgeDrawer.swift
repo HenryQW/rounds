@@ -758,7 +758,6 @@ private struct EdgePill: View {
                 build(tab)
             }
 
-            /// `top`: from the height of the mark to its place.
             private func draw(_ view: (some View)?, in mark: CALayer, top: (CGFloat) -> CGFloat) {
                 let scale = window?.backingScaleFactor ?? 2
                 let renderer = view.map(ImageRenderer.init)
@@ -805,7 +804,7 @@ private struct EdgePill: View {
                 cycle += [(body, "path", RingingTab.samples.map { pill($0.extra, inset: 0) }),
                           (edge, "path", RingingTab.samples.map { pill($0.extra, inset: 0.25) })]
 
-                // The count under the shaker or the glass, and the awake and dark marks, in the middle of the visible pill.
+                // What stays in the middle of the visible pill while it peeks.
                 let content = CALayer()
                 content.frame = body.frame
                 cycle.append((content, "transform.translation.x", RingingTab.samples.map { (tab.right ? -0.5 : 0.5) * $0.extra }))
