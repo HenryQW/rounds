@@ -62,6 +62,7 @@ final class PushStore {
 
     /// A channel with no readable values shows this, not Ready.
     static let unreadable = "Could not read the values from Keychain. Choose Change… to enter them again."
+    static let unsaved = "Could not save the values to Keychain. They work until you quit Rounds."
 
     @ObservationIgnored private let input: UserInput
 
@@ -158,7 +159,13 @@ final class PushStore {
         valueRevisions[channel, default: 0] += 1
         if values == nil { values = [:] }
         values?[channel] = new
-        keychainIO.async { PushValues.save(channel, new) }
+        let revision = valueRevisions[channel]
+        keychainIO.async {
+            guard !PushValues.save(channel, new) else { return }
+            DispatchQueue.main.async {
+                if self.valueRevisions[channel] == revision { self.failures[channel] = Self.unsaved }
+            }
+        }
         channels.insert(channel)
         refreshOrganizationDestinations()
         failures[channel] = nil
@@ -274,8 +281,8 @@ private enum PushValues {
         (try? KeychainItem.push(channel).read()).flatMap { $0 }.flatMap { try? JSONDecoder().decode([String: String].self, from: $0) }
     }
 
-    static func save(_ channel: PushChannel, _ values: [String: String]) {
-        try? KeychainItem.push(channel).save(try! JSONEncoder().encode(values))
+    static func save(_ channel: PushChannel, _ values: [String: String]) -> Bool {
+        (try? KeychainItem.push(channel).save(try! JSONEncoder().encode(values))) != nil
     }
 
     static func delete(_ channel: PushChannel) { try? KeychainItem.push(channel).delete() }

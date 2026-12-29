@@ -17,7 +17,7 @@ scripts/bundle.sh --install
 open /Applications/Rounds.app
 ```
 
-`scripts/bundle.sh` builds `build/Rounds.app` and signs it. It uses the identity "Rounds Self-Signed" when a keychain has it, as releases do, else an ad-hoc signature. `--install` also copies it to `/Applications`. To start a new build, quit Rounds first: `pkill -x Rounds`.
+`scripts/bundle.sh` builds `build/Rounds.app` and signs it. It uses the identity "Rounds Self-Signed" when a keychain has it, as releases do, else an ad-hoc signature. An ad-hoc build has no Keychain helper, so it cannot read or save the Linear key and the values of a notification channel. `--install` also copies it to `/Applications`. To start a new build, quit Rounds first: `pkill -x Rounds`.
 
 After the first launch, install the hooks. See [Install](/install#install-the-hooks).
 

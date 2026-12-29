@@ -13,9 +13,8 @@ flowchart LR
     Hook --> Core["RoundsCore"]
     App --> Core
     App --> Sparkle["Sparkle"]
-    App --> Keychain["Login Keychain"]
     App --> SignedService["Keychain service in release-signed builds"]
-    SignedService --> Keychain
+    SignedService --> Keychain["Login Keychain"]
     App --> External["Linear, GitHub, Telegram and Bark"]
     Desktop["Claude desktop plugin engine"] --> Bouncer["Bouncer plugin"]
     Bouncer --> Data[("Bouncer records and session titles")]
@@ -59,7 +58,7 @@ flowchart LR
 | Share only stored Bouncer option resolution. | The three script readers duplicated settings and manifest lookup. Option-specific overrides and blank-value rules have different callers. | Bouncer fixtures exercise the title, assignment and ledger paths together. |
 | Share literal ticket lookup for the queue, grants and questions. | The queue and grants treated ticket keys as regular expressions and could read or replace entries for another key. The three commands use `bouncer-ticket-rows.sh` and keep their own ordering and closure rules. | Bouncer fixtures check distinct keys, position of replacements and decision-based question closure. |
 | Route idle Bartenders by the complete repository name and check the active cap first. | The route had used the final word of current idle titles. It could also assign work at the cap or omit a legacy multiword status from the count. | Route fixtures check full names, suffix collisions, legacy titles, and assignment at the cap. |
-| Check Swift target declarations and imports before pull request tests. | Target declarations alone permit platform framework imports. A Swift Package Manager flag also accepted a transitive import in a negative probe. | `scripts/check-architecture.sh` scans the source list that Swift Package Manager resolves. Fixtures cover conditional imports, excluded files and target dependencies. |
+| Check Keychain calls, Swift target declarations and imports before pull request tests. | Target declarations alone permit platform framework imports. A Swift Package Manager flag also accepted a transitive import in a negative probe. | `scripts/check-architecture.sh` scans the source list that Swift Package Manager resolves. Fixtures cover conditional imports, excluded files and target dependencies. |
 | Use the same native test entry point locally and in workflows. | Command Line Tools need a macro plugin path. Xcode uses its toolchain directly. Both need serial tests for the existing timing cases. | The pull request workflow uses the same entry point as Beta and Stable. |
 
 ## Open work
