@@ -263,7 +263,8 @@ final class BlackWindows {
     private final class BlackWindow: NSWindow {
         override var canBecomeKey: Bool { false }
         override var canBecomeMain: Bool { false }
-        /// AppKit would keep it below the menu bar.
+        /// AppKit moves windows of a lower level onto the screens it knows, which can be late after a display change. On
+        /// 27.0.1 it leaves this level alone, but no document says so.
         override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
     }
 }

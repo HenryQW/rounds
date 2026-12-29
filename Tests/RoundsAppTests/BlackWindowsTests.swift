@@ -10,7 +10,9 @@ import Testing
     #expect(!window.isVisible)
     #expect(window.frame == NSRect(origin: .zero, size: main.size))
     #expect(second.frame == NSRect(x: -1512, y: main.height - 1182, width: 1512, height: 982))
-    #expect(window.constrainFrameRect(window.frame, to: NSScreen.main) == window.frame)
+    // A display above the ones that AppKit knows.
+    let above = window.frame.offsetBy(dx: 0, dy: 300)
+    #expect(window.constrainFrameRect(above, to: NSScreen.main) == above)
     #expect(window.sharingType == .none)
     #expect(window.level.rawValue == Int(CGShieldingWindowLevel()))
     #expect(window.isOpaque && window.backgroundColor == .black && !window.hasShadow)
@@ -49,6 +51,9 @@ import Testing
     #expect(shown().count == 1)
     // A window that something else took off the screen comes back.
     shown().first?.orderOut(nil)
+    let deadline = ContinuousClock.now + .seconds(5)
+    while !black.covered([1: two]).isEmpty, ContinuousClock.now < deadline { try? await Task.sleep(for: .milliseconds(50)) }
+    #expect(black.covered([1: two]) == [])
     #expect(await covers([1: two]))
     black.cover([:])
     #expect(shown().isEmpty)
