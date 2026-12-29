@@ -1,6 +1,12 @@
 #!/bin/sh
-# Run from the repository root. Check Swift target declarations and active macOS imports.
+# Run from the repository root. Check the Keychain calls, Swift target declarations and active macOS imports.
 set -eu
+
+calls=$(grep -rnE --exclude-dir=LinearKeychain 'Sec(Item|Keychain)[A-Za-z]*\(' Sources || true)
+if [ -n "$calls" ]; then
+  printf 'Only the service in Sources/LinearKeychain may call the Keychain:\n%s\n' "$calls" >&2
+  exit 1
+fi
 
 manifest=$(swift package dump-package)
 if ! printf '%s\n' "$manifest" | jq -e '

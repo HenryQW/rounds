@@ -11,8 +11,8 @@ private protocol LinearKeychainProtocol {
 }
 
 /// One Rounds item in the login Keychain: the Linear key, or the values of one push channel. Call on keychainIO.
-/// Signed builds go through the embedded service, whose code signature stays the same across app updates, so the
-/// user's Always Allow stays valid. An ad-hoc development build uses the login Keychain directly.
+/// Only the embedded service of a signed build touches the Keychain: its code signature stays the same across app
+/// updates, so the user's Always Allow stays valid. Without the service there is no item, and a save or delete throws.
 struct KeychainItem {
     let service: String
     let account: String
@@ -22,7 +22,7 @@ struct KeychainItem {
 
     private static let helper = "com.henryqw.rounds.linear-keychain"
     private static let requirement = "identifier \"\(helper)\" and certificate leaf = H\"981b67fc67872c2a9dd89da60aa84ed6690c62a8\""
-    private static let usesHelper = Bundle.main.object(forInfoDictionaryKey: "RoundsLinearKeychainHelper") as? Bool == true
+    private static let hasHelper = Bundle.main.object(forInfoDictionaryKey: "RoundsLinearKeychainHelper") as? Bool == true
 
     struct StatusError: Error {
         let status: OSStatus
@@ -30,15 +30,10 @@ struct KeychainItem {
 
     /// The item's data, or nil when there is no item.
     func read() throws -> Data? {
+        guard Self.hasHelper else { return nil }
         var data: Data?
         var status = errSecNotAvailable
-        if Self.usesHelper {
-            Self.withHelper { $0.readItem(service, account: account) { (data, status) = ($0, $1) } }
-        } else {
-            var value: CFTypeRef?
-            status = SecItemCopyMatching(query.merging([kSecReturnData as String: true]) { $1 } as CFDictionary, &value)
-            data = value as? Data
-        }
+        Self.withHelper { $0.readItem(service, account: account) { (data, status) = ($0, $1) } }
         if status == errSecItemNotFound { return nil }
         try check(status)
         guard let data else { throw StatusError(status: errSecDecode) }
@@ -48,29 +43,18 @@ struct KeychainItem {
     /// Update, then add: a failed write keeps the old value.
     func save(_ data: Data) throws {
         var status = errSecNotAvailable
-        if Self.usesHelper {
-            Self.withHelper { $0.saveItem(service, account: account, data: data) { status = $0 } }
-        } else {
-            let changes = [kSecValueData as String: data]
-            status = SecItemUpdate(query as CFDictionary, changes as CFDictionary)
-            if status == errSecItemNotFound {
-                status = SecItemAdd(query.merging(changes) { $1 } as CFDictionary, nil)
-            }
-        }
+        Self.withHelper { $0.saveItem(service, account: account, data: data) { status = $0 } }
         try check(status)
     }
 
     func delete() throws {
         var status = errSecNotAvailable
-        if Self.usesHelper {
-            Self.withHelper { $0.removeItem(service, account: account) { status = $0 } }
-        } else {
-            status = SecItemDelete(query as CFDictionary)
-        }
+        Self.withHelper { $0.removeItem(service, account: account) { status = $0 } }
         if status != errSecItemNotFound { try check(status) }
     }
 
     private static func withHelper(_ action: (LinearKeychainProtocol) -> Void) {
+        guard hasHelper else { return }
         let connection = NSXPCConnection(serviceName: helper)
         connection.setCodeSigningRequirement(requirement)
         connection.remoteObjectInterface = NSXPCInterface(with: LinearKeychainProtocol.self)
@@ -87,10 +71,6 @@ struct KeychainItem {
             log.error("keychain: \(service, privacy: .public) operation failed (\(status))")
             throw StatusError(status: status)
         }
-    }
-
-    private var query: [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account]
     }
 }
 

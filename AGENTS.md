@@ -28,6 +28,7 @@ Rounds: a native macOS 27 background app that shows the live state of AI coding 
 ## Running the app
 
 - An agent opens the installed app only with `env -i open`. Plain `open` gives the app the environment of the agent, its Orca session and tokens included.
+- A test copy never reads the real Keychain items. Do not remove `RoundsLinearKeychainHelper` from a signed build to get a direct read, and do not write one: each unknown code signature shows the user a Keychain prompt.
 - Screenshots: the window only (`screencapture -x -o -l <window id>`), never the full screen; delete them after review.
 - Never send keys or move the pointer while the user is active (`HIDIdleTime`).
 - The global shortcut may be empty on purpose (a stored `null`); restore it after a temporary change.

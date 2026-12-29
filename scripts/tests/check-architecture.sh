@@ -19,7 +19,20 @@ let package = Package(name: "BoundaryFixture", targets: [
 SWIFT
 printf 'import Foundation\n' > 'Sources/Core Fixture/Valid.swift'
 printf 'import AppKit\n' > 'Sources/Core Fixture/Excluded.swift'
+mkdir Sources/LinearKeychain
+printf 'SecItemCopyMatching(query, &data);\n' > Sources/LinearKeychain/main.m
 "$check"
+
+printf '_ = SecItemCopyMatching(query, nil)\n' > Sources/rounds-hook/direct.swift
+if "$check" > result 2>&1; then
+    echo 'Boundary check accepted a Keychain call outside the service.' >&2
+    exit 1
+fi
+if ! grep -F 'Sources/rounds-hook/direct.swift:1:' result >/dev/null; then
+    cat result >&2
+    exit 1
+fi
+rm Sources/rounds-hook/direct.swift
 
 cat > 'Sources/Core Fixture/Invalid.swift' <<'SWIFT'
 #if os(macOS) && SWIFT_PACKAGE && DEBUG
