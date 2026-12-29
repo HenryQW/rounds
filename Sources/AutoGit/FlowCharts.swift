@@ -37,7 +37,7 @@ extension FlowChart {
             note: "My PRs shows every reason\(off ? "" : ", and each pass checks again").",
             checks: checks,
             end: Part("arrow.triangle.merge", .merged, "Merged", "With the method of the repo",
-                      phrase: "House Rules merges the PR with the method of its repo.", isOff: off),
+                      phrase: "House Rules merges the PR with the method of its repo. When GitHub refuses the merge, the PR stays open.", isOff: off),
             next: Part("trash.fill", .merged, "Delete the branch", s.deleteBranch ? "After the merge" : "",
                        phrase: s.deleteBranch ? "After the merge, House Rules deletes the branch." : "House Rules keeps the branch.",
                        isOff: off || !s.deleteBranch, setting: .deleteBranch))
@@ -82,7 +82,7 @@ extension FlowChart {
             check("exclamationmark.bubble.fill", "Reason", "To fix",
                   [Exit(.noNotice, c.merge.enabled ? "nothing to fix, not for Auto Merge" : "no failing CI or merge conflict")], only: blocked,
                   "CI failed or the PR has a merge conflict." + (c.merge.enabled
-                      ? " For a PR for Auto Merge, each other reason that you must fix counts too. Such a PR is approved, goes into a base branch and has the required label." : "")),
+                      ? " For a PR for Auto Merge, each other reason counts too, but not a missing label of its base. Such a PR is approved, goes into a base branch and has the required label." : "")),
             check("building.2.fill", "Owner", names.isEmpty ? "None" : names.count == 1 ? names[0] : "\(names.count) \(owners ? "owners" : "routes")",
                   [Exit(.noNotice, owners ? "other owner" : "other repo or base")], setting: .routes,
                   names.isEmpty ? "The PR has a route. The list has none." : "The PR is of \(names.formatted(.list(type: .or)))."),
@@ -106,7 +106,7 @@ extension FlowChart {
                           phrase: "A pass found an open PR of yours that cannot merge.", isOff: off),
                      Part("exclamationmark.triangle.fill", .failed, "Merge failed", "The merge gave an error",
                           phrase: "House Rules tried to merge your PR, and GitHub gave an error.", isOff: off)],
-            clock: why.map { Part("clock.fill", .start, "Nothing is sent", $0, phrase: "\($0), so House Rules sends no notice.", isOff: true, setting: .routes) }
+            clock: why.map { Part("clock.fill", .start, "Nothing is sent", $0, phrase: "\($0), so House Rules sends no notice about your PRs.", isOff: true, setting: .routes) }
                 ?? Part("clock.fill", .start, "After each pass", "and after each merge from My PRs",
                         phrase: "House Rules sends the notices after each pass and after each merge from My PRs."),
             note: "One notice for each change of state.",
@@ -181,7 +181,7 @@ extension MergeCheck {
         case .threads: return part("text.bubble.fill", "Threads", "None", "The PR has no unresolved review thread on the current code.")
         case .label:
             return part("tag.fill", "Label", s.requireLabel.isEmpty ? "Off" : s.requireLabel,
-                        s.requireLabel.isEmpty ? "Auto Merge asks for no label." : "The PR has the label \(s.requireLabel).", .requireLabel)
+                        s.requireLabel.isEmpty ? s.basesWithOwnLabel.isEmpty ? "Auto Merge asks for no label." : "No label is needed for each base branch. The next check has the label of a base." : "The PR has the label \(s.requireLabel).", .requireLabel)
         case .baseLabel:
             let own = s.basesWithOwnLabel
             return part("tag.square.fill", "By base", own.count == 1 ? own[0].label : "\(own.count) labels",

@@ -619,7 +619,7 @@ Append only. One entry per decision: `D<n>`, date, the question, the options, th
 ## D73: A flow chart at the top of the page of a rule
 
 - Question (2026-12-30): how can the page of a rule show what the rule does with the current settings?
-- Choice: the owner picked one of the mockups: "i like direction 2, but we need clear arrows for directions, if not subtle animations". Direction 2 is a line of coloured tiles, one for each check, with the outcomes under it. The arrows are static, with an arrowhead at each end. There is no animation, because the arrows show the direction and principle 3 of the design language keeps the page quiet.
-- The chart gets its content from the rules, not from a second list of them. `MergeBlock.check` is a switch with no default, so a new block without a check does not compile. The tone of a reason gives the outcome, as in My PRs.
+- Choice: the owner picked one of the mockups: "i like direction 2, but we need clear arrows for directions, if not subtle animations". Direction 2 is a line of coloured tiles, one for each check, with the outcomes under it. The arrows are static. Each connection has one arrowhead, at the part that it leads to. There is no animation, because the arrows show the direction and principle 3 of the design language keeps the page quiet.
+- `MergeCheck.blocks(for:)` lists what each check of Auto Merge can give, and `FlowChart.workflow` lists the checks of a notice. Both are written by hand beside the rules, so tests compare them with the rules. `MergeBlock.check` is a switch with no default, so a new block without a check does not compile. The tone of a reason gives the outcome, as in My PRs.
 - A reader of the mockup took "Paused" for the condition to pass, so the staging check says "Not staging".
 - Check: `Tests/RoundsAppTests/FlowChartTests.swift` compares the chart with the rules of the pass over many settings and PRs. It failed when a rule was changed and the chart was not.
