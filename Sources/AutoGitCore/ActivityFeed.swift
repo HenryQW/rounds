@@ -272,14 +272,11 @@ public enum ActivityFeed {
     /// The skips of the last good pass: teammates' PRs that wait only for CI as rows, the others behind one line.
     private static func waiting(_ s: ActivitySnapshot, pass: PassSummary, failed: Set<URL>, _ words: Words) -> PRSection {
         let skips = s.latest.filter { a in a.kind == .skip && a.ok && !(a.url.map(failed.contains) ?? false) }
-        // A request that was sent waits for nothing, and its skip then has only the CI text (`Pass.review`).
-        let answered = Set(s.reviews.filter { $0.sentAt != nil && $0.payload.requestedAt != nil }.map { EventNotice.pr(repo: $0.repo, number: $0.number) })
         var rows: [PRRow] = [], others: [ActionRecord] = []
         for a in skips {
             let reason = a.info?.reason ?? "", asked = reason.hasPrefix(ApproveRules.requestWaits)
             let block = asked ? String(reason.dropFirst(ApproveRules.requestWaits.count)) : reason
-            guard ci.contains(block), a.info?.author != nil,
-                  asked || !answered.contains(EventNotice.pr(repo: a.repo ?? "", number: a.number ?? 0)) else {
+            guard ci.contains(block), a.info?.author != nil else {
                 others.append(a)
                 continue
             }

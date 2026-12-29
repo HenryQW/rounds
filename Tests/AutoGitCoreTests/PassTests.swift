@@ -370,7 +370,7 @@ private func ask(_ pr: ApproveCandidate, _ c: ConfigFields = requestConfig(), as
     let used = sent(requested())
     #expect(ask(requested(), asked: used) == "review sent for this request")
     #expect(ask(requested(head: "b2"), asked: used) == "review sent for this request")
-    #expect(ask(requested(head: "b2", rollup: "PENDING"), asked: used) == "CI running")
+    #expect(ask(requested(head: "b2", rollup: "PENDING"), asked: used) == "review sent for this request")
     #expect(ask(requested(again), asked: used) == "ask 2026-12-30T09:16:42Z")
     #expect(ask(requested(again, rollup: "PENDING"), asked: used) == "review requested; CI running")
     let first = sent(requested(byAuthors: true)), both = requested(again, byAuthors: true)
@@ -378,4 +378,23 @@ private func ask(_ pr: ApproveCandidate, _ c: ConfigFields = requestConfig(), as
     #expect(ask(both, asked: first) == "ask 2026-12-30T09:16:42Z")
     #expect(ask(both, asked: sent(both)) == "review sent for this commit and base")
     #expect(ask(requested(again, byAuthors: true, head: "b2"), asked: sent(both)) == "ask for the commit")
+}
+
+/// CI runs again after the review was sent: the PR waits for nothing, so the reason is the review and not CI.
+@Test(arguments: ["PENDING", "FAILURE", nil]) func aSentReviewDoesNotWaitForCI(rollup: String?) {
+    let already = "review sent for this commit and base", ci = CI.block(rollup: rollup, allowWithoutChecks: false)!.text
+    func plain(draft: Bool = false, head: String = "a1") -> ApproveCandidate {
+        var pr = requested(byAuthors: true, draft: draft, head: head, rollup: rollup)
+        pr.request = nil
+        return pr
+    }
+    let later = ReviewRequest(at: asked1, reviewedBefore: true)
+    #expect(ask(plain(), asked: sent(plain())) == already)
+    #expect(ask(requested(rollup: rollup), asked: sent(requested())) == already)
+    #expect(ask(requested(later, byAuthors: true, rollup: rollup), asked: sent(requested(later, byAuthors: true))) == already)
+    // A block before CI is still first, a new commit and a new request still wait, and so does a review that is not sent.
+    #expect(ask(plain(draft: true), asked: sent(plain())) == "draft")
+    #expect(ask(plain(head: "b2"), asked: sent(plain())) == ci)
+    #expect(ask(requested(later, byAuthors: true, head: "b2", rollup: rollup), asked: sent(requested(later, byAuthors: true))) == ci)
+    #expect(ask(requested(later, rollup: rollup), asked: sent(requested(ReviewRequest(at: asked1.addingTimeInterval(-60))))) == "review requested; " + ci)
 }

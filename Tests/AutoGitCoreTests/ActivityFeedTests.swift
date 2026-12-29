@@ -279,8 +279,8 @@ private func ending(_ after: (Record) throws -> Void) throws -> String? {
     let r = try Record()
     try r.pass(at(9), [.review(theirs(20), reviewer: "bot:Checker", reasons: [], requestedAt: at(8))])
     try r.store.eventSent(try #require(try r.store.pendingEvents().first), at: at(9, 1))
-    try r.pass(at(9, 10), [notReviewed(20, "CI running")])
-    #expect(try r.page(at(9, 11)).prefix(2) == ["No reviews waiting for CI", "> 1 PR skipped: 1 with running CI"])
+    try r.pass(at(9, 10), [notReviewed(20, "review sent for this request")])
+    #expect(try r.page(at(9, 11)).prefix(2) == ["No reviews waiting for CI", "> 1 PR skipped: 1 sent for review"])
     // The next request waits again.
     try r.pass(at(9, 20), [notReviewed(20, "review requested; CI running")])
     #expect(try r.page(at(9, 21))[0] == "Reviews waiting for CI")
