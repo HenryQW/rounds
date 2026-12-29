@@ -206,6 +206,10 @@ _Avoid_: caffeinate, no-sleep mode
 One request to macOS to stay awake, with its reason. Each feature has its own hold; the Mac can sleep when no hold is on.
 _Avoid_: lock, assertion (the macOS word)
 
+**Dark Screens**:
+The feature that keeps the displays of this Mac black for people near it, while the remote view stays normal and the Mac stays unlocked. An eye with a slash on the pill shows that it is on.
+_Avoid_: privacy screen, curtain, blackout, lock
+
 **Session window**:
 The window that slides out from the pill's edge with the filter bar and the list.
 _Avoid_: drawer, panel, popover
