@@ -27,7 +27,7 @@ public struct Notice: Equatable, Sendable {
             switch action {
             case .merge(let pr, _): merged.append(pr.url)
             case .approve(let pr): approved.append(pr.url)
-            case .review(let pr, _, _): queued.append(pr.url)
+            case .review(let pr, _, _, _): queued.append(pr.url)
             case .close(let pr): closed.append(pr.url)
             case .skip: break
             }

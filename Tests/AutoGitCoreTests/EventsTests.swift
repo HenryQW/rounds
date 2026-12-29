@@ -766,7 +766,7 @@ extension Record {
     func reviewPass(_ prs: [ApproveCandidate], send: Bool = false, sending: String? = nil) throws -> [String] {
         let snap = GitHubData.Snapshot(user: GitHubUser(login: "me", avatarURL: nil), prs: [], approveCandidates: prs)
         var heads: [String] = []
-        for case .review(let pr, _, let reasons) in try store.plan(snap, config: reviewConfig()) {
+        for case .review(let pr, _, let reasons, _) in try store.plan(snap, config: reviewConfig()) {
             try store.apply(review(pr, reasons: reasons), at: t0)
             heads.append(pr.headOid)
         }
@@ -921,4 +921,26 @@ extension Record {
     try r.store.resetTries(try r.store.eventNotices())
     _ = try r.reviewPass([theirs()], send: true)
     #expect(try reason() == "review sent for this commit and base")
+}
+
+// MARK: 10. The review request in the notice
+
+@Test func theRequestTimeIsInThePayloadOnlyWithARequest() throws {
+    let at = Date(timeIntervalSince1970: 1_798_622_142.9)
+    let p = try #require(queued(Events.review(theirs(), reviewer: "bot:Checker", reasons: [], requestedAt: at, config: reviewConfig(), at: t0)))
+    let json = String(decoding: try p.json(), as: UTF8.self)
+    #expect(json.contains(#""repo":"acme/api","requested_at":"2026-12-30T09:15:42Z","schema_version":1,"#))
+    #expect(try JSONDecoder().decode(EventPayload.self, from: p.json()) == p)
+    let r = try Record()
+    try r.store.apply(.queue(p, state: "review c0ffee dev"), at: t0)
+    #expect(try r.store.eventNotices().map(\.payload) == [p])
+}
+
+@Test func aStoredStateOfAnOlderVersionStillCountsForItsCommit() throws {
+    #expect(ReviewState("review c0ffee dev 2026-12-30T09:15:42Z")?.text == "review c0ffee dev 2026-12-30T09:15:42Z")
+    #expect(ReviewState("blocked c0ffee ci_failing") == nil && ReviewState("merged") == nil)
+    let r = try Record()
+    try r.store.apply(.queue(try #require(queued(review())), state: "review c0ffee dev"), at: t0)
+    #expect(try r.reviewPass([theirs()], send: true) == [])
+    #expect(try r.reviewPass([theirs()]) == [] && r.reviewPass([theirs(head: "beef")]) == ["beef"])
 }

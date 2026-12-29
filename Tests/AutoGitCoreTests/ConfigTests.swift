@@ -376,3 +376,22 @@ func aFileThatCannotBeReadImportsNothing(text: String) throws { try withSettings
     f.approve.reviewer = "  "
     #expect(throws: ConfigError.blankReviewer) { try Validation.validate(f) }
 }
+
+@Test func authorsOnRequestRoundTrip() throws {
+    #expect(try ConfigDocument(data: Data(#"{"approve": {"authors": ["alice"]}}"#.utf8)).fields.approve.requestAuthors.isEmpty)
+    #expect(try ConfigDocument(data: Data(#"{"request_authors": ["carol"]}"#.utf8)).fields.approve.requestAuthors == ["carol"])
+    #expect(throws: ConfigError.wrongType("approve.request_authors")) {
+        try ConfigDocument(data: Data(#"{"approve": {"request_authors": "carol"}}"#.utf8))
+    }
+    let doc = try ConfigDocument(data: Data(#"{"approve": {"request_authors": ["carol"], "authors": ["carol"]}}"#.utf8))
+    var f = doc.fields
+    f.approve.requestAuthors.append("hubot")
+    let saved = try doc.dictionary(with: f)
+    #expect((saved["approve"] as? [String: Any])?["request_authors"] as? [String] == ["carol", "hubot"])
+    #expect(try ConfigDocument(dictionary: saved).fields == f)
+    for (bad, error) in [("Carol", ConfigError.duplicate("Carol")), ("not a login", .invalidLogin("not a login"))] {
+        var g = doc.fields
+        g.approve.requestAuthors.append(bad)
+        #expect(throws: error) { try doc.dictionary(with: g) }
+    }
+}

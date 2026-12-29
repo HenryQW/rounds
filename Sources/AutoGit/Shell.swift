@@ -106,9 +106,7 @@ enum GitHub {
         }
         do {
             let search = withApprove ? GitHubData.searchFields(c.approve) : []
-            let json = try await graphql(GitHubData.query(withApprove: withApprove, withBodies: bodies.isEmpty,
-                                                          approveBodies: !c.approve.skipKeywords.isEmpty,
-                                                          withBack: !c.approve.reviewer.isEmpty), search)
+            let json = try await graphql(GitHubData.query(withApprove ? c.approve : nil, withBodies: bodies.isEmpty), search)
             var snap = try GitHubData.parse(json, teamKeys: c.linearTeamKeys, bodies: bodies)
             if !snap.missingBodies.isEmpty {
                 let more = try await graphql(GitHubData.bodyQuery, snap.missingBodies.map { "ids[]=\($0)" })

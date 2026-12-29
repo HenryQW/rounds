@@ -4,8 +4,9 @@ import Foundation
 public enum Pass {
     public enum Action: Equatable, Sendable {
         case approve(ApproveCandidate)
-        /// A review notice to the reviewer in place of the approval. `reasons`: `ApproveRules.pathRisks`.
-        case review(ApproveCandidate, reviewer: String, reasons: [String])
+        /// A review notice to the reviewer in place of the approval. `reasons`: `ApproveRules.pathRisks`. `requestedAt`:
+        /// the time of the review request that it answers, nil when it goes for the commit.
+        case review(ApproveCandidate, reviewer: String, reasons: [String], requestedAt: Date? = nil)
         case merge(PullRequest, arguments: [String])
         /// Only from My PRs (PRS-8); a pass never plans it.
         case close(PullRequest)
@@ -16,7 +17,7 @@ public enum Pass {
         public func line(done: Bool) -> String {
             switch self {
             case .approve(let pr): "\(done ? "approved" : "would approve") \(pr.url) (\(pr.author))"
-            case .review(let pr, let reviewer, _): done ? "queued a review by \(ApproveSettings.name(of: reviewer)) of \(pr.url) (\(pr.author))"
+            case .review(let pr, let reviewer, _, _): done ? "queued a review by \(ApproveSettings.name(of: reviewer)) of \(pr.url) (\(pr.author))"
                 : "would ask \(ApproveSettings.name(of: reviewer)) to review \(pr.url) (\(pr.author))"
             case .merge(let pr, _): "\(done ? "merged" : "would merge") \(pr.url) (merge)"
             case .close(let pr): "closed \(pr.url) (close)"
@@ -55,7 +56,7 @@ public enum Pass {
     /// can stop it or change the rules in that time. The next pass plans the PR again.
     private static func current(_ action: Action, config c: ConfigFields, now: (config: ConfigFields, error: String?), off: String?) -> Action {
         switch action {
-        case .approve(let pr), .review(let pr, _, _):
+        case .approve(let pr), .review(let pr, _, _, _):
             // Any change, not `ApproveRules`: the search applied Authors and Owners, and only the settings of the plan say
             // whether the bodies and the files were read.
             let why = off ?? (now.error != nil ? "cannot read current Auto Review settings"
@@ -74,32 +75,37 @@ public enum Pass {
         }
     }
 
-    /// The approve function runs when it is on and has authors (an empty author list would search every PR). While no bot
-    /// is picked (SET-11) only a dry run runs it.
+    /// The approve function runs when it is on and has authors, or authors on request with a reviewer (with no author, a
+    /// search finds every PR). While no bot is picked (SET-11) only a dry run runs it.
     public static func approveRuns(_ s: ApproveSettings, includeOff: Bool) -> Bool {
-        (includeOff || (s.enabled && !s.needsBot)) && !s.authors.isEmpty
+        (includeOff || (s.enabled && !s.needsBot)) && (!s.authors.isEmpty || s.readsRequests)
     }
 
     /// `includeOff` plans a function that is off too, for a dry run that shows what it would do. `asked`: the review
-    /// notices in the record (`ActionStore.askedReviews`), so the reviewer is asked one time for each head commit and base.
+    /// notices in the record by PR (`ActionStore.askedReviews`), so the reviewer is asked one time for each head commit and
+    /// base, and one time for each request.
     public static func plan(_ snap: GitHubData.Snapshot, config c: ConfigFields, includeOff: Bool = false,
                             asked: [String: EventNotice] = [:]) -> [Action] {
         var out: [Action] = []
         if approveRuns(c.approve, includeOff: includeOff) {
             for pr in snap.approveCandidates {
+                func skip(_ why: String) -> Action { .skip(url: pr.url, who: pr.author, reason: why, title: pr.title) }
                 // GitHub refuses an approval of the user's own PR. The record has one notice for each PR, so a review would
                 // replace its blocked notice.
-                let why = pr.author.caseInsensitiveCompare(snap.user.login) == .orderedSame ? "your own PR"
-                    : c.approve.reviewer.isEmpty ? ApproveRules.decide(pr, settings: c.approve)
-                    : ApproveRules.block(pr, settings: c.approve)
-                        ?? asked[Events.reviewID(pr)].map(Events.askedReason)
-                if let why {
-                    out.append(.skip(url: pr.url, who: pr.author, reason: why, title: pr.title))
+                if pr.author.caseInsensitiveCompare(snap.user.login) == .orderedSame {
+                    out.append(skip("your own PR"))
+                } else if !pr.byAuthors && (c.approve.reviewer.isEmpty || pr.request == nil) {
+                    // Only an open request brings this author in, and it asks for a review, never for an approval.
+                    out.append(skip("author not in the list"))
                 } else if !c.approve.reviewer.isEmpty {
-                    out.append(.review(pr, reviewer: c.approve.reviewer,
-                                       reasons: ApproveRules.pathRisks(pr, patterns: c.approve.skipPaths)))
+                    switch review(pr, settings: c.approve, asked: asked[EventNotice.pr(repo: pr.repo, number: pr.number)]) {
+                    case .skip(let why): out.append(skip(why))
+                    case .ask(let requestedAt):
+                        out.append(.review(pr, reviewer: c.approve.reviewer,
+                                           reasons: ApproveRules.pathRisks(pr, patterns: c.approve.skipPaths), requestedAt: requestedAt))
+                    }
                 } else {
-                    out.append(.approve(pr))
+                    out.append(ApproveRules.decide(pr, settings: c.approve).map(skip) ?? .approve(pr))
                 }
             }
         }
@@ -114,6 +120,40 @@ public enum Pass {
             }
         }
         return out
+    }
+
+    private enum Review { case skip(String), ask(requestedAt: Date?) }
+
+    /// Whether the reviewer is asked about a teammate's PR (EVT-9): first for the open request, then for the head commit and
+    /// base.
+    private static func review(_ pr: ApproveCandidate, settings s: ApproveSettings, asked: EventNotice?) -> Review {
+        let now = ReviewState(pr), before = asked.flatMap { ReviewState($0.state) }
+        let sameDiff = before.map(now.sameDiff) ?? false
+        if let request = pr.countedRequest {
+            if let stop = ApproveRules.stop(request) {
+                if !pr.byAuthors { return .skip(stop) }
+            } else {
+                let sameRequest = now.requestedAt == before?.requestedAt
+                if let why = ApproveRules.blockBeforeCI(pr, settings: s) { return .skip(why) }
+                if let ci = ApproveRules.ciBlock(pr, settings: s) {
+                    // A request whose review is sent waits for nothing.
+                    return .skip(sameRequest && asked?.sentAt != nil ? ci : ApproveRules.requestWaits + ci)
+                }
+                // For a PR of `authors`, a notice with the request only in its state went for a commit after the request was used.
+                guard let asked, sameRequest, asked.sentAt != nil || sameDiff || (pr.byAuthors && asked.payload.requestedAt == nil) else {
+                    return .ask(requestedAt: request.at)
+                }
+                if !pr.byAuthors { return .skip(Events.askedReason(asked, "request")) }
+            }
+            // A PR of `authors` goes on: a new commit gets its review, as without a request.
+        }
+        if let why = ApproveRules.block(pr, settings: s) { return .skip(why) }
+        // An unsent notice whose request ended has another state, so `keepReviews` holds it for good: queue it again. Only
+        // when it is held, because the send of one that is not can be in progress.
+        if sameDiff, let asked, asked.sentAt != nil || asked.failed || !asked.held || before == now {
+            return .skip(Events.askedReason(asked))
+        }
+        return .ask(requestedAt: nil)
     }
 
     /// The `gh` arguments that close one of the user's PRs. The branch stays, so the PR can open again.

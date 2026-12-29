@@ -7,7 +7,7 @@ private let t0 = Date(timeIntervalSince1970: 1_796_637_600)
 /// The app around the core: a real record, and fakes for the settings, Orca, `gh` and the event command.
 @MainActor private final class App: RecordStore {
     let dir = FileManager.default.temporaryDirectory.appending(path: "sweep-\(UUID().uuidString)")
-    let store: ActionStore
+    private(set) var store: ActionStore!
     var config = ConfigFields()
     var isOn = true
     var isStarted = true
@@ -43,6 +43,12 @@ private let t0 = Date(timeIntervalSince1970: 1_796_637_600)
 
     func write<T>(_ body: (ActionStore) throws -> T) -> T? {
         do { return try body(store) } catch { Issue.record(error); return nil }
+    }
+
+    /// The app quits and starts again: the record closes and opens.
+    func restart() throws {
+        store = nil
+        store = try ActionStore(path: dir.appending(path: "auto-git.sqlite"))
     }
 
     /// One live pass. `duringWrite` runs in each approval and merge. Returns the log lines of its actions.
@@ -375,4 +381,150 @@ private func mine(_ n: Int, base: String = "dev") -> PullRequest {
     }
     _ = await Events.send(review, command: ["/usr/bin/touch", mark], env: nil, isolation: MainActor.shared)
     #expect(await stop.value)
+}
+
+// MARK: Review requests
+
+private let r1 = Date(timeIntervalSince1970: 1_798_622_142), r2 = r1.addingTimeInterval(3600)
+private let stamp1 = "2026-12-30T09:15:42Z", stamp2 = "2026-12-30T10:15:42Z"
+
+private func requested(_ at: Date = r1, head: String = "a1", rollup: String = "SUCCESS", reviewedBefore: Bool = false, byAuthors: Bool = false) -> ApproveCandidate {
+    ApproveCandidate(number: 1, url: URL(string: "https://github.com/acme/api/pull/1")!, repo: "acme/api", author: "carol", isDraft: false, base: "dev",
+                     headOid: head, rollupState: rollup, title: "Add an export", byAuthors: byAuthors,
+                     request: ReviewRequest(at: at, reviewedBefore: reviewedBefore))
+}
+
+/// The same PR when its author is on both lists and no request is open.
+private func unasked(head: String) -> ApproveCandidate {
+    var pr = requested(head: head, byAuthors: true)
+    pr.request = nil
+    return pr
+}
+
+@MainActor private func requestApp(authors: [String] = []) throws -> App {
+    let app = try App()
+    app.config.approve.authors = authors
+    app.config.approve.requestAuthors = ["Carol"]
+    return app
+}
+
+@MainActor private extension App {
+    /// One pass and one sweep, as each interval runs them. Returns the reason of the skip, or nil when it queued a review.
+    func round(_ prs: [ApproveCandidate]) async throws -> String? {
+        let line = try await pass(prs).first
+        await sweep.run()
+        return line.flatMap { $0.hasPrefix("skip") ? String($0.split(separator: ": ", maxSplits: 1).last!) : nil }
+    }
+
+    var requests: [String?] { sent.map(\.requestedAt) }
+}
+
+@MainActor @Test(arguments: [false, true]) func eachRequestSendsOneReviewOverManyPasses(restarts: Bool) async throws {
+    let app = try requestApp()
+    func round(_ prs: [ApproveCandidate]) async throws -> String? {
+        if restarts { try app.restart() }
+        return try await app.round(prs)
+    }
+    #expect(try await round([requested(rollup: "PENDING")]) == "review requested; CI running")
+    #expect(app.sent.isEmpty)
+    #expect(try await round([requested()]) == nil)
+    #expect(app.requests == [stamp1])
+    #expect(try await round([requested()]) == "review sent for this request")
+    #expect(try await round([requested(head: "b2")]) == "review sent for this request")
+    // The change request of the bot answers it, so the PR is no candidate. Then carol asks again at the same commit.
+    _ = try await round([])
+    #expect(try await round([requested(r2, reviewedBefore: true)]) == nil)
+    #expect(app.requests == [stamp1, stamp2])
+    #expect(try await round([requested(r2, reviewedBefore: true)]) == "review sent for this request")
+    #expect(app.sent.count == 2 && app.approvals == 0)
+    #expect(app.sent.allSatisfy { $0.recipient == "bot:Checker" && $0.author == "carol" })
+}
+
+@MainActor @Test func aPRInBothListsGetsEachCommitAndEachLaterRequestOnce() async throws {
+    let app = try requestApp(authors: ["carol"])
+    // Asked when the PR opened: one review, for the commit.
+    #expect(try await app.round([requested(byAuthors: true)]) == nil)
+    #expect(try await app.round([requested(byAuthors: true)]) == "review sent for this commit and base")
+    let second = requested(r2, reviewedBefore: true, byAuthors: true)
+    #expect(try await app.round([second]) == nil)
+    #expect(try await app.round([second]) == "review sent for this commit and base")
+    // Two pushes while it is open, the first one not sent: each commit goes as a commit, and the request is not sent again.
+    app.orca = .notRunning
+    #expect(try await app.round([requested(r2, head: "b2", reviewedBefore: true, byAuthors: true)]) == nil)
+    app.orca = .running
+    #expect(try await app.round([requested(r2, head: "c3", reviewedBefore: true, byAuthors: true)]) == nil)
+    #expect(app.requests == [nil, stamp2, nil] && app.sent.map(\.headSHA) == ["a1", "a1", "c3"])
+}
+
+@MainActor @Test func aReviewThatFailedIsSentAfterItsRequestEnds() async throws {
+    let app = try requestApp(authors: ["carol"])
+    app.sendError = "status 1: x"
+    #expect(try await app.round([requested(head: "b2", reviewedBefore: true, byAuthors: true)]) == nil)
+    app.sendError = nil
+    // The first pass holds the notice, and the next one knows that no send of it runs.
+    #expect(try await app.round([unasked(head: "b2")]) == "review queued, not sent yet")
+    #expect(try await app.round([unasked(head: "b2")]) == nil)
+    for _ in 0..<2 { #expect(try await app.round([unasked(head: "b2")]) == "review sent for this commit and base") }
+    #expect(app.requests == [stamp1, nil] && app.sent.map(\.headSHA) == ["b2", "b2"])
+}
+
+@MainActor @Test func aReviewThatFailedIsSentWhenARuleStopsALaterRequest() async throws {
+    let app = try requestApp(authors: ["carol"])
+    app.sendError = "status 1: x"
+    #expect(try await app.round([unasked(head: "a1")]) == nil)
+    app.sendError = nil
+    var stopped = requested(reviewedBefore: true, byAuthors: true)
+    stopped.request?.enoughApprovals = true
+    #expect(try await app.round([stopped]) == "review queued, not sent yet")
+    #expect(try await app.round([stopped]) == nil)
+    for _ in 0..<2 { #expect(try await app.round([stopped]) == "review sent for this commit and base") }
+    #expect(app.requests == [nil, nil])
+}
+
+@MainActor @Test func aRequestThatEndsDuringARetrySendsNoSecondReview() async throws {
+    let app = try requestApp(authors: ["carol"])
+    app.sendError = "status 1: x"
+    #expect(try await app.round([requested(head: "b2", reviewedBefore: true, byAuthors: true)]) == nil)
+    app.sendError = nil
+    app.duringSend = { _ = try? await app.pass([unasked(head: "b2")]) }
+    await app.sweep.run()
+    app.duringSend = {}
+    for _ in 0..<2 { #expect(try await app.round([unasked(head: "b2")]) == "review sent for this commit and base") }
+    #expect(app.sent.count == 2)
+}
+
+@MainActor @Test func aRequestNotSentYetGoesWithTheNewCommit() async throws {
+    let app = try requestApp()
+    app.orca = .notRunning
+    #expect(try await app.round([requested()]) == nil)
+    #expect(try await app.round([requested()]) == "review queued, not sent yet")
+    #expect(try await app.round([requested(head: "b2")]) == nil)
+    app.orca = .running
+    await app.sweep.run()
+    #expect(app.sent.map(\.headSHA) == ["b2"] && app.requests == [stamp1])
+}
+
+@MainActor @Test func aRequestThatFailedKeepsItsTries() async throws {
+    let app = try requestApp()
+    app.sendError = "status 1: x"
+    for _ in 0..<7 { _ = try await app.round([requested()]) }
+    #expect(app.sent.count == Events.maxTries)
+    #expect(try await app.round([requested()]) == "review not sent after 5 tries")
+}
+
+@MainActor @Test func aRequestIsNotSentAfterItsAuthorLeavesTheSecondList() async throws {
+    for (authors, sent) in [([], 0), (["carol"], 1)] {
+        let app = try requestApp()
+        try await app.pass([requested()])
+        app.config.approve.requestAuthors = []
+        app.config.approve.authors = authors
+        await app.sweep.run()
+        #expect(app.sent.count == sent)
+    }
+    // The second list lets only an answer to a request through.
+    let app = try requestApp(authors: ["carol"])
+    try await app.pass([requested(byAuthors: true)])
+    app.config.approve.authors = []
+    await app.sweep.run()
+    #expect(app.sent.isEmpty)
 }

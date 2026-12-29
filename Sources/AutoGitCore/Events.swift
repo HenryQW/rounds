@@ -38,14 +38,17 @@ public struct EventPayload: Codable, Equatable, Sendable {
     public var ticket: String?
     /// ISO 8601 UTC.
     public var at: String
+    /// Review only: when the author asked for it (ISO 8601 UTC); nil when the review does not come from a request.
+    public var requestedAt: String?
 
     enum CodingKeys: String, CodingKey {
         case schemaVersion = "schema_version", kind, recipient, repo, number, title, url, base, headBranch = "head_branch",
              headSHA = "head_sha", mergeCommitSHA = "merge_commit_sha", mergeMethod = "merge_method", author, approvers,
-             reasons, error, ticket, at
+             reasons, error, ticket, at, requestedAt = "requested_at"
     }
 
-    /// `encode`, not `encodeIfPresent`: a nil value is a null, so the command finds each key.
+    /// `encode`, not `encodeIfPresent`: a nil value is a null, so the command finds each key. Only `requested_at`
+    /// is absent when nil, so a message with no request is the same as before the key.
     public func encode(to encoder: any Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(schemaVersion, forKey: .schemaVersion)
@@ -66,6 +69,7 @@ public struct EventPayload: Codable, Equatable, Sendable {
         try c.encode(error, forKey: .error)
         try c.encode(ticket, forKey: .ticket)
         try c.encode(at, forKey: .at)
+        try c.encodeIfPresent(requestedAt, forKey: .requestedAt)
     }
 
     /// The bytes on the command's stdin and in the record.
@@ -81,6 +85,30 @@ public enum EventChange: Equatable, Sendable {
     /// `state` names what the notice tells; the same state again sends nothing.
     case queue(EventPayload, state: String)
     case clear(repo: String, number: Int)
+}
+
+/// The state of a review notice: `review <head> <base>[ <request time>]`. One review for each diff: a new title or a rerun
+/// of CI is the same state, and another base is a new one. The time is there with each request that counts, also when the
+/// notice goes for the diff, so the record knows the request and a snapshot alone gives the same state.
+struct ReviewState: Equatable {
+    let head: String
+    let base: String
+    let requestedAt: String?
+
+    init(_ pr: ApproveCandidate) {
+        (head, base, requestedAt) = (pr.headOid, pr.base, pr.countedRequest?.at.map(Pass.stamp))
+    }
+
+    init?(_ text: String) {
+        // A Git ref has no space.
+        let parts = text.split(separator: " ", omittingEmptySubsequences: false).map(String.init)
+        guard (3...4).contains(parts.count), parts[0] == "review" else { return nil }
+        (head, base, requestedAt) = (parts[1], parts[2], parts.count == 4 ? parts[3] : nil)
+    }
+
+    var text: String { (["review", head, base] + (requestedAt.map { [$0] } ?? [])).joined(separator: " ") }
+
+    func sameDiff(as other: ReviewState) -> Bool { head == other.head && base == other.base }
 }
 
 /// The event command: House Rules runs it once for each change of state of a PR.
@@ -170,31 +198,29 @@ public enum Events {
             ?? LinearKeys.extract(title: title, branch: "", body: "", teamKeys: c.linearTeamKeys).first
     }
 
-    /// One review for each diff: a new title or a rerun of CI is the same state, and another base is a new one.
-    static func reviewState(_ pr: ApproveCandidate) -> String { "review \(pr.headOid) \(pr.base)" }
-
     static func reviewID(_ pr: ApproveCandidate) -> String {
-        EventNotice.id(repo: pr.repo, number: pr.number, state: reviewState(pr))
+        EventNotice.id(repo: pr.repo, number: pr.number, state: ReviewState(pr).text)
     }
 
     /// Why a pass does not queue a review again: what happened to its notice.
-    static func askedReason(_ n: EventNotice) -> String {
-        n.sentAt != nil ? "review sent for this commit and base"
+    static func askedReason(_ n: EventNotice, _ what: String = "commit and base") -> String {
+        n.sentAt != nil ? "review sent for this \(what)"
             : n.failed ? "review not sent after \(maxTries) tries" : "review queued, not sent yet"
     }
 
     public static func reviewIDs(_ plan: [Pass.Action]) -> Set<String> {
-        Set(plan.compactMap { if case .review(let pr, _, _) = $0 { reviewID(pr) } else { nil } })
+        Set(plan.compactMap { if case .review(let pr, _, _, _) = $0 { reviewID(pr) } else { nil } })
     }
 
     /// Queues with no command too: a review stands for an approval, so it waits.
-    public static func review(_ pr: ApproveCandidate, reviewer: String, reasons: [String], config c: ConfigFields,
-                              at: Date) -> EventChange {
+    public static func review(_ pr: ApproveCandidate, reviewer: String, reasons: [String], requestedAt: Date? = nil,
+                              config c: ConfigFields, at: Date) -> EventChange {
         .queue(EventPayload(kind: .review, recipient: reviewer, repo: pr.repo, number: pr.number, title: pr.title, url: pr.url,
                             base: pr.base, headBranch: pr.headRef.isEmpty ? nil : pr.headRef, headSHA: pr.headOid,
                             mergeCommitSHA: nil, mergeMethod: nil, author: pr.author, approvers: [], reasons: reasons,
                             error: nil, ticket: ticket(title: pr.title, branch: pr.headRef, config: c),
-                            at: at.formatted(Date.ISO8601FormatStyle())), state: reviewState(pr))
+                            at: at.formatted(Date.ISO8601FormatStyle()), requestedAt: requestedAt.map(Pass.stamp)),
+               state: ReviewState(pr).text)
     }
 
     /// The command with `{recipient}`, `{kind}`, `{repo}` and `{number}` replaced, also inside a longer argument. One

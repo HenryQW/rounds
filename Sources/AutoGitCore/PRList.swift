@@ -275,7 +275,7 @@ public enum PRList {
                                    url: pr.url))
             case .approve(let pr):
                 approve.append(teammate(pr, "approve", c.approve.enabled ? .wouldApprove : .wouldApproveOff))
-            case .review(let pr, _, let reasons):
+            case .review(let pr, _, let reasons, _):
                 review.append(teammate(pr, "review", c.approve.enabled ? .wouldAsk : .wouldAskOff, reasons: reasons))
             // A pass never plans a close (PRS-8).
             case .close: break
@@ -323,9 +323,10 @@ public enum PRList {
     /// chips (ACT-1). Skips go behind a fold line for each rule, "Not approved" and "Not merged"; with both, each
     /// line has its count, and with one the header's "N skipped" already says it. A pass with nothing but skips is folded. A pass error is one red row. Rows written before
     /// passes stored the PR facts show "repo #number" as the title and the record line as the subtitle. A row shows its
-    /// time only when its minute is not the pass's minute, which the header already shows.
-    public static func activity(_ pass: PassSummary, actions: [ActionRecord], when: String) -> PRSection {
-        var rows: [PRRow] = [], notApproved: [PRRow] = [], notMerged: [PRRow] = []
+    /// time only when its minute is not the pass's minute, which the header already shows. `showsRequests`: the review
+    /// requests that wait for CI are rows, so the section is open.
+    public static func activity(_ pass: PassSummary, actions: [ActionRecord], when: String, showsRequests: Bool = false) -> PRSection {
+        var rows: [PRRow] = [], notApproved: [PRRow] = [], notMerged: [PRRow] = [], waits = false
         if let error = pass.error {
             rows.append(PRRow(id: "\(pass.id) error", mark: .error, title: "Pass failed before any action", subtitle: error,
                               wraps: true))
@@ -342,7 +343,10 @@ public enum PRList {
                 row.subtitle = [ref, info.author, info.reviewer.map(ApproveSettings.name(of:)), failed ? a.detail : nil].compactMap { $0 }.joined(separator: " · ")
                 if !failed { row.reasons = info.reason.map(Chip.reasons) ?? [] }
             }
-            if a.kind == .skip && !failed {
+            if showsRequests, a.waitingRequest {
+                waits = true
+                rows.append(row)
+            } else if a.kind == .skip && !failed {
                 // A skip of the user's own PR has no author; a row from before the facts were stored says "(merge)".
                 let own = a.info.map { $0.author == nil } ?? a.detail.contains(" (merge): ")
                 if own { notMerged.append(row) } else { notApproved.append(row) }
@@ -356,15 +360,18 @@ public enum PRList {
         }
         let counts = pass.countsText
         // In the Dry Runs scope every pass is a dry run, so the header does not say it again.
-        return PRSection(id: "pass \(pass.id)", title: pass.dryRun ? when : "\(when) · \(triggerName(pass))",
+        // The view keeps the user's fold as a change of the default, so a section that opens for a request has its own id.
+        return PRSection(id: "pass \(pass.id)" + (waits ? " requests" : ""), title: pass.dryRun ? when : "\(when) · \(triggerName(pass))",
                          note: counts.isEmpty ? (pass.finished == nil ? "Running" : "Nothing to do") : counts,
                          badges: pass.countChips, folded: rows.isEmpty, rows: rows, folds: folds)
     }
 
     /// Activity: the sections of the passes, newest first. Two or more finished passes in a row that only skipped (no
     /// approve, merge or error row, no pass error) show as one folded section, "<first> to <last>", with one row a pass;
-    /// most live passes are such passes. Every other pass is one section (`activity(_:actions:when:)`). `when` gives
-    /// the day and the time ("Today at 3:24 PM"), `time` the time only.
+    /// most live passes are such passes. The newest finished live pass shows its waiting review requests, and older ones do
+    /// not: they are the same requests again. In a group they are the rows, and the passes go behind a fold line. Every
+    /// other pass is one section (`activity(_:actions:when:showsRequests:)`). `when` gives the day and the time
+    /// ("Today at 3:24 PM"), `time` the time only.
     public static func activity(passes: [(pass: PassSummary, actions: [ActionRecord])], when: (Date) -> String,
                                 time: (Date) -> String) -> [PRSection] {
         func quiet(_ p: (pass: PassSummary, actions: [ActionRecord])) -> Bool {
@@ -374,9 +381,12 @@ public enum PRList {
         for p in passes {
             if quiet(p), let last = runs.last?.last, quiet(last) { runs[runs.count - 1].append(p) } else { runs.append([p]) }
         }
+        // A merge or close from My PRs is no pass of the rules, so it does not hide the requests.
+        let latest = passes.first { $0.pass.finished != nil && !$0.pass.dryRun && $0.pass.trigger != .manual }?.pass.id
         return runs.map { run -> PRSection in
             guard run.count > 1, let newest = run.first?.pass, let oldest = run.last?.pass else {
-                return activity(run[0].pass, actions: run[0].actions, when: when(run[0].pass.started))
+                return activity(run[0].pass, actions: run[0].actions, when: when(run[0].pass.started),
+                                showsRequests: run[0].pass.id == latest)
             }
             let end = Calendar.current.isDate(oldest.started, inSameDayAs: newest.started) ? time(newest.started) : when(newest.started)
             let rows = run.map { p -> PRRow in
@@ -384,6 +394,12 @@ public enum PRList {
                 PRRow(id: "\(p.pass.id) pass", mark: .skipped,
                       title: p.pass.dryRun ? time(p.pass.started) : "\(time(p.pass.started)) · \(triggerName(p.pass))",
                       subtitle: p.actions.isEmpty ? "Nothing to do" : "\(p.actions.count) skipped")
+            }
+            let waiting = newest.id == latest ? activity(newest, actions: run[0].actions, when: "", showsRequests: true).rows : []
+            if !waiting.isEmpty {
+                return PRSection(id: "passes \(oldest.id) requests", title: "\(when(oldest.started)) to \(end)",
+                                 note: "\(waiting.count) review request\(waiting.count == 1 ? " waits" : "s wait"), \(run.count) passes", rows: waiting,
+                                 folds: [PRSection.Fold(id: "passes \(oldest.id) list", label: "\(run.count) passes", rows: rows)])
             }
             // The oldest pass names the section, so a new pass at the top keeps the user's fold.
             return PRSection(id: "passes \(oldest.id)", title: "\(when(oldest.started)) to \(end)",

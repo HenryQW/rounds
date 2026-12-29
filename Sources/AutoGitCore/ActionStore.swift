@@ -31,6 +31,8 @@ public struct ActionRecord: Equatable, Sendable {
         return URL(string: "https://github.com/\(repo)/pull/\(number)")
     }
 
+    var waitingRequest: Bool { kind == .skip && ok && info?.reason?.hasPrefix(ApproveRules.requestWaits) == true }
+
     /// The PR facts in `data`; nil on rows written before passes stored them.
     public var info: ActionInfo? {
         data.flatMap { try? JSONDecoder().decode(ActionInfo.self, from: Data($0.utf8)) }
@@ -79,7 +81,7 @@ extension Pass.Action {
     public func record(passID: Int64, error: String?, at: Date, dryRun: Bool) -> ActionRecord {
         let (kind, repo, number, sha, info): (ActionRecord.Kind, String?, Int?, String?, ActionInfo) = switch self {
         case .approve(let pr): (.approve, pr.repo, pr.number, pr.headOid, ActionInfo(title: pr.title, author: pr.author))
-        case .review(let pr, let reviewer, let reasons):
+        case .review(let pr, let reviewer, let reasons, _):
             (.review, pr.repo, pr.number, pr.headOid,
              ActionInfo(title: pr.title, author: pr.author, reason: reasons.isEmpty ? nil : reasons.joined(separator: Chip.separator),
                         reviewer: reviewer))
@@ -130,7 +132,10 @@ public struct EventNotice: Equatable, Sendable, Identifiable {
     /// The PR and its state: a new state of the PR is a new notice, so a dismissed failure of it shows again.
     public var id: String { Self.id(repo: repo, number: number, state: state) }
 
-    static func id(repo: String, number: Int, state: String) -> String { "\(repo)#\(number) \(state)" }
+    static func id(repo: String, number: Int, state: String) -> String { "\(pr(repo: repo, number: number)) \(state)" }
+
+    /// The PR alone: the record has one notice a PR.
+    static func pr(repo: String, number: Int) -> String { "\(repo)#\(number)" }
 }
 
 public struct ActionStoreError: Error, LocalizedError {
@@ -571,12 +576,12 @@ public final class ActionStore {
     private static let heldReview = "review_held"
     private static let isReview = "kind IN ('review', '\(heldReview)')"
 
-    /// The stored review notices by id, sent or not.
+    /// The stored review notices by PR (`EventNotice.pr`), sent or not.
     func askedReviews() throws -> [String: EventNotice] {
-        Dictionary(uniqueKeysWithValues: try eventNotices().filter { $0.payload.kind == .review }.map { ($0.id, $0) })
+        Dictionary(uniqueKeysWithValues: try eventNotices().filter { $0.payload.kind == .review }.map { (EventNotice.pr(repo: $0.repo, number: $0.number), $0) })
     }
 
-    /// The plan of a pass that asks the reviewer one time for each head commit and base.
+    /// The plan of a pass that asks the reviewer one time for each head commit and base, and for each request.
     public func plan(_ snap: GitHubData.Snapshot, config c: ConfigFields, includeOff: Bool = false) throws -> [Pass.Action] {
         Pass.plan(snap, config: c, includeOff: includeOff, asked: c.approve.reviewer.isEmpty ? [:] : try askedReviews())
     }
