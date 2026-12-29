@@ -657,7 +657,8 @@ Append only. One entry per decision: `D<n>`, date, the question, the options, th
 - Question (2026-12-30): Activity had one section for each pass. The user must read many passes to see what failed, what waits and what is new. What is the order of the page?
 - Choice (the owner decided from mockups, 2026-12-30): day by day. The page shows 7 days: what failed and is still open, the reviews that wait for CI, what is new since the last visit, then each day. The passes and the skipped PRs are behind lines that open.
 - The visit time moves when the page closes, and it is the time of the last good load, which is what the user saw. A return within 10 minutes keeps the visit, so a short look at another page does not clear what is new. Cost: after a restart of the app the 10 minutes do not count.
-- A failure stays in Failed until the record shows that it is over. The page says how it ended only when the record shows it.
+- A failure stays in Failed until the record shows that it is over: a later live try of the same rule on the PR, or the end of the PR. The page says how it ended only when the record shows it. Rejected: a pass that does not list the PR as a proof, because a teammate's PR also leaves the search 72 hours after it was created. Cost: an approval that failed stays in Failed when the teammate's PR closes, because the record does not know that.
+- Failed shows at most 100 PRs with an open failure and says when there are more, because the page reads the later passes of each one.
 - The page is one list view with My PRs, with a second look, so search, selection, keys and menus stay the same. The reads and the build run off the main thread, on a connection of their own.
 - This replaces the sections for each pass, their count chips and the groups of passes with nothing to do (D23), and the place of the review requests that wait (D72).
 - Rejected: one section for each PR, and a list view only for Activity.

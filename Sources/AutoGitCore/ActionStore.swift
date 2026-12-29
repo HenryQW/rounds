@@ -418,6 +418,7 @@ public final class ActionStore {
             let good = dryRun ? nil : try summaries(where: Self.goodPass, limit: 1).first
             // From the last good pass when it is older: the pass errors after it are still open.
             let start = min(since, dryRun ? since : good?.started ?? .distantPast)
+            let failures = dryRun ? (shown: [], more: false) : try failures()
             return ActivitySnapshot(
                 since: since, dryRun: dryRun,
                 passes: try summaries(where: "dry_run = \(dryRun ? 1 : 0) AND started_at >= \(Int64(max(0, start.timeIntervalSince1970)))",
@@ -425,24 +426,33 @@ public final class ActionStore {
                 actions: try rows("p.dry_run = ? AND p.started_at >= ? AND NOT \(Self.plainSkip) ORDER BY a.id DESC", [dryRun, since])
                     .map(\.record).filter { $0.passID != hiding },
                 latest: try good.map { try actions(passID: $0.id) } ?? [],
-                failures: dryRun ? [] : try failures(),
+                failures: failures.shown, moreFailures: failures.more,
                 reviews: dryRun ? [] : try eventNotices().filter { $0.payload.kind == .review })
         }
     }
 
-    /// Every failed action on a PR, by PR and oldest first, each with what ended it before the next failure of the PR.
-    private func failures() throws -> [ActivitySnapshot.Failure] {
-        let all = try rows("a.ok = 0 AND a.repo IS NOT NULL AND p.dry_run = 0 ORDER BY a.repo, a.number, a.id", [])
-        return try all.enumerated().map { i, f in
-            let next = i + 1 < all.count && all[i + 1].record.isSamePR(f.record) ? all[i + 1] : nil
-            return ActivitySnapshot.Failure(record: f.record, ended: try ended(f, before: next))
+    /// The failed actions, by PR and oldest first, each with what ended it before the next failure of the PR. The PR that
+    /// failed last comes first, and the read stops after `ActivityFeed.maxOpen` PRs with an open failure (`more`).
+    private func failures() throws -> (shown: [ActivitySnapshot.Failure], more: Bool) {
+        let all = try rows("a.ok = 0 AND a.repo IS NOT NULL AND p.dry_run = 0 ORDER BY a.id", [])
+        var shown: [ActivitySnapshot.Failure] = [], open = 0
+        for pr in Dictionary(grouping: all, by: \.record.url).values.sorted(by: { $0[$0.count - 1].id > $1[$1.count - 1].id }) {
+            let failures = try pr.enumerated().map { i, f in
+                ActivitySnapshot.Failure(record: f.record, ended: try ended(f, before: i + 1 < pr.count ? pr[i + 1] : nil))
+            }
+            if failures.last?.ended == nil { open += 1 }
+            if open > ActivityFeed.maxOpen { return (shown, true) }
+            shown += failures
         }
+        return (shown, false)
     }
 
+    /// Only a later live try of the same rule on the PR, or the end of the PR, is a proof. A pass that does not have the PR
+    /// proves nothing: a teammate's PR also leaves the search 72 hours after it was created (GH-8).
     private func ended(_ f: StoredAction, before next: StoredAction?) throws -> ActivitySnapshot.Ended? {
         let r = f.record, pr: [(any SQLValue)?] = [r.repo, r.number]
-        let later = "a.repo = ? AND a.number = ? AND a.at >= ? AND a.id > ? AND a.id < ? AND a.ok = 1 AND p.dry_run = 0"
-        let range: [(any SQLValue)?] = pr + [r.at, f.id, next?.id ?? .max]
+        let later = "a.repo = ? AND a.number = ? AND a.at BETWEEN ? AND ? AND a.id > ? AND a.id < ? AND a.ok = 1 AND p.dry_run = 0"
+        let range: [(any SQLValue)?] = pr + [r.at, next?.record.at ?? .distantFuture, f.id, next?.id ?? .max]
         if let done = try rows("\(later) AND NOT \(Self.plainSkip) ORDER BY a.at, a.id LIMIT 1", range).first {
             return .action(done.record.kind, done.record.at)
         }
@@ -450,28 +460,20 @@ public final class ActionStore {
                                                  pr + [r.at]).first({ $0.date(0) }) ?? nil {
             return .left(left)
         }
-        if let skip = try rows("\(later) AND a.pass_id > ? AND \(Self.goodPass) AND NOT \(Self.interrupted) ORDER BY a.at, a.id LIMIT 1",
-                                 range + [r.passID]).first {
-            return .pass(skip.passStarted)
-        }
-        // A pass whose rule ran and did not have the PR.
-        let own = r.kind == .merge || r.kind == .close
-        return try Statement(db, """
-            SELECT p.started_at FROM passes p WHERE \(Self.goodPass) AND p.started_at >= ? AND p.id > ? AND p.id < ?
-                AND NOT EXISTS(SELECT 1 FROM actions a WHERE a.repo = ? AND a.number = ? AND a.at >= ? AND a.pass_id = p.id)
-                AND EXISTS(SELECT 1 FROM actions a WHERE a.pass_id = p.id AND \(Self.isOwn) = ? AND NOT \(Self.interrupted))
-            ORDER BY p.started_at LIMIT 1
-            """, [f.passStarted, r.passID, next?.record.passID ?? .max] + pr + [r.at, own]).first { $0.date(0) }.flatMap { $0 }.map { .pass($0) }
+        // No pass closes a PR, and Auto Review skips the user's own PR in each pass, also while its merge fails.
+        guard r.kind != .close else { return nil }
+        return try rows("\(later) AND \(Self.isOwn) = ? AND a.pass_id > ? AND \(Self.goodPass) AND NOT \(Self.interrupted) ORDER BY a.at, a.id LIMIT 1",
+                        range + [r.kind == .merge, r.passID]).first.map { .pass($0.passStarted) }
     }
 
     /// What the live passes did with one PR, newest first: passes in a row with the same result are one entry, at most 20.
     public func history(repo: String, number: Int) throws -> [PRHistoryEntry] {
         let reviews = try eventNotices().filter { $0.payload.kind == .review && $0.repo == repo && $0.number == number }
         let all = try rows("a.repo = ? AND a.number = ? AND p.dry_run = 0 ORDER BY a.at DESC, a.id DESC", [repo, number])
-        let sent = ActivityFeed.Sent(all.map(\.record), reviews)
+        let asked = ActivityFeed.Asked(all.map(\.record), reviews)
         var out: [PRHistoryEntry] = [], passID: Int64?
         for row in all {
-            guard let status = ActivityFeed.historyText(row.record, sent: sent) else { continue }
+            guard let status = ActivityFeed.historyText(row.record, asked: asked) else { continue }
             if out.last?.status == status {
                 out[out.count - 1].at = row.record.at
                 out[out.count - 1].trigger = row.trigger

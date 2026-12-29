@@ -1,4 +1,5 @@
-import Foundation
+import AppKit
+import SwiftUI
 import Testing
 @testable import AutoGit
 @testable import AutoGitCore
@@ -111,6 +112,10 @@ private func skip(_ n: Int, _ reason: String) -> Pass.Action {
     page.model.reloadIfShown()
     await page.model.loading?.value
     #expect(page.new == ["PR 2", "PR 1"])
+    // Also at the second load after it.
+    page.model.reloadIfShown()
+    await page.model.loading?.value
+    #expect(page.new == ["PR 2", "PR 1"])
     // Quit closes the page too, and the next start reads what it saved.
     page.close(25)
     page.launch()
@@ -174,8 +179,10 @@ private func skip(_ n: Int, _ reason: String) -> Pass.Action {
 
 @MainActor @Test func sendAgainTakesTheReviewOutOfFailed() async throws {
     let page = try Page()
-    let notice = try review(1, page, -5)
-    for _ in 1...Events.maxTries { _ = try page.store.get().eventFailed(notice, error: "status 1", at: notice.at) }
+    for n in [2, 1] {
+        let notice = try review(n, page, Double(-4 - n))
+        for _ in 1...Events.maxTries { _ = try page.store.get().eventFailed(notice, error: "status 1", at: notice.at) }
+    }
     let workflow = WorkflowModel(store: page.store)
     workflow.reload()
     workflow.sendEvents = { page.model.reloadIfShown() }
@@ -186,10 +193,11 @@ private func skip(_ n: Int, _ reason: String) -> Pass.Action {
                             list: PRListState(), openPage: { _ in })
     let command = try #require(view.commands(row).first)
     #expect(command.title == "Send Again" && command.isButton)
-    #expect(page.shown == ["failed: PR 1", "waiting: ", "day: "])
+    #expect(page.shown == ["failed: PR 1, PR 2", "waiting: ", "day: "])
     command.action()
     await page.model.loading?.value
-    #expect(page.shown == ["waiting: ", "day: PR 1"])
+    // Only the review of the row.
+    #expect(page.shown == ["failed: PR 2", "waiting: ", "day: PR 1"])
     // A row that did not fail has no button.
     #expect(try view.commands(#require(page.model.sections.last?.rows.first)).isEmpty)
 }
@@ -204,6 +212,66 @@ private func skip(_ n: Int, _ reason: String) -> Pass.Action {
     #expect(try line().passID != nil && line().rows.isEmpty)
     await page.model.open(try line())?.value
     #expect(try line().rows.map(\.title) == ["PR 1", "PR 2"])
+}
+
+@MainActor @Test func anOpenPassKeepsItsRowsWhenTheScopeChanges() async throws {
+    let page = try Page()
+    let live = try page.pass(-5, [approve(1), skip(2, "draft")]), dry = try page.pass(-4, [approve(3)], dryRun: true)
+    func line(_ id: Int64) -> PRSection.Fold? { page.model.shown(page.model.sections, "").flatMap(\.folds).flatMap(\.folds).first { $0.passID == id } }
+    func show(_ scope: ActivityModel.Scope) async {
+        page.model.scope = scope
+        await page.model.loading?.value
+    }
+    await page.open(0)
+    await page.model.open(try #require(line(live)))?.value
+    await show(.dryRuns)
+    await page.model.open(try #require(line(dry)))?.value
+    #expect(line(dry)?.rows.map(\.status?.text) == ["Would approve"])
+    await show(.live)
+    #expect(line(live)?.rows.map(\.title) == ["PR 1", "PR 2"])
+    await show(.dryRuns)
+    #expect(line(dry)?.rows.map(\.status?.text) == ["Would approve"])
+}
+
+@MainActor @Test func aSearchErrorGoesAfterAGoodSearch() async throws {
+    let page = try Page()
+    try page.pass(-5, [skip(1, "draft")])
+    await page.open(0)
+    // SQLite refuses a pattern of more than 50,000 bytes.
+    for next in ["draft", ""] {
+        page.model.search(String(repeating: "x", count: 60_000))
+        await page.model.searching?.value
+        #expect(page.model.error?.hasPrefix("Cannot read the record: ") == true)
+        page.model.search(next)
+        await page.model.searching?.value
+        #expect(page.model.error == nil)
+    }
+}
+
+/// What a pass did is in the text colour, and its time is quiet.
+@MainActor @Test func theResultOfAPassIsDarkerThanItsTime() throws {
+    func darkest(label: String, note: String) throws -> CGFloat {
+        var fold = PRSection.Fold(id: "pass 1", label: label, rows: [])
+        (fold.note, fold.passID) = (note, 1)
+        let list = PRListView(title: "", subtitle: "", sections: [PRSection(id: "day", title: "", rows: [], folds: [fold])], state: PRListState(), roomy: true,
+                              commands: { _ in [] }, details: { _ in AnyView(EmptyView()) }) { EmptyView() }
+        let view = NSHostingView(rootView: list.frame(width: 520, height: 120))
+        view.frame = NSRect(x: 0, y: 0, width: 520, height: 120)
+        let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: .aqua)
+        window.contentView = view
+        view.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        let image = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: image)
+        // The alpha counts: the window draws no background.
+        return (0..<image.pixelsHigh).flatMap { y in (0..<image.pixelsWide).map { x in
+            image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB).map { 1 - $0.alphaComponent * (1 - $0.brightnessComponent) } ?? 1
+        } }.min() ?? 1
+    }
+    let time = try darkest(label: "MMMM", note: ""), result = try darkest(label: "", note: "MMMM")
+    #expect(time < 0.9 && result < time - 0.1, "time \(time), result \(result)")
 }
 
 @MainActor @Test func aLateSearchAnswerIsDropped() async throws {

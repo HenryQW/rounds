@@ -8,7 +8,7 @@ public struct ActivitySnapshot: Sendable {
         case action(ActionRecord.Kind, Date)
         /// The PR is no longer open.
         case left(Date)
-        /// A later pass, by its start, ran the same rule and had no error on the PR.
+        /// A later pass, by its start, looked at the PR with the same rule and had no error.
         case pass(Date)
     }
 
@@ -27,6 +27,8 @@ public struct ActivitySnapshot: Sendable {
     public let latest: [ActionRecord]
     /// The failed actions of all time, by PR and oldest first.
     public let failures: [Failure]
+    /// `failures` stops at `ActivityFeed.maxOpen`, and the record has more.
+    public let moreFailures: Bool
     /// The review notices, sent or not.
     public let reviews: [EventNotice]
 }
@@ -42,6 +44,9 @@ public struct PRHistoryEntry: Equatable, Sendable {
 
 /// Activity by day: what failed and is still open, what waits for CI, what is new, and what each day did.
 public enum ActivityFeed {
+    /// The most PRs with an open failure that the page reads.
+    static let maxOpen = 100
+
     /// The start of the first of the 7 days that the page shows.
     public static func start(now: Date, calendar: Calendar) -> Date {
         calendar.date(byAdding: .day, value: -6, to: calendar.startOfDay(for: now)) ?? now
@@ -50,10 +55,10 @@ public enum ActivityFeed {
     /// `visit`: the last look (nil: no new group). A failed review row has its `EventNotice.id`, for Send Again.
     public static func sections(_ s: ActivitySnapshot, now: Date, calendar: Calendar, visit: Date?) -> [PRSection] {
         let words = Words(now: now, calendar: calendar)
-        let sent = Sent(s.actions, s.reviews), notSent = s.reviews.filter { $0.failed && !$0.held }
+        let asked = Asked(s.actions, s.reviews), notSent = s.reviews.filter(\.failed)
         // A review with no try left is in Failed, and not also queued.
         let isNotSent = { (a: ActionRecord) in a.kind == .review && notSent.contains { $0.repo == a.repo && $0.number == a.number && $0.payload.headSHA == a.headSHA } }
-        var events = s.actions.filter { $0.ok && $0.kind != .error && !isNotSent($0) }.map { Event(at: $0.at, row: row($0, dryRun: s.dryRun, sent: sent)) }
+        var events = s.actions.filter { $0.ok && $0.kind != .error && !isNotSent($0) }.map { Event(at: $0.at, row: row($0, dryRun: s.dryRun, asked: asked)) }
         var open: [Event] = []
         for (event, isOpen) in passFailures(s, words) + actionFailures(s, words) {
             if isOpen { open.append(event) } else if event.at >= s.since { events.append(event) }
@@ -69,7 +74,7 @@ public enum ActivityFeed {
             row.time = words.time(event.at)
             return row
         }
-        var sections = failed.isEmpty ? [] : [PRSection(id: "failed", title: "Failed", rows: failed)]
+        var sections = failed.isEmpty ? [] : [PRSection(id: "failed", title: "Failed", note: s.moreFailures ? "The newest \(maxOpen). There are more." : nil, rows: failed)]
         if let pass = s.passes.first(where: \.isGood) {
             sections.append(waiting(s, pass: pass, failed: Set(failed.compactMap(\.url)), words))
         }
@@ -95,9 +100,9 @@ public enum ActivityFeed {
 
     /// The rows of a pass that the user opens (`PRSection.Fold.passID`): every action, the skips with their reasons.
     public static func rows(_ actions: [ActionRecord], dryRun: Bool, reviews: [EventNotice]) -> [PRRow] {
-        let sent = Sent(actions, reviews)
+        let asked = Asked(actions, reviews)
         return actions.enumerated().map { i, a in
-            var r = a.kind == .skip && a.ok ? skipRow(a) : a.ok && a.kind != .error ? row(a, dryRun: dryRun, sent: sent) : failedRow(a)
+            var r = a.kind == .skip && a.ok ? skipRow(a) : a.ok && a.kind != .error ? row(a, dryRun: dryRun, asked: asked) : failedRow(a)
             // The same action is a row of its day.
             r.id = "pass \(a.passID) \(i)"
             return r
@@ -139,38 +144,50 @@ public enum ActivityFeed {
         var row: PRRow
     }
 
-    /// Whether a queued review went out: its stamp, or for a row from before the stamp, the notice of the same head.
-    struct Sent {
-        private var stamped: Set<String> = [], notices: Set<String> = []
+    /// What came of each review that a pass asked for, from its stamp and the one notice that the record keeps for a PR.
+    struct Asked {
+        /// `replaced`: the PR has a newer notice, so the record cannot tell if a review from before the stamp was sent.
+        enum State { case sent, queued, notSent, replaced }
+
+        private var stamped: Set<String> = [], notices: [String: EventNotice] = [:]
 
         init(_ actions: [ActionRecord], _ reviews: [EventNotice]) {
             for a in actions where a.kind == .review && a.info?.sentAt != nil { stamped.insert(Self.key(a)) }
-            for n in reviews where n.sentAt != nil { notices.insert("\(n.repo)#\(n.number) \(n.payload.headSHA)") }
+            for n in reviews { notices[EventNotice.pr(repo: n.repo, number: n.number)] = n }
         }
 
-        func contains(_ a: ActionRecord) -> Bool {
-            a.info?.sentAt != nil || (!stamped.contains(Self.key(a)) && notices.contains(Self.key(a)))
+        func state(_ a: ActionRecord) -> State {
+            if a.info?.sentAt != nil { return .sent }
+            // A pass deletes only a notice that was not sent (`keepReviews`).
+            guard let n = notices[EventNotice.pr(repo: a.repo ?? "", number: a.number ?? 0)] else { return .notSent }
+            guard n.payload.headSHA == a.headSHA else { return .replaced }
+            if n.sentAt != nil { return stamped.contains(Self.key(a)) ? .replaced : .sent }
+            return n.pending ? .queued : .notSent
         }
 
         private static func key(_ a: ActionRecord) -> String { "\(a.repo ?? "")#\(a.number ?? 0) \(a.headSHA ?? "")" }
     }
 
     /// The mark and the words of an action that worked.
-    private static func outcome(_ a: ActionRecord, dryRun: Bool, sent: Sent) -> (RowMark, Chip) {
+    private static func outcome(_ a: ActionRecord, dryRun: Bool, asked: Asked) -> (RowMark, Chip) {
         let bot = bot(a.info?.reviewer ?? "")
         return switch a.kind {
         case .approve: dryRun ? (.wouldApprove, Chip("Would approve", tone: .ready)) : (.approved, Chip("Approved", tone: .ready))
         case .merge: dryRun ? (.wouldMerge, Chip("Would merge", tone: .ready)) : (.merged, Chip("Merged", tone: .merged))
         case .close: (.closed, Chip("Closed", tone: .muted))
         case .review where dryRun: (.wouldAsk, Chip("Would ask \(bot) to review", tone: .ready))
-        case .review where sent.contains(a): (.sent, Chip("Sent to \(bot) for review", tone: .ready))
-        case .review: (.queued, Chip("Queued for \(bot)", tone: .ready))
+        case .review: switch asked.state(a) {
+            case .sent: (.sent, Chip("Sent to \(bot) for review", tone: .ready))
+            case .queued: (.queued, Chip("Queued for \(bot)", tone: .ready))
+            case .notSent: (.notSent, Chip("Not sent to \(bot)", tone: .muted))
+            case .replaced: (.notSent, Chip("Replaced by a newer review", tone: .muted))
+            }
         case .skip, .error: (.skipped, Chip("Skipped", tone: .muted))
         }
     }
 
-    private static func row(_ a: ActionRecord, dryRun: Bool, sent: Sent) -> PRRow {
-        let (mark, status) = outcome(a, dryRun: dryRun, sent: sent)
+    private static func row(_ a: ActionRecord, dryRun: Bool, asked: Asked) -> PRRow {
+        let (mark, status) = outcome(a, dryRun: dryRun, asked: asked)
         var row = base(a, mark: mark, status: status)
         row.notes = a.info.map { risks($0.reason ?? "") } ?? [a.detail]
         return row
@@ -202,7 +219,7 @@ public enum ActivityFeed {
         var row = PRRow(id: n.id, mark: .openError, title: n.payload.title,
                         subtitle: ["\(n.repo) #\(n.number)", n.payload.author].compactMap { $0 }.joined(separator: " · "), url: n.payload.url)
         row.status = Chip("Review not sent to \(bot(n.payload.recipient)) after \(n.tries) tries", tone: .failed)
-        row.notes = [n.error].compactMap { $0 }
+        row.notes = [n.error, n.held ? "The last pass did not want this review. Send Again waits for a pass that does." : nil].compactMap { $0 }
         return row
     }
 
@@ -230,9 +247,9 @@ public enum ActivityFeed {
     }
 
     /// What one pass did with a PR. Nil for the skip of the user's own PR by Auto Review: the skip of Auto Merge says why.
-    static func historyText(_ a: ActionRecord, sent: Sent) -> String? {
+    static func historyText(_ a: ActionRecord, asked: Asked) -> String? {
         guard a.ok, a.kind != .error else { return "\(failedText(a.kind)): \(a.detail)" }
-        guard a.kind == .skip else { return outcome(a, dryRun: false, sent: sent).1.text }
+        guard a.kind == .skip else { return outcome(a, dryRun: false, asked: asked).1.text }
         guard let info = a.info, let reason = info.reason else { return a.detail }
         if reason == ownPR { return nil }
         let text = reason.replacing(Chip.separator, with: ", ")
@@ -278,7 +295,7 @@ public enum ActivityFeed {
             case .action(.approve, let at): "Approved \(words.when(at))"
             case .action(.merge, let at): "Merged \(words.when(at))"
             case .action(.close, let at): "Closed \(words.when(at))"
-            case .action(_, let at): "Queued for review \(words.when(at))"
+            case .action(_, let at): "Picked for review \(words.when(at))"
             case .left(let at): "No longer open since \(words.moment(at))"
             case .pass(let at): "No error in the pass \(words.when(at))"
             case nil: nil

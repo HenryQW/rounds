@@ -344,6 +344,8 @@ func theAutoReviewChartTellsWhatThePassDoes(_ c: ConfigFields) throws {
         }
     }
     #expect(exits(chart).filter { !["Owner", "Age"].contains($0.key) && !$0.value.isEmpty } == given)
+    let review = chart.checks.first { $0.part.title == "Review" }?.part.phrase
+    #expect(review?.hasSuffix("A review that was sent does not wait for CI.") != false)
     #expect(ends == [chart.end.title] && !chart.end.isOff && chart.other?.isOff == true)
     #expect(chart.checks.contains { $0.part.title == "Risk paths" } == risks)
 }
