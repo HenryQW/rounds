@@ -1,4 +1,4 @@
-import CoreGraphics
+import AppKit
 import Foundation
 import IOKit.pwr_mgt
 import RoundsCore
@@ -62,6 +62,34 @@ import Testing
         fake.run(dark, seconds: 1)
         #expect(dark.isDark && fake.black == [1])
     }
+}
+
+@MainActor @Test func theSwitchIsOffAtFirst() {
+    let name = FileManager.default.temporaryDirectory.appending(path: "rounds-test-\(UUID())").path
+    #expect(!DarkScreens(defaults: UserDefaults(suiteName: name)!, mac: FakeMac().mac).followsSharing)
+}
+
+@MainActor @Test func startWiresTheShortcutAndTheDisplays() {
+    withDark(follows: false) { dark, fake, _ in
+        // Else a press that `start` did not wire could reach the real Mac.
+        HotkeyManager.darkScreens.onPress = {}
+        defer { HotkeyManager.darkScreens.onPress = {} }
+        dark.start()
+        HotkeyManager.darkScreens.onPress()
+        #expect(dark.isDark && fake.black == [1])
+        fake.displays?[2] = CGRect(x: 40, y: 0, width: 40, height: 40)
+        NotificationCenter.default.post(name: NSApplication.didChangeScreenParametersNotification, object: nil)
+        #expect(fake.black == [1, 2])
+    }
+}
+
+/// The switch of this test process is off, so the real `DarkScreens` only turns its shortcut off.
+@MainActor @Test func theLaunchStartsDarkScreens() throws {
+    try #require(!DarkScreens.shared.followsSharing && !DarkScreens.shared.isDark)
+    defer { (HotkeyManager.darkScreens.isOn, HotkeyManager.darkScreens.onPress) = (false, {}) }
+    HotkeyManager.darkScreens.isOn = true
+    RoundsDelegate().applicationWillFinishLaunching(Notification(name: NSApplication.willFinishLaunchingNotification))
+    #expect(!HotkeyManager.darkScreens.isOn)
 }
 
 @MainActor @Test func theUserStartsAndEndsItWithNoSessionAndTheSwitchOff() {
@@ -185,6 +213,42 @@ import Testing
         }
         #expect(dark.isDark && fake.locks == 0)
         fake.run(dark, seconds: 2.5)
+        #expect(fake.locks == 1)
+    }
+}
+
+@MainActor @Test func timeWithNoTryDoesNotLock() {
+    withDark(follows: false) { dark, fake, _ in
+        dark.toggle()
+        fake.broken = [1]
+        fake.displays?[1]?.size.width = 41
+        dark.tick()
+        // Blocked: no check for this time.
+        fake.now += 2.3
+        dark.tick()
+        #expect(dark.isDark && fake.locks == 0)
+        fake.now += 2.3
+        fake.displays?[1]?.size.width = 42
+        dark.tick()
+        #expect(dark.isDark && fake.locks == 0)
+    }
+}
+
+@MainActor @Test func onlyADisplayThatKeepsItsBoundsCountsAsBare() {
+    withDark(follows: false) { dark, fake, _ in
+        dark.toggle()
+        fake.broken = [1]
+        @MainActor func change() {
+            fake.displays?[1]?.size.width += 1
+            fake.now += 0.2
+            dark.tick()
+        }
+        for _ in 0..<50 { change() }
+        #expect(dark.isDark && fake.locks == 0)
+        // The changes of one display do not hide that the other one stays bare.
+        fake.displays?[2] = CGRect(x: 100, y: 0, width: 40, height: 40)
+        fake.broken = [1, 2]
+        for _ in 0..<12 where dark.isDark { change() }
         #expect(fake.locks == 1)
     }
 }

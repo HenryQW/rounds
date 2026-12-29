@@ -42,7 +42,11 @@ final class DarkScreens {
     @ObservationIgnored let hold = AwakeHold("Rounds: Dark Screens")
     /// Seconds from the last tick to the next one; nil while the switch is off and the screens are not dark.
     @ObservationIgnored private(set) var nextTick: TimeInterval?
-    @ObservationIgnored private var bareSince: TimeInterval?
+    /// The displays at the last tick that could read them: one with other bounds now had no try yet.
+    @ObservationIgnored private var tried: [CGDirectDisplayID: CGRect] = [:]
+    @ObservationIgnored private var lastTick: TimeInterval = 0
+    /// Seconds of failed tries in a row.
+    @ObservationIgnored private var bareFor: TimeInterval = 0
     @ObservationIgnored private var timer: Task<Void, Never>?
     @ObservationIgnored private var appsObserver: NSKeyValueObservation?
     @ObservationIgnored private let defaults: UserDefaults
@@ -105,18 +109,18 @@ final class DarkScreens {
         let displays = isDark ? mac.displays() : [:]
         if let displays { mac.cover(displays) }
 
-        let isBare = isDark && !mac.isLocked() && (displays.map { !mac.covered($0).isSuperset(of: $0.keys) } ?? true)
-        if !isBare {
-            bareSince = nil
-        } else if let bareSince {
-            // Each event ticks, so the time counts, not the number of ticks: a tick this late is at least the second try.
-            if mac.uptime() - bareSince >= 2 { return giveUp() }
-        } else {
-            bareSince = mac.uptime()
-        }
+        // nil: macOS does not name the displays, so they count as bare.
+        let bare = isDark && !mac.isLocked() ? displays.map { all in all.filter { [covered = mac.covered(all)] in !covered.contains($0.key) } } : [:]
+        let failed = bare.map { $0.contains { tried[$0.key] == $0.value } } ?? true
+        let now = mac.uptime()
+        // A late tick counts as one tick: Rounds did not try in the time before it.
+        bareFor = failed ? bareFor + min(now - lastTick, 0.3) : 0
+        lastTick = now
+        if let displays { tried = displays }
+        if bareFor >= 2 { return giveUp() }
 
         guard followsSharing || isDark else { return }
-        let next = isBare ? 0.25 : 1
+        let next = bare?.isEmpty == true ? 1 : 0.25
         nextTick = next
         timer = Task { [weak self] in
             try? await Task.sleep(for: .seconds(next), tolerance: .seconds(next / 5), clock: .continuous)

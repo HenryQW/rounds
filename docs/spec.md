@@ -495,7 +495,7 @@ Rounds stops the idle sleep of the Mac and its displays, so that no other app is
 
 ### 5.10 Dark Screens
 
-Rounds keeps the displays of this Mac black for people near it while the user controls it by Screen Sharing, and after the disconnect. The Mac stays unlocked, so the agents and their apps go on. Screenshots and the remote view stay normal.
+Rounds keeps the displays of this Mac black for people near it while the user controls it by Screen Sharing, and after the disconnect. Rounds does not lock the Mac for this, so the agents and their apps go on. Screenshots and the remote view stay normal.
 
 - Start: with the switch on (`darkScreensFollowSharing`, off by default), each new incoming Screen Sharing session makes the screens dark. A session that is already there when the user turns the switch on also does. The user can also start it, with no session.
 - End: only the user ends it, or the lock below. A disconnect does not. An end by the user holds for the sessions of that moment, also after a restart of Rounds; the next session makes the screens dark again. With the switch off, a session starts nothing, and screens that are dark stay dark.
@@ -503,7 +503,7 @@ Rounds keeps the displays of this Mac black for people near it while the user co
 - Sessions: `screensharingd` holds the power assertion "Remote user is connected" for each incoming session. Rounds reads it with `IOPMCopyAssertionsByProcess` and uses its `GlobalUniqueID` as the id of the session. A session from this Mac to another Mac has no such assertion. `screensharingd` runs as root, so its name comes from `proc_pidpath`: `proc_name` gives nothing for a root process.
 - Checks: each second while the switch is on or the screens are dark, and at once when an app starts or ends, a display changes or wakes, the Mac wakes, the Space changes, or the user's login session becomes active. With the switch off and the screens not dark, there is no timer.
 - Windows: one opaque black window over each active display, menu bar and Dock included, above all other windows (`CGShieldingWindowLevel`), in every Space. It takes no click, no key and no focus. Its `sharingType` is `none`, so capture leaves it out. macOS also does not count such a window as one that hides the windows behind it (measured on 27.0.1), so a browser goes on drawing.
-- Coverage: at each check, Rounds asks the window server if each display is black. While one is not, it looks again after 0.25 s. After 2 s with a display that is not black, Rounds locks the Mac, ends Dark Screens and says so in an alert. It ends because it would lock the Mac again after each unlock. It does not do this while the Mac is locked.
+- Coverage: at each check, Rounds asks the window server if each display is black. While one is not, it looks again after 0.25 s. Only failed tries count: a display with new bounds had no try yet, and a late check counts as one check. After 2 s of failed tries on a display, Rounds locks the Mac, ends Dark Screens and says so in an alert. It ends because it would lock the Mac again after each unlock. It does not do this while the Mac is locked.
 - The lock is `SACLockScreenImmediate` of the private `login.framework`, because macOS has no public call that locks at once. If it is missing or fails, Rounds runs `pmset displaysleepnow`, which locks only as System Settings says, and the alert says that Rounds could not lock the Mac.
 - While the screens are dark, Rounds holds the Mac and its displays awake ("Rounds: Dark Screens" in `pmset -g assertions`). This hold is not the one of Keep Awake (5.9).
 - Shortcut: ⌃⌥⌘D (`darkScreensShortcut`) makes the screens dark or lights them up. Rounds has it only while the switch is on or the screens are dark, so that other apps can have the keys. The other Mac sends the keys here also when Rounds runs there: while the Screen Sharing app is in front, no app on its Mac gets a global shortcut (measured on 27.0.1).
@@ -521,7 +521,7 @@ What it does not protect:
 - A connection that is not Screen Sharing (another remote control app, SSH) starts nothing.
 - The screens can show for up to about 1 s after a connect.
 - An update of macOS could change how capture treats `sharingType` `none`. If the remote view is black, use the shortcut.
-- When the Mac was locked at the connect, Screen Sharing itself locks it again at the disconnect. Rounds cannot stop that.
+- If the Mac was locked when the other Mac connected, macOS locks it again at the disconnect, and the agents stop. Rounds cannot stop that.
 
 ## 6. Errors
 
