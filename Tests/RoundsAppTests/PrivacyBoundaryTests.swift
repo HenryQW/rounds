@@ -28,6 +28,22 @@ func pushChannelWithMissingValuesIsNotReady() async {
     #expect(store.status(of: .telegram) == .failed(PushStore.unreadable))
 }
 
+@Test
+@MainActor
+func sendResultsKeepTheKeychainSaveFailure() {
+    appDefaults.set([PushChannel.telegram.rawValue], forKey: "pushChannels")
+    defer { appDefaults.removeObject(forKey: "pushChannels") }
+    let store = PushStore()
+    store.saved(.telegram, revision: nil, ok: false)
+    store.sent(.telegram, failure: nil)
+    #expect(store.status(of: .telegram) == .failed(PushStore.unsaved))
+    store.sent(.telegram, failure: "Network error")
+    #expect(store.status(of: .telegram) == .failed(PushStore.unsaved + " Network error"))
+    store.sent(.telegram, failure: nil)
+    store.saved(.telegram, revision: nil, ok: true)
+    #expect(store.status(of: .telegram) == .ready)
+}
+
 /// The tests run without the Keychain service. The item is not one of Rounds, so a direct call never reaches a real item.
 @Test
 func withoutTheServiceThereIsNoKeychainItem() throws {

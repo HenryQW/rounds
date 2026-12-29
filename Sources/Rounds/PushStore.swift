@@ -46,6 +46,8 @@ final class PushStore {
     private(set) var channels: Set<PushChannel> { didSet { appDefaults.set(channels.map(\.rawValue).sorted(), forKey: "pushChannels") } }
     /// The last send failure of each channel; the next success clears it.
     private var failures: [PushChannel: String] = [:]
+    /// The channels whose last save to the Keychain failed. A send works with the values in memory, so it clears nothing here.
+    private var unsavedChannels: Set<PushChannel> = []
 
     /// nil until the Keychain is read.
     @ObservationIgnored private var values: [PushChannel: [String: String]]?
@@ -79,7 +81,8 @@ final class PushStore {
 
     func status(of channel: PushChannel) -> Status {
         guard channels.contains(channel) else { return .notSet }
-        return failures[channel].map(Status.failed) ?? .ready
+        let problems = [unsavedChannels.contains(channel) ? Self.unsaved : nil, failures[channel]].compactMap(\.self)
+        return problems.isEmpty ? .ready : .failed(problems.joined(separator: " "))
     }
 
     /// The sessions of the list groups, after each regroup: sends the events that are due.
@@ -161,10 +164,8 @@ final class PushStore {
         values?[channel] = new
         let revision = valueRevisions[channel]
         keychainIO.async {
-            guard !PushValues.save(channel, new) else { return }
-            DispatchQueue.main.async {
-                if self.valueRevisions[channel] == revision { self.failures[channel] = Self.unsaved }
-            }
+            let ok = PushValues.save(channel, new)
+            DispatchQueue.main.async { self.saved(channel, revision: revision, ok: ok) }
         }
         channels.insert(channel)
         refreshOrganizationDestinations()
@@ -182,6 +183,7 @@ final class PushStore {
         keychainIO.async { PushValues.delete(channel) }
         values?[channel] = nil
         channels.remove(channel)
+        unsavedChannels.remove(channel)
         refreshOrganizationDestinations()
         failures[channel] = nil
         // A channel set up later learns the current events first.
@@ -268,7 +270,13 @@ final class PushStore {
         }.resume()
     }
 
-    private func sent(_ channel: PushChannel, failure: String?) {
+    /// The result of a save to the Keychain. A newer save or a removal makes it stale.
+    func saved(_ channel: PushChannel, revision: Int?, ok: Bool) {
+        guard valueRevisions[channel] == revision else { return }
+        if ok { unsavedChannels.remove(channel) } else { unsavedChannels.insert(channel) }
+    }
+
+    func sent(_ channel: PushChannel, failure: String?) {
         log.info("push: \(channel.rawValue, privacy: .public), \(failure == nil ? "sent" : "failed", privacy: .public)")
         failures[channel] = failure
     }
