@@ -346,7 +346,11 @@ func aQuestionRingsAgainWhenItsSnoozeEnds(cleared: Bool) throws {
 }
 
 @Test func botListGivesTheNames() throws {
-    #expect(try parseOrcaBots(json(["bots": [["name": "Scout", "specialty": "x"], ["name": "Maple"]]])) == ["Scout", "Maple"])
+    #expect(try parseOrcaBots(json(["bots": [["name": "Scout", "specialty": "x"], ["name": "Maple", "server": NSNull()]]])) == ["Scout", "Maple"])
+}
+
+@Test func aBotOnAPairedServerIsLeftOut() throws {
+    #expect(try parseOrcaBots(json(["bots": [["name": "Scout"], ["name": "Birch", "server": ["name": "mini", "on": "mini"]]]])) == ["Scout"])
 }
 
 @Test func onlyAFocusedReplyForTheSameChatIsAnOpen() {
