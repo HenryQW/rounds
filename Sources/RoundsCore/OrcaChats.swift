@@ -97,6 +97,18 @@ private struct OrcaReply<Result: Decodable>: Decodable {
     static func read(_ json: Data) throws -> Result { try JSONDecoder().decode(Self.self, from: json).result }
 }
 
+/// The log line of a failed call: the command, its bot, the exit status and the `error.code` of Orca. It leaves out
+/// `error.message`, which can hold text of the user.
+public func orcaFailure(_ arguments: [String], exit: Int32?, reply: Data) -> String {
+    struct Reply: Decodable {
+        struct Failure: Decodable { let code: String }
+        let error: Failure
+    }
+    let bot = arguments.first { $0.hasPrefix("--bot=") }.map { " for bot " + $0.dropFirst("--bot=".count) } ?? ""
+    let code = (try? JSONDecoder().decode(Reply.self, from: reply)).map { ", " + $0.error.code } ?? ""
+    return "orca \(arguments.prefix(2).joined(separator: " ")) failed\(bot): exit \(exit ?? -1)\(code)"
+}
+
 /// A worker at work, also while it waits.
 private func orcaRuns(_ state: String?) -> Bool { ["working", "waiting", "blocked"].contains(state) }
 
@@ -181,13 +193,15 @@ public struct OrcaHomes: Sendable, Equatable {
     }
 }
 
-/// `orca bot list --json`: the bot names.
+/// `orca bot list --json`: the names of the bots on this Mac. Orca also lists the bots of paired servers, with a
+/// `server`, but `orca bot item` on this Mac refuses them.
 public func parseOrcaBots(_ json: Data) throws -> [String] {
     struct Result: Decodable {
-        struct Bot: Decodable { let name: String }
+        struct Bot: Decodable { let name: String, server: Server? }
+        struct Server: Decodable {}
         let bots: [Bot]
     }
-    return try OrcaReply<Result>.read(json).bots.map(\.name)
+    return try OrcaReply<Result>.read(json).bots.filter { $0.server == nil }.map(\.name)
 }
 
 /// One Item of a bot that waits for the user in a chat.

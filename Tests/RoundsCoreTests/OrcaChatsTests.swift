@@ -346,7 +346,18 @@ func aQuestionRingsAgainWhenItsSnoozeEnds(cleared: Bool) throws {
 }
 
 @Test func botListGivesTheNames() throws {
-    #expect(try parseOrcaBots(json(["bots": [["name": "Scout", "specialty": "x"], ["name": "Maple"]]])) == ["Scout", "Maple"])
+    #expect(try parseOrcaBots(json(["bots": [["name": "Scout", "specialty": "x"], ["name": "Maple", "server": NSNull()]]])) == ["Scout", "Maple"])
+}
+
+@Test func aFailedCallLogsItsBotAndTheErrorCodeButNoMessage() {
+    let items = ["bot", "item", "list", "--bot=Big Birch", "--status", "needs_you"]
+    let refused = Data(#"{"ok":false,"error":{"code":"invalid_argument","message":"private text"}}"#.utf8)
+    #expect(orcaFailure(items, exit: 1, reply: refused) == "orca bot item failed for bot Big Birch: exit 1, invalid_argument")
+    #expect(orcaFailure(["bot", "list", "--json"], exit: nil, reply: Data()) == "orca bot list failed: exit -1")
+}
+
+@Test func aBotOnAPairedServerIsLeftOut() throws {
+    #expect(try parseOrcaBots(json(["bots": [["name": "Scout"], ["name": "Birch", "server": ["name": "mini", "on": "mini"]]]])) == ["Scout"])
 }
 
 @Test func onlyAFocusedReplyForTheSameChatIsAnOpen() {
