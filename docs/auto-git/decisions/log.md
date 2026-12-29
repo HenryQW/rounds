@@ -615,3 +615,11 @@ Append only. One entry per decision: `D<n>`, date, the question, the options, th
 - A merge is checked with the rules of MRG-1, so Pause Staging still leaves the merges into `dev`. For Auto Review, any changed setting ends the approvals and reviews that are left: the search on GitHub applies Authors and Owners, and a pass reads the bodies and the files only when its settings need them. The next pass, at most one interval later, uses the new settings.
 - After Stop, a review that waits stays in the record, because it stands for an approval. The notices `merged`, `merge_failed` and `blocked` that are in the record still go, because they tell what happened.
 - Check: `Tests/AutoGitCoreTests/EventSweepTests.swift` stops a pass in its fetch and in its writes, and changes each kind of rule. Not checked: a live pass.
+
+## D73: A flow chart at the top of the page of a rule
+
+- Question (2026-12-30): how can the page of a rule show what the rule does with the current settings?
+- Choice: the owner picked one of the mockups: "i like direction 2, but we need clear arrows for directions, if not subtle animations". Direction 2 is a line of coloured tiles, one for each check, with the outcomes under it. The arrows are static, with an arrowhead at each end. There is no animation, because the arrows show the direction and principle 3 of the design language keeps the page quiet.
+- The chart gets its content from the rules, not from a second list of them. `MergeBlock.check` is a switch with no default, so a new block without a check does not compile. The tone of a reason gives the outcome, as in My PRs.
+- A reader of the mockup took "Paused" for the condition to pass, so the staging check says "Not staging".
+- Check: `Tests/RoundsAppTests/FlowChartTests.swift` compares the chart with the rules of the pass over many settings and PRs. It failed when a rule was changed and the chart was not.
