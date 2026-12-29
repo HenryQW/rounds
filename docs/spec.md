@@ -504,9 +504,9 @@ Rounds keeps the displays of this Mac black for people near it while the user co
 - Checks: each second while the switch is on or the screens are dark, and at once when an app starts or ends, a display changes or wakes, the Mac wakes, the Space changes, or the user's login session becomes active. With the switch off and the screens not dark, there is no timer.
 - Windows: one opaque black window over each active display, menu bar and Dock included, above all other windows (`CGShieldingWindowLevel`), in every Space. It takes no click, no key and no focus. Its `sharingType` is `none`, so capture leaves it out. macOS also does not count such a window as one that hides the windows behind it (measured on 27.0.1), so a browser goes on drawing.
 - Coverage: at each check, Rounds asks the window server if each display is black. While one is not, it looks again after 0.25 s. After 2 s with a display that is not black, Rounds locks the Mac, ends Dark Screens and says so in an alert. It ends because it would lock the Mac again after each unlock. It does not do this while the Mac is locked.
-- The lock is `SACLockScreenImmediate` of the private `login.framework`, because macOS has no public call that locks at once. If it is missing or fails, Rounds runs `pmset displaysleepnow`, which locks only as System Settings says.
+- The lock is `SACLockScreenImmediate` of the private `login.framework`, because macOS has no public call that locks at once. If it is missing or fails, Rounds runs `pmset displaysleepnow`, which locks only as System Settings says, and the alert says that Rounds could not lock the Mac.
 - While the screens are dark, Rounds holds the Mac and its displays awake ("Rounds: Dark Screens" in `pmset -g assertions`). This hold is not the one of Keep Awake (5.9).
-- Shortcut: ⌃⌥⌘D (`darkScreensShortcut`) makes the screens dark or lights them up. Rounds has it only while the switch is on or the screens are dark: Rounds on the other Mac would take the same keys before Screen Sharing sends them.
+- Shortcut: ⌃⌥⌘D (`darkScreensShortcut`) makes the screens dark or lights them up. Rounds has it only while the switch is on or the screens are dark, so that other apps can have the keys. The other Mac sends the keys here also when Rounds runs there: while the Screen Sharing app is in front, no app on its Mac gets a global shortcut (measured on 27.0.1).
 - Pill: while the screens are dark, `eye.slash.fill` (9 pt) is at the top of the pill, above the glass and the count, in each pill state. It has the colour, the tab and the place while the pill peeks that the cup of Keep Awake has (5.9). The cup does not show for the hold of Dark Screens. VoiceOver reads "Screens are dark" as part of the value of the pill. The remote view shows the pill; the black screens hide it on this Mac.
 - Menu: after Keep Mac Awake, Darken Screens; while the screens are dark, "Screens are dark" and Light Up Screens.
 - Settings: the switch, then the shortcut. With no shortcut, or while macOS refuses it, an orange line says that only the pill lights up the screens. These explanations take the width of the row, not the label column.
@@ -515,6 +515,7 @@ What it does not protect:
 
 - The Mac is unlocked, and its own keyboard, mouse and trackpad work. A person near it can type and click with no picture.
 - The pointer stays visible on the black screens.
+- While the Screen Sharing app of this Mac is in front (this Mac controls another one), it also takes the shortcut. Bring another app to the front first, or use the pill in the remote view.
 - Nothing is dark while Rounds is closed: after Quit, after a crash, and for the moment of a restart for an update.
 - With the lid closed, the Mac sleeps as usual when no other display is connected.
 - A connection that is not Screen Sharing (another remote control app, SSH) starts nothing.

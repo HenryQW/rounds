@@ -19,9 +19,10 @@ final class DarkScreens {
         var cover: @MainActor ([CGDirectDisplayID: CGRect]) -> Void
         var covered: @MainActor ([CGDirectDisplayID: CGRect]) -> Set<CGDirectDisplayID>
         var isLocked: @MainActor () -> Bool
-        var lock: @MainActor () -> Void
+        /// False when macOS refused, so only the displays go to sleep.
+        var lock: @MainActor () -> Bool
         /// Tells the user that a display stayed bare.
-        var tell: @MainActor () -> Void
+        var tell: @MainActor (_ locked: Bool) -> Void
         var setShortcut: @MainActor (_ on: Bool) -> Void
         var uptime: @MainActor () -> TimeInterval
     }
@@ -99,7 +100,7 @@ final class DarkScreens {
         (timer, nextTick) = (nil, nil)
         updateSessions()
         hold.isOn = isDark && !Demo.isOn
-        // Only while it is needed: the other Mac can run Rounds too, and would take the keys before Screen Sharing sends them here.
+        // Only while it is needed, so that other apps can have the keys.
         mac.setShortcut(followsSharing || isDark)
         let displays = isDark ? mac.displays() : [:]
         if let displays { mac.cover(displays) }
@@ -126,10 +127,10 @@ final class DarkScreens {
     /// A display stays bare, so only the lock screen hides it. Dark goes off, because Rounds would lock the Mac again after
     /// each unlock.
     private func giveUp() {
-        mac.lock()
+        let locked = mac.lock()
         change { $0.set(dark: false) }
         tick()
-        mac.tell()
+        mac.tell(locked)
     }
 }
 
@@ -156,13 +157,14 @@ extension DarkScreens.Mac {
             return session?["CGSSessionScreenIsLocked"] as? Bool == true || session?[kCGSessionOnConsoleKey] as? Bool == false
         },
         lock: lockScreen,
-        tell: {
+        tell: { locked in
             // The run loop starts it: a modal session inside a job of the main queue holds all later jobs.
             RunLoop.main.perform {
                 MainActor.assumeIsolated {
                     let alert = NSAlert()
                     alert.messageText = "Screens Are Not Dark"
-                    alert.informativeText = "Rounds could not cover every display, so it locked the Mac and ended Dark Screens."
+                    alert.informativeText = "Rounds could not cover every display, so it "
+                        + (locked ? "locked the Mac" : "put the displays to sleep. It could not lock the Mac,") + " and ended Dark Screens."
                     NSApp.activate(ignoringOtherApps: true)
                     alert.runModal()
                 }
@@ -172,7 +174,7 @@ extension DarkScreens.Mac {
         uptime: { ProcessInfo.processInfo.systemUptime })
 
     @MainActor static let demo: Self = Self(sessions: { nil }, displays: { [:] }, cover: { _ in }, covered: { _ in [] }, isLocked: { false },
-                                            lock: {}, tell: {}, setShortcut: { _ in }, uptime: { 0 })
+                                            lock: { true }, tell: { _ in }, setShortcut: { _ in }, uptime: { 0 })
 
     /// `screensharingd` holds this assertion for a connection to this Mac, not for one from this Mac (spec 5.10).
     static func incomingSessions(_ assertions: [Int: [[String: Any]]], name: (pid_t) -> String) -> Set<Int> {
@@ -184,18 +186,19 @@ extension DarkScreens.Mac {
         })
     }
 
-    private static func lockScreen() {
+    private static func lockScreen() -> Bool {
         // `SACLockScreenImmediate` is private: macOS has no public call that locks at once. `CGSession -suspend` is gone,
         // and display sleep locks only when System Settings asks for the password at once, so it is the fallback.
         typealias Lock = @convention(c) () -> Int32
         if let library = dlopen("/System/Library/PrivateFrameworks/login.framework/login", RTLD_LAZY),
-           let symbol = dlsym(library, "SACLockScreenImmediate"), unsafeBitCast(symbol, to: Lock.self)() == 0 { return }
+           let symbol = dlsym(library, "SACLockScreenImmediate"), unsafeBitCast(symbol, to: Lock.self)() == 0 { return true }
         log.error("SACLockScreenImmediate did not lock the Mac; the displays go to sleep")
         do {
             try Process.run(URL(filePath: "/usr/bin/pmset"), arguments: ["displaysleepnow"])
         } catch {
             log.error("pmset did not start: \(error.localizedDescription)")
         }
+        return false
     }
 }
 

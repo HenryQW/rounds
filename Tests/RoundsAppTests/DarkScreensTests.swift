@@ -12,13 +12,13 @@ import Testing
     var displays: [CGDirectDisplayID: CGRect]? = [1: CGRect(x: 0, y: 0, width: 40, height: 40)]
     /// Displays on which no window shows.
     var broken: Set<CGDirectDisplayID> = []
-    var locked = false
+    var locked = false, canLock = true
     private(set) var black: Set<CGDirectDisplayID> = []
-    private(set) var locks = 0, alerts = 0, shortcutOn = false
+    private(set) var locks = 0, told: [Bool] = [], shortcutOn = false
 
     var mac: DarkScreens.Mac {
         .init(sessions: { self.sessions }, displays: { self.displays }, cover: { self.black = Set($0.keys).subtracting(self.broken) },
-              covered: { self.black.intersection($0.keys) }, isLocked: { self.locked }, lock: { self.locks += 1 }, tell: { self.alerts += 1 },
+              covered: { self.black.intersection($0.keys) }, isLocked: { self.locked }, lock: { self.locks += 1; return self.canLock }, tell: { self.told.append($0) },
               setShortcut: { self.shortcutOn = $0 }, uptime: { self.now })
     }
 
@@ -148,15 +148,15 @@ import Testing
     for unreadable in [false, true] {
         withDark { dark, fake, _ in
             fake.sessions = [7]
-            if unreadable { fake.displays = nil } else { fake.broken = [1] }
+            if unreadable { (fake.displays, fake.canLock) = (nil, false) } else { fake.broken = [1] }
             dark.tick()
             #expect(dark.nextTick == 0.25)
             fake.run(dark, seconds: 1.9)
             #expect(fake.locks == 0 && dark.isDark)
             fake.run(dark, seconds: 0.5)
-            #expect(fake.locks == 1 && fake.alerts == 1 && !dark.isDark)
+            #expect(fake.locks == 1 && fake.told == [fake.canLock] && !dark.isDark)
             fake.run(dark, seconds: 60)
-            #expect(fake.locks == 1 && fake.alerts == 1 && !dark.isDark)
+            #expect(fake.locks == 1 && fake.told == [fake.canLock] && !dark.isDark)
         }
     }
 }
