@@ -29,7 +29,7 @@ struct RoomyRowView: View {
             mark.padding(.top, -3)
             HStack(alignment: .firstTextBaseline, spacing: Space.md) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(row.title).font((small ? Font.callout : .body).weight(.medium)).lineLimit(2)
+                    Text(row.title).font((small ? Font.callout : .body).weight(.medium)).lineLimit(2).help(row.title)
                     facts
                     // The error and when it came again are two thoughts, so they get more room than two risk paths.
                     if !row.notes.isEmpty {

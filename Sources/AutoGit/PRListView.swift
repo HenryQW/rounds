@@ -319,11 +319,11 @@ struct PRListView<Empty: View>: View {
                     Flow(spacing: Space.md, lineSpacing: 2) {
                         // One width, so what the passes did is a column.
                         Text(fold.label).monospacedDigit().frame(minWidth: 130, alignment: .leading)
-                        Text(([note].compactMap { $0 } + counts).joined(separator: ", ")).foregroundStyle(.primary)
+                        Text(([note].compactMap { $0 } + counts).joined(separator: ", ")).foregroundStyle(Color.primary)
                     }
                 } else if isGroup {
                     HStack(spacing: Space.xs) {
-                        Text(fold.label).fontWeight(.medium).foregroundStyle(.primary)
+                        Text(fold.label).fontWeight(.medium).foregroundStyle(Color.primary)
                         Text("\(fold.rows.count)").monospacedDigit()
                     }
                 } else {

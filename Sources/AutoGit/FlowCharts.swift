@@ -62,7 +62,7 @@ extension FlowChart {
         if asksBot {
             let once = (s.authors.isEmpty ? [] : ["this commit and base of the PR"]) + (s.readsRequests ? ["this request"] : [])
             checks.append(check("bell.badge.fill", "Review", "New", skipped("already sent", "queued", "\(Events.maxTries) tries failed"),
-                                "The bot was not asked about \(or(once)) before."))
+                                "The bot was not asked about \(or(once)) before. A review that was sent does not wait for CI."))
             if !s.skipPaths.isEmpty {
                 checks.append(check("flag.fill", "Risk paths", "Flagged", [], setting: .skipPaths,
                                     "These files do not stop a PR. The bot gets the names of the changed files that match, 20 at most. Paths: \(paths)."))

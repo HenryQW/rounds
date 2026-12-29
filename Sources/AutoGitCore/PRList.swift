@@ -23,6 +23,7 @@ public struct RowMark: Equatable, Sendable {
     public static let wouldApproveOff = RowMark(symbol: "checkmark", tone: .muted, name: "Would approve, rule off")
     public static let queued = RowMark(symbol: "paperplane", tone: .ready, name: "Queued for review")
     public static let sent = RowMark(symbol: "paperplane.fill", tone: .ready, name: "Sent for review")
+    public static let notSent = RowMark(symbol: "paperplane", tone: .muted, name: "Not sent for review")
     public static let waitsForCI = RowMark(symbol: "hourglass", tone: .waits, name: "Waiting for CI", filled: true)
     public static let wouldAsk = RowMark(symbol: "paperplane", tone: .ready, name: "Would ask to review")
     public static let wouldAskOff = RowMark(symbol: "paperplane", tone: .muted, name: "Would ask to review, rule off")

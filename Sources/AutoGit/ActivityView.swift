@@ -99,16 +99,18 @@ final class ActivityModel {
     var scope = Scope.live {
         didSet {
             guard scope != oldValue else { return }
-            (sections, passes, earlier, updated) = ([], [:], [], nil)
+            (sections, earlier, updated) = ([], [], nil)
             load()
         }
     }
     private(set) var sections: [PRSection] = []
     /// The last good load of the scope; nil before the first one.
     private(set) var updated: Date?
-    private(set) var error: String?
-    /// The passes that the user opened.
-    private var passes: [Int64: Opened] = [:]
+    var error: String? { loadError ?? searchError }
+    private var loadError: String?
+    private var searchError: String?
+    /// The passes that the user opened, by scope: their lines stay open while the other scope shows.
+    private var passes: [Scope: [Int64: Opened]] = [:]
     /// The answer of the record to the search.
     private var earlier: [PRRow] = []
     /// The history of the row whose details show.
@@ -161,15 +163,15 @@ final class ActivityModel {
         let at = now(), dryRun = scope == .dryRuns
         loading = Task {
             do {
-                let page = try await read { [shownDryRun, since = dryRun ? nil : visit.since, open = Array(passes.keys)] in
+                let page = try await read { [shownDryRun, since = dryRun ? nil : visit.since, open = Array(passes[scope, default: [:]].keys)] in
                     try await $0.page(dryRun: dryRun, hiding: shownDryRun, visit: since, open: open, now: at)
                 }
                 guard !Task.isCancelled else { return }
-                (sections, updated, error) = (page.sections, at, nil)
-                passes.merge(page.passes.mapValues { Opened(rows: $0) }) { $1 }
+                (sections, updated, loadError) = (page.sections, at, nil)
+                passes[scope, default: [:]].merge(page.passes.mapValues { Opened(rows: $0) }) { $1 }
                 if !dryRun { visit.loaded(at: at) }
             } catch {
-                if !Task.isCancelled { self.error = Self.text(error) }
+                if !Task.isCancelled { loadError = Self.text(error) }
             }
         }
         search(query)
@@ -187,12 +189,12 @@ final class ActivityModel {
     @discardableResult
     func open(_ line: PRSection.Fold) -> Task<Void, Never>? {
         guard let id = line.passID else { return nil }
-        let dryRun = scope == .dryRuns
+        let scope = scope
         return Task {
             do {
-                passes[id] = Opened(rows: try await read { try await $0.rows(passID: id, dryRun: dryRun) })
+                passes[scope, default: [:]][id] = Opened(rows: try await read { try await $0.rows(passID: id, dryRun: scope == .dryRuns) })
             } catch {
-                passes[id] = Opened(problem: Self.text(error))
+                passes[scope, default: [:]][id] = Opened(problem: Self.text(error))
             }
         }
     }
@@ -202,16 +204,16 @@ final class ActivityModel {
         searching?.cancel()
         query = text.trimmingCharacters(in: .whitespaces)
         guard !query.isEmpty else {
-            earlier = []
+            (earlier, searchError) = ([], nil)
             return
         }
         let at = now(), dryRun = scope == .dryRuns
         searching = Task { [query] in
             do {
                 let rows = try await read { try await $0.earlier(matching: query, dryRun: dryRun, now: at) }
-                if !Task.isCancelled { earlier = rows }
+                if !Task.isCancelled { (earlier, searchError) = (rows, nil) }
             } catch {
-                if !Task.isCancelled { self.error = Self.text(error) }
+                if !Task.isCancelled { searchError = Self.text(error) }
             }
         }
     }
@@ -238,7 +240,7 @@ final class ActivityModel {
 
     private func filled(_ line: PRSection.Fold) -> PRSection.Fold {
         var line = line
-        if let pass = line.passID.flatMap({ passes[$0] }) { (line.rows, line.problem) = (pass.rows, pass.problem) }
+        if let pass = line.passID.flatMap({ passes[scope]?[$0] }) { (line.rows, line.problem) = (pass.rows, pass.problem) }
         line.folds = line.folds.map(filled)
         return line
     }

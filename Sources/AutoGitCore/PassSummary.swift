@@ -50,7 +50,7 @@ public struct PassSummary: Equatable, Sendable {
     var countNames: [(count: Int, name: String)] {
         let names: [(Kind, String, String)] = [
             (.approved, "approved", "approved"), (.wouldApprove, "would approve", "would approve"),
-            (.queued, "queued for review", "queued for review"), (.wouldAsk, "would ask to review", "would ask to review"),
+            (.queued, "picked for review", "picked for review"), (.wouldAsk, "would ask to review", "would ask to review"),
             (.merged, "merged", "merged"), (.wouldMerge, "would merge", "would merge"),
             (.closed, "closed", "closed"), (.skip, "skipped", "skipped"), (.error, "error", "errors"),
         ]

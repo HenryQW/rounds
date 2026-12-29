@@ -30,6 +30,8 @@ private func theirs(_ n: Int, head: String = "abc") -> ApproveCandidate {
 private func merge(_ n: Int) -> Pass.Action { .merge(mine(n), arguments: []) }
 private func review(_ n: Int, _ reasons: [String] = []) -> Pass.Action { .review(theirs(n), reviewer: "bot:Checker", reasons: reasons) }
 private func notMerged(_ n: Int, _ reason: String) -> Pass.Action { .skip(url: mine(n).url, who: "merge", reason: reason, title: "Mine \(n)") }
+/// Auto Review skips the user's own PR.
+private func notReviewedOwn(_ n: Int) -> Pass.Action { .skip(url: mine(n).url, who: "octocat", reason: "your own PR", title: "Mine \(n)") }
 private func notReviewed(_ n: Int, _ reason: String) -> Pass.Action { .skip(url: theirs(n).url, who: "octocat", reason: reason, title: "Theirs \(n)") }
 
 /// A record in a temp folder, written as the app writes it, and the page that a reader sees.
@@ -51,7 +53,7 @@ private final class Record {
                 try store.apply(Events.review(pr, reviewer: reviewer, reasons: reasons, requestedAt: asked, config: ConfigFields(), at: time), at: time)
             }
             var r = action.record(passID: id, error: nil, at: time.addingTimeInterval(1), dryRun: dry)
-            if let error = r.number.flatMap({ failing[$0] }) { (r.ok, r.detail) = (false, error) }
+            if r.kind != .skip, let error = r.number.flatMap({ failing[$0] }) { (r.ok, r.detail) = (false, error) }
             try store.insert(r)
         }
         try store.finishPass(id, at: time.addingTimeInterval(2), error: error)
@@ -130,7 +132,7 @@ private func text(_ fold: PRSection.Fold) -> String {
     #expect(page[1].rows.map(\.status?.tone) == [.waits, .failed, .waits])
     #expect(page[2].folds[0].folds.map(text) == [
         "12:00 PM · Schedule: 4 skipped, 1 error", "11:30 AM · My PRs: 1 closed", "11:00 AM · Schedule: 1 error",
-        "10:00 AM · Schedule: 1 queued for review, 1 skipped", "9:00 AM · Schedule: 1 approved, 1 merged",
+        "10:00 AM · Schedule: 1 picked for review, 1 skipped", "9:00 AM · Schedule: 1 approved, 1 merged",
     ])
 }
 
@@ -190,7 +192,6 @@ private func ending(_ after: (Record) throws -> Void) throws -> String? {
     #expect(try ending { try $0.pass(at(10), [merge(1)], trigger: .manual) } == "Worked again at 10:00 AM")
     #expect(try ending { try $0.pass(at(10), [.close(mine(1))], trigger: .manual) } == "Closed at 10:00 AM")
     #expect(try ending { try $0.pass(at(10), [notMerged(1, "CI running")]) } == "No error in the pass at 10:00 AM")
-    #expect(try ending { try $0.pass(at(10), [notMerged(2, "draft")]) } == "No error in the pass at 10:00 AM")
     #expect(try ending { r in
         try r.store.savePRs([mine(1)], at: at(8))
         try r.store.savePRs([], at: at(10))
@@ -198,10 +199,15 @@ private func ending(_ after: (Record) throws -> Void) throws -> String? {
 
     #expect(try ending { _ in } == nil)
     #expect(try ending { try $0.pass(at(10)) } == nil)
-    // Auto Review ran, not Auto Merge.
+    // Auto Merge ran and did not have the PR.
+    #expect(try ending { try $0.pass(at(10), [notMerged(2, "draft")]) } == nil)
+    // Auto Review ran, not Auto Merge. It skips the user's own PR in each pass when the user is in Authors.
     #expect(try ending { try $0.pass(at(10), [notReviewed(2, "draft")]) } == nil)
+    #expect(try ending { try $0.pass(at(10), [notReviewedOwn(1)]) } == nil)
     #expect(try ending { try $0.pass(at(10), [notMerged(2, "draft")], error: "gh: HTTP 502") } == nil)
-    #expect(try ending { try $0.pass(at(10), [notMerged(2, "draft")], trigger: .dryRun) } == nil)
+    // A dry run tries nothing.
+    #expect(try ending { try $0.pass(at(10), [merge(1)], trigger: .dryRun) } == nil)
+    #expect(try ending { try $0.pass(at(10), [notMerged(1, "draft")], trigger: .dryRun) } == nil)
     #expect(try ending { try $0.pass(at(10), [.close(mine(2))], trigger: .manual) } == nil)
     for reason in ["House Rules was stopped", "House Rules was turned off", "Auto Merge is off", "cannot read current Auto Merge settings"] {
         #expect(try ending { try $0.pass(at(10), [notMerged(1, reason), notMerged(2, "draft")]) } == nil, "\(reason)")
@@ -212,6 +218,50 @@ private func ending(_ after: (Record) throws -> Void) throws -> String? {
         try r.pass(at(10), [notMerged(1, "House Rules was stopped")])
         try r.pass(at(11), [notMerged(1, "needs approval")])
     } == "No error in the pass at 11:00 AM")
+}
+
+@Test func aMergeThatFailsInEachPassIsOneOpenFailureWithTheUserInAuthors() throws {
+    let r = try Record()
+    for minute in [0, 10, 20] { try r.pass(at(9, minute), [notReviewedOwn(1), merge(1)], failing: [1: "HTTP 405"]) }
+    let failed = ["Failed", "- Mine 1 | Merge failed | acme/api #1 | HTTP 405 | 3 passes since 9:00 AM | 09:20"]
+    let page = try r.page(at(9, 21))
+    #expect(page.prefix(2) == failed[...] && page.count { $0.contains("Merge failed") } == 1)
+    // Auto Merge is off now, and the PR is still open.
+    try r.pass(at(9, 30), [notReviewedOwn(1)])
+    #expect(try r.page(at(9, 31)).prefix(2) == failed[...])
+}
+
+@Test func aFailedApprovalIsOverOnlyWhenAutoReviewLooksAtThePRAgain() throws {
+    let r = try Record()
+    try r.pass(at(9), [.approve(theirs(20))], failing: [20: "HTTP 422"])
+    // The PR is older than 72 hours now, or closed: the record does not say which.
+    try r.pass(at(10), [notReviewed(21, "draft"), .approve(theirs(22))])
+    #expect(try r.page(at(10, 1)).prefix(2) == ["Failed", "- Theirs 20 | Approval failed | acme/web #20 · octocat | HTTP 422 | 09:00"])
+    try r.pass(at(11), [notReviewed(20, "has enough approvals")])
+    #expect(try r.page(at(11, 1)).contains("- Theirs 20 | Approval failed | acme/web #20 · octocat | HTTP 422 | No error in the pass at 11:00 AM | 09:00"))
+}
+
+@Test func aFailedCloseIsNotOverWhenAPassSkipsThePR() throws {
+    let r = try Record()
+    try r.pass(at(9), [.close(mine(1))], failing: [1: "HTTP 403"], trigger: .manual)
+    try r.pass(at(10), [notReviewedOwn(1), notMerged(1, "draft")])
+    #expect(try r.page(at(10, 1)).prefix(2) == ["Failed", "- Mine 1 | Close failed | acme/api #1 | HTTP 403 | 09:00"])
+    try r.pass(at(11), [.close(mine(1))], trigger: .manual)
+    #expect(try r.page(at(11, 1)).contains("- Mine 1 | Close failed | acme/api #1 | HTTP 403 | Worked again at 11:00 AM | 09:00"))
+}
+
+@Test func failedSaysWhenItDoesNotShowEachOpenFailure() throws {
+    let r = try Record(), all = ActivityFeed.maxOpen
+    func failed(_ now: Date) throws -> PRSection { try #require(try r.sections(now).first { $0.id == "failed" }) }
+    // PR 0 failed first and again in the last pass, so it is not the one that goes.
+    try r.pass(at(8), [merge(0)], failing: [0: "HTTP 405"])
+    try r.pass(at(9), (1..<all).map { merge($0) }, failing: Dictionary(uniqueKeysWithValues: (1..<all).map { ($0, "HTTP 405") }))
+    #expect(try failed(at(9, 1)).rows.count == all && failed(at(9, 1)).note == nil)
+    try r.pass(at(10), [merge(all), merge(0)], failing: [all: "HTTP 405", 0: "HTTP 405"])
+    let section = try failed(at(10, 1))
+    #expect(section.rows.count == all && section.note == "The newest 100. There are more.")
+    #expect(section.rows.contains { $0.title == "Mine 0" && $0.notes.map(clean) == ["HTTP 405", "2 passes since 8:00 AM"] })
+    #expect(!section.rows.contains { $0.title == "Mine 1" })
 }
 
 /// The reasons that `perform` writes for a changed state are the ones that prove nothing.
@@ -242,7 +292,7 @@ private func ending(_ after: (Record) throws -> Void) throws -> String? {
     ])
 }
 
-@Test func aReviewThatIsNotSentIsFirstInFailedUntilNoPassWantsIt() throws {
+@Test func aReviewThatIsNotSentIsFirstInFailedAlsoWhenNoPassWantsIt() throws {
     let r = try Record()
     try r.pass(at(9), [review(20), merge(1), notMerged(2, "draft")], failing: [1: "HTTP 405"])
     for minute in 1...Events.maxTries {
@@ -257,8 +307,31 @@ private func ending(_ after: (Record) throws -> Void) throws -> String? {
     ])
     // The view finds the notice of Send Again by the id of the row.
     #expect(try r.store.eventNotices().map(\.id) == [page[0].rows[0].id])
+    // No pass wants the PR now: the failure stays, and Send Again gives the tries back.
     try r.store.keepReviews([], sending: nil)
-    #expect(try !r.page(at(9, 11)).contains { $0.contains("not sent to") })
+    let held = try r.page(at(9, 11))
+    #expect(held[1] == "- Theirs 20 | Review not sent to Checker after 5 tries | acme/web #20 · octocat | status 1: no bot"
+            + " | The last pass did not want this review. Send Again waits for a pass that does. | 09:05")
+    #expect(!held.contains { $0.contains("Queued") })
+    try r.store.resetTries(try r.store.eventNotices())
+    #expect(try r.page(at(9, 11)).contains("- Theirs 20 | Not sent to Checker | acme/web #20 · octocat | 09:00"))
+    try r.store.keepReviews(Set(try r.store.eventNotices().map(\.id)), sending: nil)
+    #expect(try r.page(at(9, 11)).contains("- Theirs 20 | Queued for Checker | acme/web #20 · octocat | 09:00"))
+}
+
+@Test func aReviewThatIsDroppedBeforeItsFirstTrySaysThatItWasNotSent() throws {
+    let r = try Record()
+    try r.pass(at(9), [review(20)])
+    try r.store.keepReviews([], sending: nil)
+    #expect(try r.store.eventNotices().isEmpty)
+    #expect(try r.page(at(9, 1)).contains("- Theirs 20 | Not sent to Checker | acme/web #20 · octocat | 09:00"))
+    #expect(try r.store.history(repo: "acme/web", number: 20).map(\.status) == ["Not sent to Checker"])
+    // A new commit takes the notice before the send.
+    try r.pass(at(10), [review(20)])
+    try r.pass(at(11), [.review(theirs(20, head: "def"), reviewer: "bot:Checker", reasons: [])])
+    #expect(try r.page(at(11, 1)).filter { $0.hasPrefix("- Theirs 20") }.prefix(2) == [
+        "- Theirs 20 | Queued for Checker | acme/web #20 · octocat | 11:00", "- Theirs 20 | Replaced by a newer review | acme/web #20 · octocat | 10:00",
+    ])
 }
 
 // MARK: waiting
@@ -380,6 +453,7 @@ private func ending(_ after: (Record) throws -> Void) throws -> String? {
 @Test func afterMidnightTheDaysMoveAndAnOpenFailureStays() throws {
     let r = try Record()
     try r.pass(at(8, day: -20), [merge(9)], failing: [9: "HTTP 409"])
+    try r.pass(at(9, day: -20), [notMerged(9, "draft")])
     try r.pass(at(8, day: -5), [merge(1)])
     try r.pass(at(23, 50), [merge(2), merge(3)], failing: [2: "HTTP 405"])
     #expect(try r.page(at(23, 55)) == [
