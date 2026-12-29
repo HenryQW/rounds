@@ -79,7 +79,7 @@ final class SettingsState {
 enum SettingsPage: String, CaseIterable, Identifiable {
     /// The pull request lists (spec 8). The House Rules module owns their names and views; the raw values are the same.
     case myPRs = "my-prs", activity, merged
-    case general, pill, filters, agents, organizations, tickets, notifications, history, keys
+    case general, pill, awake = "keep-awake", filters, agents, organizations, tickets, notifications, history, keys
     /// The House Rules pages (spec 8). The House Rules module owns their names and forms; the raw values are the same.
     case autoGit = "house-rules", autoApprove = "auto-approve", autoMerge = "auto-merge", workflow
     var id: Self { self }
@@ -89,7 +89,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     var listPage: Page? { Page(rawValue: rawValue) }
 
     /// The settings pages of Rounds itself, in sidebar order.
-    static let rounds: [SettingsPage] = [.general, .pill, .filters, .agents, .organizations, .tickets, .notifications, .history, .keys]
+    static let rounds: [SettingsPage] = [.general, .pill, .awake, .filters, .agents, .organizations, .tickets, .notifications, .history, .keys]
     /// The House Rules section of the sidebar: its first page (Schedule) has the switch, and the others show while House Rules is on.
     static func autoGit(on: Bool) -> [SettingsPage] { on ? [.autoGit, .autoApprove, .autoMerge, .workflow] : [.autoGit] }
     var autoGitPage: AutoGitSettingsPage? { AutoGitSettingsPage(rawValue: rawValue) }
@@ -115,6 +115,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .myPRs, .activity, .merged: listPage?.title ?? ""
         case .general: "General"
         case .pill: "Pill"
+        case .awake: "Keep Awake"
         case .filters: "Filters"
         case .agents: "Agents"
         case .organizations: "Organizations"
@@ -131,6 +132,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .myPRs, .activity, .merged: listPage?.symbol ?? ""
         case .general: "gearshape"
         case .pill: "sidebar.right"
+        case .awake: "cup.and.saucer"
         case .filters: "line.3.horizontal.decrease.circle"
         case .agents: "sparkles"
         case .organizations: "person.2"
@@ -147,6 +149,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .myPRs, .activity, .merged: ""
         case .general: "How Rounds starts, opens sessions and opens its window."
         case .pill: "The pill at the screen edge and the window it opens."
+        case .awake: "Stops the sleep of the Mac and its displays."
         case .filters: "What Last Call counts, and when a session is Aged."
         case .agents: "Where the live state of each session comes from."
         case .organizations: "Which organizations may send session information."
@@ -248,6 +251,7 @@ struct SettingsView: View {
         case .myPRs, .activity, .merged: EmptyView()
         case .general: page(.general) { general }
         case .pill: page(.pill) { pill }
+        case .awake: page(.awake) { KeepAwakeSettings(state: state) }
         case .filters: page(.filters) { filters }
         case .agents: page(.agents) { sources }
         case .organizations: OrganizationSettingsView(model: model)
@@ -418,7 +422,7 @@ struct SettingsView: View {
                 .toggleStyle(.checkbox)
             }
         } footer: {
-            footer(nil, help: "Right-click the pill for Settings and Quit. Hold ⌘ and drag the pill to move it along the edge.")
+            footer(nil, help: "Right-click the pill for Keep Mac Awake, Settings and Quit. Hold ⌘ and drag the pill to move it along the edge.")
         }
     }
 

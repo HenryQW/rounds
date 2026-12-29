@@ -15,7 +15,7 @@ private final class EmptyDefaults: UserDefaults {
 /// sessions and reads no source, hook file or setting; every source is on. `--demo-scene <name>` opens one window after
 /// launch, with no key or pointer events (window-why: with the Why This State… popover; window-bouncer: with a Bouncer pool;
 /// window-workers: with two workers under an Orca chat, folded; window-workers-open: the same, unfolded); `--demo-appearance light|dark`
-/// sets the appearance.
+/// sets the appearance; `--demo-awake indefinite|timed|app` keeps the Mac awake in looks only (timed: 42 minutes left).
 enum Demo {
     static let isOn = CommandLine.arguments.contains("--demo")
     private static let scene = argument("--demo-scene")
@@ -28,7 +28,7 @@ enum Demo {
     /// The content size of the Rounds window: `--demo-size`, else the first size, larger for
     /// `settings-organizations`, which then shows both columns and both demo organizations.
     static var windowSize: NSSize {
-        snapshotSize ?? (scene == "settings-organizations" ? NSSize(width: 1180, height: 900) : NSSize(width: 960, height: 780))
+        snapshotSize ?? (scene == "settings-organizations" ? NSSize(width: 1180, height: 900) : NSSize(width: 960, height: 812))
     }
     /// `--demo-size <width>x<height>`: the content size in points of the Rounds window, and of the window that the snapshot draws.
     private static let snapshotSize: NSSize? = argument("--demo-size").flatMap { text in
@@ -53,6 +53,13 @@ enum Demo {
         switch argument("--demo-appearance") {
         case "light": NSApp.appearance = NSAppearance(named: .aqua)
         case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
+        default: break
+        }
+        switch argument("--demo-awake") {
+        case "indefinite": KeepAwake.shared.start(minutes: nil)
+        case "timed": KeepAwake.shared.start(minutes: 42)
+        // No app has this bundle id, so it shows as the name.
+        case "app": KeepAwake.shared.apps = ["Example Studio"]
         default: break
         }
         if let snapshot {
@@ -178,8 +185,9 @@ enum Demo {
     /// The placeholder sessions: every state, a Ready row the user opened (seen), a starred row, a parent with a direct and an isolated child, background
     /// tasks, one and two PRs, and rows from Claude, Codex, herdr (pi) and two Orca bots. Neutral titles and folders only. `quiet`: no
     /// session in Your Turn, so Ready ones are Finished; pill-ready keeps Ready but no session that needs input;
-    /// pill-attention has no failure (the orange pill), pill-failed has one (the red pill).
+    /// pill-attention has no failure (the orange pill), pill-failed has one (the red pill), pill-idle has no sessions (the clear pill).
     static func rows(now: Date = Date(), quiet: Bool = quiet) -> (claude: [SessionRow], codex: [SessionRow], herdr: [SessionRow], orca: [SessionRow]) {
+        if scene == "pill-idle" { return ([], [], [], []) }
         let ready: SessionState = quiet ? .finished : .ready
         func ago(_ minutes: Double) -> Date { now.addingTimeInterval(-minutes * 60) }
         let root = "/Users/demo/Projects/"

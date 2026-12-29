@@ -33,6 +33,7 @@ struct RoundsApp: App {
             EdgeDrawer.shared.start()
             PanelController.shared.prepare()
             Demo.start()
+            KeepAwake.shared.start()
             Updater.shared.start()
             AutoGitFeature.start()
         }
@@ -42,7 +43,7 @@ struct RoundsApp: App {
         Window("Rounds", id: SettingsState.windowID) {
             SettingsView(model: model, state: SettingsState.shared)
         }
-        .defaultSize(width: 960, height: 780)
+        .defaultSize(width: 960, height: 812)
         .windowResizability(.contentMinSize)
         .defaultLaunchBehavior(.suppressed)
         .commands {
