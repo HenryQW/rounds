@@ -79,6 +79,9 @@ public struct MergeSettings: Equatable, Sendable {
         branches.first { $0.base == base }.map(\.label).flatMap { $0.isEmpty ? nil : $0 }
     }
 
+    /// The bases that need a label besides `requireLabel`.
+    public var ownLabels: [MergeBranch] { branches.filter { !$0.label.isEmpty && $0.label != requireLabel } }
+
     /// The label that the user types for `base`, trimmed; empty clears it.
     public mutating func setLabel(_ input: String, for base: String) {
         guard let i = branches.firstIndex(where: { $0.base == base }) else { return }

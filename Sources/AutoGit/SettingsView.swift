@@ -35,6 +35,7 @@ final class SettingsModel {
     let paths = ListEditorModel()
     let teams = ListEditorModel()
     let mergeBases = ListEditorModel()
+    let mergeChart = FlowChartState()
 
     init(defaults: UserDefaults = .standard, importing importURL: URL = Paths.oldConfigFileToImport) {
         self.defaults = defaults
@@ -303,6 +304,8 @@ struct SettingsView: View {
     @Environment(\.undoManager) private var undoManager
     /// The text field that has focus; when it loses focus, its draft saves.
     @FocusState private var focus: TextSetting?
+    /// The setting that VoiceOver goes to from a flow chart.
+    @AccessibilityFocusState private var spoken: FlowSetting?
 
     init(model: SettingsModel, workflow: WorkflowModel, content: Content) {
         _model = Bindable(model)
@@ -353,14 +356,18 @@ struct SettingsView: View {
     }
 
     @ViewBuilder private func form(_ page: AutoGitSettingsPage) -> some View {
-        let form = SettingsPageForm(page.title, page.summary) {
-            switch page {
-            case .autoGit:
-                EnableSection()
-                general
-            case .autoApprove: approve
-            case .autoMerge: merge
-            case .workflow: WorkflowSection(model: workflow, settings: model)
+        let form = ScrollViewReader { scroll in
+            SettingsPageForm(page.title, page.summary) {
+                switch page {
+                case .autoGit:
+                    EnableSection()
+                    general
+                case .autoApprove: approve
+                case .autoMerge:
+                    Section { FlowChartView(.autoMerge(model.fields), state: model.mergeChart) { show($0, scroll) } }
+                    merge
+                case .workflow: WorkflowSection(model: workflow, settings: model)
+                }
             }
         }
         switch page {
@@ -369,6 +376,20 @@ struct SettingsView: View {
             form.task { await workflow.loadBots() }
                 .task { await workflow.watch() }
         case .autoGit, .autoMerge: form
+        }
+    }
+
+    /// Show Setting of a flow chart: scrolls to the setting, with the keyboard focus in its text field when it has one.
+    private func show(_ name: String, _ scroll: ScrollViewProxy) {
+        guard let setting = FlowSetting(rawValue: name) else { return }
+        // A label of a base is a cell in the list of the bases.
+        let place = setting == .baseLabel ? .mergeBases : setting
+        scroll.scrollTo(place, anchor: .center)
+        spoken = place
+        switch setting {
+        case .requireLabel: focus = .requireLabel
+        case .baseLabel: focus = model.fields.merge.ownLabels.first.map { .baseLabel($0.base) }
+        case .autoMerge, .staging, .noChecks, .deleteBranch, .mergeBases: break
         }
     }
 
@@ -477,6 +498,7 @@ struct SettingsView: View {
                 described("Merge my PRs", off ? Self.offNote : "Merges the PRs in Ready to merge.")
             }
             .help("Merge when not a draft, CI is green, approvals are met, the merge state is clean and no review thread on the current code is open.")
+            .flowSetting(.autoMerge, $spoken)
             if settings.bases.contains(MergeSettings.stagingBase) {
                 let paused = settings.stagingPaused
                 LabeledContent {
@@ -490,21 +512,25 @@ struct SettingsView: View {
                     described("Staging automatic merges", "Applies only to the staging base branch.")
                 }
                 .dimmed(off)
+                .flowSetting(.staging, $spoken)
             }
         }
         Section {
             Toggle(isOn: model.binding(\.merge.allowWithoutChecks)) {
                 described("Merge PRs with no checks", "Off: a PR without checks is not green.")
             }
+            .flowSetting(.noChecks, $spoken)
             LabeledContent {
                 committing(TextField("Required label", text: model.text(.requireLabel), prompt: Text("None")).settingField(), .requireLabel)
             } label: {
                 described("Required label", "Merge only PRs with this label. A label for a base below is needed too.")
             }
+            .flowSetting(.requireLabel, $spoken)
             fieldError(.requireLabel)
             Toggle(isOn: model.binding(\.merge.deleteBranch)) {
                 described("Delete the branch", "After a merge. Off keeps the branch.")
             }
+            .flowSetting(.deleteBranch, $spoken)
         }
         .dimmed(off)
         ListEditor(title: "Base branches", help: "Merge only PRs into these branches. A branch with a label merges only PRs with that label.",
@@ -518,7 +544,8 @@ struct SettingsView: View {
                                .labelsHidden().textFieldStyle(.plain), .baseLabel(base))
                        })
                    },
-                   errors: model.fields.merge.bases.compactMap { model.fieldErrors[.baseLabel($0)] })
+                   errors: model.fields.merge.bases.compactMap { model.fieldErrors[.baseLabel($0)] },
+                   place: (.mergeBases, $spoken))
             .dimmed(off)
     }
 
@@ -574,6 +601,8 @@ struct ListEditor: View {
     var columns: Columns? = nil
     /// Why a value of the second column was not saved.
     var errors: [String] = []
+    /// Where Show Setting of a flow chart leads. On the box: a scroll does not find the id of a section with no rows.
+    var place: (setting: FlowSetting, spoken: AccessibilityFocusState<FlowSetting?>.Binding)? = nil
 
     struct Columns {
         let item: String
@@ -597,7 +626,7 @@ struct ListEditor: View {
         } footer: {
             // A grouped Form turns off the scrolling of a list in its rows, and no modifier turns it on. The footer is not
             // a row, so the list is there, in a box that looks like one.
-            GroupBox {
+            let box = GroupBox {
                 ScrollViewReader { list in
                     VStack(alignment: .leading, spacing: Space.sm) {
                         // No control beside it, so the explanation takes the full width.
@@ -610,6 +639,7 @@ struct ListEditor: View {
             .font(.body)
             // A footer is inset by 10 pt and has 20 pt under it; the rows of a Form are not and have not.
             .padding(EdgeInsets(top: 0, leading: -10, bottom: -20, trailing: -10))
+            if let place { box.flowSetting(place.setting, place.spoken) } else { box }
         }
     }
 
