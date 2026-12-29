@@ -783,5 +783,5 @@ extension RowMark.Tone {
     }
 
     /// The role colour for small text on its chip (`Color.readable`). Yellow needs more black to reach 4.5:1.
-    var textColor: Color { self == .waits ? Color.readable(nsColor, light: 0.56) : Color.readable(nsColor) }
+    var textColor: Color { self == .waits ? Color.readable(nsColor, light: 0.58, dark: 0.10) : Color.readable(nsColor) }
 }
