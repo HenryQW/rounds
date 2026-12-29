@@ -231,3 +231,14 @@ func aBadStoredAuthorCanBeRemoved(key: String, repair: (stored: [String], remove
     let saved = try ConfigDocument.load(from: s.defaults, importing: s.file).fields
     #expect(saved.approve.enabled && saved[keyPath: list] == repair.left && saved[keyPath: second].isEmpty && saved.intervalMinutes == 15)
 }
+
+@MainActor @Test func anOwnerOnWorkflowCanBeRemovedBesideABadEntry() throws {
+    let s = try testSettings()
+    defer { remove(s) }
+    s.defaults.set(["approve": ["authors": ["@y"]], "events": ["routes": [["repo": "acme/*", "recipient": "bot:Builder"]]]], forKey: "houseRules")
+    let model = SettingsModel(defaults: s.defaults, importing: s.file)
+    model.load()
+    #expect(model.fields.events.routes.count == 1)
+    try model.save(\.events.routes, [])
+    #expect(try ConfigDocument.load(from: s.defaults, importing: s.file).fields.events.routes.isEmpty)
+}

@@ -645,9 +645,9 @@ Append only. One entry per decision: `D<n>`, date, the question, the options, th
 - Question (2026-12-30): how does the user edit the authors on request (D72), and how does the page Auto Review show the two ways that a PR comes in?
 - Choice: a list under Authors, and a chart as in D73 with two starts and two ends. The list always shows. With "Approve It" it is dimmed and says that it has no effect.
 - The end that is not picked stays in the chart, dashed, so the user sees that Auto Review approves a PR or asks a bot, and never both.
-- Risk paths comes after Review, because a pass looks at the paths only for a review that it sends.
+- Risk paths comes after Review, because a pass uses the paths only in a review that it sends. It says "Flagged": it stops no PR.
 - Approval names five reasons, because a review that is not submitted and a request with no known time also stop a PR.
 - "Skipped" points to a dry run, because Activity shows a pass that did nothing without the reasons.
-- A remove in a list saves without the check of the other entries (SET-5). Before, two entries that were not valid kept each other in the settings.
+- A remove in a list, and of an owner on Workflow, saves without the check of the other entries (SET-5). Before, two entries that were not valid kept each other in the settings.
 - The checks of Auto Review are written by hand. The tests run `Pass.plan` over many settings and PRs, and fail on a reason that no check names, on another order, and on an end that the pass does not reach. They failed when the order of two rules, a reason or the limit of 72 hours was changed and the chart was not.
 - Not checked: a live pass and a real bot.

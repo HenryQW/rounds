@@ -231,7 +231,6 @@ private let reviewConfigs = [
     reviewConfig { $0.requestAuthors = [] },
     reviewConfig { ($0.reviewer, $0.requestAuthors) = ("", []) },
     reviewConfig { ($0.reviewer, $0.skipPaths) = ("", ["!docs/**"]) },
-    // None of these runs.
     reviewConfig { $0.enabled = false },
     reviewConfig { ($0.authors, $0.requestAuthors) = ([], []) },
     reviewConfig { ($0.authors, $0.reviewer) = ([], "") },
@@ -257,8 +256,6 @@ private struct Theirs {
     }
 }
 
-/// The PRs that the searches of these settings can find: one that passes, and each other value of each field that a rule
-/// reads, one and two at a time.
 private func theirs(_ s: ApproveSettings) -> (passing: [Theirs], changes: [(inout Theirs) -> Void]) {
     let asked = ReviewRequest(at: Date(timeIntervalSince1970: 1_798_622_142))
     var passing = s.authors.isEmpty ? [] : [Theirs()]
@@ -317,6 +314,7 @@ func theAutoReviewChartTellsWhatThePassDoes(_ c: ConfigFields) throws {
             let (check, words) = try #require(shown(reason, c.approve), "no check for: \(reason)")
             given[check, default: []].insert("\(check == "CI" ? "Waits" : "Skipped"): \(words)")
             let place: Int = try #require(chart.checks.firstIndex { $0.part.title == check && !$0.part.isOff }, "no check that is on for: \(reason)")
+            #expect(chart.checks[place].only == nil || !pr.byAuthors, "a PR of Authors stops at a check of Requests: \(reason)")
             return place
         case .approve: ends.insert("Approve It")
         case .review(_, let reviewer, let reasons, _):
@@ -371,11 +369,22 @@ func theAutoReviewChartTellsWhatTheSearchFinds(_ c: ConfigFields) throws {
 @Test func theAutoReviewChartShowsTheNamesThatFit() {
     let few = FlowChart.autoReview(reviewConfig { everyRule(&$0); $0.requestAuthors = ["hubot"] })
     #expect(few.starts.map(\.title) == ["Authors: octocat, monalisa", "Requests: hubot"])
-    #expect(few.checks.map(\.part.detail) == ["acme", "Under 72 h", "Not you", "Needed", "acme/api", "No", "Not main", "No WIP", "Green", "New", "1 path"])
+    #expect(few.checks.map(\.part.detail) == ["acme", "Under 72 h", "Not you", "Needed", "acme/api", "No", "Not main", "No WIP", "Green", "New", "Flagged"])
     let many = FlowChart.autoReview(reviewConfig {
         ($0.authors, $0.owners) = ((1...9).map { "octocat-\($0)" }, ["an-owner-with-a-long-name"])
     })
     #expect(many.starts[0].title == "Authors: 9 users" && many.checks[0].part.detail == "1 owner")
+}
+
+@Test func theAutoReviewChartSaysWhenAReviewWaits() {
+    func end(_ command: [String]) -> FlowChart.Part {
+        var c = reviewConfig { _ in }
+        c.events.command = command
+        return FlowChart.autoReview(c).end
+    }
+    #expect(end([]).detail == "Each review waits" && end([]).phrase.contains("command is empty"))
+    #expect(end(Orca.command).detail == "Once for each commit or request" && end(Orca.command).phrase.contains("Orca is not running"))
+    #expect(!end(["/bin/cat"]).phrase.contains("wait"))
 }
 
 @Test func anOutcomeTileHasItsReasonsInTheOrderOfTheChecks() {

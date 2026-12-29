@@ -475,7 +475,7 @@ struct SettingsView: View {
             ListEditor(title: "Authors", help: "\(verb) open PRs from these GitHub users.",
                        placeholder: "GitHub login", items: model.fields.approve.authors, model: model.authors,
                        add: Validation.add(login:to:), save: { try model.save(\.approve.authors, $0) }, place: (.authors, $spoken))
-            ListEditor(title: "Authors on request", help: "Review open PRs from these GitHub users only when you are asked by name. A request to a team does not count.",
+            ListEditor(title: "Authors on request", help: "Review open PRs from these GitHub users only when you are asked for a review. A request to a team does not count.",
                        placeholder: "GitHub login", items: model.fields.approve.requestAuthors, model: model.requestAuthors,
                        add: Validation.add(login:to:), save: { try model.save(\.approve.requestAuthors, $0) },
                        warning: reviewer.isEmpty ? "No effect while House Rules approves by itself. Pick Ask a Bot to Review It." : nil, warningIsRisk: false,

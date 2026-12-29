@@ -56,21 +56,22 @@ extension FlowChart {
                   [Exit(.waits, ([.ciRunning] + (s.approveWithoutChecks ? [] : [.noChecks]) + [MergeBlock.ciFailing]).map(\.text).joined(separator: ", "))], setting: .requireCI,
                   s.requireCIGreen ? greenCI(noChecks: s.approveWithoutChecks) : "The PR passes with each state of CI."),
         ]
-        let paths = or(s.skipPaths)
+        // A pattern with "!" takes files out, so it is no path of its own.
+        let patterns = s.skipPaths.filter { !$0.hasPrefix("!") }, exceptions = s.skipPaths.filter { $0.hasPrefix("!") }
+        let paths = (patterns.isEmpty ? "none, because the list has exceptions only" : or(patterns)) + (exceptions.isEmpty ? "" : ". Exceptions: \(exceptions.joined(separator: ", "))")
         if asksBot {
             let once = (s.authors.isEmpty ? [] : ["this commit and base of the PR"]) + (s.readsRequests ? ["this request"] : [])
             checks.append(check("bell.badge.fill", "Review", "New", skipped("already sent", "queued", "\(Events.maxTries) tries failed"),
                                 "The bot was not asked about \(or(once)) before."))
             if !s.skipPaths.isEmpty {
-                checks.append(check("flag.fill", "Risk paths", short(s.skipPaths, "path", fit: 0), [], setting: .skipPaths,
-                                    "These files do not stop a PR. The bot gets the names of the changed files that match, 20 at most: \(paths)."))
+                checks.append(check("flag.fill", "Risk paths", "Flagged", [], setting: .skipPaths,
+                                    "These files do not stop a PR. The bot gets the names of the changed files that match, 20 at most. Paths: \(paths)."))
             }
         } else if !s.skipPaths.isEmpty {
-            // With exceptions only, no file is a skip path.
-            let hit = s.skipPaths.contains { !$0.hasPrefix("!") } ? ["changes a skip path"] : []
-            checks.append(check("doc.fill", "Skip paths", short(s.skipPaths, "path", fit: 0),
+            let hit = patterns.isEmpty ? [] : ["changes a skip path"]
+            checks.append(check("doc.fill", "Skip paths", patterns.isEmpty ? "None" : short(patterns, "path", fit: 0),
                                 [Exit(.skipped, (hit + ["files not known", "over 100 files"]).joined(separator: ", "))], setting: .skipPaths,
-                                "The PR changes no skip path: \(paths). House Rules reads 100 files of a PR, so a PR with more does not pass."))
+                                "The PR changes no skip path. House Rules reads 100 files of a PR, so a PR with more does not pass. Paths: \(paths)."))
         }
 
         let approves = "House Rules approves the PR with your GitHub login."
@@ -88,7 +89,7 @@ extension FlowChart {
                 Part("person.badge.clock.fill", .start, "Requests: \(s.requestAuthors.isEmpty ? "none" : short(s.requestAuthors, "user", fit: 22))",
                      s.requestAuthors.isEmpty ? "Off" : asksBot ? "Only when you are asked by name" : "No effect with Approve It",
                      phrase: s.requestAuthors.isEmpty ? "The list Authors on request is empty."
-                         : asksBot ? "House Rules looks at an open PR of \(or(s.requestAuthors)) only when you are asked by name for a review, also when you reviewed it before. A request to a team does not count."
+                         : asksBot ? "House Rules looks at an open PR of \(or(s.requestAuthors)) when you are asked by name for a review, also when you reviewed it before. A request to a team does not count."
                          : "House Rules does not look at review requests, because Approve It is picked.",
                      isOff: off || !s.readsRequests, setting: .requestAuthors),
             ],
@@ -185,7 +186,7 @@ extension FlowChart {
             check("exclamationmark.bubble.fill", "Reason", "To fix",
                   [Exit(.noNotice, c.merge.enabled ? "nothing to fix, not for Auto Merge" : "no failing CI or merge conflict")], only: blocked,
                   "CI failed or the PR has a merge conflict." + (c.merge.enabled
-                      ? " For a PR for Auto Merge, each other reason counts too, but not a missing label of its base or a pause of staging. Such a PR is approved, goes into a base branch and has the required label." : "")),
+                      ? " For a PR for Auto Merge, each other reason counts too, but not a missing label of its base or a pause of staging. Such a PR is approved\(c.merge.requireLabel.isEmpty ? " and goes into a base branch" : ", goes into a base branch and has the required label")." : "")),
             check("building.2.fill", "Owner", names.isEmpty ? "None" : names.count == 1 ? names[0] : "\(names.count) \(owners ? "owners" : "routes")",
                   [Exit(.noNotice, owners ? "other owner" : "other repo or base")], setting: .routes,
                   names.isEmpty ? "The PR has a route. The list has none." : "The PR is of \(names.formatted(.list(type: .or)))."),

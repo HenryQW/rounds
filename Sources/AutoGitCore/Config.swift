@@ -639,6 +639,6 @@ public enum Validation {
             return rest == old && new[keyPath: list].count < old[keyPath: list].count && new[keyPath: list].allSatisfy(old[keyPath: list].contains)
         }
         return [\.approve.authors, \.approve.requestAuthors, \.approve.owners, \.approve.repos, \.approve.excludeBases, \.approve.skipKeywords,
-                \.approve.skipPaths, \.linearTeamKeys].contains(where: removes) || removes(\.merge.branches)
+                \.approve.skipPaths, \.linearTeamKeys].contains(where: removes) || removes(\.merge.branches) || removes(\.events.routes)
     }
 }

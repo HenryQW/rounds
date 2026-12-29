@@ -49,8 +49,7 @@ public struct FlowChart: Equatable, Sendable {
     public var end: Part
     /// What can follow the end; often off.
     public var next: Part?
-    /// The end that the settings do not pick, on a branch of its own from the last check. It has the place of `next`, so a
-    /// chart has one of the two.
+    /// The end that the settings do not pick, in the place of `next`, on a branch of its own from the last check.
     public var other: Part?
 
     public init(starts: [Part], clock: Part, note: String, checks: [Check], end: Part, next: Part? = nil, other: Part? = nil) {
@@ -204,7 +203,6 @@ struct FlowLayout {
 
     func x(_ check: Int) -> CGFloat { column * (CGFloat(check) + 0.5) }
     var endX: CGFloat { width - Self.endWidth / 2 }
-    /// Between the texts of the last check and of the end.
     var branchX: CGFloat { width - Self.endWidth - 4 }
     /// Smaller in a narrow column, so that an arrow with its head shows between two tiles.
     var tile: CGFloat { min(Self.checkTile, column - 18) }
