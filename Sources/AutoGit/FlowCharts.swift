@@ -82,7 +82,7 @@ extension FlowChart {
             check("exclamationmark.bubble.fill", "Reason", "To fix",
                   [Exit(.noNotice, c.merge.enabled ? "nothing to fix, not for Auto Merge" : "no failing CI or merge conflict")], only: blocked,
                   "CI failed or the PR has a merge conflict." + (c.merge.enabled
-                      ? " For a PR for Auto Merge, each other reason counts too, but not a missing label of its base. Such a PR is approved, goes into a base branch and has the required label." : "")),
+                      ? " For a PR for Auto Merge, each other reason counts too, but not a missing label of its base or a pause of staging. Such a PR is approved, goes into a base branch and has the required label." : "")),
             check("building.2.fill", "Owner", names.isEmpty ? "None" : names.count == 1 ? names[0] : "\(names.count) \(owners ? "owners" : "routes")",
                   [Exit(.noNotice, owners ? "other owner" : "other repo or base")], setting: .routes,
                   names.isEmpty ? "The PR has a route. The list has none." : "The PR is of \(names.formatted(.list(type: .or)))."),

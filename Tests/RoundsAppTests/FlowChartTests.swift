@@ -171,3 +171,33 @@ func theWorkflowChartTellsWhatThePassSends(_ c: ConfigFields) {
     #expect(FlowChart.workflow(events([builder])).checks.contains { $0.part.title == "Orca" })
     #expect(!FlowChart.workflow(events([builder], command: ["/bin/cat"])).checks.contains { $0.part.title == "Orca" })
 }
+
+/// A PR for Auto Merge that has this block; nil when such a PR cannot have it, or when it waits in the check CI.
+private func forAutoMerge(with block: MergeBlock) -> PullRequest? {
+    switch block {
+    case .draft, .base, .notApproved, .missingLabel, .ciRunning, .mergeState("UNKNOWN"): nil
+    case .stagingPaused: pr(base: "staging")
+    case .ciFailing: pr { $0.rollupState = "FAILURE" }
+    case .noChecks: pr { $0.rollupState = nil }
+    case .mergeState(let state): pr { $0.mergeStateStatus = state }
+    case .unresolvedThreads: pr { $0.unresolvedThreads = 1 }
+    case .missingBaseLabel: pr(labels: ["ready"])
+    case .unknownMethod: pr { $0.defaultMergeMethod = "ODD" }
+    }
+}
+
+@Test func theReasonCheckNamesEachBlockThatSendsNoNotice() throws {
+    var c = events([builder])
+    c.merge.branches = [MergeBranch(base: "dev", label: "go"), MergeBranch(base: "staging")]
+    (c.merge.stagingPaused, c.merge.requireLabel) = (true, "ready")
+    var silent: Set<MergeCheck> = []
+    for block in MergeCheck.allCases.flatMap({ $0.blocks(for: c.merge) }) {
+        guard let p = forAutoMerge(with: block) else { continue }
+        #expect(MergeRules.blocks(p, settings: c.merge).map(\.check) == [block.check])
+        if case .clear = Events.changes(prs: [p], merges: [], config: c, at: .distantPast).first { silent.insert(block.check) }
+    }
+    let phrase = try #require(FlowChart.workflow(c).checks.first { $0.part.title == "Reason" }).part.phrase
+    let words: [MergeCheck: String] = [.staging: "a pause of staging", .baseLabel: "a missing label of its base", .ci: "no checks",
+                                       .mergeState: "merge state", .threads: "review thread", .method: "merge method"]
+    #expect(Set(words.filter { phrase.contains($0.value) }.keys) == silent)
+}
