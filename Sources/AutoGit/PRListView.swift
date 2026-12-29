@@ -22,14 +22,22 @@ final class PRListState {
     var metadataWidth: CGFloat = 0
     /// The row whose details show below it (PRS-9); one at a time.
     var openDetails: String?
+    /// The list is too narrow for a column of times (the roomy look).
+    var narrow = false
 
-    /// A search shows every match, so nothing is folded while it runs.
-    func isFolded(_ s: PRSection) -> Bool { query.isEmpty && s.folded != toggled.contains(s.id) }
-    func isOpen(_ fold: PRSection.Fold) -> Bool { !query.isEmpty || fold.open != toggledFolds.contains(fold.id) }
+    var isSearching: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
+
+    /// A search shows every match, so nothing is folded while it runs. Only a pass stays closed: its rows load when it opens.
+    func isFolded(_ s: PRSection) -> Bool { !isSearching && s.folded != toggled.contains(s.id) }
+    func isOpen(_ fold: PRSection.Fold) -> Bool { (isSearching && fold.passID == nil) || fold.open != toggledFolds.contains(fold.id) }
 
     /// The rows that show, top to bottom: the arrow keys move through them.
     func visibleRows(_ sections: [PRSection]) -> [PRRow] {
-        sections.flatMap { s in isFolded(s) ? [] : s.rows + s.folds.flatMap { isOpen($0) ? $0.rows : [] } }
+        sections.flatMap { s in isFolded(s) ? [] : s.rows + s.folds.flatMap(visibleRows) }
+    }
+
+    private func visibleRows(_ fold: PRSection.Fold) -> [PRRow] {
+        isOpen(fold) ? fold.rows + fold.folds.flatMap(visibleRows) : []
     }
 
     func hover(_ id: String, _ inside: Bool) {
@@ -46,6 +54,8 @@ struct RowCommand: Identifiable {
     var shortcut: KeyboardShortcut?
     /// False keeps the command's slot empty, so each command sits in the same place on every row.
     var available = true
+    /// A button with the title at the end of the row, always there (the roomy look).
+    var isButton = false
     let action: () -> Void
     var id: String { title }
 }
@@ -57,30 +67,41 @@ private struct MetadataWidthKey: PreferenceKey {
 }
 
 /// The one list view of My PRs and Activity (D15): the toolbar's title, subtitle and search (the page adds its
-/// one primary action), sections that fold, and rows that select (arrow keys), open (Return or double-click), copy
-/// their link (Command-C), open in place (Space, My PRs only, PRS-9) and have a row menu. Edges as in Rounds: 16 pt for the chevron, 40 pt for the section name and
-/// the row mark, 60 pt for the row title; fills start 8 pt from the edge.
+/// one primary action), and rows that select (arrow keys), open (Return or double-click), copy their link (Command-C),
+/// open in place (Space, PRS-9) and have a row menu. The dense look of My PRs has sections that fold and edges as in
+/// Rounds: 16 pt for the chevron, 40 pt for the section name and the row mark, 60 pt for the row title. The roomy look
+/// of Activity (`RoomyRowView`, D75) has headings that stay open and lines that fold (`PRSection.Fold`). Fills start 8 pt
+/// from the edge.
 struct PRListView<Empty: View>: View {
     let title: String
     let subtitle: String
-    /// Every section; the view applies the search.
+    /// Every section; the view applies `search`.
     let sections: [PRSection]
+    private let roomy: Bool
+    private let search: ([PRSection], String) -> [PRSection]
     @Bindable var state: PRListState
     private let empty: Empty
     private let commands: (PRRow) -> [RowCommand]
-    /// Opens the page that a note links to (`PRSection.noteTarget`, `PRSection.Fold.noteTarget`).
-    private let openNote: ((String) -> Void)?
-    /// The details of an open row, below the row (PRS-9); nil: rows do not open (Activity).
-    private let details: ((PRRow) -> AnyView)?
+    /// Opens the page that the note of a fold line links to (`PRSection.Fold.noteTarget`).
+    private let openNote: (String) -> Void
+    /// The user opened this fold line.
+    private let opened: (PRSection.Fold) -> Void
+    /// The details of an open row, below the row (PRS-9).
+    private let details: (PRRow) -> AnyView
     @FocusState private var listFocused: Bool
     @Environment(\.controlActiveState) private var windowState
     @FocusState private var searchFocused: Bool
 
-    init(title: String, subtitle: String, sections: [PRSection], state: PRListState,
-         commands: @escaping (PRRow) -> [RowCommand] = { _ in [] }, openNote: ((String) -> Void)? = nil,
-         details: ((PRRow) -> AnyView)? = nil, @ViewBuilder empty: () -> Empty) {
+    init(title: String, subtitle: String, sections: [PRSection], state: PRListState, roomy: Bool = false,
+         search: @escaping ([PRSection], String) -> [PRSection] = PRSection.search,
+         commands: @escaping (PRRow) -> [RowCommand], openNote: @escaping (String) -> Void = { _ in },
+         opened: @escaping (PRSection.Fold) -> Void = { _ in },
+         details: @escaping (PRRow) -> AnyView, @ViewBuilder empty: () -> Empty) {
+        self.roomy = roomy
+        self.search = search
         self.commands = commands
         self.openNote = openNote
+        self.opened = opened
         self.details = details
         self.title = title
         self.subtitle = subtitle
@@ -90,11 +111,11 @@ struct PRListView<Empty: View>: View {
     }
 
     var body: some View {
-        let shown = PRSection.search(sections, state.query)
+        let shown = search(sections, state.query)
         Group {
             if !shown.isEmpty {
                 list(shown)
-            } else if state.query.trimmingCharacters(in: .whitespaces).isEmpty {
+            } else if !state.isSearching {
                 empty.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ContentUnavailableView.search(text: state.query)
@@ -133,11 +154,15 @@ struct PRListView<Empty: View>: View {
             ScrollView {
                 // Not lazy: a list holds at most a few hundred rows, and the selection can scroll to any of them.
                 VStack(alignment: .leading, spacing: 0) {
-                    ForEach(shown) { section($0) }
+                    ForEach(shown) { s in
+                        if roomy { roomySection(s, isFirst: s.id == shown.first?.id) } else { section(s) }
+                    }
                 }
                 .padding(.horizontal, 8)
                 .padding(.bottom, 8)
             }
+            // The Rounds window can be so narrow that a time and a title do not fit side by side.
+            .onGeometryChange(for: Bool.self) { $0.size.width < 480 } action: { state.narrow = $0 }
             .onPreferenceChange(MetadataWidthKey.self) { [state] width in MainActor.assumeIsolated { state.metadataWidth = width } }
             .onChange(of: state.selection) { _, id in if let id { proxy.scrollTo(id) } }
         }
@@ -152,7 +177,7 @@ struct PRListView<Empty: View>: View {
             return .handled
         }
         .onKeyPress(.space) {
-            guard details != nil, let row = selected(shown) else { return .ignored }
+            guard let row = selected(shown) else { return .ignored }
             toggleDetails(row)
             return .handled
         }
@@ -162,33 +187,20 @@ struct PRListView<Empty: View>: View {
         }
     }
 
-    /// A section's header and, unless it is folded, its rows and its fold line. A click on the header folds it.
     @ViewBuilder
     private func section(_ s: PRSection) -> some View {
-        if let note = s.note, let target = s.noteTarget, let openNote {
-            linkHeader(s, note: note) { openNote(target) }
-        } else {
-            header(s)
-        }
-        if !state.isFolded(s) {
-            ForEach(s.rows) { item($0) }
-            ForEach(s.folds) { fold in
-                // A search shows every match, so its fold line would do nothing and count rows that do not show.
-                if state.query.isEmpty { foldLine(fold) }
-                if state.isOpen(fold) { ForEach(fold.rows) { item($0) } }
-            }
-            if let footnote = s.footnote { self.footnote(footnote) }
-        }
+        foldButton(s).padding(.top, 12)
+        if !state.isFolded(s) { ForEach(s.rows) { item($0) } }
     }
 
-    /// A row and, when it is open, its details below it, from the title's edge (60 pt).
+    /// A row and, when it is open, its details below it, from the title's edge. `inFold`: a smaller row.
     @ViewBuilder
-    private func item(_ r: PRRow) -> some View {
-        row(r)
-        if let details, state.openDetails == r.id {
+    private func item(_ r: PRRow, inFold: Bool = false) -> some View {
+        row(r, inFold: inFold)
+        if state.openDetails == r.id {
             details(r)
-                .padding(.leading, 52)
-                .padding(.trailing, 8)
+                .padding(.leading, roomy ? inset + RoomyRowView.textEdge : 52)
+                .padding(.trailing, roomy ? inset : 8)
                 .padding(.top, 2)
                 .padding(.bottom, 6)
                 .id(r.id + " details")
@@ -200,7 +212,7 @@ struct PRListView<Empty: View>: View {
         let hoverID = "note " + id
         return Button(note, action: open)
             .buttonStyle(.link)
-            .font(.caption)
+            .font(.callout)
             .fixedSize()
             .background {
                 // Outside the layout, so the link stays aligned with the title.
@@ -210,54 +222,17 @@ struct PRListView<Empty: View>: View {
             .help("Open its Settings page")
     }
 
-    /// A header whose note is a link. When both do not fit one line, the link moves under the title (D20).
-    private func linkHeader(_ s: PRSection, note: String, open: @escaping () -> Void) -> some View {
-        let link = noteLink(note, id: s.id, open: open)
-        return ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) {
-                foldButton(s, withNote: false)
-                link.padding(.trailing, 8)
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                foldButton(s, withNote: false)
-                // 8 pt inset, 16 pt chevron and 8 pt gap: the link starts under the title.
-                link.padding(.leading, 32)
-            }
-        }
-        .padding(.top, 12)
-    }
-
-    /// A header with a plain note, all in one fold button.
-    private func header(_ s: PRSection) -> some View {
-        foldButton(s, withNote: true).padding(.top, 12)
-    }
-
-    /// The fold button: the chevron, the title and the count, and the note when `withNote` (else the note is a link
-    /// beside it).
-    private func foldButton(_ s: PRSection, withNote: Bool) -> some View {
+    /// The fold button of a dense section.
+    private func foldButton(_ s: PRSection) -> some View {
         let folded = state.isFolded(s), hoverID = "section " + s.id
         return Button {
             state.toggled.formSymmetricDifference([s.id])
         } label: {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Image(systemName: "chevron.right").rotationEffect(.degrees(folded ? 0 : 90)).frame(width: 16)
-                if withNote {
-                    // At narrow widths the note moves under the title, so neither is cut.
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 8) {
-                            sectionTitle(s)
-                            Spacer(minLength: 8)
-                            sectionNote(s)
-                        }
-                        VStack(alignment: .leading, spacing: 2) {
-                            sectionTitle(s)
-                            sectionNote(s)
-                        }
-                    }
-                } else {
-                    sectionTitle(s)
-                    Spacer(minLength: 8)
-                }
+                Text(s.title).sectionLabel()
+                if let count = s.count { Text("\(count)").monospacedDigit() }
+                Spacer(minLength: 8)
             }
             .font(.caption.weight(.semibold))
             .foregroundStyle(.secondary)
@@ -271,95 +246,129 @@ struct PRListView<Empty: View>: View {
         .onHover { state.hover(hoverID, $0) }
         .help(folded ? "Show the rows" : "Hide the rows")
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel([s.title, s.count.map(String.init), withNote ? s.note : nil].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityLabel([s.title, s.count.map(String.init)].compactMap { $0 }.joined(separator: ", "))
         .accessibilityValue(folded ? "Folded" : "Unfolded")
         .accessibilityAddTraits([.isHeader, .isButton])
         .accessibilityAction { state.toggled.formSymmetricDifference([s.id]) }
     }
 
-    private func sectionTitle(_ s: PRSection) -> some View {
-        HStack(spacing: 8) {
-            Text(s.title).sectionLabel()
-            if let count = s.count { Text("\(count)").monospacedDigit().foregroundStyle(.secondary) }
-        }
-        .fixedSize()
-    }
+    // MARK: The roomy look
 
-    /// The count chips (ACT-1), else the plain note. The fold button reads the note to VoiceOver.
-    @ViewBuilder private func sectionNote(_ s: PRSection) -> some View {
-        if !s.badges.isEmpty {
-            HStack(spacing: 4) {
-                ForEach(s.badges, id: \.text) { ChipView(chip: $0) }
-            }
-            .fixedSize()
-        } else if let note = s.note {
-            Text(note).fontWeight(.regular).fixedSize()
-        }
-    }
+    /// From the edge of a fill to the row mark, so the mark is 24 pt from the edge of the list, and 16 pt when narrow.
+    private var inset: CGFloat { state.narrow ? Space.xs : Space.md }
 
-    /// One line for the rows behind the fold ("Not merged"), and its note as a link at its end (a dry run's "Auto
-    /// Approve is off").
+    /// It has no fold of its own.
     @ViewBuilder
-    private func foldLine(_ fold: PRSection.Fold) -> some View {
-        if let note = fold.note, let target = fold.noteTarget, let openNote {
-            HStack(spacing: 8) {
-                foldLineButton(fold)
-                noteLink(note, id: fold.id) { openNote(target) }.padding(.trailing, 8)
+    private func roomySection(_ s: PRSection, isFirst: Bool) -> some View {
+        Flow(spacing: Space.sm, lineSpacing: 2) {
+            Text(s.title).font(.title3.weight(.semibold))
+            if let note = s.note { Text(note).font(.callout).foregroundStyle(Color.quiet).padding(.top, 3) }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+        .padding(.horizontal, inset)
+        .padding(.top, isFirst ? Space.sm : 28)
+        .padding(.bottom, Space.xxs)
+        ForEach(s.rows) { item($0) }
+        if !s.folds.isEmpty { foldLines(s.folds, nested: false).padding(.top, s.rows.isEmpty ? 0 : Space.xs) }
+        if let footnote = s.footnote { self.footnote(footnote) }
+    }
+
+    /// Each line and, when it is open, its rows on its own grid and then the lines in it, one step to the right.
+    private func foldLines(_ folds: [PRSection.Fold], nested: Bool) -> AnyView {
+        AnyView(VStack(alignment: .leading, spacing: 0) {
+            ForEach(folds) { fold in
+                // A search shows every match, so the line would do nothing and count rows that do not show.
+                if !state.isSearching || fold.passID != nil { foldLine(fold, nested: nested) }
+                if state.isOpen(fold) {
+                    if let problem = fold.problem {
+                        Text(problem).font(.callout).foregroundStyle(RowMark.Tone.failed.textColor).textSelection(.enabled)
+                            .padding(.leading, inset + RoomyRowView.textEdge).padding(.vertical, Space.xxs)
+                    }
+                    ForEach(fold.rows) { item($0, inFold: true) }
+                    foldLines(fold.folds, nested: true).padding(.leading, state.isSearching ? 0 : RoomyRowView.textEdge)
+                }
+            }
+        })
+    }
+
+    @ViewBuilder
+    private func foldLine(_ fold: PRSection.Fold, nested: Bool) -> some View {
+        if let note = fold.note, let target = fold.noteTarget {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                foldLineButton(fold, nested: nested)
+                noteLink(note, id: fold.id) { openNote(target) }.padding(.trailing, inset)
             }
         } else {
-            foldLineButton(fold)
+            foldLineButton(fold, nested: nested)
         }
     }
 
-    /// A click shows or hides the rows behind the fold.
-    private func foldLineButton(_ fold: PRSection.Fold) -> some View {
+    private func foldLineButton(_ fold: PRSection.Fold, nested: Bool) -> some View {
         let open = state.isOpen(fold), hoverID = "fold " + fold.id
+        let isGroup = nested && fold.passID == nil
+        let counts = fold.counts.map { "\($0.number) \($0.label)" }, note = fold.noteTarget == nil ? fold.note : nil
         return Button {
             state.toggledFolds.formSymmetricDifference([fold.id])
+            if !open { opened(fold) }
         } label: {
-            HStack(spacing: 8) {
-                Image(systemName: "chevron.right").rotationEffect(.degrees(open ? 90 : 0)).frame(width: 12)
-                Text(fold.label)
+            HStack(alignment: .firstTextBaseline, spacing: Space.sm) {
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).rotationEffect(.degrees(open ? 90 : 0))
+                    .frame(width: RoomyRowView.markWidth)
+                if fold.passID != nil {
+                    Flow(spacing: Space.md, lineSpacing: 2) {
+                        // One width, so what the passes did is a column.
+                        Text(fold.label).monospacedDigit().frame(minWidth: 130, alignment: .leading)
+                        Text(([note].compactMap { $0 } + counts).joined(separator: ", ")).foregroundStyle(Color.primary)
+                    }
+                } else if isGroup {
+                    HStack(spacing: Space.xs) {
+                        Text(fold.label).fontWeight(.medium).foregroundStyle(Color.primary)
+                        Text("\(fold.rows.count)").monospacedDigit()
+                    }
+                } else {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(fold.label)
+                        // Each number stays with its words.
+                        if !counts.isEmpty { Flow(spacing: Space.md, lineSpacing: 5) { ForEach(counts, id: \.self) { Text($0) } } }
+                    }
+                }
                 Spacer(minLength: 0)
             }
-            .font(.caption)
-            .foregroundStyle(.secondary)
-            .padding(.leading, 32)
-            .padding(.trailing, 8)
-            .padding(.vertical, 3)
+            .font(.callout)
+            .foregroundStyle(Color.quiet)
+            .padding(.horizontal, inset)
+            .padding(.vertical, nested ? 5 : Space.xs)
             .hoverFill(state.hovered == hoverID)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
         .onHover { state.hover(hoverID, $0) }
-        .accessibilityLabel(fold.label)
-        .accessibilityValue(open ? "Shown" : "Hidden")
+        .accessibilityLabel(([fold.label, isGroup ? "\(fold.rows.count)" : note].compactMap { $0 } + counts).joined(separator: ", "))
+        .accessibilityValue(open ? "Open" : "Closed")
     }
 
-    /// A section's footnote: plain grey text under its rows, on the grid of a fold line. Only a dry run has one, so the
-    /// symbol is the eye of the Dry Run button.
+    /// Only a dry run has a footnote, so the symbol is the eye of the Dry Run button.
     private func footnote(_ text: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: "eye").frame(width: 12)
-            Text(text)
+        HStack(alignment: .firstTextBaseline, spacing: Space.sm) {
+            Image(systemName: "eye").frame(width: RoomyRowView.markWidth)
+            Text(text).fixedSize(horizontal: false, vertical: true)
         }
-        .font(.caption)
-        .foregroundStyle(.secondary)
-        .padding(.leading, 32)
-        .padding(.trailing, 8)
-        .padding(.vertical, 3)
+        .font(.callout)
+        .foregroundStyle(Color.quiet)
+        .padding(.horizontal, inset)
+        .padding(.vertical, Space.xs)
         .accessibilityElement(children: .combine)
     }
 
+    // MARK: Rows
+
     /// A row: a click selects it, a double-click opens it. Selection is the accent fill; hover is the grey fill.
-    private func row(_ row: PRRow) -> some View {
+    private func row(_ row: PRRow, inFold: Bool) -> some View {
         let selected = state.selection == row.id, hovered = state.hovered == row.id
         let active = windowState != .inactive || Demo.activeRows
         let accented = selected && active
-        return PRRowView(row: row, state: state, commands: commands(row).filter { $0.symbol != nil })
-            .padding(.leading, 24)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
+        return rowContent(row, inFold: inFold)
             .foregroundStyle(accented ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
             .environment(\.backgroundProminence, accented ? .increased : .standard)
             .background(accented ? AnyShapeStyle(Color.accentColor)
@@ -376,12 +385,26 @@ struct PRListView<Empty: View>: View {
             .onHover { state.hover(row.id, $0) }
             .contextMenu { menu(row) }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(row.mark.name), \(row.title)")
-            .accessibilityValue(Self.accessibilityValue(row))
+            // The status of a roomy row has the name of its mark.
+            .accessibilityLabel(row.status == nil ? "\(row.mark.name), \(row.title)" : row.title)
+            .accessibilityValue(roomy ? RoomyRowView.spoken(row) : Self.accessibilityValue(row))
             .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
             .accessibilityAction { open(row) }
             .accessibilityActions { menu(row) }
             .id(row.id)
+    }
+
+    @ViewBuilder private func rowContent(_ row: PRRow, inFold: Bool) -> some View {
+        if roomy {
+            RoomyRowView(row: row, small: inFold, narrow: state.narrow, commands: commands(row).filter { $0.isButton && $0.available })
+                .padding(.horizontal, inset)
+                .padding(.vertical, inFold ? 5 : 9)
+        } else {
+            PRRowView(row: row, state: state, commands: commands(row).filter { $0.symbol != nil })
+                .padding(.leading, 24)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+        }
     }
 
     /// The subtitle, the reasons and the approvals, as the row reads them to VoiceOver.
@@ -401,10 +424,8 @@ struct PRListView<Empty: View>: View {
                 NSPasteboard.general.setString(url.absoluteString, forType: .string)
             }
         }
-        if details != nil {
-            Button(state.openDetails == row.id ? "Hide Details" : "Show Details") { toggleDetails(row) }
-                .keyboardShortcut(.space, modifiers: [])
-        }
+        Button(state.openDetails == row.id ? "Hide Details" : "Show Details") { toggleDetails(row) }
+            .keyboardShortcut(.space, modifiers: [])
         ForEach(row.issues, id: \.key) { issue in
             Button("Open \(issue.key) in Linear") { NSWorkspace.shared.open(issue.url) }
         }
@@ -513,7 +534,7 @@ struct PRRowText: View {
             Text(row.subtitle)
                 .font(.caption)
                 .foregroundStyle(prominence.quiet)
-                .lineLimit(row.wraps ? 2 : 1)
+                .lineLimit(1)
                 .fixedSize(horizontal: false, vertical: true)
                 // The repo and number stay whole.
                 .layoutPriority(1)
@@ -528,11 +549,13 @@ struct PRRowTime: View {
     @Environment(\.backgroundProminence) private var prominence
 
     var body: some View {
-        Text(text).font(.caption2.monospaced()).foregroundStyle(prominence.quiet)
+        Text(time.text).font(.caption2.monospaced()).foregroundStyle(prominence.quiet)
     }
+}
 
-    private var text: String {
-        switch time {
+extension RowTime {
+    var text: String {
+        switch self {
         case .age(let date): RowAge.text(date)
         case .clock(let date): date.formatted(date: .omitted, time: .shortened)
         }
@@ -721,7 +744,7 @@ private struct ProgressChip: View {
     }
 }
 
-/// A reason or a count as a chip (LST-4, ACT-1): caption, semibold, the tone's text colour on the tone at 15 %. A grey
+/// A reason as a chip (LST-4): caption, semibold, the tone's text colour on the tone at 15 %. A grey
 /// chip is quiet: the secondary colour and no fill, because waiting is normal. In a selected row (accent fill) the text
 /// is white on white at 20 %.
 struct ChipView: View {
@@ -751,9 +774,10 @@ extension RowMark.Tone {
         case .needsUser: .systemOrange
         case .muted: .secondaryLabelColor
         case .merged: .systemPurple
+        case .waits: .systemYellow
         }
     }
 
-    /// The role colour for small text on its chip (`Color.readable`).
-    var textColor: Color { Color.readable(nsColor) }
+    /// The role colour for small text (`Color.readable`). Yellow needs more black to reach 4.5:1.
+    var textColor: Color { self == .waits ? Color.readable(nsColor, light: 0.58, dark: 0.10) : Color.readable(nsColor) }
 }

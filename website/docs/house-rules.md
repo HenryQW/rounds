@@ -22,7 +22,7 @@ Stop turns the timer off, and asks nothing. The state (Running or Stopped) with 
 - **Last Call:** your pull requests that need you (failing CI, conflicts, requested changes) are rows of Last Call, and the pill counts them. A click opens one on GitHub.
 - **The Rounds window:** three pages in the section Pull requests, above the settings pages.
   - **My PRs:** your open pull requests, in sections by what they wait for.
-  - **Activity:** each pass and each action, with its reason. A dry run, one pass with no writes, is its first section.
+  - **Activity:** the last 7 days. First comes what failed, then the reviews that wait for CI, what is new since you looked, and what each day did. Send Again gives a failed review 5 new tries. The line with the skipped pull requests opens to the reasons, and the line with the passes opens to each pass. Press Space on a pull request to see its history. A dry run, one pass with no writes, is the first section.
   - **Merged:** your merges by week and by repository.
 
 ## Linear, GitHub and notices

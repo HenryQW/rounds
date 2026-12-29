@@ -6,6 +6,7 @@ import AutoGitCore
 /// real data or settings: the record is a new placeholder file in the temp folder, and the settings are not read.
 /// `--demo-scene <my-prs|activity|merged>` opens the Rounds window at that page after launch; it stays open.
 /// `--demo-scene dry-run` opens Activity and runs a dry run, which is its first section.
+/// `--demo-activity normal|busy|quiet` sets today in Activity (default normal): busy has failures, quiet nothing new.
 /// The settings pages are scenes of Rounds: `settings-house-rules`, `settings-auto-approve`, `settings-auto-merge`,
 /// `settings-workflow`. `--demo-workflow normal|error|orca-off|empty` sets the state of the Workflow page (normal when
 /// missing): two owners with a sent notice, a notice with no more tries, Orca not running with two notices that wait, or
@@ -33,7 +34,6 @@ enum Demo {
                         || CommandLine.arguments.contains("--demo-house-rules"))
     }
 
-    /// The scene of a dry run: Activity, with the dry run as its first section.
     private static let dryRunScene = "dry-run"
     private static var page: Page? { scene == dryRunScene ? .activity : scene.flatMap(Page.init(rawValue:)) }
 
@@ -53,6 +53,10 @@ enum Demo {
     static let bots = [Orca.Bot(name: "Builder", specialty: "Runs the ticket work of acme: it picks up each ticket, opens the PR, "
                                     + "follows CI and the reviews, and asks the owner only when a decision is needed."),
                        Orca.Bot(name: "Reviewer", specialty: "Reviews the PRs of the side projects.")]
+
+    enum Activity: String { case normal, busy, quiet }
+    /// So that a part of the seeded day is new.
+    static var visit: ActivityVisit { ActivityVisit(defaults: nil, since: Date().addingTimeInterval(-8400)) }
 
     /// Approve is off without `--demo-review`, so a dry run shows its note and grey marks; merge is on.
     static var config: ConfigFields {
@@ -136,32 +140,93 @@ enum Demo {
         }
     }
 
-    /// Live passes for Activity: one with a merge, approvals and skips; one with only skips; one that failed; two in a row
-    /// with only skips, which share one section; one from yesterday. And one dry run.
-    static func seed(_ s: ActionStore, now: Date) throws {
-        let snap = snapshot(now: now)
-        let merged = mine("acme/api", 1220, "Add rate limits to the export API", now, approvals: 2, keys: ["ABC-9"])
-        let older = mine("acme/web", 860, "Remove the old checkout flow", now, approvals: 1)
-        var c = config
-        c.approve.enabled = true
-        let skips = Pass.plan(snap, config: c).filter { if case .skip = $0 { true } else { false } }
-        func pass(_ minutesAgo: Double, _ trigger: PassTrigger, dryRun: Bool = false, error: String? = nil, _ actions: [Pass.Action]) throws {
-            let at = now.addingTimeInterval(-minutesAgo * 60)
-            let id = try s.beginPass(source: .app, trigger: trigger, dryRun: dryRun, at: at)
-            for a in actions { try s.insert(a.record(passID: id, error: nil, at: at.addingTimeInterval(2), dryRun: dryRun)) }
+    /// A pass each 10 minutes of the last 36 hours, and one dry run. The last pass skips as many PRs as a real one.
+    static func seed(_ s: ActionStore, now: Date, activity: Activity = argument("--demo-activity").flatMap(Activity.init) ?? .normal) throws {
+        func at(_ step: Int) -> Date { now.addingTimeInterval(-360 - Double(step) * 600) }
+        func merge(_ repo: String, _ n: Int, _ title: String) -> Pass.Action { .merge(mine(repo, n, title, now), arguments: []) }
+        func review(_ repo: String, _ n: Int, _ title: String, _ author: String, _ paths: [String] = []) -> Pass.Action {
+            .review(theirs(repo, n, title, author, now), reviewer: "bot:Checker", reasons: paths.map { "changes \($0)" })
+        }
+        func skip(_ repo: String, _ n: Int, _ title: String, _ reason: String, _ author: String = "merge") -> Pass.Action {
+            .skip(url: URL(string: "https://github.com/\(repo)/pull/\(n)")!, who: author, reason: reason, title: title)
+        }
+        let billing = merge("acme/api", 1262, "Move the billing jobs to the new queue")
+        // By the number of passes before the last one: from now back, then yesterday.
+        var done: [Int: [Pass.Action]] = [
+            2: [merge("acme/api", 1248, "Retry webhook deliveries with a growing delay")],
+            3: [review("acme/api", 1251, "Fix the sort order of the contact list when two names are the same", "octocat")],
+            11: [merge("acme/web", 880, "Show the invoice date in the export, in the time zone of the company and not of the server that writes the file")],
+            31: [review("acme/api", 1243, "Store the time of the last message in one column", "hubot", ["migrations/0042_last_message.sql"])],
+            34: [merge("acme/infra", 77, "Use the shared runner image for every build")],
+        ]
+        switch activity {
+        case .normal: break
+        case .quiet: done = [:]
+        case .busy:
+            done[0] = [billing]
+            done[1] = [billing, merge("acme/web", 891, "Keep the filter when the user goes back to the list"),
+                       review("acme/api", 1260, "Add the missing index to the message table", "octocat", ["migrations/0043_message_index.sql"])]
+            done[5] = [review("acme/api", 1259, "Check the size of an upload before the scan", "hubot")]
+            done[12] = [review("acme/web", 889, "Say which field is wrong in the import error", "hubot")]
+        }
+        done[127] = [merge("acme/api", 1239, "Read the page size from the request")]
+        done[136] = [.approve(theirs("acme/web", 872, "Correct two words in the welcome text", "octocat", now))]
+        done[150] = [merge("acme/infra", 75, "Delete the empty test project")]
+
+        let waiting = activity == .quiet ? [] : [
+            skip("acme/api", 1255, "Add an export button to the reports page", "review requested; CI running", "hubot"),
+            skip("acme/web", 884, "Let an admin change the owner of a shared inbox", "review requested; CI failing", "octocat"),
+            skip("acme/web", 886, "Remove the unused feature flags of the old billing page", "CI running", "hubot"),
+        ]
+        var others = [skip("acme/api", 1190, "Split the invoice total by tax region", "changes requested; needs approval"),
+                      skip("acme/api", 1251, "Fix the sort order of the contact list when two names are the same", "review sent for this commit and base", "octocat")]
+        for (count, reason) in [(9, "needs approval"), (12, "no Auto Merge into release; needs approval"), (34, "draft")] {
+            others += (0..<count).map { skip("acme/billing", 300 + others.count + $0, titles[$0 % titles.count], reason) }
+        }
+
+        func pass(_ at: Date, _ trigger: PassTrigger, error: String? = nil, _ actions: [Pass.Action]) throws {
+            let id = try s.beginPass(source: .app, trigger: trigger, dryRun: trigger == .dryRun, at: at)
+            for a in actions {
+                let failed: String? = if case .merge(let pr, _) = a, pr.number == 1262 { "GraphQL: Head branch was modified. Review and try the merge again." } else { nil }
+                try s.insert(a.record(passID: id, error: failed, at: at.addingTimeInterval(2), dryRun: trigger == .dryRun))
+                if case .review(let pr, let reviewer, let reasons, _) = a, trigger != .dryRun {
+                    try seedReview(s, pr, reviewer, reasons, at: at)
+                }
+            }
             try s.finishPass(id, at: at.addingTimeInterval(3), error: error)
         }
-        try pass(1500, .schedule, [.merge(older, arguments: [])] + skips)
-        try pass(80, .dryRun, dryRun: true, Pass.plan(snap, config: c, includeOff: true))
-        try pass(43, .schedule, skips)
-        try pass(33, .schedule, skips)
-        try pass(23, .runNow, error: "gh: HTTP 502 from api.github.com. The next pass runs in 10 min.", [])
-        try pass(13, .schedule, skips)
-        try pass(3, .schedule, [.merge(merged, arguments: []), .approve(snap.approveCandidates[0]), .approve(snap.approveCandidates[1])]
-                 + skips)
+        for step in (0..<216).reversed() {
+            if step == 24, activity != .quiet {
+                try pass(at(step), .schedule, error: "gh: HTTP 502 from api.github.com", [])
+            } else {
+                // #1251 has a history: a draft, then CI ran, then its review went out.
+                let before = step > 3 && step <= 10 ? [skip("acme/api", 1251, "Fix the sort order of the contact list when two names are the same",
+                                                             step > 6 ? "draft" : "CI running", "octocat")] : []
+                try pass(at(step), step == 3 ? .runNow : .schedule, (done[step] ?? []) + waiting + before + (step == 0 ? others : []))
+            }
+            if step == 8 {
+                var c = config
+                c.approve.enabled = true
+                try pass(at(step).addingTimeInterval(60), .dryRun, Pass.plan(snapshot(now: now), config: c, includeOff: true))
+            }
+        }
         try seedMerged(s, now: now)
         try seedEvents(s, now: now)
     }
+
+    /// The notice of a review: sent, but the one of #1259 has no try left.
+    private static func seedReview(_ s: ActionStore, _ pr: ApproveCandidate, _ reviewer: String, _ reasons: [String], at: Date) throws {
+        try s.apply(Events.review(pr, reviewer: reviewer, reasons: reasons, config: config, at: at), at: at)
+        guard let notice = try s.eventNotices().first(where: { $0.repo == pr.repo && $0.number == pr.number }) else { return }
+        if pr.number != 1259 { return try s.eventSent(notice, at: at.addingTimeInterval(5)) }
+        for _ in 1...Events.maxTries {
+            _ = try s.eventFailed(notice, error: "The command to Checker ran longer than 30 seconds.", at: notice.at)
+        }
+    }
+
+    private static let titles = ["Add retry to webhook sender", "Fix date picker in Safari", "Bump Terraform provider to 5.1",
+                                 "Cache feature flags per request", "Move billing jobs to the new queue", "Remove the old checkout flow",
+                                 "Add rate limits to the export API", "Update the README badges"]
 
     private static func seedEvents(_ s: ActionStore, now: Date) throws {
         guard workflow != .empty else { return }
@@ -195,9 +260,6 @@ enum Demo {
     private static func seedMerged(_ s: ActionStore, now: Date) throws {
         let repos = [("acme/api", 48), ("acme/web", 30), ("acme/infra", 19), ("acme/billing", 15), ("acme/mobile", 12),
                      ("acme/docs", 5), ("acme/search", 4), ("acme/auth", 4), ("acme/data", 3), ("acme/design", 2)]
-        let titles = ["Add retry to webhook sender", "Fix date picker in Safari", "Bump Terraform provider to 5.1",
-                      "Cache feature flags per request", "Move billing jobs to the new queue", "Remove the old checkout flow",
-                      "Add rate limits to the export API", "Update the README badges"]
         // A fixed sequence, so each launch shows the same data.
         var state: UInt64 = 42
         func next(_ n: Int) -> Int {
@@ -244,7 +306,7 @@ enum Demo {
         }
     }
 
-    /// `--demo-scope dry-runs` (Activity), `--demo-open` (every fold line open), `--demo-select <n>` and
+    /// `--demo-scope dry-runs` (Activity), `--demo-open` (every fold line and the last pass open), `--demo-select <n>` and
     /// `--demo-hover <n>` (the nth visible row), `--demo-search <text>`,
     /// `--demo-details` (the selected row opens, PRS-9).
     /// `--demo-merged-repo <n>` (Merged: the nth repo row, from 0, is the filter).
@@ -259,11 +321,11 @@ enum Demo {
             .activity: (model.lists.activity, ActivityPage.sections(model.activity, model.dryRun)),
         ]
         guard let (list, sections) = lists[page] else { return }
-        // Open: every fold line that is closed at first (Not approved, Not merged), and every section that is folded at
-        // first (skip-only passes).
         if args.contains("--demo-open") {
-            list.toggledFolds = Set(sections.flatMap { $0.folds.filter { !$0.open }.map(\.id) })
-            list.toggled = Set(sections.filter(\.folded).map(\.id))
+            func lines(_ folds: [PRSection.Fold]) -> [PRSection.Fold] { folds.flatMap { [$0] + lines($0.folds) } }
+            let all = lines(sections.flatMap(\.folds)), pass = all.first { $0.passID != nil }
+            list.toggledFolds = Set(all.filter { !$0.open && ($0.passID == nil || $0.id == pass?.id) }.map(\.id))
+            if let pass { model.activity.open(pass) }
         }
         if let text = argument("--demo-search") { list.query = text }
         let rows = list.visibleRows(PRSection.search(sections, list.query))

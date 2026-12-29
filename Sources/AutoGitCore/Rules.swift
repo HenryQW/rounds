@@ -257,15 +257,7 @@ public enum MergeRules {
         return all.enumerated().sorted { (urgency($0.element), $0.offset) < (urgency($1.element), $1.offset) }.map(\.element)
     }
 
-    /// Lower acts first: failed, the user's move, running, then everything else.
-    static func urgency(_ b: MergeBlock) -> Int {
-        switch RowMark.Tone(reason: b.text) {
-        case .failed: 0
-        case .needsUser: 1
-        case .running: 2
-        default: 3
-        }
-    }
+    static func urgency(_ b: MergeBlock) -> Int { RowMark.Tone(reason: b.text).urgency }
 
     /// The per-repo setting, else the repo's default merge method for the user.
     static func method(_ pr: PullRequest, settings s: MergeSettings) -> String {

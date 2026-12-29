@@ -270,7 +270,7 @@ Started means passes run every interval while the app is open; Stopped means no 
 _Avoid_: running, loaded
 
 **Dry run**:
-A pass with no writes; rules that are off run too. It is the first section of Activity, which says so at the fold line of such a rule ("Auto Review is off"); `Rounds --house-rules-dry-run` marks their lines "[rule off]". Dry Run, with capitals, is the command that runs one.
+A pass with no writes; rules that are off run too. It is the first section of Activity, which says so at the line of such a rule ("Auto Review is off"); `Rounds --house-rules-dry-run` marks their lines "[rule off]". Dry Run, with capitals, is the command that runs one.
 _Avoid_: Dry Run page (it is gone, D55)
 
 **Record**:
@@ -278,8 +278,12 @@ The SQLite file of passes, their actions, the user's PRs, the PR events and the 
 _Avoid_: database, cache, history
 
 **Activity**:
-The page that lists the passes in the record and their actions, with the dry run of this launch as its first section. It replaces Open Log.
+The page that shows what the passes of the last 7 days did, by day, with what failed and what waits first. Its first section is the dry run of this launch. It replaces Open Log.
 _Avoid_: history, log
+
+**Visit**:
+One look at Activity, from when the page opens until it closes; a return within 10 minutes goes on with it. What came after the last visit is new.
+_Avoid_: session, last read
 
 **Ready to merge**:
 Every merge condition holds: not a draft, base in the merge bases, CI green, review decision APPROVED, merge state CLEAN, no unresolved review thread (an outdated thread does not count), the required label if one is set, the label of the base if `merge.branches` gives one.

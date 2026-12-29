@@ -47,10 +47,19 @@ public enum Pass {
             let action = current(planned, config: c, now: settings(), off: off())
             var error: String?
             if let args = action.arguments(reviewBody: c.approve.reviewBody) { error = await write(args) }
-            guard await record(action, error) else { return "cannot write the record" }
+            guard await record(action, error) else { return recordFailed }
         }
         return nil
     }
+
+    /// The error of a pass that stopped after an action: the action is done, and the record does not have it.
+    static let recordFailed = "cannot write the record"
+
+    /// Skip reasons from a stop, a rule turned off or the settings: they say nothing about the PR. A test checks them.
+    static let interruptions = [
+        "House Rules was stopped", "House Rules was turned off", "Auto Review is off", "Auto Merge is off",
+        "cannot read current Auto Review settings", "cannot read current Auto Merge settings", "Auto Review settings changed during the pass",
+    ]
 
     /// The action as it can start now: a skip with the reason when it must not (JOB-8). A pass takes minutes, and the user
     /// can stop it or change the rules in that time. The next pass plans the PR again.
@@ -136,8 +145,9 @@ public enum Pass {
                 let sameRequest = now.requestedAt == before?.requestedAt
                 if let why = ApproveRules.blockBeforeCI(pr, settings: s) { return .skip(why) }
                 if let ci = ApproveRules.ciBlock(pr, settings: s) {
-                    // A request whose review is sent waits for nothing.
-                    return .skip(sameRequest && asked?.sentAt != nil ? ci : ApproveRules.requestWaits + ci)
+                    guard sameRequest, let asked, asked.sentAt != nil else { return .skip(ApproveRules.requestWaits + ci) }
+                    // Only a new commit of a PR of `authors` still waits for CI.
+                    return .skip(sameDiff ? Events.askedReason(asked) : pr.byAuthors ? ci : Events.askedReason(asked, "request"))
                 }
                 // For a PR of `authors`, a notice with the request only in its state went for a commit after the request was used.
                 guard let asked, sameRequest, asked.sentAt != nil || sameDiff || (pr.byAuthors && asked.payload.requestedAt == nil) else {
@@ -147,10 +157,13 @@ public enum Pass {
             }
             // A PR of `authors` goes on: a new commit gets its review, as without a request.
         }
-        if let why = ApproveRules.block(pr, settings: s) { return .skip(why) }
+        if let why = ApproveRules.blockBeforeCI(pr, settings: s) { return .skip(why) }
+        // CI can run again after the review was sent, and that review waits for nothing.
+        if sameDiff, let asked, asked.sentAt != nil { return .skip(Events.askedReason(asked)) }
+        if let why = ApproveRules.ciBlock(pr, settings: s) { return .skip(why) }
         // An unsent notice whose request ended has another state, so `keepReviews` holds it for good: queue it again. Only
         // when it is held, because the send of one that is not can be in progress.
-        if sameDiff, let asked, asked.sentAt != nil || asked.failed || !asked.held || before == now {
+        if sameDiff, let asked, asked.failed || !asked.held || before == now {
             return .skip(Events.askedReason(asked))
         }
         return .ask(requestedAt: nil)

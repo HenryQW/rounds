@@ -10,7 +10,7 @@ final class DryRunModel {
     private var sections: [PRSection] = []
     /// Nil until the first dry run ends.
     private var finished: Date?
-    /// The pass of the last dry run in the record. It names the section, so a new dry run shows unfolded.
+    /// The pass of the last dry run in the record. It names the section.
     private var passID: Int64?
     @ObservationIgnored private let store: SharedStore
     @ObservationIgnored private let activity: ActivityModel

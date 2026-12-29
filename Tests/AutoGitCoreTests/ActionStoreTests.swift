@@ -10,6 +10,12 @@ private func tempDB() throws -> URL {
     return dir.appending(path: "auto-git.sqlite")
 }
 
+private extension ActionStore {
+    func passes(limit: Int, dryRun: Bool? = nil) throws -> [PassSummary] {
+        try summaries(where: dryRun.map { "dry_run = \($0 ? 1 : 0)" } ?? "1", limit: limit)
+    }
+}
+
 /// Runs SQL on a second connection, as an older app or another reader would. Returns each row as "a|b|c".
 @discardableResult
 private func sql(_ path: URL, _ text: String) throws -> [String] {
@@ -342,7 +348,7 @@ private func merged(_ repo: String, _ number: Int, daysAgo: Double, title: Strin
     #expect(row.kind == .review && row.ok && row.repo == "acme/api" && row.number == 7)
     #expect(row.info == ActionInfo(title: "Add audit log export", author: "alice", reason: "changes db/1.sql; changes db/2.sql",
                                    reviewer: "bot:Checker"))
-    #expect(try store.passes(limit: 1).first?.countsText == "1 queued for review")
+    #expect(try store.passes(limit: 1).first?.countsText == "1 picked for review")
 }
 
 /// A Rounds from before the reviewer reads the same file: it knows neither the kind `review` nor a null merge method.
@@ -370,5 +376,5 @@ private func merged(_ repo: String, _ number: Int, daysAgo: Double, title: Strin
     // Only the skip has an age limit.
     try store.prune(now: t0.addingTimeInterval(31 * 86_400))
     #expect(try store.actions(passID: id).map(\.kind) == [.review])
-    #expect(try store.lastLivePass()?.countsText == "1 queued for review")
+    #expect(try store.lastLivePass()?.countsText == "1 picked for review")
 }

@@ -18,6 +18,9 @@ public struct PassSummary: Equatable, Sendable {
     public let error: String?
     public internal(set) var counts: [Kind: Int]
 
+    /// A pass of the rules that worked: it can prove that an earlier failure is over. A merge or close from My PRs cannot.
+    var isGood: Bool { finished != nil && !dryRun && trigger != .manual && error == nil }
+
     /// The count that one action adds to.
     static func countKind(_ kind: ActionRecord.Kind, ok: Bool, dryRun: Bool) -> Kind {
         guard ok else { return .error }
@@ -33,7 +36,7 @@ public struct PassSummary: Equatable, Sendable {
 
     /// For example "2 approved, 5 skipped, 1 error". Kinds with no action are left out.
     public var countsText: String {
-        countChips.map(\.text).joined(separator: ", ")
+        countNames.map { "\($0.count) \($0.name)" }.joined(separator: ", ")
     }
 
     /// The counts for one line of the session window (ATT-3): what the pass did and its errors ("2 approved, 1 merged").
@@ -44,17 +47,13 @@ public struct PassSummary: Equatable, Sendable {
         return done.counts.isEmpty ? countsText : done.countsText
     }
 
-    /// The counts of `countsText` as chips, in the same order, each with the colour of its outcome (ACT-1): green done
-    /// or would be done, purple merged, grey closed or skipped, red an error.
-    public var countChips: [Chip] {
-        let names: [(Kind, String, String, RowMark.Tone)] = [
-            (.approved, "approved", "approved", .ready), (.wouldApprove, "would approve", "would approve", .ready),
-            (.queued, "queued for review", "queued for review", .ready), (.wouldAsk, "would ask to review", "would ask to review", .ready),
-            (.merged, "merged", "merged", .merged), (.wouldMerge, "would merge", "would merge", .ready),
-            (.closed, "closed", "closed", .muted), (.skip, "skipped", "skipped", .muted), (.error, "error", "errors", .failed),
+    var countNames: [(count: Int, name: String)] {
+        let names: [(Kind, String, String)] = [
+            (.approved, "approved", "approved"), (.wouldApprove, "would approve", "would approve"),
+            (.queued, "picked for review", "picked for review"), (.wouldAsk, "would ask to review", "would ask to review"),
+            (.merged, "merged", "merged"), (.wouldMerge, "would merge", "would merge"),
+            (.closed, "closed", "closed"), (.skip, "skipped", "skipped"), (.error, "error", "errors"),
         ]
-        return names.compactMap { kind, one, many, tone in
-            counts[kind].map { Chip("\($0) \($0 == 1 ? one : many)", tone: tone) }
-        }
+        return names.compactMap { kind, one, many in counts[kind].map { ($0, $0 == 1 ? one : many) } }
     }
 }

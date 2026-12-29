@@ -336,11 +336,16 @@ func theAutoReviewChartTellsWhatThePassDoes(_ c: ConfigFields) throws {
                 let first = try stop(pr), again = try stop(turned)
                 // Two values of one field: only the last one counts.
                 guard first == again else { continue }
-                #expect(first == [one[i], one[j]].compactMap(\.self).min(), "not the first check of the chart: \(pr)")
+                let places = [one[i], one[j]].compactMap(\.self)
+                // A review that was sent waits for no CI, so its reason comes first (EVT-9).
+                let isSent = pr.notice == .sent && places.min() == chart.checks.firstIndex { $0.part.title == "CI" }
+                #expect(first == (isSent ? places.max() : places.min()), "not the first check of the chart: \(pr)")
             }
         }
     }
     #expect(exits(chart).filter { !["Owner", "Age"].contains($0.key) && !$0.value.isEmpty } == given)
+    let review = chart.checks.first { $0.part.title == "Review" }?.part.phrase
+    #expect(review?.hasSuffix("A review that was sent does not wait for CI.") != false)
     #expect(ends == [chart.end.title] && !chart.end.isOff && chart.other?.isOff == true)
     #expect(chart.checks.contains { $0.part.title == "Risk paths" } == risks)
 }
