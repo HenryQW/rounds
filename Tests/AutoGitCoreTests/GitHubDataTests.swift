@@ -280,3 +280,141 @@ private func candidates(search: [String] = [], back: [String]) throws -> [Approv
     #expect(both.contains("latestOpinionatedReviews(first: 100) { nodes { author { login } state body } }"))
     #expect(both.components(separatedBy: "baseRefName headRefName headRefOid updatedAt author").count == 3)
 }
+
+// MARK: Review requests
+
+private func requestSettings(authors: [String] = ["alice"]) -> ApproveSettings {
+    var s = ApproveSettings()
+    s.owners = ["acme"]
+    s.authors = authors
+    s.reviewer = "bot:Checker"
+    s.requestAuthors = ["bob", "carol"]
+    return s
+}
+
+/// A list for review requests changes nothing until it has an entry: the literal text of the query before D72.
+@Test func withNoAuthorsOnRequestTheCallIsAsBefore() {
+    var s = requestSettings()
+    s.requestAuthors = []
+    let now = date("2027-01-02T23:59:59Z")
+    #expect(GitHubData.searchFields(s, now: now) == [
+        "q=is:pr is:open archived:false -reviewed-by:@me org:acme author:alice created:>=2026-12-30T23:59:59Z",
+        "back=is:pr is:open archived:false reviewed-by:@me review:changes_requested org:acme author:alice created:>=2026-12-30T23:59:59Z",
+    ])
+    #expect(GitHubData.query(s, withBodies: false) == """
+    query($q: String!, $back: String!) {
+      viewer {
+        login avatarUrl
+        pullRequests(states: OPEN, first: 100, orderBy: {field: UPDATED_AT, direction: DESC}) {
+          nodes {
+            id lastEditedAt
+            number title url isDraft baseRefName headRefName headRefOid updatedAt reviewDecision mergeStateStatus
+            repository { nameWithOwner isArchived viewerDefaultMergeMethod }
+            labels(first: 20) { nodes { name } }
+            reviewThreads(first: 100) { totalCount nodes { isResolved isOutdated } }
+            latestReviews(first: 100) { nodes { state author { login } } }
+            commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+          }
+        }
+      }
+      search(query: $q, type: ISSUE, first: 100) {
+        nodes { ... on PullRequest {
+          id number title url isDraft baseRefName headRefName headRefOid updatedAt author { login }
+          repository { nameWithOwner }
+          latestReviews(first: 100) { nodes { author { login } state } }
+          commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+        } }
+      }
+      back: search(query: $back, type: ISSUE, first: 100) {
+        nodes { ... on PullRequest {
+          id number title url isDraft baseRefName headRefName headRefOid updatedAt author { login }
+          repository { nameWithOwner }
+          latestOpinionatedReviews(first: 100) { nodes { author { login } state body } }
+          commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+        } }
+      }
+    }
+    """)
+    // With no reviewer the list has no effect.
+    s.requestAuthors = ["bob"]
+    s.reviewer = ""
+    #expect(GitHubData.searchFields(s, now: now) == ["q=is:pr is:open archived:false -reviewed-by:@me org:acme author:alice created:>=2026-12-30T23:59:59Z"])
+    #expect(GitHubData.query(s, withBodies: false).hasPrefix("query($q: String!) {") && !GitHubData.query(s, withBodies: false).contains("asks"))
+    #expect(GitHubData.query(nil, withBodies: false).hasPrefix("query {") && !GitHubData.query(nil, withBodies: false).contains("search("))
+}
+
+@Test func theSearchForRequestsNamesTheUserAndTheSecondList() {
+    let now = date("2027-01-02T23:59:59Z")
+    let asks = "asks=is:pr is:open archived:false user-review-requested:@me org:acme author:bob author:carol created:>=2026-12-30T23:59:59Z"
+    let fields = GitHubData.searchFields(requestSettings(), now: now)
+    #expect(fields.count == 3 && fields.last == asks)
+    let query = GitHubData.query(requestSettings(), withBodies: false)
+    #expect(query.hasPrefix("query($q: String!, $back: String!, $asks: String!) {") && query.contains("  asks: search(query: $asks,"))
+    // With no author, `q` and `back` would find every PR, so they are in neither the variables nor the query.
+    #expect(GitHubData.searchFields(requestSettings(authors: []), now: now) == [asks])
+    let alone = GitHubData.query(requestSettings(authors: []), withBodies: false)
+    #expect(alone.hasPrefix("query($asks: String!) {") && alone.contains("  asks: search(query: $asks,") && alone.contains("headRefName"))
+    #expect(!alone.contains("$q") && !alone.contains("$back") && alone.components(separatedBy: "search(").count == 2)
+}
+
+private let requestTime = "2026-12-30T09:15:42Z"
+
+/// `theirs` as the search `asks` returns it: `live` is the type that `viewerLatestReviewRequest` names, `requests` the
+/// login and the time of each request, `review` the time of the user's last review, `opinion` its state and body.
+private func asking(live: String? = "User", requests: [(String, String)] = [("me", requestTime)], review: String? = nil,
+                    opinion: (state: String, body: String)? = nil, decision: String? = "REVIEW_REQUIRED", pending: Int = 0) -> String {
+    let events = requests.map { #"{"createdAt": "\#($0.1)", "requestedReviewer": \#($0.0.isEmpty ? "{}" : #"{"login": "\#($0.0)"}"#)}"# }
+    let opinions = opinion.map { #"{"author": {"login": "me"}, "state": "\#($0.state)", "body": "\#($0.body)"}"# } ?? ""
+    return theirs.replacing(#""latestReviews": {"nodes": [{"author": {"login": "me"}, "state": "COMMENTED"}]}"#, with: """
+        "headRefName": "alice/audit", "reviewDecision": \(decision.map { "\"\($0)\"" } ?? "null"), "pending": {"totalCount": \(pending)},
+        "viewerLatestReview": \(review.map { "{\"submittedAt\": \"\($0)\"}" } ?? "null"),
+        "viewerLatestReviewRequest": \(live.map { "{\"requestedReviewer\": {\"__typename\": \"\($0)\"}}" } ?? "null"),
+        "latestOpinionatedReviews": {"nodes": [\(opinions)]}, "timelineItems": {"nodes": [\(events.joined(separator: ","))]}
+        """)
+}
+
+private func requested(_ hit: String, search: [String] = []) throws -> [ApproveCandidate] {
+    let q = search.isEmpty ? "" : #""search": {"nodes": [\#(search.joined(separator: ","))]}, "#
+    return try GitHubData.parse(Data("""
+    {"data": {"viewer": {"login": "Me", "avatarUrl": null, "pullRequests": {"nodes": []}}, \(q)"asks": {"nodes": [\(hit), {}]}}}
+    """.utf8)).approveCandidates
+}
+
+@Test func anOpenRequestToTheUserIsACandidateWithItsTime() throws {
+    let pr = try #require(requested(asking(requests: [("me", "2026-12-29T08:00:00Z"), ("ME", requestTime), ("bob", "2026-12-30T10:00:00Z"), ("", "2026-12-30T11:00:00Z")])).first)
+    #expect(!pr.byAuthors && pr.request == ReviewRequest(at: date(requestTime)) && pr.headRef == "alice/audit")
+    // Not in the last 100 requests: the time is not known.
+    #expect(try requested(asking(requests: [("bob", requestTime)])).first?.request == ReviewRequest(at: nil))
+    // A request to a team, and one that the author took back.
+    #expect(try requested(asking(live: "Team")).isEmpty && requested(asking(live: nil)).isEmpty)
+}
+
+@Test func aReviewAfterTheRequestAnswersIt() throws {
+    #expect(try requested(asking(review: "2026-12-30T09:15:43Z")).isEmpty)
+    #expect(try requested(asking(review: requestTime)).isEmpty)
+    #expect(try requested(asking(review: "2026-12-30T09:15:41Z")).first?.request == ReviewRequest(at: date(requestTime), reviewedBefore: true))
+}
+
+@Test func theReplyTellsWhatStopsARequest() throws {
+    func stop(_ opinion: (state: String, body: String)? = nil, decision: String? = "REVIEW_REQUIRED", pending: Int = 0,
+              review: String? = "2026-12-30T08:00:00Z") throws -> String? {
+        ApproveRules.stop(try #require(requested(asking(review: review, opinion: opinion, decision: decision, pending: pending)).first?.request))
+    }
+    // `viewerLatestReview` can be a later comment: the approval still stands.
+    #expect(try stop(("APPROVED", "")) == "you approved it already")
+    #expect(try stop(("DISMISSED", "")) == nil)
+    #expect(try stop(decision: "APPROVED") == "has enough approvals")
+    #expect(try stop(decision: nil) == nil && stop() == nil)
+    #expect(try stop(("CHANGES_REQUESTED", "Two bugs.")) == "you asked for changes")
+    #expect(try stop(("CHANGES_REQUESTED", "Two bugs.\\n<!-- previewer -->")) == nil)
+    #expect(try stop(pending: 1) == "you have a review in progress")
+}
+
+@Test func aPRInTheAuthorsAndTheRequestsCountsOnceAsOneOfTheAuthors() throws {
+    let other = theirs.replacing(#""number": 3"#, with: #""number": 4"#).replacing("pull/3", with: "pull/4")
+    let prs = try requested(asking(), search: [theirs, other])
+    #expect(prs.map(\.number) == [3, 4] && prs.map(\.byAuthors) == [true, true])
+    #expect(prs.map { $0.request?.at } == [date(requestTime), nil])
+    // An answered request takes nothing from the search of the authors.
+    #expect(try requested(asking(review: "2026-12-30T10:00:00Z"), search: [theirs]).map(\.request) == [nil])
+}

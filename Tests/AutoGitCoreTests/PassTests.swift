@@ -114,13 +114,13 @@ private func lines(_ prs: [ApproveCandidate], _ c: ConfigFields = reviewConfig()
 private func sent(_ pr: ApproveCandidate) -> [String: EventNotice] {
     guard case .queue(let payload, let state) = Events.review(pr, reviewer: "bot:Checker", reasons: [], config: reviewConfig(), at: .now) else { return [:] }
     let notice = EventNotice(repo: pr.repo, number: pr.number, state: state, payload: payload, tries: 0, at: .now, sentAt: .now)
-    return [notice.id: notice]
+    return [EventNotice.pr(repo: pr.repo, number: pr.number): notice]
 }
 
 @Test func aReviewerGetsAPassingPRInPlaceOfTheApproval() async {
     let plan = Pass.plan(.init(user: GitHubUser(login: "me", avatarURL: nil), prs: [],
                                approveCandidates: [theirs(files: ["db/1.sql", "src/a.swift"])]), config: reviewConfig())
-    guard plan.count == 1, case .review(let pr, let reviewer, let reasons) = plan[0] else { Issue.record("no review"); return }
+    guard plan.count == 1, case .review(let pr, let reviewer, let reasons, _) = plan[0] else { Issue.record("no review"); return }
     #expect(pr.number == 1 && reviewer == "bot:Checker" && reasons == ["changes db/1.sql"])
     #expect(plan[0].line(done: true) == "queued a review by bot:Checker of https://github.com/o/r/pull/1 (alice)")
     #expect(plan[0].line(done: false) == "would ask bot:Checker to review https://github.com/o/r/pull/1 (alice)")
@@ -290,4 +290,95 @@ func stagingIsCheckedAgainBeforeEachWrite(canRead: Bool) async throws {
     ] + (canRead ? [["pr", "merge", "9", "-R", dev.repo, "--squash", "--match-head-commit", dev.headOid]] : []))
     #expect(lines == [plan[0].line(done: true), plan[1].line(done: true), "skip \(second.url) (merge): \(reason)",
                       canRead ? plan[3].line(done: true) : "skip \(dev.url) (merge): \(reason)"])
+}
+
+// MARK: Review requests
+
+private let asked1 = Date(timeIntervalSince1970: 1_798_622_142)
+
+private func requested(_ request: ReviewRequest = ReviewRequest(at: asked1), byAuthors: Bool = false, author: String = "carol", draft: Bool = false,
+                       head: String = "a1", rollup: String? = "SUCCESS", title: String = "Add a widget") -> ApproveCandidate {
+    var pr = theirs(author: author, draft: draft, head: head, rollup: rollup, title: title)
+    (pr.byAuthors, pr.request) = (byAuthors, request)
+    return pr
+}
+
+private func requestConfig() -> ConfigFields {
+    var c = reviewConfig()
+    c.approve.requestAuthors = ["carol"]
+    return c
+}
+
+private func ask(_ pr: ApproveCandidate, _ c: ConfigFields = requestConfig(), asked: [String: EventNotice] = [:]) -> String {
+    let plan = Pass.plan(.init(user: GitHubUser(login: "me", avatarURL: nil), prs: [], approveCandidates: [pr]), config: c, includeOff: true, asked: asked)
+    guard plan.count == 1 else { return "\(plan.count) actions" }
+    return switch plan[0] {
+    case .review(_, _, _, let at): "ask " + (at.map(Pass.stamp) ?? "for the commit")
+    case .skip(_, _, let reason, _): reason
+    default: "approve"
+    }
+}
+
+@Test func aRequestStartsAReviewWithItsTimeAlsoWithNoAuthors() {
+    #expect(ask(requested()) == "ask 2026-12-30T09:15:42Z")
+    var c = requestConfig()
+    c.approve.authors = []
+    #expect(Pass.approveRuns(c.approve, includeOff: false) && ask(requested(), c) == "ask 2026-12-30T09:15:42Z")
+}
+
+@Test func aRequestWithNoReviewerApprovesNothing() {
+    var c = requestConfig()
+    c.approve.reviewer = ""
+    #expect(ask(requested(), c) == "author not in the list")
+    #expect(ask(requested(byAuthors: true), c) == "approve")
+    c.approve.authors = []
+    #expect(!Pass.approveRuns(c.approve, includeOff: true) && ask(requested(), c) == "0 actions")
+    // No bot picked: only a dry run plans it.
+    c.approve.reviewer = ApproveSettings.noBot
+    #expect(!Pass.approveRuns(c.approve, includeOff: false) && ask(requested(), c) == "ask 2026-12-30T09:15:42Z")
+}
+
+@Test func theRulesOfAutoReviewHoldForARequest() {
+    #expect(ask(requested(author: "Me")) == "your own PR")
+    #expect(ask(requested(draft: true)) == "draft" && ask(requested(title: "WIP widget")) == "title has \"WIP\"")
+    #expect(ask(requested(rollup: "PENDING")) == "review requested; CI running")
+    #expect(ask(requested(rollup: "FAILURE")) == "review requested; CI failing")
+    #expect(ask(requested(rollup: nil)) == "review requested; no checks")
+    // The first review of a PR of the authors comes with or without the request.
+    #expect(ask(requested(byAuthors: true, rollup: "PENDING")) == "CI running" && ask(requested(byAuthors: true)) == "ask for the commit")
+    #expect(ask(requested(ReviewRequest(at: asked1, reviewedBefore: true), byAuthors: true, rollup: "PENDING")) == "review requested; CI running")
+}
+
+@Test func aRequestThatNeedsNoReviewSaysWhy() {
+    let stops: [(ReviewRequest, String)] = [
+        (ReviewRequest(at: nil, approvedByUser: true, enoughApprovals: true, changesAskedByUser: true, reviewInProgress: true), "you approved it already"),
+        (ReviewRequest(at: nil, enoughApprovals: true, changesAskedByUser: true, reviewInProgress: true), "has enough approvals"),
+        (ReviewRequest(at: nil, changesAskedByUser: true, reviewInProgress: true), "you asked for changes"),
+        (ReviewRequest(at: nil, reviewInProgress: true), "you have a review in progress"),
+        (ReviewRequest(at: nil), "request time not known"),
+    ]
+    for (request, why) in stops {
+        var r = request
+        r.reviewedBefore = true
+        #expect(ask(requested(r)) == why && ask(requested(r, head: "b2")) == why)
+        // For a PR of the authors, the rule for each commit still decides.
+        #expect(ask(requested(r, byAuthors: true)) == "ask for the commit")
+        #expect(ask(requested(r, byAuthors: true), asked: sent(requested(r, byAuthors: true))) == "review sent for this commit and base")
+    }
+}
+
+@Test func aRequestIsUsedOneTime() {
+    let again = ReviewRequest(at: asked1.addingTimeInterval(60), reviewedBefore: true)
+    let used = sent(requested())
+    #expect(ask(requested(), asked: used) == "review sent for this request")
+    // A push while the request is open, with red and with green CI.
+    #expect(ask(requested(head: "b2"), asked: used) == "review sent for this request")
+    #expect(ask(requested(head: "b2", rollup: "PENDING"), asked: used) == "CI running")
+    #expect(ask(requested(again), asked: used) == "ask 2026-12-30T09:16:42Z")
+    // On both lists: the request at the same commit, then the next commit goes as a commit.
+    let first = sent(requested(byAuthors: true)), both = requested(again, byAuthors: true)
+    #expect(ask(requested(byAuthors: true), asked: first) == "review sent for this commit and base")
+    #expect(ask(both, asked: first) == "ask 2026-12-30T09:16:42Z")
+    #expect(ask(both, asked: sent(both)) == "review sent for this commit and base")
+    #expect(ask(requested(again, byAuthors: true, head: "b2"), asked: sent(both)) == "ask for the commit")
 }

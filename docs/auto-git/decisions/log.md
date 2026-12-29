@@ -615,3 +615,19 @@ Append only. One entry per decision: `D<n>`, date, the question, the options, th
 - A merge is checked with the rules of MRG-1, so Pause Staging still leaves the merges into `dev`. For Auto Review, any changed setting ends the approvals and reviews that are left: the search on GitHub applies Authors and Owners, and a pass reads the bodies and the files only when its settings need them. The next pass, at most one interval later, uses the new settings.
 - After Stop, a review that waits stays in the record, because it stands for an approval. The notices `merged`, `merge_failed` and `blocked` that are in the record still go, because they tell what happened.
 - Check: `Tests/AutoGitCoreTests/EventSweepTests.swift` stops a pass in its fetch and in its writes, and changes each kind of rule. Not checked: a live pass.
+
+## D72: A review request starts a review
+
+- Question (2026-12-30): some teammates want a review only when they ask for it. Auto Review sent each PR of an author to the bot, or none. How does a request on GitHub start a review?
+- Choice (the owner decided, 2026-12-30): a second list, `approve.request_authors`, empty by default. A PR of these authors goes to the bot only when it asks the user by name. Each request sends one review, also a second request at the same commit.
+- A request to a team does not count, because the user is in many teams and did not get those requests by name.
+- A request starts nothing while the approval of the user stands, when the PR has enough approvals, or when the user, not the bot, asked for changes. A review of the user that is not submitted, and a request with no known time, also stop it: Rounds then sends nothing in place of a guess.
+- An author can be on both lists. The rule for each commit stays as it is, and only a request after a review adds one.
+- The key of a request is its time. It is in the state of the one row of the PR, so there is no new schema version, and in the message as `requested_at`. The key is absent with no request, so the message of each other review stays the same byte for byte.
+- A request never gives an approval. With no bot, the search does not run and the list has no effect.
+- The limit of 72 hours (D65) stays, counted from the creation of the PR. Cost: a request on an older PR starts nothing.
+- A request that waits for CI shows in the newest pass of Activity, because a user who was asked must see that the review did not start.
+- Rejected: the head commit in the key of a request (a push would send the same request again); a call for each PR (the search returns the time).
+- The bot must know `requested_at` before the list has an entry, or it can refuse the second review of a commit.
+- Not in this change: a control in Settings for the list, and a chart of the flow.
+- Check: `Tests/AutoGitCoreTests` covers the search, the reply, the plan, the queue over many passes and a restart, the message, the settings and Activity. The query ran one time on GitHub, read-only. Not checked: a live pass and a real bot.

@@ -115,9 +115,9 @@ extension Pass {
                                       write: @MainActor ([String]) async -> String?, record: (Action, String?) async -> Bool) async -> String? {
         guard let plan = store.write({ try $0.plan(snap, config: c) }) else { return "Cannot read the record" }
         let stopped = await perform(plan, config: c, settings: settings, off: off, write: write) { action, error in
-            if case .review(let pr, let reviewer, let reasons) = action {
+            if case .review(let pr, let reviewer, let reasons, let requestedAt) = action {
                 // Before the action row: a crash between the two loses a row and never asks twice.
-                let notice = Events.review(pr, reviewer: reviewer, reasons: reasons, config: c, at: Date())
+                let notice = Events.review(pr, reviewer: reviewer, reasons: reasons, requestedAt: requestedAt, config: c, at: Date())
                 guard store.write({ try $0.apply(notice, at: Date()) }) != nil else { return false }
             }
             return await record(action, error)

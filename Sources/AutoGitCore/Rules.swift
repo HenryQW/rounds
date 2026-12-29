@@ -28,6 +28,20 @@ public enum CIState: String, Sendable {
     }
 }
 
+/// An open request to the user, by name, to review a teammate's PR: no submitted review of the user is later.
+public struct ReviewRequest: Equatable, Sendable {
+    /// Nil when the request is not in the PR's last 100 requests.
+    var at: Date?
+    /// The user submitted a review before the request.
+    var reviewedBefore = false
+    /// The facts that stop the request (`ApproveRules.stop`).
+    var approvedByUser = false
+    var enoughApprovals = false
+    /// The user wrote a change request; one of the reviewer does not count.
+    var changesAskedByUser = false
+    var reviewInProgress = false
+}
+
 /// A teammate's PR that the approve function looks at.
 public struct ApproveCandidate: Equatable, Sendable {
     /// The GraphQL node id, for the files query; empty in tests and demo data.
@@ -51,10 +65,17 @@ public struct ApproveCandidate: Equatable, Sendable {
     /// The changed file paths (first 100) and their count; nil until the files query ran (only with Skip paths).
     public var files: [String]?
     public var changedFiles: Int?
+    /// Found by the searches for `ApproveSettings.authors`; false when only the search for review requests found it.
+    public var byAuthors: Bool
+    public var request: ReviewRequest?
+
+    /// The request when it starts a review by itself. A request before the first review of a PR of `authors` does not:
+    /// that review comes anyway.
+    var countedRequest: ReviewRequest? { request.flatMap { !byAuthors || $0.reviewedBefore ? $0 : nil } }
 
     public init(id: String = "", number: Int, url: URL, repo: String, author: String, isDraft: Bool, base: String,
                 headOid: String = "", headRef: String = "", rollupState: String?, title: String = "", body: String = "", updatedAt: Date? = nil,
-                files: [String]? = nil, changedFiles: Int? = nil) {
+                files: [String]? = nil, changedFiles: Int? = nil, byAuthors: Bool = true, request: ReviewRequest? = nil) {
         self.id = id
         self.files = files
         self.changedFiles = changedFiles
@@ -70,6 +91,8 @@ public struct ApproveCandidate: Equatable, Sendable {
         self.title = title
         self.body = body
         self.updatedAt = updatedAt
+        self.byAuthors = byAuthors
+        self.request = request
     }
 }
 
@@ -81,13 +104,32 @@ public enum ApproveRules {
 
     /// Every rule but Skip paths: the reason to skip, also for a PR that goes to the reviewer.
     public static func block(_ pr: ApproveCandidate, settings s: ApproveSettings) -> String? {
+        blockBeforeCI(pr, settings: s) ?? ciBlock(pr, settings: s)
+    }
+
+    static func ciBlock(_ pr: ApproveCandidate, settings s: ApproveSettings) -> String? {
+        s.requireCIGreen ? CI.block(rollup: pr.rollupState, allowWithoutChecks: s.approveWithoutChecks)?.text : nil
+    }
+
+    /// The start of the skip reason of a request that waits only for CI.
+    static let requestWaits = "review requested" + Chip.separator
+
+    /// Why a request starts no review, or nil.
+    static func stop(_ r: ReviewRequest) -> String? {
+        if r.approvedByUser { return "you approved it already" }
+        if r.enoughApprovals { return "has enough approvals" }
+        if r.changesAskedByUser { return "you asked for changes" }
+        if r.reviewInProgress { return "you have a review in progress" }
+        return r.at == nil ? "request time not known" : nil
+    }
+
+    static func blockBeforeCI(_ pr: ApproveCandidate, settings s: ApproveSettings) -> String? {
         if !s.allows(repo: pr.repo) { return "repository not in the list" }
         if s.skipDrafts && pr.isDraft { return "draft" }
         if s.excludeBases.contains(pr.base) { return "base \(pr.base) excluded" }
         // Any case, anywhere in the text: "wip" also finds "[WIP]".
         if let k = s.skipKeywords.first(where: { pr.title.localizedCaseInsensitiveContains($0) }) { return "title has \"\(k)\"" }
         if let k = s.skipKeywords.first(where: { pr.body.localizedCaseInsensitiveContains($0) }) { return "body has \"\(k)\"" }
-        if s.requireCIGreen, let block = CI.block(rollup: pr.rollupState, allowWithoutChecks: s.approveWithoutChecks) { return block.text }
         return nil
     }
 

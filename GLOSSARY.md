@@ -304,6 +304,10 @@ _Avoid_: rule (Auto Review and Auto Merge are the rules), subscription
 The Orca bot that Auto Review asks to review a teammate's PR in place of the approval: one time for each head commit and base (`approve.reviewer`, SET-11, EVT-9). With an empty value, Auto Review approves. With `bot:`, no bot is picked, and Auto Review approves nothing and asks nobody.
 _Avoid_: approver (a login that approved a PR), previewer (only the marker in the review body)
 
+**Review request**:
+A request on GitHub that names the user as a reviewer of a teammate's PR; a request to a team is not one. For an author on request (`approve.request_authors`), each one starts one review by the Reviewer (EVT-9, D72).
+_Avoid_: ask, ping
+
 **Needs you**:
 A PR that cannot merge and whose first reason is red or orange (LST-4): the user acts next. A My PRs section, and the PRs that are rows of Last Call in the session window (D32, D51).
 _Avoid_: urgent, blocked

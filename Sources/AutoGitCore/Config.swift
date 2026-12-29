@@ -8,6 +8,8 @@ private let configLog = Logger(subsystem: "com.henryqw.rounds", category: "house
 public struct ApproveSettings: Equatable, Sendable {
     public var enabled = true
     public var authors: [String] = []
+    /// Authors whose PRs go to the reviewer only when they ask the user for a review (EVT-9). No effect with no reviewer.
+    public var requestAuthors: [String] = []
     public var owners: [String] = []
     /// `owner/name` or `owner/*`; empty: every repository.
     public var repos: [String] = []
@@ -28,6 +30,9 @@ public struct ApproveSettings: Equatable, Sendable {
     public static let noBot = "bot:"
     public var needsBot: Bool { reviewer == Self.noBot }
 
+    /// Whether a pass looks for review requests: the reviewer answers them, so without one the list has no effect.
+    public var readsRequests: Bool { !reviewer.isEmpty && !requestAuthors.isEmpty }
+
     static func name(of reviewer: String) -> String { reviewer == noBot ? "a bot" : reviewer }
 
     /// Whether `repos` lets a PR of `repo` through: to the reviewer, or to the approval.
@@ -38,7 +43,8 @@ public struct ApproveSettings: Equatable, Sendable {
     /// Whether the lists still let a review notice through that waits: its search ran with the lists of its pass.
     func allows(_ p: EventPayload) -> Bool {
         func has(_ logins: [String], _ login: String) -> Bool { logins.contains { $0.caseInsensitiveCompare(login) == .orderedSame } }
-        return allows(repo: p.repo) && !excludeBases.contains(p.base) && has(authors, p.author ?? "")
+        return allows(repo: p.repo) && !excludeBases.contains(p.base)
+            && (has(authors, p.author ?? "") || (p.requestedAt != nil && has(requestAuthors, p.author ?? "")))
             && (owners.isEmpty || has(owners, String(p.repo.prefix { $0 != "/" })))
     }
 }
@@ -228,7 +234,7 @@ public struct ConfigDocument {
     /// True when `migrated(_:)` changed the merge bases of the stored value; `load` then stores `raw` one time.
     public let migrated: Bool
 
-    static let approveKeys = ["authors", "owners", "repos", "skip_drafts", "require_ci_green", "approve_without_checks",
+    static let approveKeys = ["authors", "request_authors", "owners", "repos", "skip_drafts", "require_ci_green", "approve_without_checks",
                               "exclude_bases", "skip_keywords", "skip_paths", "review_body", "reviewer"]
 
     /// The defaults key that holds the rules: a dictionary with the keys of the old config.json.
@@ -260,6 +266,7 @@ public struct ConfigDocument {
         let a = Reader(dict: approveDict, prefix: raw["approve"] == nil ? "" : "approve.")
         try a("enabled") { f.approve.enabled = $0 }
         try a("authors") { f.approve.authors = $0 }
+        try a("request_authors") { f.approve.requestAuthors = $0 }
         try a("owners") { f.approve.owners = $0 }
         try a("repos") { f.approve.repos = $0 }
         // An entry that can match nothing would skip PRs with no error.
@@ -417,6 +424,7 @@ public struct ConfigDocument {
         if isFlat { for k in Self.approveKeys { out[k] = nil } }
         approve["enabled"] = f.approve.enabled
         approve["authors"] = f.approve.authors
+        approve["request_authors"] = f.approve.requestAuthors
         approve["owners"] = f.approve.owners
         approve["repos"] = f.approve.repos
         approve["skip_drafts"] = f.approve.skipDrafts
@@ -599,6 +607,7 @@ public enum Validation {
     public static func validate(_ fields: ConfigFields) throws -> ConfigFields {
         var f = fields
         f.approve.authors = try f.approve.authors.reduce([]) { try add(login: $1, to: $0) }
+        f.approve.requestAuthors = try f.approve.requestAuthors.reduce([]) { try add(login: $1, to: $0) }
         f.approve.owners = try f.approve.owners.reduce([]) { try add(login: $1, to: $0) }
         f.approve.repos = try f.approve.repos.reduce([]) { try add(repo: $1, to: $0) }
         f.approve.excludeBases = try f.approve.excludeBases.reduce([]) { try add(branch: $1, to: $0) }
