@@ -639,3 +639,15 @@ Append only. One entry per decision: `D<n>`, date, the question, the options, th
 - `MergeCheck.blocks(for:)` lists what each check of Auto Merge can give, and `FlowChart.workflow` lists the checks of a notice. Both are written by hand beside the rules, so tests compare them with the rules. `MergeBlock.check` is a switch with no default, so a new block without a check does not compile. The tone of a reason gives the outcome, as in My PRs.
 - A reader of the mockup took "Paused" for the condition to pass, so the staging check says "Not staging".
 - Check: `Tests/RoundsAppTests/FlowChartTests.swift` compares the chart with the rules of the pass over many settings and PRs. It failed when a rule was changed and the chart was not.
+
+## D74: The list Authors on request and the chart of Auto Review
+
+- Question (2026-12-30): how does the user edit the authors on request (D72), and how does the page Auto Review show the two ways that a PR comes in?
+- Choice: a list under Authors, and a chart as in D73 with two starts and two ends. The list always shows. With "Approve It" it is dimmed and says that it has no effect.
+- The end that is not picked stays in the chart, dashed, so the user sees that Auto Review approves a PR or asks a bot, and never both.
+- Risk paths comes after Review, because a pass looks at the paths only for a review that it sends.
+- Approval names five reasons, because a review that is not submitted and a request with no known time also stop a PR.
+- "Skipped" points to a dry run, because Activity shows a pass that did nothing without the reasons.
+- A remove in a list saves without the check of the other entries (SET-5). Before, two entries that were not valid kept each other in the settings.
+- The checks of Auto Review are written by hand. The tests run `Pass.plan` over many settings and PRs, and fail on a reason that no check names, on another order, and on an end that the pass does not reach. They failed when the order of two rules, a reason or the limit of 72 hours was changed and the chart was not.
+- Not checked: a live pass and a real bot.

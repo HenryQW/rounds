@@ -45,7 +45,9 @@ The page of a rule starts with a chart of what the rule does (SET-13, D73). The 
 - A part is a white SF Symbol on a tile with the colour of its meaning. The glyph on yellow is black. A tile whose white glyph would have too little contrast is a darker step of the system colour. A name or a value goes with each tile, so colour is never the only cue.
 - A line has the colour of the part that it goes to, and an arrowhead at its end. The arrows do not move.
 - The checks are on one line, in their order. Under them are the outcome tiles, each with its reasons. An outcome comes again as a second tile where one tile would make lines cross.
-- Dashed and grey is off: a check that the settings turn off, or a step that does not run. A rule that is off makes the whole chart dashed and shows no outcomes. The line of the clock says why, one time.
+- Dashed and grey is off: a check that the settings turn off, or a step that does not run. A start that is off has its own dashed line; the lines of the other starts stay blue. A rule that is off makes the whole chart dashed and shows no outcomes. The line of the clock says why, one time.
+- An end that is not picked is a small dashed tile under the picked end. A dashed branch goes to it from the line after the last check, and no line goes from one end to the other.
+- The check tiles get a little smaller when there are many, so that each arrow keeps its head.
 - When the checks do not fit across, the chart is one column, with the outcomes of each check under it.
 - A click on a part opens a popover with one sentence, and Show Setting when the page has the setting. VoiceOver reads the parts in order, each check with its outcomes and their reasons.
 
