@@ -358,10 +358,11 @@ One Swift package supports Xcode and the Command Line Tools. `RoundsCore` owns t
 | `RoundsCore` loaders and classifiers | Read agent observations (2), decide state and group rows (3). |
 | `PiSource` | Owns Pi file caches, process checks and inferred Herdr pane links (2.7). Publishes rows and classifier inputs on refresh. |
 | `AppModel` | Schedules source refreshes and owns the published snapshots, grouping and marks. It checks hook installation and sends grouped rows to ticket, push and history stores. |
-| `HotkeyManager` | Carbon `RegisterEventHotKey`. Default ⌥⌘Space. |
+| `HotkeyManager` | One global shortcut through Carbon `RegisterEventHotKey`. There are two: the session window (default ⌥⌘Space) and Dark Screens (default ⌃⌥⌘D, 5.10). A shortcut that the other one has is refused. |
 | `TicketStore` | Tickets of the listed rows (2.8): lookups, Linear and `gh` requests, the cache, the Linear key in the Keychain. |
 | `PushStore` | Push notifications (2.9): the check on each regroup, the sounds, the channel values in the Keychain, the Telegram and Bark requests. |
 | `KeepAwake` | Keeps the Mac awake (5.9): the hold, the mouse move, the timer and its settings. `AwakeSession` in `RoundsCore` decides. |
+| `DarkScreens` | Keeps the displays black (5.10): the switch, the saved state, the hold, the timer and the check of each display. `DarkState` in `RoundsCore` decides. `BlackWindows` owns the windows. |
 | UI | `EdgeDrawer` (pill and slide), `PanelController` (session window), `HoverCard` (the card of a ticket or PR mark), `SettingsView`. |
 
 ## 5. UI
@@ -491,6 +492,32 @@ Rounds stops the idle sleep of the Mac and its displays, so that no other app is
 - Settings, "While an app runs": a row for each selected app (icon, name, a remove button) and Add App…, which opens `/Applications`. Rounds saves bundle IDs (`keepAwakeApps`). An app with no bundle ID is not added, and the footer says so. An app that is gone from the Mac shows its bundle ID.
 - Mouse move: while the Mac is held awake, Rounds moves the pointer 1 pt to the right and back when there was no input for the set time ("Move the mouse every": 1 to 5 minutes, default 5; `keepAwakeMoveMinutes`). Real input starts the time again, and so does a move. A change of the system clock does not. A move resets the idle time of the system, but not the time that Rounds uses for "when you are away" (2.9): `UserInput` makes the move and keeps the last real input from before it. A real input less than 1 s after a move counts as a part of the move. While a mouse button is down, Rounds does not move the pointer, and it looks again after 5 s.
 - Permission: the mouse move needs Accessibility. Rounds asks for it only when the user clicks Allow… on the Keep Awake page, never at launch or at the start of a session. The button also opens that page of System Settings. Without the permission there is no mouse move, an orange line on the page says so, and all the rest works. Rounds sees a permission that is given or removed at its next check, when the page opens, or when Rounds becomes the active app, with no restart. It reads `AXIsProcessTrusted`, whose stored answer macOS clears at a change in System Settings (`com.apple.accessibility.api`). `CGPreflightPostEventAccess` keeps its answer until Rounds quits, so Rounds does not use it.
+
+### 5.10 Dark Screens
+
+Rounds keeps the displays of this Mac black for people near it while the user controls it by Screen Sharing, and after the disconnect. The Mac stays unlocked, so the agents and their apps go on. Screenshots and the remote view stay normal.
+
+- Start: with the switch on (`darkScreensFollowSharing`, off by default), each new incoming Screen Sharing session makes the screens dark. A session that is already there when the user turns the switch on also does. The user can also start it, with no session.
+- End: only the user ends it, or the lock below. A disconnect does not. An end by the user holds for the sessions of that moment, also after a restart of Rounds; the next session makes the screens dark again. With the switch off, a session starts nothing, and screens that are dark stay dark.
+- Rounds saves the state at each change (`darkScreens`: dark or not, and the ids of the sessions it saw). After a restart, the screens are dark again before Rounds makes its first other window.
+- Sessions: `screensharingd` holds the power assertion "Remote user is connected" for each incoming session. Rounds reads it with `IOPMCopyAssertionsByProcess` and uses its `GlobalUniqueID` as the id of the session. A session from this Mac to another Mac has no such assertion. `screensharingd` runs as root, so its name comes from `proc_pidpath`: `proc_name` gives nothing for a root process.
+- Checks: each second while the switch is on or the screens are dark, and at once when an app starts or ends, a display changes or wakes, the Mac wakes, the Space changes, or the user's login session becomes active. With the switch off and the screens not dark, there is no timer.
+- Windows: one opaque black window over each active display, menu bar and Dock included, above all other windows (`CGShieldingWindowLevel`), in every Space. It takes no click, no key and no focus. Its `sharingType` is `none`, so capture leaves it out. macOS also does not count such a window as one that hides the windows behind it (measured on 27.0.1), so a browser goes on drawing.
+- Coverage: at each check, Rounds asks the window server if each display is black. While one is not, it looks again after 0.25 s. After 2 s with a display that is not black, Rounds locks the Mac, ends Dark Screens and says so in an alert. It ends because it would lock the Mac again after each unlock. It does not do this while the Mac is locked.
+- The lock is `SACLockScreenImmediate` of the private `login.framework`, because macOS has no public call that locks at once. If it is missing or fails, Rounds runs `pmset displaysleepnow`, which locks only as System Settings says.
+- While the screens are dark, Rounds holds the Mac and its displays awake ("Rounds: Dark Screens" in `pmset -g assertions`). This hold is not the one of Keep Awake (5.9).
+- Shortcut: ⌃⌥⌘D (`darkScreensShortcut`) makes the screens dark or lights them up. Rounds has it only while the switch is on or the screens are dark: Rounds on the other Mac would take the same keys before Screen Sharing sends them.
+
+What it does not protect:
+
+- The Mac is unlocked, and its own keyboard, mouse and trackpad work. A person near it can type and click with no picture.
+- The pointer stays visible on the black screens.
+- Nothing is dark while Rounds is closed: after Quit, after a crash, and for the moment of a restart for an update.
+- With the lid closed, the Mac sleeps as usual when no other display is connected.
+- A connection that is not Screen Sharing (another remote control app, SSH) starts nothing.
+- The screens can show for up to about 1 s after a connect.
+- An update of macOS could change how capture treats `sharingType` `none`. If the remote view is black, use the shortcut.
+- When the Mac was locked at the connect, Screen Sharing itself locks it again at the disconnect. Rounds cannot stop that.
 
 ## 6. Errors
 

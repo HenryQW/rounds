@@ -21,6 +21,8 @@ struct Shortcut: Codable, Equatable {
 @MainActor @Observable
 final class HotkeyManager {
     static let shared = HotkeyManager(id: 1, key: "shortcut", standard: Shortcut(keyCode: UInt32(kVK_Space), modifiers: UInt32(optionKey | cmdKey), key: "Space"))
+    /// On only while Dark Screens needs it (`DarkScreens.tick`).
+    static let darkScreens = HotkeyManager(id: 2, key: "darkScreensShortcut", standard: Shortcut(keyCode: UInt32(kVK_ANSI_D), modifiers: UInt32(controlKey | optionKey | cmdKey), key: "D"))
     /// By hotkey id: a press has only the id.
     private static var managers: [UInt32: HotkeyManager] = [:]
 

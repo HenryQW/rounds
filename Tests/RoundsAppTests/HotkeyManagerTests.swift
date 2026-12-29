@@ -63,3 +63,22 @@ private func shortcut(_ key: Int) -> Shortcut { Shortcut(keyCode: UInt32(key), m
         #expect(pressed == ["second", "first"])
     }
 }
+
+/// macOS refuses the keys of a hotkey that this process already has.
+@MainActor @Test func aHotkeyHasItsKeysOnlyWhileItIsOn() {
+    func isFree(_ s: Shortcut) -> Bool {
+        var ref: EventHotKeyRef?
+        let status = RegisterEventHotKey(s.keyCode, s.modifiers, EventHotKeyID(signature: 0, id: 103), GetApplicationEventTarget(), 0, &ref)
+        if let ref { UnregisterEventHotKey(ref) }
+        return status == noErr
+    }
+    withHotkeys { first, _, _ in
+        #expect(isFree(shortcut(kVK_F18)))
+        first.isOn = true
+        #expect(!isFree(shortcut(kVK_F18)))
+        first.register(shortcut(kVK_F16))
+        #expect(isFree(shortcut(kVK_F18)) && !isFree(shortcut(kVK_F16)))
+        first.isOn = false
+        #expect(isFree(shortcut(kVK_F16)))
+    }
+}

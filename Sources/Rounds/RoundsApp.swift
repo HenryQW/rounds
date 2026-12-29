@@ -5,6 +5,9 @@ import SwiftUI
 final class RoundsDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
+    // The first moment at which the app can make a window.
+    @MainActor func applicationWillFinishLaunching(_ notification: Notification) { DarkScreens.shared.start() }
+
     // SwiftUI opens no window here, because the scene opens none at launch. The pill counts as a visible window, so `flag` says nothing.
     @MainActor func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         SettingsState.shared.show()
