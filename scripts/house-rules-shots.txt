@@ -33,6 +33,7 @@ settings-auto-merge-dark --demo-scene settings-auto-merge --demo-appearance dark
 settings-auto-merge-min --demo-scene settings-auto-merge --demo-appearance light --demo-size 600x456
 settings-workflow-light --demo-scene settings-workflow --demo-appearance light
 settings-workflow-dark --demo-scene settings-workflow --demo-appearance dark
+settings-workflow-min --demo-scene settings-workflow --demo-appearance light --demo-size 600x456
 settings-workflow-error --demo-scene settings-workflow --demo-workflow error --demo-appearance light
 settings-workflow-orca-off --demo-scene settings-workflow --demo-workflow orca-off --demo-appearance light
 settings-workflow-empty --demo-scene settings-workflow --demo-workflow empty --demo-appearance light

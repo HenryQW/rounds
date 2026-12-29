@@ -366,7 +366,9 @@ struct SettingsView: View {
                 case .autoMerge:
                     Section { FlowChartView(.autoMerge(model.fields), state: model.mergeChart) { show($0, scroll) } }
                     merge
-                case .workflow: WorkflowSection(model: workflow, settings: model)
+                case .workflow:
+                    Section { FlowChartView(.workflow(model.fields), state: workflow.chart) { show($0, scroll) } }
+                    WorkflowSection(model: workflow, settings: model, spoken: $spoken)
                 }
             }
         }
@@ -389,7 +391,7 @@ struct SettingsView: View {
         switch setting {
         case .requireLabel: focus = .requireLabel
         case .baseLabel: focus = model.fields.merge.ownLabels.first.map { .baseLabel($0.base) }
-        case .autoMerge, .staging, .noChecks, .deleteBranch, .mergeBases: break
+        case .autoMerge, .staging, .noChecks, .deleteBranch, .mergeBases, .routes: break
         }
     }
 

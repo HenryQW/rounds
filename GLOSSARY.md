@@ -262,7 +262,7 @@ Auto Review or Auto Merge, the two rules of House Rules; each has its own sectio
 _Avoid_: function (the code comments and the older decisions use it), auto-merge, Auto Approve (the old name of Auto Review)
 
 **Flow chart**:
-The picture at the top of the Settings page of a rule: what starts it, its checks in order, where each check that fails leads, and the end (SET-13). A **check** is one condition of the rule; an **outcome** is what happens when it fails (Waits, Needs you, Failed).
+The picture at the top of the Settings page Auto Merge or Workflow: what starts it, its checks in order, where each check that fails leads, and the end (SET-13). A **check** is one condition that must hold; an **outcome** is what happens when it fails (Waits, Needs you, Failed, No notice, Not sent).
 _Avoid_: diagram, pipeline, graph
 
 **Started / Stopped**:
