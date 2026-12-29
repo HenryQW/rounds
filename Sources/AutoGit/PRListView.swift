@@ -751,6 +751,7 @@ extension RowMark.Tone {
         case .needsUser: .systemOrange
         case .muted: .secondaryLabelColor
         case .merged: .systemPurple
+        case .waits: .systemYellow
         }
     }
 

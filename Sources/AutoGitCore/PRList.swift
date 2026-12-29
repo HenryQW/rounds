@@ -4,12 +4,14 @@ import Foundation
 /// each state, so colour is never the only cue.
 public struct RowMark: Equatable, Sendable {
     /// The Rounds colour roles (DESIGN.md P4, D15): orange needs the user, blue runs, green is ready or done, red is a
-    /// failure, grey has nothing to do or waits on others, purple is merged.
-    public enum Tone: Sendable { case running, ready, failed, muted, merged, needsUser }
+    /// failure, grey has nothing to do or waits on others, purple is merged, yellow waits for CI (Activity).
+    public enum Tone: Sendable { case running, ready, failed, muted, merged, needsUser, waits }
 
     public let symbol: String
     public let tone: Tone
     public let name: String
+    /// A state that holds now, not a thing that happened: the mark has a filled tile.
+    public var filled = false
 
     public static let ciPassing = RowMark(symbol: "circle.fill", tone: .ready, name: "CI passing")
     public static let ciFailing = RowMark(symbol: "xmark.circle.fill", tone: .failed, name: "CI failing")
@@ -20,6 +22,8 @@ public struct RowMark: Equatable, Sendable {
     public static let wouldApprove = RowMark(symbol: "checkmark", tone: .ready, name: "Would approve")
     public static let wouldApproveOff = RowMark(symbol: "checkmark", tone: .muted, name: "Would approve, rule off")
     public static let queued = RowMark(symbol: "paperplane", tone: .ready, name: "Queued for review")
+    public static let sent = RowMark(symbol: "paperplane.fill", tone: .ready, name: "Sent for review")
+    public static let waitsForCI = RowMark(symbol: "hourglass", tone: .waits, name: "Waiting for CI", filled: true)
     public static let wouldAsk = RowMark(symbol: "paperplane", tone: .ready, name: "Would ask to review")
     public static let wouldAskOff = RowMark(symbol: "paperplane", tone: .muted, name: "Would ask to review, rule off")
     public static let merged = RowMark(symbol: "arrow.triangle.merge", tone: .merged, name: "Merged")
@@ -27,6 +31,7 @@ public struct RowMark: Equatable, Sendable {
     public static let closed = RowMark(symbol: "xmark", tone: .muted, name: "Closed")
     public static let skipped = RowMark(symbol: "forward", tone: .muted, name: "Skipped")
     public static let error = RowMark(symbol: "exclamationmark.triangle.fill", tone: .failed, name: "Error")
+    public static let openError = RowMark(symbol: error.symbol, tone: .failed, name: "Error", filled: true)
 
     /// The mark of an open PR (D41): the tone and a shape of its first reason, so the row says at a glance what holds
     /// it, in Last Call and in My PRs. With no reason (ready to merge) or as a draft, the CI mark.
@@ -68,6 +73,16 @@ extension RowMark.Tone {
         case _ where r.hasPrefix("unknown merge method "): self = .needsUser
         case "ci running", "merge state not known yet": self = .running
         default: self = .muted
+        }
+    }
+
+    /// Lower acts first: failed, the user's move, running, then everything else.
+    var urgency: Int {
+        switch self {
+        case .failed: 0
+        case .needsUser: 1
+        case .running: 2
+        default: 3
         }
     }
 }
@@ -112,13 +127,17 @@ public struct IssueLink: Equatable, Sendable {
 
 /// One row of the shared list (My PRs, Activity). Each page maps its data to it.
 public struct PRRow: Identifiable, Equatable, Sendable {
-    public let id: String
+    public internal(set) var id: String
     public var mark: RowMark
     public var title: String
     /// Repo and number, then the author or base. Empty: no subtitle line.
     public var subtitle: String
+    /// What happened, in the colour of its tone, before the subtitle ("Merged"); nil on the pages whose mark says it.
+    public var status: Chip?
     /// Why the PR waits or was skipped, as chips after the subtitle, the one to act on first first (LST-4, D30).
     public var reasons: [Chip]
+    /// Plain lines under the subtitle: the risk paths, the text of an error, when it worked again.
+    public var notes: [String] = []
     /// Two subtitle lines, for an error the user must read.
     public var wraps = false
     /// A grey title: a draft.
@@ -152,7 +171,7 @@ public struct PRRow: Identifiable, Equatable, Sendable {
     }
 
     func matches(_ query: String) -> Bool {
-        ([title, subtitle] + reasons.map(\.text) + issues.map(\.key)).contains { $0.localizedCaseInsensitiveContains(query) }
+        ([title, subtitle] + [status].compactMap(\.?.text) + reasons.map(\.text) + notes + issues.map(\.key)).contains { $0.localizedCaseInsensitiveContains(query) }
     }
 }
 
@@ -160,6 +179,12 @@ public struct PRRow: Identifiable, Equatable, Sendable {
 public struct PRSection: Identifiable, Equatable, Sendable {
     /// Rows behind one fold line, closed until the user opens it.
     public struct Fold: Identifiable, Equatable, Sendable {
+        /// A part of the content in the line: "34" and "drafts".
+        public struct Count: Equatable, Sendable {
+            public let number: Int
+            public let label: String
+        }
+
         public let id: String
         public var label: String
         public var rows: [PRRow]
@@ -168,6 +193,24 @@ public struct PRSection: Identifiable, Equatable, Sendable {
         /// A link at the end of the line ("Auto Review is off"), and the page that it opens ("auto-approve").
         public var note: String?
         public var noteTarget: String?
+        public var counts: [Count] = []
+        /// Lines that open in this one, after its rows.
+        public var folds: [Fold] = []
+        /// The pass whose rows load when the line opens (`ActionStore.actions(passID:)`, `ActivityFeed.rows`).
+        public var passID: Int64?
+
+        /// The fold with only the matching rows; nil when nothing in it matches. A line with nothing in it yet matches by
+        /// its own words.
+        func search(_ query: String) -> Fold? {
+            if rows.isEmpty && folds.isEmpty {
+                let line = ([label, note ?? ""] + counts.map { "\($0.number) \($0.label)" }).joined(separator: " ")
+                return line.localizedCaseInsensitiveContains(query) ? self : nil
+            }
+            var f = self
+            f.rows = rows.filter { $0.matches(query) }
+            f.folds = folds.compactMap { $0.search(query) }
+            return f.rows.isEmpty && f.folds.isEmpty ? nil : f
+        }
     }
 
     public let id: String
@@ -200,21 +243,17 @@ public struct PRSection: Identifiable, Equatable, Sendable {
         self.folds = folds
     }
 
-    /// The sections with only the rows whose title, subtitle, reason or issue key contains the query; sections with no match
-    /// go. A section that has no rows before the search stays: its note is its content ("Checking PRs" of a dry run in
-    /// progress). An empty query keeps everything.
+    /// The sections with only the rows whose text or issue key contains the query, also in closed folds; sections with no
+    /// match go. A section that has only a note before the search stays: the note is its content ("Checking PRs" of a dry
+    /// run in progress). An empty query keeps everything.
     public static func search(_ sections: [PRSection], _ query: String) -> [PRSection] {
         let q = query.trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty else { return sections }
         return sections.compactMap { section in
-            if section.rows.isEmpty && section.folds.isEmpty { return section }
+            if section.rows.isEmpty && section.folds.isEmpty { return section.note == nil ? nil : section }
             var s = section
             s.rows = s.rows.filter { $0.matches(q) }
-            s.folds = s.folds.compactMap { fold in
-                var f = fold
-                f.rows = fold.rows.filter { $0.matches(q) }
-                return f.rows.isEmpty ? nil : f
-            }
+            s.folds = s.folds.compactMap { $0.search(q) }
             if s.count != nil { s.count = s.rows.count }
             return s.rows.isEmpty && s.folds.isEmpty ? nil : s
         }
@@ -408,14 +447,16 @@ public enum PRList {
     }
 
     /// What started a pass, as the Activity header names it.
-    public static func triggerName(_ pass: PassSummary) -> String {
-        switch pass.trigger {
+    public static func triggerName(_ pass: PassSummary) -> String { triggerName(pass.trigger, pass.source) }
+
+    static func triggerName(_ trigger: PassTrigger?, _ source: PassSource) -> String {
+        switch trigger {
         case .schedule: "Schedule"
         case .runNow: "Run Now"
         case .dryRun: "Dry Run"
         case .manual: "My PRs"
         case nil:
-            switch pass.source {
+            switch source {
             case .app: "App"
             case .cli: "Command line"
             case .backfill: "Log import"

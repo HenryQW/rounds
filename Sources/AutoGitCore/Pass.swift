@@ -47,10 +47,20 @@ public enum Pass {
             let action = current(planned, config: c, now: settings(), off: off())
             var error: String?
             if let args = action.arguments(reviewBody: c.approve.reviewBody) { error = await write(args) }
-            guard await record(action, error) else { return "cannot write the record" }
+            guard await record(action, error) else { return recordFailed }
         }
         return nil
     }
+
+    /// The error of a pass that stopped after an action: the action is done, and the record does not have it.
+    static let recordFailed = "cannot write the record"
+
+    /// The reasons of a skip that a stop, a rule turned off or the settings caused (`current`, and `off` of the app): such a
+    /// skip says nothing about the PR. A test holds the list against `perform`.
+    static let interruptions = [
+        "House Rules was stopped", "House Rules was turned off", "Auto Review is off", "Auto Merge is off",
+        "cannot read current Auto Review settings", "cannot read current Auto Merge settings", "Auto Review settings changed during the pass",
+    ]
 
     /// The action as it can start now: a skip with the reason when it must not (JOB-8). A pass takes minutes, and the user
     /// can stop it or change the rules in that time. The next pass plans the PR again.

@@ -18,6 +18,9 @@ public struct PassSummary: Equatable, Sendable {
     public let error: String?
     public internal(set) var counts: [Kind: Int]
 
+    /// A pass of the rules that worked: it can prove that an earlier failure is over. A merge or close from My PRs cannot.
+    var isGood: Bool { finished != nil && !dryRun && trigger != .manual && error == nil }
+
     /// The count that one action adds to.
     static func countKind(_ kind: ActionRecord.Kind, ok: Bool, dryRun: Bool) -> Kind {
         guard ok else { return .error }
@@ -47,6 +50,10 @@ public struct PassSummary: Equatable, Sendable {
     /// The counts of `countsText` as chips, in the same order, each with the colour of its outcome (ACT-1): green done
     /// or would be done, purple merged, grey closed or skipped, red an error.
     public var countChips: [Chip] {
+        countNames.map { Chip("\($0.count) \($0.name)", tone: $0.tone) }
+    }
+
+    var countNames: [(count: Int, name: String, tone: RowMark.Tone)] {
         let names: [(Kind, String, String, RowMark.Tone)] = [
             (.approved, "approved", "approved", .ready), (.wouldApprove, "would approve", "would approve", .ready),
             (.queued, "queued for review", "queued for review", .ready), (.wouldAsk, "would ask to review", "would ask to review", .ready),
@@ -54,7 +61,7 @@ public struct PassSummary: Equatable, Sendable {
             (.closed, "closed", "closed", .muted), (.skip, "skipped", "skipped", .muted), (.error, "error", "errors", .failed),
         ]
         return names.compactMap { kind, one, many, tone in
-            counts[kind].map { Chip("\($0) \($0 == 1 ? one : many)", tone: tone) }
+            counts[kind].map { ($0, $0 == 1 ? one : many, tone) }
         }
     }
 }

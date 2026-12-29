@@ -31,11 +31,15 @@ public struct ActionRecord: Equatable, Sendable {
         return URL(string: "https://github.com/\(repo)/pull/\(number)")
     }
 
+    func isSamePR(_ other: ActionRecord) -> Bool { repo == other.repo && number == other.number }
+
     var waitingRequest: Bool { kind == .skip && ok && info?.reason?.hasPrefix(ApproveRules.requestWaits) == true }
 
     /// The PR facts in `data`; nil on rows written before passes stored them.
     public var info: ActionInfo? {
-        data.flatMap { try? JSONDecoder().decode(ActionInfo.self, from: Data($0.utf8)) }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .secondsSince1970
+        return data.flatMap { try? decoder.decode(ActionInfo.self, from: Data($0.utf8)) }
     }
 
     public init(passID: Int64, at: Date, kind: Kind, repo: String?, number: Int?, headSHA: String?,
@@ -61,6 +65,8 @@ public struct ActionInfo: Codable, Equatable, Sendable {
     public var reason: String?
     /// Who was asked; nil on rows that are not a review.
     public var reviewer: String?
+    /// When the review went to the reviewer (`eventSent`); nil before that, and on rows from before this key.
+    public var sentAt: Date?
 
     public init(title: String, author: String? = nil, reason: String? = nil, reviewer: String? = nil) {
         self.title = title
@@ -72,6 +78,7 @@ public struct ActionInfo: Codable, Equatable, Sendable {
     var json: String {
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
+        encoder.dateEncodingStrategy = .secondsSince1970
         return String(decoding: (try? encoder.encode(self)) ?? Data(), as: UTF8.self)
     }
 }
@@ -298,8 +305,9 @@ public final class ActionStore {
 
     /// A review is stored as a skip whose data names the reviewer. A Rounds from before the reviewer stops at a kind that
     /// it does not know, so a new kind would need a new schema version, and that Rounds would not open the record (D64).
+    /// Only a review has a head commit, so the JSON of the many plain skips is not read.
     private static let actionKind =
-        "CASE WHEN a.kind = 'skip' AND json_extract(a.data, '$.reviewer') IS NOT NULL THEN 'review' ELSE a.kind END"
+        "CASE WHEN a.kind = 'skip' AND a.head_sha IS NOT NULL AND json_extract(a.data, '$.reviewer') IS NOT NULL THEN 'review' ELSE a.kind END"
 
     public func insert(_ r: ActionRecord) throws {
         try run("INSERT INTO actions(pass_id, at, kind, repo, number, head_sha, ok, detail, data) VALUES(?,?,?,?,?,?,?,?,?)",
@@ -327,13 +335,29 @@ public final class ActionStore {
 
     /// The actions of one pass, oldest first.
     public func actions(passID: Int64) throws -> [ActionRecord] {
-        let s = try Statement(db, "SELECT at, \(Self.actionKind), repo, number, head_sha, ok, detail, data FROM actions a WHERE pass_id = ? ORDER BY id",
-                              [passID])
-        var out: [ActionRecord] = []
+        try rows("a.pass_id = ? ORDER BY a.id", [passID]).map(\.record)
+    }
+
+    private struct StoredAction {
+        let id: Int64
+        let record: ActionRecord
+        let passStarted: Date
+        let trigger: String
+    }
+
+    private func rows(_ condition: String, _ values: [(any SQLValue)?]) throws -> [StoredAction] {
+        let s = try Statement(db, """
+            SELECT a.at, \(Self.actionKind), a.repo, a.number, a.head_sha, a.ok, a.detail, a.data, a.pass_id, a.id,
+                p.started_at, p.trigger, p.source
+            FROM actions a JOIN passes p ON p.id = a.pass_id WHERE \(condition)
+            """, values)
+        var out: [StoredAction] = []
         while try s.step() {
-            out.append(ActionRecord(passID: passID, at: s.date(0) ?? .distantPast, kind: try Self.kind(s.text(1)), repo: s.text(2),
-                                    number: s.int64(3).map(Int.init), headSHA: s.text(4), ok: s.int64(5) != 0,
-                                    detail: s.text(6) ?? "", data: s.text(7)))
+            let record = ActionRecord(passID: s.int64(8) ?? 0, at: s.date(0) ?? .distantPast, kind: try Self.kind(s.text(1)), repo: s.text(2),
+                                      number: s.int64(3).map(Int.init), headSHA: s.text(4), ok: s.int64(5) != 0,
+                                      detail: s.text(6) ?? "", data: s.text(7))
+            out.append(StoredAction(id: s.int64(9) ?? 0, record: record, passStarted: s.date(10) ?? .distantPast,
+                                    trigger: PRList.triggerName(s.text(11).flatMap(PassTrigger.init(rawValue:)), try Self.source(s.text(12)))))
         }
         return out
     }
@@ -350,11 +374,8 @@ public final class ActionStore {
         while try s.step() {
             let id = s.int64(0) ?? 0
             if out.last?.id != id {
-                guard let source = s.text(3).flatMap(PassSource.init(rawValue:)) else {
-                    throw ActionStoreError(message: "unknown pass source \(s.text(3) ?? "null")")
-                }
                 let error = s.text(6)
-                out.append(PassSummary(id: id, started: s.date(1) ?? .distantPast, finished: s.date(2), source: source,
+                out.append(PassSummary(id: id, started: s.date(1) ?? .distantPast, finished: s.date(2), source: try Self.source(s.text(3)),
                                        trigger: s.text(4).flatMap(PassTrigger.init(rawValue:)), dryRun: s.int64(5) != 0,
                                        error: error, counts: error == nil ? [:] : [.error: 1]))
             }
@@ -366,11 +387,103 @@ public final class ActionStore {
         return out
     }
 
+    private static func source(_ text: String?) throws -> PassSource {
+        guard let source = text.flatMap(PassSource.init(rawValue:)) else {
+            throw ActionStoreError(message: "unknown pass source \(text ?? "null")")
+        }
+        return source
+    }
+
     private static func kind(_ text: String?) throws -> ActionRecord.Kind {
         guard let kind = text.flatMap(ActionRecord.Kind.init(rawValue:)) else {
             throw ActionStoreError(message: "unknown action kind \(text ?? "null")")
         }
         return kind
+    }
+
+    // MARK: Activity
+
+    /// A pass of the rules that worked (`PassSummary.isGood`).
+    private static let goodPass = "(dry_run = 0 AND finished_at IS NOT NULL AND error IS NULL AND \(notManual))"
+    /// A skip that did nothing and asked nobody, with no read of its JSON (`actionKind`).
+    private static let plainSkip = "(a.kind = 'skip' AND a.ok = 1 AND a.head_sha IS NULL)"
+    /// A row of Auto Merge or of My PRs; the others are of Auto Review. The log line tells a skip, also from before `data`.
+    private static let isOwn = "(a.kind IN ('merge', 'close') OR (a.kind = 'skip' AND instr(a.detail, ' (merge): ') > 0))"
+    /// A skip of `Pass.interruptions`.
+    private static let interrupted =
+        "ifnull(json_extract(a.data, '$.reason') IN (\(Pass.interruptions.map { "'\($0)'" }.joined(separator: ","))), 0)"
+
+    /// What Activity shows from `since` on, in one read transaction. `hiding`: the dry run that the page shows by itself (D55).
+    public func activity(since: Date, dryRun: Bool, hiding: Int64? = nil) throws -> ActivitySnapshot {
+        try Self.transaction(db, begin: "BEGIN") {
+            let good = dryRun ? nil : try summaries(where: Self.goodPass, limit: 1).first
+            // From the last good pass when it is older: the pass errors after it are still open.
+            let start = min(since, dryRun ? since : good?.started ?? .distantPast)
+            return ActivitySnapshot(
+                since: since, dryRun: dryRun,
+                passes: try summaries(where: "dry_run = \(dryRun ? 1 : 0) AND started_at >= \(Int64(max(0, start.timeIntervalSince1970)))",
+                                      limit: -1).filter { $0.id != hiding },
+                actions: try rows("p.dry_run = ? AND p.started_at >= ? AND NOT \(Self.plainSkip) ORDER BY a.id DESC", [dryRun, since])
+                    .map(\.record).filter { $0.passID != hiding },
+                latest: try good.map { try actions(passID: $0.id) } ?? [],
+                failures: dryRun ? [] : try failures(),
+                reviews: dryRun ? [] : try eventNotices().filter { $0.payload.kind == .review })
+        }
+    }
+
+    /// Every failed action on a PR, by PR and oldest first, each with what ended it before the next failure of the PR.
+    private func failures() throws -> [ActivitySnapshot.Failure] {
+        let all = try rows("a.ok = 0 AND a.repo IS NOT NULL AND p.dry_run = 0 ORDER BY a.repo, a.number, a.id", [])
+        return try all.enumerated().map { i, f in
+            let next = i + 1 < all.count && all[i + 1].record.isSamePR(f.record) ? all[i + 1] : nil
+            return ActivitySnapshot.Failure(record: f.record, ended: try ended(f, before: next))
+        }
+    }
+
+    private func ended(_ f: StoredAction, before next: StoredAction?) throws -> ActivitySnapshot.Ended? {
+        let r = f.record, pr: [(any SQLValue)?] = [r.repo, r.number]
+        let later = "a.repo = ? AND a.number = ? AND a.at >= ? AND a.id > ? AND a.id < ? AND a.ok = 1 AND p.dry_run = 0"
+        let range: [(any SQLValue)?] = pr + [r.at, f.id, next?.id ?? .max]
+        if let done = try rows("\(later) AND NOT \(Self.plainSkip) ORDER BY a.at, a.id LIMIT 1", range).first {
+            return .action(done.record.kind, done.record.at)
+        }
+        if next == nil, let left = try Statement(db, "SELECT left_at FROM pull_requests WHERE repo = ? AND number = ? AND state != 'open' AND left_at >= ?",
+                                                 pr + [r.at]).first({ $0.date(0) }) ?? nil {
+            return .left(left)
+        }
+        if let skip = try rows("\(later) AND a.pass_id > ? AND \(Self.goodPass) AND NOT \(Self.interrupted) ORDER BY a.at, a.id LIMIT 1",
+                                 range + [r.passID]).first {
+            return .pass(skip.passStarted)
+        }
+        // A pass whose rule ran and did not have the PR.
+        let own = r.kind == .merge || r.kind == .close
+        return try Statement(db, """
+            SELECT p.started_at FROM passes p WHERE \(Self.goodPass) AND p.started_at >= ? AND p.id > ? AND p.id < ?
+                AND NOT EXISTS(SELECT 1 FROM actions a WHERE a.repo = ? AND a.number = ? AND a.at >= ? AND a.pass_id = p.id)
+                AND EXISTS(SELECT 1 FROM actions a WHERE a.pass_id = p.id AND \(Self.isOwn) = ? AND NOT \(Self.interrupted))
+            ORDER BY p.started_at LIMIT 1
+            """, [f.passStarted, r.passID, next?.record.passID ?? .max] + pr + [r.at, own]).first { $0.date(0) }.flatMap { $0 }.map { .pass($0) }
+    }
+
+    /// What the live passes did with one PR, newest first: passes in a row with the same result are one entry, at most 20.
+    public func history(repo: String, number: Int) throws -> [PRHistoryEntry] {
+        let reviews = try eventNotices().filter { $0.payload.kind == .review && $0.repo == repo && $0.number == number }
+        let all = try rows("a.repo = ? AND a.number = ? AND p.dry_run = 0 ORDER BY a.at DESC, a.id DESC", [repo, number])
+        let sent = ActivityFeed.Sent(all.map(\.record), reviews)
+        var out: [PRHistoryEntry] = [], passID: Int64?
+        for row in all {
+            guard let status = ActivityFeed.historyText(row.record, sent: sent) else { continue }
+            if out.last?.status == status {
+                out[out.count - 1].at = row.record.at
+                out[out.count - 1].trigger = row.trigger
+                if passID != row.record.passID { out[out.count - 1].passes += 1 }
+            } else {
+                if out.count == 20 { break }
+                out.append(PRHistoryEntry(at: row.record.at, status: status, trigger: row.trigger, passes: 1))
+            }
+            passID = row.record.passID
+        }
+        return out
     }
 
     // MARK: The user's PRs
@@ -639,10 +752,20 @@ public final class ActionStore {
     }
 
     /// Only the same row: a newer row that replaced it, also one of the same state, stays pending.
-    /// `payload` is the one that the try sent, with the recipient at that time; nil keeps the stored one.
+    /// `payload` is the one that the try sent, with the recipient at that time; nil keeps the stored one. A review also
+    /// stamps the action that queued it, because the notice goes when the PR gets its next one.
     public func eventSent(_ e: EventNotice, payload: EventPayload? = nil, at: Date) throws {
-        try run("UPDATE event_states SET sent_at = ?, payload = COALESCE(?, payload) WHERE repo = ? AND number = ? AND state = ? AND at = ?",
-                [at, try payload.map(Self.stored), e.repo, e.number, e.state, e.at])
+        try transaction {
+            try run("UPDATE event_states SET sent_at = ?, payload = COALESCE(?, payload) WHERE repo = ? AND number = ? AND state = ? AND at = ?",
+                    [at, try payload.map(Self.stored), e.repo, e.number, e.state, e.at])
+            guard e.payload.kind == .review, sqlite3_changes(db) > 0 else { return }
+            try run("""
+                UPDATE actions SET data = json_set(data, '$.sentAt', ?) WHERE id = (
+                    SELECT a.id FROM actions a JOIN passes p ON p.id = a.pass_id
+                    WHERE a.repo = ? AND a.number = ? AND a.head_sha = ? AND a.ok = 1 AND p.dry_run = 0 AND \(Self.actionKind) = 'review'
+                        AND json_extract(a.data, '$.sentAt') IS NULL ORDER BY a.id DESC LIMIT 1)
+                """, [at, e.repo, e.number, e.payload.headSHA])
+        }
     }
 
     /// Counts a failed send and moves the notice after the others. Returns its tries; 0 when a newer state replaced it.
@@ -683,8 +806,8 @@ public final class ActionStore {
         try Self.transaction(db, body)
     }
 
-    private static func transaction<T>(_ db: OpaquePointer, _ body: () throws -> T) throws -> T {
-        try exec(db, "BEGIN IMMEDIATE")
+    private static func transaction<T>(_ db: OpaquePointer, begin: String = "BEGIN IMMEDIATE", _ body: () throws -> T) throws -> T {
+        try exec(db, begin)
         do {
             let result = try body()
             try exec(db, "COMMIT")
