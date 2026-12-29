@@ -85,6 +85,62 @@ func theAutoMergeChartGivesTheBlocksOfThePass(_ c: ConfigFields) {
     #expect(exits(FlowChart.autoMerge(c)) == given)
 }
 
+private func events(_ routes: [EventRoute], command: [String] = Orca.command, autoMerge: Bool = true) -> ConfigFields {
+    var c = mergeConfig { $0.enabled = autoMerge }
+    c.events = EventSettings(command: command, routes: routes)
+    return c
+}
+
+private let builder = EventRoute(repo: "acme/*", recipient: "bot:Builder")
+
+/// What the real rules do with a notice: the check that stops it with its outcome, or nil when a bot gets it.
+private func stop(_ kind: EventKind, _ p: PullRequest, _ c: ConfigFields) -> (check: String, outcome: String)? {
+    if kind == .blocked {
+        switch Events.decision(p, blocks: MergeRules.blocks(p, settings: c.merge), settings: c.merge) {
+        case .wait: return ("CI", "Waits")
+        case .clear: return (p.isDraft ? "Draft" : "Reason", "No notice")
+        case .notify: break
+        }
+    }
+    if c.events.recipient(repo: p.repo, base: p.base, kind: kind) != nil { return nil }
+    guard let route = c.events.route(repo: p.repo, base: p.base) else { return ("Owner", "No notice") }
+    return (route.enabled ? "Event" : "Route", "No notice")
+}
+
+@Test(arguments: [
+    events([builder]),
+    events([builder], autoMerge: false),
+    events([builder, EventRoute(repo: "acme-labs/*", recipient: "bot:Reviewer", events: [.merged])]),
+    events([EventRoute(repo: "acme/api", base: "dev", recipient: "bot:Reviewer"), builder]),
+    // The off route takes each PR of acme, so the bot of the second route gets nothing.
+    events([EventRoute(repo: "ACME/*", recipient: "bot:Off", enabled: false), EventRoute(repo: "acme/api", recipient: "bot:Hidden"),
+            EventRoute(repo: "acme-labs/*", recipient: "bot:Reviewer")]),
+    events([EventRoute(repo: "acme/*", recipient: "bot:Off", enabled: false)]),
+    events([EventRoute(repo: "acme/*", recipient: "bot:None", events: [])]),
+    events([]),
+    events([builder], command: []),
+])
+func theWorkflowChartTellsWhatThePassSends(_ c: ConfigFields) {
+    let chart = FlowChart.workflow(c)
+    var stops: [String: Set<String>] = [:], told: Set<String> = []
+    for repo in ["acme/api", "acme/web", "acme-labs/site", "hubot/tools"] {
+        for p in ["dev", "main"].flatMap({ variants(repo, base: $0, labels: []) }) {
+            for kind in EventKind.routable {
+                let changes = kind == .blocked ? Events.changes(prs: [p], merges: [], config: c, at: .distantPast)
+                    : Events.changes(prs: [], merges: [(p, error: kind == .merged ? nil : "no")], config: c, at: .distantPast)
+                for case .queue(let notice, _) in changes { told.insert(notice.recipient) }
+                if let s = stop(kind, p, c) { stops[s.check, default: []].insert(s.outcome) }
+            }
+        }
+    }
+    #expect(chart.end.isOff == told.isEmpty && chart.clock.isOff == told.isEmpty)
+    guard !told.isEmpty else { return }
+    // The PR rules do not decide Notice, Orca and Send: the record and the sweep do.
+    let shown = Dictionary(uniqueKeysWithValues: chart.checks.map { ($0.part.title, Set($0.exits.map(\.outcome.title))) })
+    #expect(shown.filter { !$0.value.isEmpty && !["Notice", "Orca", "Send"].contains($0.key) } == stops)
+    #expect(Set(chart.end.phrase.components(separatedBy: ". ").map { "bot:" + $0.prefix { $0 != " " } }) == told)
+}
+
 @Test func theAutoMergeChartShowsTheSettings() {
     let all = FlowChart.autoMerge(everyCondition)
     #expect(all.checks.map(\.part.detail) == ["No", "Not staging", "dev, staging", "Green", "Approved", "Clean", "None", "ready", "go", "Known"])
@@ -101,4 +157,19 @@ func theAutoMergeChartGivesTheBlocksOfThePass(_ c: ConfigFields) {
     let off = FlowChart.autoMerge(rule)
     #expect(off.clock.title == "Auto Merge is off")
     #expect((off.starts + [off.clock, off.end] + off.checks.map(\.part) + [off.next].compactMap(\.self)).allSatisfy { $0.isOff })
+}
+
+@Test func theWorkflowChartNamesTheBotOrWhyNothingIsSent() {
+    func end(_ c: ConfigFields) -> [String] { let e = FlowChart.workflow(c).end; return [e.title, e.detail] }
+    func why(_ c: ConfigFields) -> String { FlowChart.workflow(c).clock.detail }
+    let labs = EventRoute(repo: "acme-labs/*", recipient: "bot:Reviewer"), off = EventRoute(repo: "acme/*", recipient: "bot:Builder", enabled: false)
+    #expect(end(events([builder])) == ["Builder", "The bot of acme gets it"])
+    #expect(end(events([off, labs])) == ["Reviewer", "The bot of acme-labs gets it"])
+    #expect(end(events([builder, labs]))[0] == "2 bots")
+    #expect(why(events([builder], command: [])) == "The event command is empty")
+    #expect(why(events([], command: [])) == "No owner is in the list")
+    #expect(why(events([off])) == "Each route that gets a PR is off")
+    // Only Orca's program makes a notice wait for Orca.
+    #expect(FlowChart.workflow(events([builder])).checks.contains { $0.part.title == "Orca" })
+    #expect(!FlowChart.workflow(events([builder], command: ["/bin/cat"])).checks.contains { $0.part.title == "Orca" })
 }

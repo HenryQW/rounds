@@ -20,6 +20,7 @@ final class WorkflowModel {
     private(set) var dismissed = Set(Demo.isOn ? [] : UserDefaults.standard.stringArray(forKey: WorkflowModel.dismissedKey) ?? [])
     private static let dismissedKey = "houseRulesDismissedNotices"
     private(set) var bots: [Orca.Bot]?
+    let chart = FlowChartState()
     @ObservationIgnored private let store: SharedStore
     /// `AutoGitModel` sets it: starts a sweep of the notices that are not sent.
     @ObservationIgnored var sendEvents: () -> Void = {}
@@ -230,6 +231,7 @@ extension View {
 struct WorkflowSection: View {
     @Bindable var model: WorkflowModel
     @Bindable var settings: SettingsModel
+    let spoken: AccessibilityFocusState<FlowSetting?>.Binding
 
     var body: some View {
         let routes = settings.fields.events.routes
@@ -251,6 +253,7 @@ struct WorkflowSection: View {
                 Text("Tells a bot when House Rules merges a PR of the owner or cannot merge it, and when your PR has a merge conflict or failing CI. One notice for each change of state.")
                     .font(.callout).foregroundStyle(.secondary)
             }
+            .flowSetting(.routes, spoken)
         }
     }
 
