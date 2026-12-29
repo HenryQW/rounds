@@ -156,6 +156,7 @@ Orca is an agent app with bots. A bot has a home workspace, and the user talks w
 | `orca bot list --json` | At start, then every 5 minutes | The bot names |
 | `orca bot item list --bot=<name> --status needs_you --limit 100 --json` | Every 15 s for each bot, at most three at a time | The Items (notes of a bot, with a question or a result) that need the user |
 
+- Bots: only the bots on this Mac. `orca bot list` also gives the bots of paired Orca servers, each with a `server`. Rounds leaves them out, because `orca bot item` on this Mac refuses them.
 - When: only while the switch is on and Orca (`com.stablyai.orca`) runs. The first calls start at most 5 s after Orca starts. All calls also run when the session window opens. A call never overlaps itself, and a slow Items call does not delay the chats.
 - Delay: a change shows after at most 5 s for a chat and 15 s for an Item, not after the 2 s of the other agents (section 1), plus the time of the call.
 - Rows: a chat with an `orcaSessionId`, on this Mac (`hostId` is `local`), in the home of a bot (`botHome`), that no other chat started (`parentPaneKey` and `activity.childOf` are empty). Orca must list it (`activity.listed`), or it must wait, or an Item of it needs the user, or a worker of it has a row (see Workers). A chat that Orca does not list has no result: its old failure, for example, reads Finished. The chat ID stays the same after `/clear`; when Orca gives two entries with one ID, the entry with the newest state wins.

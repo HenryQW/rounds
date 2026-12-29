@@ -181,13 +181,15 @@ public struct OrcaHomes: Sendable, Equatable {
     }
 }
 
-/// `orca bot list --json`: the bot names.
+/// `orca bot list --json`: the names of the bots on this Mac. Orca also lists the bots of paired servers, with a
+/// `server`, but `orca bot item` on this Mac refuses them.
 public func parseOrcaBots(_ json: Data) throws -> [String] {
     struct Result: Decodable {
-        struct Bot: Decodable { let name: String }
+        struct Bot: Decodable { let name: String, server: Server? }
+        struct Server: Decodable {}
         let bots: [Bot]
     }
-    return try OrcaReply<Result>.read(json).bots.map(\.name)
+    return try OrcaReply<Result>.read(json).bots.filter { $0.server == nil }.map(\.name)
 }
 
 /// One Item of a bot that waits for the user in a chat.
