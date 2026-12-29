@@ -17,7 +17,7 @@ struct DarkScreensSettings: View {
             LabeledContent {
                 ShortcutRecorder(shortcut: hotkey.current, state: recorder) { hotkey.register($0) }
             } label: {
-                described("Dark screens shortcut", "Darkens or lights up the screens, but not while Screen Sharing is in front.", column: false)
+                described("Dark screens shortcut", "Darkens or lights up the screens, but not while Screen Sharing is in front on this Mac.", column: false)
             }
             .help("Works while the switch is on or the screens are dark. If Screen Sharing is in front on this Mac, bring another app to the front first.")
             if hotkey.current == nil {

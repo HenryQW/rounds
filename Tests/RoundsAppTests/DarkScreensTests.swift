@@ -253,6 +253,18 @@ import Testing
     }
 }
 
+@MainActor @Test func newBoundsDoNotRestartTheCount() {
+    withDark(follows: false) { dark, fake, _ in
+        fake.broken = [1]
+        dark.toggle()
+        for _ in 0..<4 where dark.isDark {
+            fake.run(dark, seconds: 1)
+            fake.displays?[1]?.size.width += 1
+        }
+        #expect(fake.locks == 1)
+    }
+}
+
 @MainActor @Test func aLockedMacDoesNotLockAgain() {
     withDark(follows: false) { dark, fake, _ in
         (fake.broken, fake.locked) = ([1], true)
