@@ -212,7 +212,7 @@ func renderWorkflow() throws {
         model.orca = orca
         if empty { try s.save { $0.events.routes = [] } } else { try s.save { $0.events = try! ConfigDocument(dictionary: rules).fields.events } }
         for dark in [false, true] {
-            let content = Form { WorkflowSection(model: model, settings: s) }.formStyle(.grouped)
+            let content = Form { WorkflowSection(model: model, settings: s, spoken: AccessibilityFocusState<FlowSetting?>().projectedValue) }.formStyle(.grouped)
             try render(content, dark: dark, to: dir.appending(path: "workflow-\(name)\(dark ? "-dark" : "").png"))
         }
     }

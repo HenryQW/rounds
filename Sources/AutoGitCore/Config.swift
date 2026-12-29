@@ -85,6 +85,8 @@ public struct MergeSettings: Equatable, Sendable {
         branches.first { $0.base == base }.map(\.label).flatMap { $0.isEmpty ? nil : $0 }
     }
 
+    public var basesWithOwnLabel: [MergeBranch] { branches.filter { !$0.label.isEmpty && $0.label != requireLabel } }
+
     /// The label that the user types for `base`, trimmed; empty clears it.
     public mutating func setLabel(_ input: String, for base: String) {
         guard let i = branches.firstIndex(where: { $0.base == base }) else { return }
@@ -135,6 +137,10 @@ public struct EventSettings: Equatable, Sendable {
     public func route(repo: String, base: String) -> EventRoute? {
         routes.first { $0.matches(repo: repo, base: base) }
     }
+
+    /// The routes that a PR can get to, without each one that an earlier route hides. The repo and base of a route stand
+    /// for a PR that only it names; no branch has the name "*".
+    public var reachedRoutes: [EventRoute] { routes.filter { route(repo: $0.repo, base: $0.base ?? "*") == $0 } }
 
     /// The recipient of a notice of `kind`: that of the first route that matches the PR, when the route is on and sends
     /// `kind`. An off route takes the PR too, so no later route gets it.
