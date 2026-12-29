@@ -281,8 +281,6 @@ private func candidates(search: [String] = [], back: [String]) throws -> [Approv
     #expect(both.components(separatedBy: "baseRefName headRefName headRefOid updatedAt author").count == 3)
 }
 
-// MARK: Review requests
-
 private func requestSettings(authors: [String] = ["alice"]) -> ApproveSettings {
     var s = ApproveSettings()
     s.owners = ["acme"]
@@ -359,8 +357,6 @@ private func requestSettings(authors: [String] = ["alice"]) -> ApproveSettings {
 
 private let requestTime = "2026-12-30T09:15:42Z"
 
-/// `theirs` as the search `asks` returns it: `live` is the type that `viewerLatestReviewRequest` names, `requests` the
-/// login and the time of each request, `review` the time of the user's last review, `opinion` its state and body.
 private func asking(live: String? = "User", requests: [(String, String)] = [("me", requestTime)], review: String? = nil,
                     opinion: (state: String, body: String)? = nil, decision: String? = "REVIEW_REQUIRED", pending: Int = 0) -> String {
     let events = requests.map { #"{"createdAt": "\#($0.1)", "requestedReviewer": \#($0.0.isEmpty ? "{}" : #"{"login": "\#($0.0)"}"#)}"# }

@@ -32,9 +32,7 @@ public enum CIState: String, Sendable {
 public struct ReviewRequest: Equatable, Sendable {
     /// Nil when the request is not in the PR's last 100 requests.
     var at: Date?
-    /// The user submitted a review before the request.
     var reviewedBefore = false
-    /// The facts that stop the request (`ApproveRules.stop`).
     var approvedByUser = false
     var enoughApprovals = false
     /// The user wrote a change request; one of the reviewer does not count.

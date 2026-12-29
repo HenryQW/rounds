@@ -369,8 +369,9 @@ public enum PRList {
     /// Activity: the sections of the passes, newest first. Two or more finished passes in a row that only skipped (no
     /// approve, merge or error row, no pass error) show as one folded section, "<first> to <last>", with one row a pass;
     /// most live passes are such passes. The newest finished live pass shows its waiting review requests, and older ones do
-    /// not: they are the same requests again. In a group they are the rows, and the passes go behind a fold line. Every other pass is one section (`activity(_:actions:when:)`). `when` gives
-    /// the day and the time ("Today at 3:24 PM"), `time` the time only.
+    /// not: they are the same requests again. In a group they are the rows, and the passes go behind a fold line. Every
+    /// other pass is one section (`activity(_:actions:when:showsRequests:)`). `when` gives the day and the time
+    /// ("Today at 3:24 PM"), `time` the time only.
     public static func activity(passes: [(pass: PassSummary, actions: [ActionRecord])], when: (Date) -> String,
                                 time: (Date) -> String) -> [PRSection] {
         func quiet(_ p: (pass: PassSummary, actions: [ActionRecord])) -> Bool {

@@ -320,7 +320,7 @@ private func pass(_ id: Int64, minute: Double, running: Bool = false, error: Str
     func sections(_ passes: [(pass: PassSummary, actions: [ActionRecord])]) -> [PRSection] {
         PRList.activity(passes: passes, when: { "w\(Int($0.timeIntervalSince(t0) / 60))" }, time: { "t\(Int($0.timeIntervalSince(t0) / 60))" })
     }
-    // A group: the requests are its rows, and its passes go behind one closed line. A running pass above changes nothing.
+    // A running pass above changes nothing.
     let grouped = sections([(pass(9, minute: 9, running: true), []), (pass(8, minute: 8), [asks, draft, used]), (pass(7, minute: 7), [asks, skip(15, "review requested; no checks")]),
                             (pass(6, minute: 6, error: "x"), []), (pass(5, minute: 5), [asks]), (pass(4, minute: 4), [asks])])
     let group = grouped[1]
@@ -328,11 +328,9 @@ private func pass(_ id: Int64, minute: Double, running: Bool = false, error: Str
     #expect(group.rows.map(\.title) == ["PR 12"] && group.rows[0].subtitle == "acme/api #12 · carol")
     #expect(group.rows[0].reasons == [Chip("Review requested", tone: .muted), Chip("CI running", tone: .running)])
     #expect(group.folds.map(\.label) == ["2 passes"] && !group.folds[0].open && group.folds[0].rows.map(\.subtitle) == ["3 skipped", "2 skipped"])
-    // An older group stays as it was.
     #expect(grouped[3].folded && grouped[3].note == "2 passes, nothing to do" && grouped[3].folds.isEmpty && grouped[3].rows.count == 2)
     #expect(sections([(pass(8, minute: 8), [asks, skip(16, "review requested; CI failing")]), (pass(7, minute: 7), [])])[0].note == "2 review requests wait, 2 passes")
 
-    // Alone, and an older one. The fold has only the other skips.
     let merge = record(.merge(pr(1), arguments: []))
     let alone = sections([(pass(8, minute: 8), [merge, asks, draft]), (pass(7, minute: 7), [merge, asks])])
     #expect(alone.map { $0.rows.map(\.title) } == [["PR 1 ABC-1", "PR 12"], ["PR 1 ABC-1"]])

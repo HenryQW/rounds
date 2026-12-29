@@ -315,7 +315,6 @@ public enum GitHubData {
             let latestReviews: Nodes<Review>?
             let latestOpinionatedReviews: Nodes<Review>?
             let commits: Nodes<Commit>?
-            /// From here on, only in `asks`.
             let reviewDecision: String?
             let viewerLatestReview: Submitted?
             let pending: Count?
@@ -422,7 +421,7 @@ public enum GitHubData {
                   let isDraft = n.isDraft, let base = n.baseRefName, let head = n.headRefOid else { return nil }
             // GitHub's search index can be minutes behind a new review; the reviews in the reply are not. The user's
             // approval needs no second one, and the user's change request must not get an approval (GH-5).
-            // `asks` has no `latestReviews`: a review does not end a later request (`ApproveRules.stop`).
+            // `asks` has no `latestReviews`: `ApproveRules.stop` decides which reviews end a later request.
             let decided = (n.latestReviews?.nodes ?? []).contains {
                 ["APPROVED", "CHANGES_REQUESTED"].contains($0.state) && mine($0)
             }

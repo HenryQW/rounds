@@ -125,7 +125,7 @@ public enum Pass {
     private enum Review { case skip(String), ask(requestedAt: Date?) }
 
     /// Whether the reviewer is asked about a teammate's PR (EVT-9): first for the open request, then for the head commit and
-    /// base. `asked`: the stored notice of the PR.
+    /// base.
     private static func review(_ pr: ApproveCandidate, settings s: ApproveSettings, asked: EventNotice?) -> Review {
         let now = ReviewState(pr), before = asked.flatMap { ReviewState($0.state) }
         let sameDiff = before.map(now.sameDiff) ?? false

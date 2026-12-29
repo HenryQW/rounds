@@ -31,7 +31,6 @@ public struct ActionRecord: Equatable, Sendable {
         return URL(string: "https://github.com/\(repo)/pull/\(number)")
     }
 
-    /// A review request that waits only for CI.
     var waitingRequest: Bool { kind == .skip && ok && info?.reason?.hasPrefix(ApproveRules.requestWaits) == true }
 
     /// The PR facts in `data`; nil on rows written before passes stored them.

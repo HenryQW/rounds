@@ -388,7 +388,6 @@ private func mine(_ n: Int, base: String = "dev") -> PullRequest {
 private let r1 = Date(timeIntervalSince1970: 1_798_622_142), r2 = r1.addingTimeInterval(3600)
 private let stamp1 = "2026-12-30T09:15:42Z", stamp2 = "2026-12-30T10:15:42Z"
 
-/// A PR of carol, who is only on the second list, with an open request.
 private func requested(_ at: Date = r1, head: String = "a1", rollup: String = "SUCCESS", reviewedBefore: Bool = false, byAuthors: Bool = false) -> ApproveCandidate {
     ApproveCandidate(number: 1, url: URL(string: "https://github.com/acme/api/pull/1")!, repo: "acme/api", author: "carol", isDraft: false, base: "dev",
                      headOid: head, rollupState: rollup, title: "Add an export", byAuthors: byAuthors,
@@ -439,7 +438,6 @@ private func requested(_ at: Date = r1, head: String = "a1", rollup: String = "S
     // Asked when the PR opened: one review, for the commit.
     #expect(try await app.round([requested(byAuthors: true)]) == nil)
     #expect(try await app.round([requested(byAuthors: true)]) == "review sent for this commit and base")
-    // Asked again after a review, at the same commit.
     let second = requested(r2, reviewedBefore: true, byAuthors: true)
     #expect(try await app.round([second]) == nil)
     #expect(try await app.round([second]) == "review sent for this commit and base")

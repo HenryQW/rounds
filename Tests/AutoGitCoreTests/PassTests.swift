@@ -292,8 +292,6 @@ func stagingIsCheckedAgainBeforeEachWrite(canRead: Bool) async throws {
                       canRead ? plan[3].line(done: true) : "skip \(dev.url) (merge): \(reason)"])
 }
 
-// MARK: Review requests
-
 private let asked1 = Date(timeIntervalSince1970: 1_798_622_142)
 
 private func requested(_ request: ReviewRequest = ReviewRequest(at: asked1), byAuthors: Bool = false, author: String = "carol", draft: Bool = false,
@@ -371,11 +369,9 @@ private func ask(_ pr: ApproveCandidate, _ c: ConfigFields = requestConfig(), as
     let again = ReviewRequest(at: asked1.addingTimeInterval(60), reviewedBefore: true)
     let used = sent(requested())
     #expect(ask(requested(), asked: used) == "review sent for this request")
-    // A push while the request is open, with red and with green CI.
     #expect(ask(requested(head: "b2"), asked: used) == "review sent for this request")
     #expect(ask(requested(head: "b2", rollup: "PENDING"), asked: used) == "CI running")
     #expect(ask(requested(again), asked: used) == "ask 2026-12-30T09:16:42Z")
-    // On both lists: the request at the same commit, then the next commit goes as a commit.
     let first = sent(requested(byAuthors: true)), both = requested(again, byAuthors: true)
     #expect(ask(requested(byAuthors: true), asked: first) == "review sent for this commit and base")
     #expect(ask(both, asked: first) == "ask 2026-12-30T09:16:42Z")
