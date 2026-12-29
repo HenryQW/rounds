@@ -23,7 +23,8 @@ VERSION="${ROUNDS_VERSION:-$(cat VERSION)}"
 /usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string ${ROUNDS_SHORT_VERSION:-$VERSION}" -c "Add :CFBundleVersion string $VERSION" "$APP/Contents/Info.plist"
 cp Resources/*.svg Resources/rounds-pi.ts "$APP/Contents/Resources/"
 cp Resources/AppIcon.icns Resources/henry.png "$APP/Contents/Resources/"
-# Use the release certificate when it is available. An ad-hoc development build uses the Keychain directly.
+# Use the release certificate when it is available. An ad-hoc development build has no Keychain service, so it has no
+# Linear key and no push values.
 RELEASE_CERT=981b67fc67872c2a9dd89da60aa84ed6690c62a8
 if security find-identity -p codesigning | grep -i "$RELEASE_CERT" > /dev/null; then
     IDENTITY="$RELEASE_CERT"
@@ -43,6 +44,13 @@ else
     install -m 755 Resources/LinearKeychain.macho "$SERVICE/Contents/MacOS/Rounds Linear Keychain"
     # Sign the same helper bytes with the same options for both channels. Do not re-sign nested code from the app.
     codesign -s "$IDENTITY" --options runtime --timestamp=none "$SERVICE"
+    # Keychain items trust this hash. A new value costs each user one new approval for each item.
+    EXPECTED="$(cat Resources/LinearKeychain.cdhash)"
+    ACTUAL="$(codesign --display --verbose=3 "$SERVICE" 2>&1 | sed -n 's/^CDHash=//p')"
+    if [ "$ACTUAL" != "$EXPECTED" ]; then
+        printf 'The code signature hash of the Keychain service changed.\nExpected (Resources/LinearKeychain.cdhash): %s\nActual: %s\n' "$EXPECTED" "$ACTUAL" >&2
+        exit 1
+    fi
     /usr/libexec/PlistBuddy -c 'Add :RoundsLinearKeychainHelper bool true' "$APP/Contents/Info.plist"
     sh scripts/sign-keychain-client.sh "$IDENTITY" "$APP"
 fi
