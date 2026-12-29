@@ -146,7 +146,7 @@ public enum GitHubData {
         if withAsks {
             approve += (approve.isEmpty ? "" : "\n") + search("asks: search(query: $asks, type: ISSUE, first: 100)", """
                 reviewDecision viewerLatestReview { submittedAt } pending: reviews(states: PENDING, first: 1) { totalCount }
-                      viewerLatestReviewRequest { requestedReviewer { __typename } }
+                      reviewRequests(first: 100) { nodes { requestedReviewer { ... on User { login } } } }
                       latestOpinionatedReviews(first: 100) { nodes { author { login } state body } }
                       timelineItems(itemTypes: [REVIEW_REQUESTED_EVENT], last: 100) { nodes { ... on ReviewRequestedEvent {
                         createdAt requestedReviewer { ... on User { login } }
@@ -291,10 +291,7 @@ public enum GitHubData {
         struct Count: Decodable { let totalCount: Int }
         /// Who is asked: the login only for a user.
         struct Requested: Decodable {
-            struct Reviewer: Decodable {
-                let __typename: String?
-                let login: String?
-            }
+            struct Reviewer: Decodable { let login: String? }
             let createdAt: Date?
             let requestedReviewer: Reviewer?
         }
@@ -318,7 +315,7 @@ public enum GitHubData {
             let reviewDecision: String?
             let viewerLatestReview: Submitted?
             let pending: Count?
-            let viewerLatestReviewRequest: Requested?
+            let reviewRequests: Nodes<Requested>?
             let timelineItems: Nodes<Requested>?
         }
         struct Viewer: Decodable {
@@ -399,12 +396,12 @@ public enum GitHubData {
                 mine($0) && $0.state == "CHANGES_REQUESTED" && endsWithMarker($0.body ?? "")
             }
         }
-        /// The open request of a hit of `asks`. The live request guards against a late search index.
+        func asksUser(_ r: Response.Requested) -> Bool { r.requestedReviewer?.login?.caseInsensitiveCompare(v.login) == .orderedSame }
+        /// The open request of a hit of `asks`. The list of open requests guards against a late search index.
+        /// `viewerLatestReviewRequest` is one request only, so a later one to a team could hide the user's.
         func request(_ n: Response.Theirs) -> ReviewRequest? {
-            guard n.viewerLatestReviewRequest?.requestedReviewer?.__typename == "User" else { return nil }
-            let at = n.timelineItems?.nodes.last {
-                $0.requestedReviewer?.login?.caseInsensitiveCompare(v.login) == .orderedSame
-            }?.createdAt
+            guard n.reviewRequests?.nodes.contains(where: asksUser) == true else { return nil }
+            let at = n.timelineItems?.nodes.last(where: asksUser)?.createdAt
             let submitted = n.viewerLatestReview?.submittedAt
             if let at, let submitted, at <= submitted { return nil }
             let opinion = n.latestOpinionatedReviews?.nodes.first(where: mine)

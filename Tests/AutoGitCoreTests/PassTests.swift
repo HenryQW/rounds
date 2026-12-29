@@ -372,6 +372,7 @@ private func ask(_ pr: ApproveCandidate, _ c: ConfigFields = requestConfig(), as
     #expect(ask(requested(head: "b2"), asked: used) == "review sent for this request")
     #expect(ask(requested(head: "b2", rollup: "PENDING"), asked: used) == "CI running")
     #expect(ask(requested(again), asked: used) == "ask 2026-12-30T09:16:42Z")
+    #expect(ask(requested(again, rollup: "PENDING"), asked: used) == "review requested; CI running")
     let first = sent(requested(byAuthors: true)), both = requested(again, byAuthors: true)
     #expect(ask(requested(byAuthors: true), asked: first) == "review sent for this commit and base")
     #expect(ask(both, asked: first) == "ask 2026-12-30T09:16:42Z")

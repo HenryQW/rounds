@@ -148,7 +148,11 @@ public enum Pass {
             // A PR of `authors` goes on: a new commit gets its review, as without a request.
         }
         if let why = ApproveRules.block(pr, settings: s) { return .skip(why) }
-        if sameDiff, let asked { return .skip(Events.askedReason(asked)) }
+        // An unsent notice whose request ended has another state, so `keepReviews` holds it for good: queue it again. Only
+        // when it is held, because the send of one that is not can be in progress.
+        if sameDiff, let asked, asked.sentAt != nil || asked.failed || !asked.held || before == now {
+            return .skip(Events.askedReason(asked))
+        }
         return .ask(requestedAt: nil)
     }
 

@@ -48,9 +48,9 @@ import Testing
     var c = ConfigFields()
     c.approve.reviewer = "bot:Checker"
     c.approve.requestAuthors = ["carol"]
-    #expect(StartPlan.text(c).hasPrefix("Asks bot:Checker to review PRs from carol when they ask you for a review. Auto Merge"))
+    #expect(StartPlan.text(c).hasPrefix("Asks bot:Checker to review PRs from carol when someone asks you for a review. Auto Merge"))
     c.approve.authors = ["bob"]
-    #expect(StartPlan.text(c).hasPrefix("Asks bot:Checker to review open PRs from bob, and PRs from carol when they ask you for a review. Auto Merge"))
+    #expect(StartPlan.text(c).hasPrefix("Asks bot:Checker to review open PRs from bob, and PRs from carol when someone asks you for a review. Auto Merge"))
     c.approve.reviewer = ""
     #expect(StartPlan.text(c).hasPrefix("Approves open PRs from bob. Auto Merge"))
     c.approve.authors = []

@@ -23,7 +23,7 @@ public enum StartPlan {
 
     private static func reviewed(_ s: ApproveSettings) -> String {
         ((s.authors.isEmpty ? [] : ["open PRs from \(list(s.authors))"])
-            + (s.readsRequests ? ["PRs from \(list(s.requestAuthors)) when they ask you for a review"] : [])).joined(separator: ", and ")
+            + (s.readsRequests ? ["PRs from \(list(s.requestAuthors)) when someone asks you for a review"] : [])).joined(separator: ", and ")
     }
 
     /// "a", "a and b", "a, b and c": the same text in every locale, as the rest of the sentence is.

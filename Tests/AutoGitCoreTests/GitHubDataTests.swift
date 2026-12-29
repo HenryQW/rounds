@@ -348,6 +348,14 @@ private func requestSettings(authors: [String] = ["alice"]) -> ApproveSettings {
     #expect(fields.count == 3 && fields.last == asks)
     let query = GitHubData.query(requestSettings(), withBodies: false)
     #expect(query.hasPrefix("query($q: String!, $back: String!, $asks: String!) {") && query.contains("  asks: search(query: $asks,"))
+    #expect(query.contains("""
+        reviewDecision viewerLatestReview { submittedAt } pending: reviews(states: PENDING, first: 1) { totalCount }
+              reviewRequests(first: 100) { nodes { requestedReviewer { ... on User { login } } } }
+              latestOpinionatedReviews(first: 100) { nodes { author { login } state body } }
+              timelineItems(itemTypes: [REVIEW_REQUESTED_EVENT], last: 100) { nodes { ... on ReviewRequestedEvent {
+                createdAt requestedReviewer { ... on User { login } }
+              } } }
+        """))
     // With no author, `q` and `back` would find every PR, so they are in neither the variables nor the query.
     #expect(GitHubData.searchFields(requestSettings(authors: []), now: now) == [asks])
     let alone = GitHubData.query(requestSettings(authors: []), withBodies: false)
@@ -357,14 +365,17 @@ private func requestSettings(authors: [String] = ["alice"]) -> ApproveSettings {
 
 private let requestTime = "2026-12-30T09:15:42Z"
 
-private func asking(live: String? = "User", requests: [(String, String)] = [("me", requestTime)], review: String? = nil,
-                    opinion: (state: String, body: String)? = nil, decision: String? = "REVIEW_REQUIRED", pending: Int = 0) -> String {
-    let events = requests.map { #"{"createdAt": "\#($0.1)", "requestedReviewer": \#($0.0.isEmpty ? "{}" : #"{"login": "\#($0.0)"}"#)}"# }
-    let opinions = opinion.map { #"{"author": {"login": "me"}, "state": "\#($0.state)", "body": "\#($0.body)"}"# } ?? ""
+private func asking(open: [String] = ["me"], requests: [(String, String)] = [("me", requestTime)], review: String? = nil,
+                    opinion: (state: String, body: String)? = nil, by: String = "me", decision: String? = "REVIEW_REQUIRED",
+                    pending: Int = 0) -> String {
+    // An empty login is a team.
+    func reviewer(_ login: String) -> String { #""requestedReviewer": \#(login.isEmpty ? "{}" : #"{"login": "\#(login)"}"#)"# }
+    let events = requests.map { #"{"createdAt": "\#($0.1)", \#(reviewer($0.0))}"# }
+    let opinions = opinion.map { #"{"author": {"login": "\#(by)"}, "state": "\#($0.state)", "body": "\#($0.body)"}"# } ?? ""
     return theirs.replacing(#""latestReviews": {"nodes": [{"author": {"login": "me"}, "state": "COMMENTED"}]}"#, with: """
         "headRefName": "alice/audit", "reviewDecision": \(decision.map { "\"\($0)\"" } ?? "null"), "pending": {"totalCount": \(pending)},
         "viewerLatestReview": \(review.map { "{\"submittedAt\": \"\($0)\"}" } ?? "null"),
-        "viewerLatestReviewRequest": \(live.map { "{\"requestedReviewer\": {\"__typename\": \"\($0)\"}}" } ?? "null"),
+        "reviewRequests": {"nodes": [\(open.map { "{\(reviewer($0))}" }.joined(separator: ","))]},
         "latestOpinionatedReviews": {"nodes": [\(opinions)]}, "timelineItems": {"nodes": [\(events.joined(separator: ","))]}
         """)
 }
@@ -382,7 +393,10 @@ private func requested(_ hit: String, search: [String] = []) throws -> [ApproveC
     // Not in the last 100 requests: the time is not known.
     #expect(try requested(asking(requests: [("bob", requestTime)])).first?.request == ReviewRequest(at: nil))
     // A request to a team, and one that the author took back.
-    #expect(try requested(asking(live: "Team")).isEmpty && requested(asking(live: nil)).isEmpty)
+    #expect(try requested(asking(open: ["", "bob"])).isEmpty && requested(asking(open: [])).isEmpty)
+    // A team that is asked later does not hide the request to the user.
+    let both = asking(open: ["me", ""], requests: [("me", requestTime), ("", "2026-12-30T11:00:00Z")])
+    #expect(try requested(both).first?.request == ReviewRequest(at: date(requestTime)))
 }
 
 @Test func aReviewAfterTheRequestAnswersIt() throws {
@@ -404,6 +418,11 @@ private func requested(_ hit: String, search: [String] = []) throws -> [ApproveC
     #expect(try stop(("CHANGES_REQUESTED", "Two bugs.")) == "you asked for changes")
     #expect(try stop(("CHANGES_REQUESTED", "Two bugs.\\n<!-- previewer -->")) == nil)
     #expect(try stop(pending: 1) == "you have a review in progress")
+    // The review of another person is not the user's.
+    for state in ["APPROVED", "CHANGES_REQUESTED"] {
+        let other = asking(opinion: (state, ""), by: "bob")
+        #expect(try requested(other).first?.request == ReviewRequest(at: date(requestTime)))
+    }
 }
 
 @Test func aPRInTheAuthorsAndTheRequestsCountsOnceAsOneOfTheAuthors() throws {

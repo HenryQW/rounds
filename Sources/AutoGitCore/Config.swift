@@ -8,7 +8,7 @@ private let configLog = Logger(subsystem: "com.henryqw.rounds", category: "house
 public struct ApproveSettings: Equatable, Sendable {
     public var enabled = true
     public var authors: [String] = []
-    /// Authors whose PRs go to the reviewer only when they ask the user for a review (EVT-9). No effect with no reviewer.
+    /// Authors whose PRs go to the reviewer only when someone asks the user for a review (EVT-9). No effect with no reviewer.
     public var requestAuthors: [String] = []
     public var owners: [String] = []
     /// `owner/name` or `owner/*`; empty: every repository.

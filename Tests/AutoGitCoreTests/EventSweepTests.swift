@@ -394,6 +394,13 @@ private func requested(_ at: Date = r1, head: String = "a1", rollup: String = "S
                      request: ReviewRequest(at: at, reviewedBefore: reviewedBefore))
 }
 
+/// The same PR when its author is on both lists and no request is open.
+private func unasked(head: String) -> ApproveCandidate {
+    var pr = requested(head: head, byAuthors: true)
+    pr.request = nil
+    return pr
+}
+
 @MainActor private func requestApp(authors: [String] = []) throws -> App {
     let app = try App()
     app.config.approve.authors = authors
@@ -447,6 +454,43 @@ private func requested(_ at: Date = r1, head: String = "a1", rollup: String = "S
     app.orca = .running
     #expect(try await app.round([requested(r2, head: "c3", reviewedBefore: true, byAuthors: true)]) == nil)
     #expect(app.requests == [nil, stamp2, nil] && app.sent.map(\.headSHA) == ["a1", "a1", "c3"])
+}
+
+@MainActor @Test func aReviewThatFailedIsSentAfterItsRequestEnds() async throws {
+    let app = try requestApp(authors: ["carol"])
+    app.sendError = "status 1: x"
+    #expect(try await app.round([requested(head: "b2", reviewedBefore: true, byAuthors: true)]) == nil)
+    app.sendError = nil
+    // The first pass holds the notice, and the next one knows that no send of it runs.
+    #expect(try await app.round([unasked(head: "b2")]) == "review queued, not sent yet")
+    #expect(try await app.round([unasked(head: "b2")]) == nil)
+    for _ in 0..<2 { #expect(try await app.round([unasked(head: "b2")]) == "review sent for this commit and base") }
+    #expect(app.requests == [stamp1, nil] && app.sent.map(\.headSHA) == ["b2", "b2"])
+}
+
+@MainActor @Test func aReviewThatFailedIsSentWhenARuleStopsALaterRequest() async throws {
+    let app = try requestApp(authors: ["carol"])
+    app.sendError = "status 1: x"
+    #expect(try await app.round([unasked(head: "a1")]) == nil)
+    app.sendError = nil
+    var stopped = requested(reviewedBefore: true, byAuthors: true)
+    stopped.request?.enoughApprovals = true
+    #expect(try await app.round([stopped]) == "review queued, not sent yet")
+    #expect(try await app.round([stopped]) == nil)
+    for _ in 0..<2 { #expect(try await app.round([stopped]) == "review sent for this commit and base") }
+    #expect(app.requests == [nil, nil])
+}
+
+@MainActor @Test func aRequestThatEndsDuringARetrySendsNoSecondReview() async throws {
+    let app = try requestApp(authors: ["carol"])
+    app.sendError = "status 1: x"
+    #expect(try await app.round([requested(head: "b2", reviewedBefore: true, byAuthors: true)]) == nil)
+    app.sendError = nil
+    app.duringSend = { _ = try? await app.pass([unasked(head: "b2")]) }
+    await app.sweep.run()
+    app.duringSend = {}
+    for _ in 0..<2 { #expect(try await app.round([unasked(head: "b2")]) == "review sent for this commit and base") }
+    #expect(app.sent.count == 2)
 }
 
 @MainActor @Test func aRequestNotSentYetGoesWithTheNewCommit() async throws {
