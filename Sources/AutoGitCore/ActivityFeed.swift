@@ -51,8 +51,10 @@ public enum ActivityFeed {
     /// review row is its `EventNotice.id`, for Send Again.
     public static func sections(_ s: ActivitySnapshot, now: Date, calendar: Calendar, visit: Date?) -> [PRSection] {
         let words = Words(now: now, calendar: calendar)
-        let sent = Sent(s.actions, s.reviews)
-        var events = s.actions.filter { $0.ok && $0.kind != .error }.map { Event(at: $0.at, row: row($0, dryRun: s.dryRun, sent: sent)) }
+        let sent = Sent(s.actions, s.reviews), notSent = s.reviews.filter { $0.failed && !$0.held }
+        // A review with no try left is in Failed, and not also queued.
+        let isNotSent = { (a: ActionRecord) in a.kind == .review && notSent.contains { $0.repo == a.repo && $0.number == a.number && $0.payload.headSHA == a.headSHA } }
+        var events = s.actions.filter { $0.ok && $0.kind != .error && !isNotSent($0) }.map { Event(at: $0.at, row: row($0, dryRun: s.dryRun, sent: sent)) }
         var open: [Event] = []
         for (event, isOpen) in passFailures(s, words) + actionFailures(s, words) {
             if isOpen { open.append(event) } else if event.at >= s.since { events.append(event) }
@@ -61,7 +63,7 @@ public enum ActivityFeed {
         events.sort { $0.at > $1.at }
 
         // A failed review comes first: only the user can send it again.
-        let reviews = s.reviews.filter { $0.failed && !$0.held }.sorted { $0.at > $1.at }.map { Event(at: $0.at, row: row($0)) }
+        let reviews = notSent.sorted { $0.at > $1.at }.map { Event(at: $0.at, row: row($0)) }
         let failed = (reviews + open).map { event in
             var row = event.row
             row.mark = .openError

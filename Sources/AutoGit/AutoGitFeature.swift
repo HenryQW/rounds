@@ -51,6 +51,8 @@ public enum AutoGitFeature {
 
     /// The settings that Quit saves; set when the app model starts.
     @MainActor static weak var settings: SettingsModel?
+    /// The visit that Quit ends; set when the app model starts.
+    @MainActor static weak var activity: ActivityModel?
 
     /// Demo mode reads no setting: House Rules is on only when the demo asks for one of its scenes.
     public static var isEnabled: Bool { Demo.isOn ? Demo.showsAutoGit : UserDefaults.standard.bool(forKey: enabledKey) }
@@ -66,7 +68,11 @@ public enum AutoGitFeature {
     }
 
     /// Quit does not end the editing of a text field, so a typed value that is valid saves here (SET-6).
-    @MainActor public static func willTerminate() { settings?.commitDrafts() }
+    /// Quit also ends a visit of Activity, because the window does not close first.
+    @MainActor public static func willTerminate() {
+        settings?.commitDrafts()
+        activity?.close()
+    }
 
     /// Rounds sets it: opens the Rounds window at the page with this raw value (`Page`, `AutoGitSettingsPage`).
     @MainActor public static var showPage: @MainActor (String) -> Void = { _ in }
@@ -81,7 +87,7 @@ public enum AutoGitFeature {
 /// after a failed open.
 @MainActor
 final class SharedStore: RecordStore {
-    private let path: URL
+    let path: URL
     private var store: ActionStore?
 
     init(path: URL = Paths.store) { self.path = path }
@@ -167,6 +173,7 @@ final class AutoGitModel {
         AutoGitFeature.settings = settings
         Notifier.start()
         activity = ActivityModel(store: store)
+        AutoGitFeature.activity = activity
         dryRun = DryRunModel(store: store, activity: activity)
         prs = PRsModel(store: store)
         settings.onStagingPauseChange = { [weak prs] in prs?.config.merge = $0 }
@@ -266,7 +273,8 @@ final class AutoGitModel {
         var change = (before: prs.prs, after: prs.prs, done: Notice.Done())
         let error = await actions(trigger, passID: passID, started: started, change: &change)
         store.write { try $0.finishPass(passID, at: Date(), error: error) }
-        // Also after a pass that could not fetch: the command does not need GitHub.
+        // Also after a pass that could not fetch: the command does not need GitHub. It loads Activity again: once a pass,
+        // not once an action.
         sendEvents()
         // One notice for the fetch and the actions of the pass (NTF-1).
         // The same error as the pass before (offline, after a wake) is not news again, and no error is after Stop.
@@ -275,8 +283,6 @@ final class AutoGitModel {
                                      error: news == lastPassError ? nil : news))
         lastPassError = news
         refreshSummary()
-        // Once a pass, not once an action: a reload reads up to 100 passes on the main thread.
-        activity.reloadIfShown()
     }
 
     /// The work of one pass. Returns the error that stopped it before any action. `change` gets the PRs before and after
@@ -373,11 +379,14 @@ final class AutoGitModel {
         store.write { s in for e in events { try s.apply(e, at: Date()) } }
     }
 
-    /// Sends the pending event notices in a task of its own, so the caller does not wait for the command.
+    /// Sends the pending event notices in a task of its own, so the caller does not wait for the command. Activity loads
+    /// before and after it: Send Again takes a review out of Failed at once, and a queued review is sent at the end.
     private func sendEvents() {
+        activity.reloadIfShown()
         Task {
             await sweep.run()
             workflow.reload()
+            activity.reloadIfShown()
         }
     }
 

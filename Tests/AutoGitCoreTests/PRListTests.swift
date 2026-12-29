@@ -82,7 +82,7 @@ private func pr(_ n: Int, draft: Bool = false, rollup: String? = "SUCCESS", revi
 
     let failed = PRList.dryRun([], config: c, error: "gh: HTTP 502", at: t0)
     #expect(failed.map(\.title) == ["Errors"])
-    #expect(failed[0].rows[0].mark == .error && failed[0].rows[0].subtitle == "gh: HTTP 502" && failed[0].rows[0].wraps)
+    #expect(failed[0].rows[0].mark == .error && failed[0].rows[0].status == Chip("gh: HTTP 502", tone: .failed))
 
     // Activity shows a dry run as one section (D55): each section is a fold line with its count, and the rows that it
     // would act on are open. A rule that is off keeps its link. An error is a row.
@@ -99,86 +99,9 @@ private func pr(_ n: Int, draft: Bool = false, rollup: String? = "SUCCESS", revi
     #expect(stopped.rows.map(\.mark) == [.error] && stopped.folds.isEmpty && stopped.note == nil)
 }
 
-private func summary(_ id: Int64, dryRun: Bool = false, error: String? = nil, counts: [PassSummary.Kind: Int] = [:]) -> PassSummary {
-    PassSummary(id: id, started: t0, finished: t0.addingTimeInterval(2), source: .app, trigger: .schedule, dryRun: dryRun, error: error,
+private func summary(dryRun: Bool = false, counts: [PassSummary.Kind: Int]) -> PassSummary {
+    PassSummary(id: 1, started: t0, finished: t0.addingTimeInterval(2), source: .app, trigger: .schedule, dryRun: dryRun, error: nil,
                 counts: counts)
-}
-
-private func record(_ action: Pass.Action, error: String? = nil) -> ActionRecord {
-    action.record(passID: 1, error: error, at: t0, dryRun: false)
-}
-
-@Test func activityShowsAPassWithItsSkipsFolded() {
-    let skip = Pass.Action.skip(url: URL(string: "https://github.com/acme/web/pull/9")!, who: "bob", reason: "draft", title: "Fix typo")
-    let actions = [record(.merge(pr(1), arguments: [])), record(skip), record(.merge(pr(2), arguments: []), error: "status 1: HTTP 405")]
-    let s = PRList.activity(summary(1, counts: [.merged: 1, .skip: 1, .error: 1]), actions: actions, when: "Today 10:00")
-    #expect(s.title == "Today 10:00 · Schedule" && s.note == "1 merged, 1 skipped, 1 error" && !s.folded)
-    #expect(s.badges == [Chip("1 merged", tone: .merged), Chip("1 skipped", tone: .muted), Chip("1 error", tone: .failed)])
-    #expect(s.rows.map(\.mark) == [.merged, .error])
-    #expect(s.rows.map(\.subtitle) == ["o/r #1", "o/r #2 · status 1: HTTP 405"])
-    // One kind of skip: the header's "1 skipped" has the count, so the fold line has none.
-    #expect(s.folds.map(\.label) == ["Not approved"] && s.folds[0].rows.map(\.subtitle) == ["acme/web #9 · bob"])
-    #expect(s.folds[0].rows.map(\.reasons) == [[Chip("Draft", tone: .muted)]] && s.rows.allSatisfy { $0.reasons.isEmpty })
-    // Both kinds: one fold line for each function, with its count.
-    let own = Pass.Action.skip(url: URL(string: "https://github.com/o/r/pull/3")!, who: "merge", reason: "needs approval", title: "PR 3")
-    let two = PRList.activity(summary(3, counts: [.skip: 3]), actions: [record(own), record(skip), record(own)], when: "x")
-    #expect(two.folds.map(\.label) == ["1 not approved", "2 not merged"] && two.folds.map(\.rows.count) == [1, 2])
-    #expect(Set(two.folds.map(\.id)).count == 2)
-    #expect(s.rows[0].url == URL(string: "https://github.com/o/r/pull/1"))
-
-    // Only skips: the section is folded.
-    #expect(PRList.activity(summary(2, counts: [.skip: 1]), actions: [record(skip)], when: "x").folded)
-}
-
-@Test func activityShowsARowTimeOnlyWhenItsMinuteIsNotThePassMinute() {
-    let merge = Pass.Action.merge(pr(1), arguments: [])
-    let actions = [59.0, 61].map { merge.record(passID: 1, error: nil, at: t0.addingTimeInterval($0), dryRun: false) }
-    let s = PRList.activity(summary(5, counts: [.merged: 2]), actions: actions, when: "x")
-    #expect(s.rows.map(\.time) == [nil, .clock(t0.addingTimeInterval(61))])
-}
-
-@Test func activityShowsAPassErrorAndOldRowsWithoutPRFacts() {
-    let failed = PRList.activity(summary(3, error: "not signed in", counts: [.error: 1]), actions: [], when: "x")
-    #expect(failed.rows.count == 1 && failed.rows[0].mark == .error && failed.rows[0].subtitle == "not signed in" && !failed.folded)
-    // The header shows the pass time.
-    #expect(failed.rows[0].time == nil)
-
-    var old = record(.approve(ApproveCandidate(number: 7, url: URL(string: "https://github.com/acme/api/pull/7")!, repo: "acme/api",
-                                               author: "alice", isDraft: false, base: "dev", rollupState: nil)))
-    old.data = nil
-    let s = PRList.activity(summary(4, counts: [.approved: 1]), actions: [old], when: "x")
-    #expect(s.rows[0].title == "acme/api #7" && s.rows[0].subtitle == "approved https://github.com/acme/api/pull/7 (alice)")
-    #expect(s.rows[0].mark == .approved)
-}
-
-private func pass(_ id: Int64, minute: Double, running: Bool = false, error: String? = nil) -> PassSummary {
-    let at = t0.addingTimeInterval(minute * 60)
-    return PassSummary(id: id, started: at, finished: running ? nil : at.addingTimeInterval(2), source: .app, trigger: .schedule,
-                       dryRun: false, error: error, counts: [:])
-}
-
-@Test func activityGroupsPassesInARowThatOnlySkipped() {
-    let skip = record(.skip(url: URL(string: "https://github.com/acme/web/pull/9")!, who: "bob", reason: "draft", title: "Fix typo"))
-    let merge = record(.merge(pr(1), arguments: []))
-    // Newest first: a merge, three skip-only passes, a pass error, a lone skip-only pass, a running pass.
-    let passes: [(pass: PassSummary, actions: [ActionRecord])] = [
-        (pass(7, minute: 7), [merge, skip]), (pass(6, minute: 6), [skip, skip]), (pass(5, minute: 5), [skip]),
-        (pass(4, minute: 4), []), (pass(3, minute: 3, error: "not signed in"), []), (pass(2, minute: 2), [skip]),
-        (pass(1, minute: 1, running: true), [skip]),
-    ]
-    let sections = PRList.activity(passes: passes, when: { "w\(Int($0.timeIntervalSince(t0) / 60))" },
-                                   time: { "t\(Int($0.timeIntervalSince(t0) / 60))" })
-    #expect(sections.map(\.id) == ["pass 7", "passes 4", "pass 3", "pass 2", "pass 1"])
-    let group = sections[1]
-    #expect(group.title == "w4 to t6" && group.note == "3 passes, nothing to do" && group.folded && group.folds.isEmpty)
-    // The grouped section keeps its plain grey note.
-    #expect(group.badges.isEmpty)
-    #expect(group.rows.map(\.title) == ["t6 · Schedule", "t5 · Schedule", "t4 · Schedule"])
-    #expect(group.rows.map(\.subtitle) == ["2 skipped", "1 skipped", "Nothing to do"])
-    #expect(group.rows.allSatisfy { $0.mark == .skipped && $0.url == nil && $0.time == nil })
-    // A lone skip-only pass and a running pass stay normal sections.
-    #expect(sections[3].title == "w2 · Schedule" && sections[3].folds.map(\.rows.count) == [1])
-    #expect(sections[4].note == "Running" && sections[4].badges.isEmpty)
 }
 
 @Test func reasonToneNamesWhoActs() {
@@ -195,15 +118,9 @@ private func pass(_ id: Int64, minute: Double, running: Bool = false, error: Str
     for (reason, tone) in cases { #expect(RowMark.Tone(reason: reason) == tone, "\(reason)") }
 }
 
-@Test func passCountChipsKeepTheOrderOfTheCountsText() {
-    let s = summary(1, counts: [.error: 2, .skip: 3, .closed: 1, .wouldMerge: 1, .merged: 1, .wouldApprove: 1, .approved: 2])
-    #expect(s.countChips == [
-        Chip("2 approved", tone: .ready), Chip("1 would approve", tone: .ready), Chip("1 merged", tone: .merged),
-        Chip("1 would merge", tone: .ready), Chip("1 closed", tone: .muted), Chip("3 skipped", tone: .muted),
-        Chip("2 errors", tone: .failed),
-    ])
-    #expect(s.countsText == s.countChips.map(\.text).joined(separator: ", "))
-    #expect(summary(2).countChips.isEmpty)
+@Test func theCountsOfAPassKeepTheirOrder() {
+    let s = summary(counts: [.error: 2, .skip: 3, .closed: 1, .wouldMerge: 1, .merged: 1, .wouldApprove: 1, .approved: 2])
+    #expect(s.countsText == "2 approved, 1 would approve, 1 merged, 1 would merge, 1 closed, 3 skipped, 2 errors")
 }
 
 @Test func searchKeepsMatchingRowsAndCountsThem() {
@@ -282,8 +199,6 @@ private func pass(_ id: Int64, minute: Double, running: Bool = false, error: Str
     let dry = PRList.dryRun([action], config: c, error: nil, at: t0)
     #expect(dry.map(\.title) == ["Would ask a bot to review"])
     #expect(dry[0].note == "Auto Review needs a bot" && dry[0].noteTarget == "auto-approve")
-    let earlier = PRList.activity(summary(1, dryRun: true, counts: [.wouldAsk: 1]), actions: [record(action)], when: "Today 10:00")
-    #expect(earlier.rows[0].subtitle == "acme/web #5 · bob · a bot")
     c.approve.enabled = false
     #expect(PRList.dryRun([action], config: c, error: nil, at: t0)[0].note == "Auto Review is off")
 }
@@ -306,44 +221,5 @@ private func pass(_ id: Int64, minute: Double, running: Bool = false, error: Str
     let off = PRList.dryRun([action], config: c, error: nil, at: t0)[0]
     #expect(off.rows[0].mark == .wouldAskOff && off.note == "Auto Review is off" && off.noteTarget == "auto-approve")
 
-    let live = PRList.activity(summary(1, counts: [.queued: 2]), actions: [record(action)], when: "Today 10:00")
-    #expect(live.note == "2 queued for review" && live.rows[0].mark == .queued)
-    #expect(live.rows[0].subtitle == "acme/web #5 · bob · bot:Checker" && live.rows[0].reasons.map(\.text) == chips)
-    #expect(summary(1, dryRun: true, counts: [.wouldAsk: 2]).countsText == "2 would ask to review")
-}
-
-@Test func onlyTheNewestFinishedPassShowsItsWaitingRequests() throws {
-    func skip(_ n: Int, _ reason: String) -> ActionRecord {
-        record(.skip(url: URL(string: "https://github.com/acme/api/pull/\(n)")!, who: "carol", reason: reason, title: "PR \(n)"))
-    }
-    let asks = skip(12, "review requested; CI running"), draft = skip(13, "draft"), used = skip(14, "review sent for this request")
-    func sections(_ passes: [(pass: PassSummary, actions: [ActionRecord])]) -> [PRSection] {
-        PRList.activity(passes: passes, when: { "w\(Int($0.timeIntervalSince(t0) / 60))" }, time: { "t\(Int($0.timeIntervalSince(t0) / 60))" })
-    }
-    // A running pass above changes nothing.
-    let grouped = sections([(pass(9, minute: 9, running: true), []), (pass(8, minute: 8), [asks, draft, used]), (pass(7, minute: 7), [asks, skip(15, "review requested; no checks")]),
-                            (pass(6, minute: 6, error: "x"), []), (pass(5, minute: 5), [asks]), (pass(4, minute: 4), [asks])])
-    let group = grouped[1]
-    #expect(group.title == "w7 to t8" && group.note == "1 review request waits, 2 passes" && !group.folded)
-    #expect(group.rows.map(\.title) == ["PR 12"] && group.rows[0].subtitle == "acme/api #12 · carol")
-    #expect(group.rows[0].reasons == [Chip("Review requested", tone: .muted), Chip("CI running", tone: .running)])
-    #expect(group.folds.map(\.label) == ["2 passes"] && !group.folds[0].open && group.folds[0].rows.map(\.subtitle) == ["3 skipped", "2 skipped"])
-    #expect(grouped[3].folded && grouped[3].note == "2 passes, nothing to do" && grouped[3].folds.isEmpty && grouped[3].rows.count == 2)
-    #expect(sections([(pass(8, minute: 8), [asks, skip(16, "review requested; CI failing")]), (pass(7, minute: 7), [])])[0].note == "2 review requests wait, 2 passes")
-
-    let merge = record(.merge(pr(1), arguments: []))
-    let alone = sections([(pass(8, minute: 8), [merge, asks, draft]), (pass(7, minute: 7), [merge, asks])])
-    #expect(alone.map { $0.rows.map(\.title) } == [["PR 1 ABC-1", "PR 12"], ["PR 1 ABC-1"]])
-    #expect(alone.map { $0.folds.map { $0.rows.map(\.title) } } == [[["PR 13"]], [["PR 12"]]])
-    let only = try #require(sections([(pass(8, minute: 8), [asks])]).first)
-    #expect(!only.folded && only.rows.count == 1 && only.folds.isEmpty)
-    // With no waiting request in the newest pass, the older ones do not come up.
-    let none = sections([(pass(8, minute: 8), [used]), (pass(7, minute: 7), [asks])])
-    #expect(none.map(\.id) == ["passes 7"] && none[0].folded && none[0].note == "2 passes, nothing to do")
-
-    // A merge from My PRs is no pass of the rules; a dry run is not a live pass.
-    let manual = PassSummary(id: 9, started: t0.addingTimeInterval(540), finished: t0.addingTimeInterval(541), source: .app, trigger: .manual,
-                             dryRun: false, error: nil, counts: [:])
-    #expect(sections([(manual, [merge]), (pass(8, minute: 8), [asks])])[1].rows.map(\.title) == ["PR 12"])
-    #expect(sections([(summary(8, dryRun: true), [asks])])[0].folded)
+    #expect(summary(dryRun: true, counts: [.wouldAsk: 2]).countsText == "2 would ask to review")
 }

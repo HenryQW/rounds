@@ -4,7 +4,7 @@ How House Rules should feel, and the ideas behind each screen. Specific rules (s
 
 ## Character
 
-A quiet switch. One line at the foot of the session window of Rounds says if House Rules is started and what the last pass did; the head of the sidebar of the Rounds window says the same, with when the next pass runs. It asks before it starts, because a pass approves and merges real pull requests. After that it speaks with an alert only when a command fails. The Rounds window holds every list and every settings page behind one sidebar, as Mail or Reminders do, and what a service needs is on the page of that service. Its lists (My PRs, Activity) are one dense, Linear-style list view: a state mark, a title, the reason as a chip, a time; colour only where it names who acts.
+A quiet switch. One line at the foot of the session window of Rounds says if House Rules is started and what the last pass did; the head of the sidebar of the Rounds window says the same, with when the next pass runs. It asks before it starts, because a pass approves and merges real pull requests. After that it speaks with an alert only when a command fails. The Rounds window holds every list and every settings page behind one sidebar, as Mail or Reminders do, and what a service needs is on the page of that service. Its lists are one list view with two looks; colour only where it names who acts. My PRs is dense and Linear-style: a state mark, a title, the reason as a chip, a time. Activity is roomy, because the user reads it like a page (D74): headings by urgency and then by day, and what happened in words.
 
 ## Principles
 
@@ -13,7 +13,8 @@ A quiet switch. One line at the foot of the session window of Rounds says if Hou
 3. **Not flashy.** Normal is quiet: no colour and no motion. Motion explains a change and never decorates. Reduce Motion turns it off.
 4. **Colour is information.** The Rounds roles (D15), never mixed:
    - State, on a small mark or a short label only: orange needs the user, blue runs, green is ready or done, red is a failure, grey has nothing to do or waits on others. Merged is GitHub purple.
-   - Colour may sit on state marks, reason chips, count chips and the approval mark, never on surfaces (rows, headers, sidebar) or for decoration. Each colour must name a role; when it tells the user nothing, it stays grey. Grey is quiet: no fill.
+   - Activity uses the role "waits" for reviews that wait for CI. A state that holds now has a filled mark there, and what is over has a plain one.
+   - Colour may sit on state marks, reason chips, the words of a state and the approval mark, never on surfaces (rows, headers, sidebar) or for decoration. Each colour must name a role; when it tells the user nothing, it stays grey. Grey is quiet: no fill.
    - Small coloured text uses the role colour made darker in the light appearance, so it stays readable; marks use the plain system colour.
    - Interaction: the system accent marks the selection; hover is a grey fill (primary at 8 %). The two never look alike.
    - Actions (menu items, buttons) have no colour.
@@ -34,13 +35,13 @@ A quiet switch. One line at the foot of the session window of Rounds says if Hou
 - No pure black and no pure white surface. System backgrounds only: they carry the tint of the appearance.
 - One spacing scale on a 4 pt base: 4, 8, 12, 16, 24, 32 (`Space`), with 8 pt for most insets and gaps. System default spacing inside controls.
 - One radius scale for custom shapes: 4 for a chip, 6 for a row or a hover fill, 8 for a box, 12 for a card (`Radius`). No pill shapes, except the tag of a label (D60), which looks like a Finder tag; a segmented control is the tab.
-- A list row is dense: a state mark, the title, the subtitle, state as chips (`ChipView`), and the time at the trailing edge. The sizes are in LST-2.
+- A row of My PRs is dense: a state mark, the title, the subtitle, state as chips (`ChipView`), and the time at the trailing edge. A row of Activity is roomy: up to two lines of title, then the state in words, with no chips. The sizes are in LST-2.
 - Density is compact and aligned. No boxes for decoration. Content comes first, and the toolbar and the sidebar stay quiet.
 
 ## Type, symbols and numbers
 
 - System text styles only, in three weights: regular, medium and semibold. No tracking: the system font tracks each size itself. The one exception is a section label, which is taxonomy and not a title: caption, semibold, tracked 0.4, secondary (`sectionLabel()`).
-- Two levels of text to read: primary (titles, values) and secondary (subtitles, explanations, metadata, counts). Tertiary is only for placeholders and disabled text. No custom grey.
+- Two levels of text to read: primary (titles, values) and secondary (subtitles, explanations, metadata, counts). Tertiary is only for placeholders and disabled text. No custom grey, with one exception: the secondary text of Activity is the secondary colour made darker (`Color.quiet`), so it reads at 4.5:1.
 - Monospaced only for code, identifiers and numbers. Numbers that change use monospaced digits.
 - SF Symbols for system concepts. A custom symbol only when the domain needs it, drawn to match SF Symbols.
 - The app icon is layered and checked in the default, dark, clear and tinted appearances.

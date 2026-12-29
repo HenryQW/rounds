@@ -631,3 +631,14 @@ Append only. One entry per decision: `D<n>`, date, the question, the options, th
 - The bot must know `requested_at` before the list has an entry, or it can refuse the second review of a commit.
 - Not in this change: a control in Settings for the list, and a chart of the flow.
 - Check: `Tests/AutoGitCoreTests` covers the search, the reply, the plan, the queue over many passes and a restart, the message, the settings and Activity. The query ran one time on GitHub, read-only. Not checked: a live pass and a real bot.
+
+## D74: Activity by day
+
+- Question (2026-12-30): Activity had one section for each pass. The user must read many passes to see what failed, what waits and what is new. What is the order of the page?
+- Choice (the owner decided from mockups, 2026-12-30): day by day. The page shows 7 days: what failed and is still open, the reviews that wait for CI, what is new since the last visit, then each day. The passes and the skipped PRs are behind lines that open.
+- The visit time moves when the page closes, and it is the time of the last good load, which is what the user saw. A return within 10 minutes keeps the visit, so a short look at another page does not clear what is new. Cost: after a restart of the app the 10 minutes do not count.
+- A failure stays in Failed until the record shows that it is over. The page says how it ended only when the record shows it.
+- The page is one list view with My PRs, with a second look, so search, selection, keys and menus stay the same. The reads and the build run off the main thread, on a connection of their own.
+- This replaces the sections for each pass, their count chips and the groups of passes with nothing to do (D23), and the place of the review requests that wait (D72).
+- Rejected: one section for each PR, and a list view only for Activity.
+- Check: `Tests/AutoGitCoreTests/ActivityFeedTests.swift` covers the groups and the search, and `Tests/RoundsAppTests/ActivityTests.swift` the visit, the loads and Send Again. Not checked: the page in the installed app with a real record.

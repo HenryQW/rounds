@@ -33,8 +33,6 @@ public struct ActionRecord: Equatable, Sendable {
 
     func isSamePR(_ other: ActionRecord) -> Bool { repo == other.repo && number == other.number }
 
-    var waitingRequest: Bool { kind == .skip && ok && info?.reason?.hasPrefix(ApproveRules.requestWaits) == true }
-
     /// The PR facts in `data`; nil on rows written before passes stored them.
     public var info: ActionInfo? {
         let decoder = JSONDecoder()
@@ -103,7 +101,7 @@ extension Pass.Action {
 }
 
 /// The repo and number of a PR URL: github.com/<owner>/<repo>/pull/<n>.
-func pullRef(_ url: URL) -> (repo: String?, number: Int?) {
+public func pullRef(_ url: URL) -> (repo: String?, number: Int?) {
     (url.pathComponents.count >= 5 ? url.pathComponents[1...2].joined(separator: "/") : nil, Int(url.lastPathComponent))
 }
 
@@ -248,6 +246,12 @@ public final class ActionStore {
         }
     }
 
+    /// A second connection, to a file that another one made and has open: a damaged file is an error and stays.
+    public init(existing path: URL) throws {
+        db = try Self.connect(path)
+        movedAside = nil
+    }
+
     deinit { sqlite3_close(db) }
 
     private static func connect(_ path: URL) throws -> OpaquePointer {
@@ -328,11 +332,6 @@ public final class ActionStore {
     /// A manual merge or close is in Activity, but it is not the last pass of the menu and does not move the schedule.
     static let notManual = "(\"trigger\" IS NULL OR \"trigger\" != 'manual')"
 
-    /// The latest passes, newest first; only live or only dry-run passes when `dryRun` is set.
-    public func passes(limit: Int, dryRun: Bool? = nil) throws -> [PassSummary] {
-        try summaries(where: dryRun.map { "dry_run = \($0 ? 1 : 0)" } ?? "1", limit: limit)
-    }
-
     /// The actions of one pass, oldest first.
     public func actions(passID: Int64) throws -> [ActionRecord] {
         try rows("a.pass_id = ? ORDER BY a.id", [passID]).map(\.record)
@@ -362,7 +361,8 @@ public final class ActionStore {
         return out
     }
 
-    private func summaries(where condition: String, limit: Int) throws -> [PassSummary] {
+    /// The latest passes, newest first.
+    func summaries(where condition: String, limit: Int) throws -> [PassSummary] {
         let s = try Statement(db, """
             SELECT p.id, p.started_at, p.finished_at, p.source, p.trigger, p.dry_run, p.error, \(Self.actionKind) AS action_kind, a.ok, count(a.id)
             FROM (SELECT * FROM passes WHERE \(condition) ORDER BY started_at DESC, id DESC LIMIT ?) p

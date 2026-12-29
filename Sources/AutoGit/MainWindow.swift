@@ -49,7 +49,8 @@ public struct AutoGitListPage: View {
     public var body: some View {
         switch page {
         case .myPRs: MyPRsPage(model: model.prs, list: model.lists.myPRs) { await model.manual($0) }
-        case .activity: ActivityPage(model: model.activity, dryRun: model.dryRun, list: model.lists.activity, openPage: AutoGitFeature.showPage)
+        case .activity: ActivityPage(model: model.activity, dryRun: model.dryRun, workflow: model.workflow, list: model.lists.activity,
+                                     openPage: AutoGitFeature.showPage)
         case .merged: MergedPage(model: model.merged)
         }
     }

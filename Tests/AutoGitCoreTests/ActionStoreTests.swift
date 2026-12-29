@@ -10,6 +10,13 @@ private func tempDB() throws -> URL {
     return dir.appending(path: "auto-git.sqlite")
 }
 
+private extension ActionStore {
+    /// The newest passes first.
+    func passes(limit: Int, dryRun: Bool? = nil) throws -> [PassSummary] {
+        try summaries(where: dryRun.map { "dry_run = \($0 ? 1 : 0)" } ?? "1", limit: limit)
+    }
+}
+
 /// Runs SQL on a second connection, as an older app or another reader would. Returns each row as "a|b|c".
 @discardableResult
 private func sql(_ path: URL, _ text: String) throws -> [String] {

@@ -56,6 +56,12 @@ my-prs-search --demo-scene my-prs --demo-appearance light --demo-search billing
 my-prs-search-none --demo-scene my-prs --demo-appearance light --demo-search zzzz
 dry-run-open-dark --demo-scene dry-run --demo-appearance dark --demo-open --demo-size 960x900
 dry-run-hover --demo-scene dry-run --demo-appearance light --demo-hover 0 --demo-active-rows
+activity-busy --demo-scene activity --demo-activity busy --demo-appearance light
+activity-busy-dark --demo-scene activity --demo-activity busy --demo-appearance dark
+activity-busy-min --demo-scene activity --demo-activity busy --demo-appearance light --demo-size 600x456
+activity-quiet --demo-scene activity --demo-activity quiet --demo-appearance light
+activity-details --demo-scene activity --demo-appearance light --demo-select 4 --demo-details --demo-active-rows
+activity-search --demo-scene activity --demo-appearance light --demo-search webhook
 activity-dry --demo-scene activity --demo-appearance light --demo-scope dry-runs --demo-open
 activity-open-min --demo-scene activity --demo-appearance light --demo-open --demo-size 600x560
 activity-search-none --demo-scene activity --demo-appearance light --demo-search zzzz
