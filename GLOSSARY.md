@@ -309,7 +309,7 @@ The Orca bot that Auto Review asks to review a teammate's PR in place of the app
 _Avoid_: approver (a login that approved a PR), previewer (only the marker in the review body)
 
 **Review request**:
-A request on GitHub that names the user as a reviewer of a teammate's PR; a request to a team is not one. For an author on request (`approve.request_authors`), each one starts one review by the Reviewer, unless a rule stops it (EVT-9, D72).
+A request on GitHub that names the user as a reviewer of a teammate's PR; a request to a team is not one. For an author on request (the list Authors on request, `approve.request_authors`), each one starts one review by the Reviewer, unless a rule stops it (EVT-9, D72).
 _Avoid_: ask, ping
 
 **Needs you**:

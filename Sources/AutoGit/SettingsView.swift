@@ -28,6 +28,7 @@ final class SettingsModel {
     @ObservationIgnored weak var undoManager: UndoManager?
     @ObservationIgnored var onStagingPauseChange: (MergeSettings) -> Void = { _ in }
     let authors = ListEditorModel()
+    let requestAuthors = ListEditorModel()
     let owners = ListEditorModel()
     let repos = ListEditorModel()
     let bases = ListEditorModel()
@@ -467,6 +468,11 @@ struct SettingsView: View {
             ListEditor(title: "Authors", help: "\(verb) open PRs from these GitHub users.",
                        placeholder: "GitHub login", items: model.fields.approve.authors, model: model.authors,
                        add: Validation.add(login:to:), save: { try model.save(\.approve.authors, $0) })
+            ListEditor(title: "Authors on request", help: "Review open PRs from these GitHub users only when you are asked by name. A request to a team does not count.",
+                       placeholder: "GitHub login", items: model.fields.approve.requestAuthors, model: model.requestAuthors,
+                       add: Validation.add(login:to:), save: { try model.save(\.approve.requestAuthors, $0) },
+                       warning: reviewer.isEmpty ? "No effect while House Rules approves by itself. Pick Ask a Bot to Review It." : nil, warningIsRisk: false)
+                .dimmed(off || reviewer.isEmpty)
             ListEditor(title: "Owners", help: "Only PRs in repos of these organizations. Empty: all.",
                        placeholder: "Organization", items: model.fields.approve.owners, model: model.owners,
                        add: Validation.add(login:to:), save: { try model.save(\.approve.owners, $0) })
