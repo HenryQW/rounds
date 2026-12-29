@@ -123,12 +123,12 @@ public enum MergeCheck: CaseIterable, Sendable {
         case .base: [.base("")]
         case .ci: [.ciRunning] + (s.allowWithoutChecks ? [] : [.noChecks]) + [.ciFailing]
         case .approval: [.notApproved(nil), .notApproved("CHANGES_REQUESTED")]
-        // BLOCKED and UNSTABLE show only alone (`MergeRules.blocks`), and with no base each PR has the base block too.
+        // `MergeRules.blocks` drops BLOCKED and UNSTABLE beside another block, and with no base each PR has the base block.
         case .mergeState:
             (s.bases.isEmpty ? ["UNKNOWN", "DIRTY", "BEHIND"] : ["BLOCKED", "UNKNOWN", "DIRTY", "UNSTABLE", "BEHIND"]).map(MergeBlock.mergeState)
         case .threads: [.unresolvedThreads(1)]
         case .label: s.requireLabel.isEmpty ? [] : [.missingLabel(s.requireLabel)]
-        case .baseLabel: s.ownLabels.prefix(1).map { .missingBaseLabel(label: $0.label, base: $0.base) }
+        case .baseLabel: s.basesWithOwnLabel.prefix(1).map { .missingBaseLabel(label: $0.label, base: $0.base) }
         case .method: [.unknownMethod("")]
         }
     }
@@ -149,7 +149,6 @@ public enum MergeBlock: Equatable, Sendable {
     case missingBaseLabel(label: String, base: String)
     case unknownMethod(String)
 
-    /// The check that gives this block.
     public var check: MergeCheck {
         switch self {
         case .draft: .draft

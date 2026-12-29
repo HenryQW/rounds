@@ -4,8 +4,6 @@ import Foundation
 @testable import RoundsUI
 import Testing
 
-/// The charts of the settings pages against the rules that a pass uses: a chart that disagrees with the pass fails here.
-
 private func pr(_ repo: String = "acme/api", base: String = "dev", labels: [String] = ["ready", "go"], _ change: (inout PullRequest) -> Void = { _ in }) -> PullRequest {
     var p = PullRequest(repo: repo, number: 7, title: "fix", url: URL(string: "https://github.com/\(repo)/pull/7")!, base: base, isDraft: false,
                         updatedAt: .distantPast, reviewDecision: "APPROVED", approvals: 1, rollupState: "SUCCESS", linearKeys: [], headOid: "abc",
