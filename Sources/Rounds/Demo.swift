@@ -15,7 +15,8 @@ private final class EmptyDefaults: UserDefaults {
 /// sessions and reads no source, hook file or setting; every source is on. `--demo-scene <name>` opens one window after
 /// launch, with no key or pointer events (window-why: with the Why This State… popover; window-bouncer: with a Bouncer pool;
 /// window-workers: with two workers under an Orca chat, folded; window-workers-open: the same, unfolded); `--demo-appearance light|dark`
-/// sets the appearance; `--demo-awake indefinite|timed|app` keeps the Mac awake in looks only (timed: 42 minutes left).
+/// sets the appearance; `--demo-awake indefinite|timed|app` keeps the Mac awake in looks only (timed: 42 minutes left);
+/// `--demo-dark` shows the mark and the menu of dark screens, with no black window.
 enum Demo {
     static let isOn = CommandLine.arguments.contains("--demo")
     private static let scene = argument("--demo-scene")
@@ -28,7 +29,7 @@ enum Demo {
     /// The content size of the Rounds window: `--demo-size`, else the first size, larger for
     /// `settings-organizations`, which then shows both columns and both demo organizations.
     static var windowSize: NSSize {
-        snapshotSize ?? (scene == "settings-organizations" ? NSSize(width: 1180, height: 900) : NSSize(width: 960, height: 812))
+        snapshotSize ?? (scene == "settings-organizations" ? NSSize(width: 1180, height: 900) : NSSize(width: 960, height: 844))
     }
     /// `--demo-size <width>x<height>`: the content size in points of the Rounds window, and of the window that the snapshot draws.
     private static let snapshotSize: NSSize? = argument("--demo-size").flatMap { text in
@@ -62,6 +63,7 @@ enum Demo {
         case "app": KeepAwake.shared.apps = ["Example Studio"]
         default: break
         }
+        if CommandLine.arguments.contains("--demo-dark") { DarkScreens.shared.toggle() }
         if let snapshot {
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) { MainActor.assumeIsolated { prepareSnapshot() } }
             DispatchQueue.main.asyncAfter(deadline: .now() + 4) { MainActor.assumeIsolated { writeSnapshot(snapshot) } }

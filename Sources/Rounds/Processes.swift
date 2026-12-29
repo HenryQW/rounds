@@ -16,6 +16,14 @@ enum Processes {
         return String(decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
     }
 
+    /// The file name of the executable, also of a root process, for which `proc_name` gives nothing; empty when the process is gone.
+    static func executableName(of pid: pid_t) -> String {
+        var buffer = [CChar](repeating: 0, count: Int(4 * MAXPATHLEN))
+        let length = proc_pidpath(pid, &buffer, UInt32(buffer.count))
+        let path = String(decoding: buffer.prefix(Int(max(length, 0))).map { UInt8(bitPattern: $0) }, as: UTF8.self)
+        return path.split(separator: "/").last.map(String.init) ?? ""
+    }
+
     /// From `sysctl`, as `ps` reads it: `proc_pidinfo` cannot read root processes such as `login`, which sit
     /// between a terminal app and its shells.
     static func parent(of pid: pid_t) -> pid_t? {

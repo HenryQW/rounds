@@ -5,6 +5,8 @@ import SwiftUI
 final class RoundsDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
+    @MainActor func applicationWillFinishLaunching(_ notification: Notification) { DarkScreens.shared.start() }
+
     // SwiftUI opens no window here, because the scene opens none at launch. The pill counts as a visible window, so `flag` says nothing.
     @MainActor func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         SettingsState.shared.show()
@@ -26,7 +28,7 @@ struct RoundsApp: App {
         // Hover hints (`.help`) show after 0.5 s: the system default (key not set) felt slower than 1 s.
         UserDefaults.standard.register(defaults: ["NSInitialToolTipDelay": 500])
         HotkeyManager.shared.onPress = { PanelController.shared.toggle() }
-        HotkeyManager.shared.register(HotkeyManager.saved())
+        HotkeyManager.shared.isOn = true
         // NSApp does not exist yet in App.init; the drawer makes its pill once the app runs. The pill is the app's only
         // visible entry point: there is no menu bar item (spec 5.1).
         DispatchQueue.main.async {
@@ -43,7 +45,7 @@ struct RoundsApp: App {
         Window("Rounds", id: SettingsState.windowID) {
             SettingsView(model: model, state: SettingsState.shared)
         }
-        .defaultSize(width: 960, height: 812)
+        .defaultSize(width: 960, height: 844)
         .windowResizability(.contentMinSize)
         .defaultLaunchBehavior(.suppressed)
         .commands {

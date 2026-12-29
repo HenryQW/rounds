@@ -434,7 +434,8 @@ final class EdgeDrawer {
 /// Both are flat colour with a hairline dark edge, so no wallpaper shows through and the tab reads on any wallpaper. Every 2 s it peeks: it eases `peek` points out from the edge
 /// with a small bounce, rests, and slides back; never a colour change.
 /// While Keep Awake holds the Mac, a cup is at the bottom, with the time left of a timed session under it, and
-/// a pill with no count is an opaque neutral tab (spec 5.9).
+/// a pill with no count is an opaque neutral tab (spec 5.9). While the screens are dark, an eye with a slash is at the
+/// top, on the same tabs (spec 5.10).
 /// Right-click opens the menu. ⌘-drag moves the pill along the edge. Holding ⌘ prevents hover from opening the window.
 private struct EdgePill: View {
     static let peek: CGFloat = 12, ripple: CGFloat = 30
@@ -462,12 +463,14 @@ private struct EdgePill: View {
         let ink: Color = model.waitCount > 0 ? Color(nsColor: waitInk) : waiting > 0 ? Color(red: 0.02, green: 0.16, blue: 0.06) : running > 0 ? .white : .primary
         let awake = KeepAwake.shared
         let mark = awake.session.hold == nil ? nil : AwakeMark(time: awake.shortTime, ink: ink)
+        let dark = DarkScreens.shared.isDark ? DarkMark(ink: ink) : nil
+        let marked = mark != nil || dark != nil
         Button(action: open) {
             ZStack {
                 if model.waitCount > 0 {
                     let fill: NSColor = failing ? .systemRed : .systemOrange
                     if peeking {
-                        RingingTab(fill: fill, ink: waitInk, count: waiting, broken: failing, right: DrawerSettings.shared.edge == .right, awake: mark)
+                        RingingTab(fill: fill, ink: waitInk, count: waiting, broken: failing, right: DrawerSettings.shared.edge == .right, awake: mark, dark: dark)
                     } else {
                         tab(Color(nsColor: fill), count: waiting, ink: ink, broken: failing)
                     }
@@ -475,20 +478,21 @@ private struct EdgePill: View {
                     tab(Color(nsColor: .systemGreen), count: waiting, ink: ink, symbol: "wineglass.fill")
                 } else if running > 0 {
                     tab(.roundsBlue, count: running, ink: ink, pour: true)
-                } else if awake.session.hold != nil {
-                    // Opaque: on clear glass, a wallpaper of the other brightness makes the cup unreadable.
+                } else if marked {
+                    // Opaque: on clear glass, a wallpaper of the other brightness makes a mark unreadable.
                     EdgePill.shape.fill(Color(nsColor: .windowBackgroundColor))
                 }
             }
             // A ringing pill keeps its rest width; its layers peek and ring past it, into the panel's spare room.
             .frame(maxWidth: peeking ? EdgePill.width : .infinity, maxHeight: ringing ? EdgePill.height : .infinity)
-            // A ringing pill draws the mark in its own layers, so the mark stays in the middle while the pill peeks.
+            // A ringing pill draws the marks in its own layers, so they stay in the middle while the pill peeks.
             .overlay(alignment: .bottom) { if !peeking { mark.padding(.bottom, AwakeMark.bottom) } }
+            .overlay(alignment: .top) { if !peeking { dark.padding(.top, DarkMark.top) } }
             .contentShape(EdgePill.shape)
             .animation(reduceMotion ? nil : .smooth(duration: 0.6), value: ringing)
         }
         .buttonStyle(.plain)
-        .glassEffect(waiting > 0 || running > 0 || awake.session.hold != nil ? .identity : .clear, in: EdgePill.shape)
+        .glassEffect(waiting > 0 || running > 0 || marked ? .identity : .clear, in: EdgePill.shape)
         .overlay { if waiting == 0 && running == 0 { EdgePill.shape.strokeBorder(.primary.opacity(0.25), lineWidth: 1) } }
         // The pill keeps to the screen edge; the panel's spare room around it is where it peeks and the ring grows.
         // Only the pill takes the hover and the click.
@@ -499,6 +503,7 @@ private struct EdgePill: View {
         .onHover { hover($0 && !NSEvent.modifierFlags.contains(.command)) }
         .contextMenu {
             KeepAwakeMenu()
+            DarkScreensMenu()
             Divider()
             Button("Settings…") { SettingsState.shared.showSettings() }
             Button("Check for Updates…") { Updater.shared.check() }
@@ -508,7 +513,7 @@ private struct EdgePill: View {
         .help("Open Rounds. ⌘-drag to move.")
         .accessibilityLabel("Open Rounds")
         .accessibilityValue([waiting > 0 ? "\(waiting) in Last Call" + (failing ? ", \(model.failedCount) failed" : "") : running > 0 ? "\(running) running" : nil,
-                             awake.status].compactMap(\.self).joined(separator: ", "))
+                             awake.status, dark == nil ? nil : "Screens are dark"].compactMap(\.self).joined(separator: ", "))
     }
 
     /// The cup, with the time left of a timed session under it.
@@ -523,6 +528,15 @@ private struct EdgePill: View {
             }
             .font(.system(size: 9, weight: .medium))
             .foregroundStyle(ink)
+        }
+    }
+
+    private struct DarkMark: View {
+        static let top: CGFloat = 6
+        let ink: Color
+
+        var body: some View {
+            Image(systemName: "eye.slash.fill").font(.system(size: 9, weight: .medium)).foregroundStyle(ink)
         }
     }
 
@@ -680,7 +694,7 @@ private struct EdgePill: View {
     /// so Rounds does no work on each frame (the same keyframes in SwiftUI took about 15% CPU). The layers draw past the
     /// view, into the panel's spare room.
     private struct RingingTab: NSViewRepresentable {
-        let fill: NSColor, ink: NSColor, count: Int, broken: Bool, right: Bool, awake: AwakeMark?
+        let fill: NSColor, ink: NSColor, count: Int, broken: Bool, right: Bool, awake: AwakeMark?, dark: DarkMark?
 
         func makeNSView(context: Context) -> LayerView { LayerView() }
         func updateNSView(_ view: LayerView, context: Context) { view.show(self) }
@@ -715,7 +729,7 @@ private struct EdgePill: View {
         final class LayerView: NSView {
             private var tab: RingingTab?
             private var built: (RingingTab, CGSize)?
-            private let mark = CALayer()
+            private let awakeLayer = CALayer(), darkLayer = CALayer()
 
             init() {
                 super.init(frame: .zero)
@@ -736,23 +750,24 @@ private struct EdgePill: View {
                 super.layout()
                 guard let tab else { return }
                 // Before the check below: a new minute does not start the cycle again.
-                drawMark(tab.awake)
+                draw(tab.awake, in: awakeLayer) { self.bounds.height - AwakeMark.bottom - $0 }
+                draw(tab.dark, in: darkLayer) { _ in DarkMark.top }
                 guard built.map({ $0.0.fill != tab.fill || $0.0.count != tab.count || $0.0.broken != tab.broken
                     || $0.0.right != tab.right || $0.1 != bounds.size }) ?? true else { return }
                 built = (tab, bounds.size)
                 build(tab)
             }
 
-            private func drawMark(_ awake: AwakeMark?) {
+            private func draw(_ view: (some View)?, in mark: CALayer, top: (CGFloat) -> CGFloat) {
                 let scale = window?.backingScaleFactor ?? 2
-                let renderer = awake.map(ImageRenderer.init)
+                let renderer = view.map(ImageRenderer.init)
                 renderer?.scale = scale
                 let image = renderer?.cgImage
                 let size = CGSize(width: CGFloat(image?.width ?? 0) / scale, height: CGFloat(image?.height ?? 0) / scale)
                 CATransaction.begin()
                 CATransaction.setDisableActions(true)
                 (mark.contents, mark.contentsScale) = (image, scale)
-                mark.frame = CGRect(origin: CGPoint(x: ((bounds.width - size.width) / 2 * scale).rounded() / scale, y: bounds.height - AwakeMark.bottom - size.height), size: size)
+                mark.frame = CGRect(origin: CGPoint(x: ((bounds.width - size.width) / 2 * scale).rounded() / scale, y: top(size.height)), size: size)
                 CATransaction.commit()
             }
 
@@ -789,7 +804,7 @@ private struct EdgePill: View {
                 cycle += [(body, "path", RingingTab.samples.map { pill($0.extra, inset: 0) }),
                           (edge, "path", RingingTab.samples.map { pill($0.extra, inset: 0.25) })]
 
-                // The count under the shaker or the glass, and the awake mark, in the middle of the visible pill.
+                // What stays in the middle of the visible pill while it peeks.
                 let content = CALayer()
                 content.frame = body.frame
                 cycle.append((content, "transform.translation.x", RingingTab.samples.map { (tab.right ? -0.5 : 0.5) * $0.extra }))
@@ -849,7 +864,8 @@ private struct EdgePill: View {
                 }
                 content.addSublayer(icon)
                 content.addSublayer(count)
-                content.addSublayer(mark)
+                content.addSublayer(awakeLayer)
+                content.addSublayer(darkLayer)
 
                 // Grows from the screen edge, inwards and up and down.
                 let ring = shape(pill(0, inset: 1.5), stroke: fill, width: 3)
