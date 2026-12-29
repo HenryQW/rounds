@@ -20,61 +20,79 @@ struct Shortcut: Codable, Equatable {
 /// One global hotkey through Carbon `RegisterEventHotKey` (needs no Accessibility permission).
 @MainActor @Observable
 final class HotkeyManager {
-    static let shared = HotkeyManager()
-    static let defaultShortcut = Shortcut(keyCode: UInt32(kVK_Space), modifiers: UInt32(optionKey | cmdKey), key: "Space")
-    private static let defaultsKey = "shortcut"
+    static let shared = HotkeyManager(id: 1, key: "shortcut", standard: Shortcut(keyCode: UInt32(kVK_Space), modifiers: UInt32(optionKey | cmdKey), key: "Space"))
+    /// By hotkey id: a press has only the id.
+    private static var managers: [UInt32: HotkeyManager] = [:]
 
     @ObservationIgnored var onPress: () -> Void = {}
-    private(set) var current: Shortcut?
-    @ObservationIgnored private var ref: EventHotKeyRef?
+    private var chosen: Shortcut?
+    private var ref: EventHotKeyRef?
+    @ObservationIgnored private let id: UInt32
+    @ObservationIgnored private let key: String
+    @ObservationIgnored private let defaults: UserDefaults
 
-    private init() {
-        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
-            MainActor.assumeIsolated { HotkeyManager.shared.onPress() }
-            return noErr
-        }, 1, &spec, nil, nil)
+    /// Off, with the saved shortcut: no key means `standard`; a stored `null` means none.
+    init(id: UInt32, key: String, standard: Shortcut, defaults: UserDefaults = appDefaults) {
+        (self.id, self.key, self.defaults) = (id, key, defaults)
+        if let data = defaults.data(forKey: key) {
+            chosen = try? JSONDecoder().decode(Shortcut?.self, from: data)
+        } else {
+            chosen = standard
+        }
+        if Self.managers.isEmpty { Self.installHandler() }
+        Self.managers[id] = self
     }
 
-    /// Saved shortcut: no key means the default; a stored `null` means none.
-    static func saved() -> Shortcut? {
-        guard let data = appDefaults.data(forKey: defaultsKey) else { return defaultShortcut }
-        return try? JSONDecoder().decode(Shortcut?.self, from: data)
+    /// The chosen shortcut; nil also while it is on and macOS refuses it.
+    var current: Shortcut? { isOn && ref == nil ? nil : chosen }
+
+    /// Off keeps the chosen shortcut, and other apps get its keys. Each set to on tries again when macOS refused it.
+    var isOn = false {
+        didSet {
+            if !isOn { unregister() } else if ref == nil { registerCarbon() }
+        }
     }
 
-    /// Registers `s` (nil clears). On failure keeps the old shortcut and returns false.
+    /// Saves and uses `s` (nil clears). On failure keeps the old shortcut and returns false.
     @discardableResult
     func register(_ s: Shortcut?) -> Bool {
-        let old = current
+        // macOS refuses a shortcut twice only while both are on.
+        if let s, Self.managers.values.contains(where: { $0 !== self && $0.chosen?.keyCode == s.keyCode && $0.chosen?.modifiers == s.modifiers }) { return false }
+        let old = chosen
         unregister()
-        guard let s else {
-            current = nil
-            save(nil)
-            return true
+        chosen = s
+        if isOn, s != nil, !registerCarbon() {
+            chosen = old
+            registerCarbon()
+            return false
         }
-        if registerCarbon(s) {
-            current = s
-            save(s)
-            return true
-        }
-        if let old, registerCarbon(old) { current = old }
-        return false
+        defaults.set(try? JSONEncoder().encode(s), forKey: key)
+        return true
     }
 
-    private func registerCarbon(_ s: Shortcut) -> Bool {
+    @discardableResult private func registerCarbon() -> Bool {
+        guard let chosen else { return false }
         var newRef: EventHotKeyRef?
-        let id = EventHotKeyID(signature: OSType(0x4145_4347), id: 1)  // "AECG"
-        guard RegisterEventHotKey(s.keyCode, s.modifiers, id, GetApplicationEventTarget(), 0, &newRef) == noErr else { return false }
+        let id = EventHotKeyID(signature: OSType(0x4145_4347), id: id)  // "AECG"
+        guard RegisterEventHotKey(chosen.keyCode, chosen.modifiers, id, GetApplicationEventTarget(), 0, &newRef) == noErr else { return false }
         ref = newRef
         return true
     }
 
     private func unregister() {
         if let ref { UnregisterEventHotKey(ref) }
-        ref = nil
+        if ref != nil { ref = nil }
     }
 
-    private func save(_ s: Shortcut?) {
-        appDefaults.set(try? JSONEncoder().encode(s), forKey: Self.defaultsKey)
+    private static func installHandler() {
+        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
+            var id = EventHotKeyID()
+            let status = GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil,
+                                           MemoryLayout<EventHotKeyID>.size, nil, &id)
+            guard status == noErr else { return status }
+            MainActor.assumeIsolated { HotkeyManager.managers[id.id]?.onPress() }
+            return noErr
+        }, 1, &spec, nil, nil)
     }
 }
