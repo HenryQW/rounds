@@ -393,15 +393,10 @@ struct SettingsView: View {
     /// Show Setting of a flow chart (SET-13).
     private func show(_ name: String, _ scroll: ScrollViewProxy) {
         guard let setting = FlowSetting(rawValue: name) else { return }
-        let place = setting == .baseLabel ? .mergeBases : setting
-        scroll.scrollTo(place, anchor: .center)
-        switch setting {
-        case .requireLabel: focus = .requireLabel
-        case .baseLabel: focus = model.fields.merge.basesWithOwnLabel.first.map { .baseLabel($0.base) }
-        case .autoReview, .reviewer, .skipDrafts, .requireCI, .authors, .requestAuthors, .owners, .repos, .excludeBases, .skipKeywords, .skipPaths,
-             .autoMerge, .staging, .noChecks, .deleteBranch, .mergeBases, .routes: model.shown = place
-        }
-        scrollAndSpeak(place, scroll)
+        scroll.scrollTo(setting, anchor: .center)
+        // A text field with a border draws the ring itself.
+        if setting == .requireLabel { focus = .requireLabel } else { model.shown = setting }
+        scrollAndSpeak(setting, scroll)
     }
 
     /// After the keyboard focus, which moves VoiceOver and can scroll the setting under the top bar.
@@ -665,9 +660,11 @@ struct ListEditor: View {
                 .padding(Space.xxs)
             }
             .font(.body)
+            Group {
+                if let place { box.flowSetting(place.setting, place.focus) } else { box }
+            }
             // A footer is inset by 10 pt and has 20 pt under it; the rows of a Form are not and have not.
             .padding(EdgeInsets(top: 0, leading: -10, bottom: -20, trailing: -10))
-            if let place { box.flowSetting(place.setting, place.focus) } else { box }
         }
     }
 

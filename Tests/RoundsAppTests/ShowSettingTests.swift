@@ -31,6 +31,17 @@ import Testing
     (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap(scrollViews)
 }
 
+/// The focus of some controls shows nothing, for example of a plain text field. A text field says if it draws a ring; each
+/// other view that draws one has a ring view of SwiftUI, of its size.
+@MainActor private func drawsRing(_ window: NSWindow, around place: NSRect) -> Bool {
+    if let editor = window.firstResponder as? NSText { return (editor.delegate as? NSView)?.focusRingType != NSFocusRingType.none }
+    func rings(_ view: NSView) -> [NSView] { (view.className.hasSuffix("FocusRingView") ? [view] : []) + view.subviews.flatMap(rings) }
+    return rings(window.contentView!).contains {
+        let frame = window.convertToScreen($0.convert($0.bounds, to: nil))
+        return !$0.isHiddenOrHasHiddenAncestor && abs(frame.midX - place.midX) < 2 && abs(frame.midY - place.midY) < 2 && abs(frame.height - place.height) < 4
+    }
+}
+
 /// Suspends in place of a nested run loop, which would hold back the blocks of the main queue.
 @MainActor private func wait(until done: () -> Bool) async -> Bool {
     let end = Date().addingTimeInterval(3)
@@ -66,18 +77,34 @@ private let pages: [(AutoGitSettingsPage, ConfigFields)] = [
     (.autoApprove, config { review(&$0) }),
     (.autoApprove, config { review(&$0); $0.approve.reviewer = "bot:Checker" }),
     (.autoApprove, config { $0.approve.enabled = false }),
+    (.autoApprove, config { review(&$0); ($0.approve.authors, $0.approve.requestAuthors) = ([], []) }),
+    (.autoApprove, config { review(&$0); $0.approve.reviewer = ApproveSettings.noBot }),
     (.autoMerge, config { merge(&$0); $0.merge.enabled = true }),
     (.autoMerge, config { merge(&$0) }),
     (.workflow, config { $0.events = EventSettings(command: Orca.command, routes: [EventRoute(repo: "acme/*", recipient: "bot:Builder", events: [.merged, .blocked])]) }),
     (.workflow, config { _ in }),
 ]
 
+/// The parts of the chart of a page that have Show Setting.
+private func chartParts(_ page: AutoGitSettingsPage, _ fields: ConfigFields) -> [FlowChart.Part] {
+    let chart: FlowChart = switch page {
+    case .autoApprove: .autoReview(fields)
+    case .autoMerge: .autoMerge(fields)
+    default: .workflow(fields)
+    }
+    return (chart.starts + [chart.clock] + chart.checks.map(\.part) + [chart.end, chart.next, chart.other].compactMap(\.self)).filter { $0.setting != nil }
+}
+
+@Test func pagesPressEachSetting() {
+    #expect(Set(pages.flatMap { chartParts($0, $1) }.compactMap(\.setting)) == Set(FlowSetting.allCases.map(\.rawValue)))
+}
+
 private let small = NSSize(width: 420, height: 420)
 /// Here a page can fit, so a scroll shows nothing and only the focus shows the setting.
 private let large = NSSize(width: 800, height: 1300)
 
-/// Each button of each chart closes its popover, and its setting then has the focus, in view and not under the top bar.
-@MainActor @Test(arguments: [(small, 1), (small, 3), (small, 5)] + pages.indices.map { (large, $0) })
+/// Each button of each chart closes its popover, and its setting then has the focus and its ring, in view and not under the top bar.
+@MainActor @Test(arguments: [(small, 1), (small, 5), (small, 7)] + pages.indices.map { (large, $0) })
 func showSettingShowsItsSetting(_ size: NSSize, _ index: Int) async throws {
     let (page, fields) = pages[index]
     let folder = FileManager.default.temporaryDirectory.appending(path: "rounds-test-\(UUID())")
@@ -108,12 +135,7 @@ func showSettingShowsItsSetting(_ size: NSSize, _ index: Int) async throws {
     // At the small size, the resize must turn the wide chart into one column.
     window.setContentSize(size)
 
-    let chart: FlowChart = switch page {
-    case .autoApprove: .autoReview(model.fields)
-    case .autoMerge: .autoMerge(model.fields)
-    default: .workflow(model.fields)
-    }
-    let parts = (chart.starts + [chart.clock] + chart.checks.map(\.part) + [chart.end, chart.next, chart.other].compactMap(\.self)).filter { $0.setting != nil }
+    let parts = chartParts(page, model.fields)
     #expect(!parts.isEmpty)
     #expect(await wait { Element(object: host).buttons.contains { $0.help == parts[0].phrase } })
     let scroll = try #require(scrollViews(host).max { $0.frame.height < $1.frame.height })
@@ -148,6 +170,7 @@ func showSettingShowsItsSetting(_ size: NSSize, _ index: Int) async throws {
             return looks >= 5 && !now.isEmpty && window.convertToScreen(host.convert(host.safeAreaRect, to: nil)).insetBy(dx: -1, dy: -1).contains(now)
         }
         #expect(shown, "\(page) \(part.title): \(place)")
+        #expect(drawsRing(window, around: place), "\(page) \(part.title)")
         tops[part.setting!] = place.maxY - scroll.documentVisibleRect.minY
     }
     #expect(Set(tops.values).count == tops.count, "\(tops)")

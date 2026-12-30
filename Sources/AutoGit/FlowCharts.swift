@@ -3,9 +3,9 @@ import RoundsUI
 import SwiftUI
 
 /// A setting that Show Setting of a flow chart scrolls to; the raw value is `FlowChart.Part.setting`.
-enum FlowSetting: String {
+enum FlowSetting: String, CaseIterable {
     case autoReview, reviewer, skipDrafts, requireCI, authors, requestAuthors, owners, repos, excludeBases, skipKeywords, skipPaths
-    case autoMerge, staging, noChecks, requireLabel, deleteBranch, mergeBases, baseLabel, routes
+    case autoMerge, staging, noChecks, requireLabel, deleteBranch, mergeBases, routes
 }
 
 /// What Show Setting points at: `shown` gets the keyboard focus, whose ring marks it, and then the VoiceOver focus.
@@ -305,7 +305,7 @@ extension MergeCheck {
         case .baseLabel:
             let own = s.basesWithOwnLabel
             return part("tag.square.fill", "By base", own.count == 1 ? own[0].label : "\(own.count) labels",
-                        own.map { "A PR into \($0.base) has the label \($0.label)." }.joined(separator: " "), .baseLabel)
+                        own.map { "A PR into \($0.base) has the label \($0.label)." }.joined(separator: " "), .mergeBases)
         case .method: return part("arrow.triangle.merge", "Method", "Known", "The merge method of the repo is merge, squash or rebase.")
         }
     }
