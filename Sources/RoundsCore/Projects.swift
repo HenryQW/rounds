@@ -43,7 +43,7 @@ public struct ProjectSection: Sendable, Equatable, Identifiable {
     /// The id of the Starred section, which comes before the projects.
     public static let starredId = "starred"
     public let id: String
-    public let name: String
+    public internal(set) var name: String
     public internal(set) var rows: [SessionRow]
 }
 
@@ -74,11 +74,14 @@ public func projectSections(_ g: GroupedSessions, filter: StatusFilter, hiddenSo
     var index: [String: Int] = [:]
     for r in rows where !hiddenSources.contains(r.sourceName) {
         let id = root(r.cwd)
+        // The home folder of a bot on another Mac can have an id in its name.
+        let bot = id == r.cwd ? r.orcaChat?.bot.lowercased() : nil
         if let i = index[id] {
             sections[i].rows.append(r)
+            if let bot { sections[i].name = bot }
         } else {
             index[id] = sections.count
-            sections.append(ProjectSection(id: id, name: URL(fileURLWithPath: id).lastPathComponent, rows: [r]))
+            sections.append(ProjectSection(id: id, name: bot ?? URL(fileURLWithPath: id).lastPathComponent, rows: [r]))
         }
     }
     func rank(_ s: ProjectSection) -> (Int, Double) {

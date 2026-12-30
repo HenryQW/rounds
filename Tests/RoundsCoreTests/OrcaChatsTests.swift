@@ -378,6 +378,20 @@ func aQuestionRingsAgainWhenItsSnoozeEnds(cleared: Bool) throws {
     #expect(rows[0].cwd == "/Users/demo/Bots/Scout" && rows[2].cwd == "mini:/Users/demo/Bots/Scout")
 }
 
+@Test func theGroupOfABotHasTheNameOfTheBotAndTheIdOfItsFolder() throws {
+    let path = "/Users/demo/Bots/scout-3ed4fe54-b3aa-4153-9049-a8c8d3e3a355"
+    let h = try homes(home([agent("a")], with: ["path": path]))
+    var g = GroupedSessions()
+    g.quiet = [nil, OrcaServer(name: "mini", on: "mini"), OrcaServer(name: "studio", on: "studio")].flatMap { server in
+        joinOrca(h, items: [:], times: OrcaAskTimes(), now: now, server: server).map(SessionRow.init(orca:))
+    }
+    let sections = projectSections(g, filter: .all) { $0 }
+    #expect(sections.map(\.name) == ["scout", "scout", "scout"])
+    #expect(Set(sections.map(\.id)) == [path, "mini:" + path, "studio:" + path])
+    // A bot home inside a repository is in the group of the repository.
+    #expect(projectSections(g, filter: .all) { _ in "/Users/demo/Work/fern" }.map(\.name) == ["fern"])
+}
+
 @Test func onlyAFocusedReplyForTheSameChatIsAnOpen() {
     func reply(_ chat: String, focused: Bool = true, ok: Bool = true) -> Data { json(["chatId": chat, "sessionId": "new-session", "focused": focused], ok: ok) }
     #expect(orcaOpened(reply("a"), chatId: "a"))
