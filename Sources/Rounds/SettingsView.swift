@@ -487,7 +487,7 @@ struct SettingsView: View {
                 }
             }
                 .help("The agents herdr runs, from its socket. While herdr is not running, this agent is off. For pi states, run herdr integration install pi. Return focuses the agent in herdr.")
-            integrationRow("Orca", "Chats with your Orca bots.", logo: Badge.origin("orca", size: 18)) {
+            integrationRow("Orca", "Chats with your Orca bots." + (model.orcaAway.isEmpty ? "" : "\n" + model.orcaAway.joined(separator: " ")), logo: Badge.origin("orca", size: 18)) {
                 HStack(spacing: 0) {
                     if model.orcaOn {
                         switch model.orcaStatus {

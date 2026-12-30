@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 import Synchronization
 import Testing
 @testable import AutoGitCore
@@ -104,7 +105,7 @@ private let chat = OrcaChat(id: "a", title: "Plan the photo import", bot: "Scout
         sounds += queue.check(rows, states: [.needsInput], idle: 0, awayMinutes: 0).map(\.id)
     }
     model.checkRows([])
-    model.connect(OrcaMonitor(run: orca.run, isInstalled: { true }, isRunning: { true }) { model.updateOrca($0, $1) })
+    model.connect(OrcaMonitor(run: orca.run, isInstalled: { true }, isRunning: { true }) { model.updateOrca($0) })
     model.orcaOn = true
     defer { model.orcaOn = false }
     #expect(await reports.reaches { waits == ["orca:a", "orca:b"] })
@@ -124,7 +125,7 @@ private let chat = OrcaChat(id: "a", title: "Plan the photo import", bot: "Scout
     #expect(!Demo.rows(quiet: true).orca.contains { $0.status.state.waits })
 }
 
-/// A made-up `orca` command: each call takes the reply of its first two words.
+/// A made-up `orca` command: each call takes the reply of its first two words, with "on mini" after them for that server.
 private final class FakeOrca: Sendable {
     private struct State { var replies: [String: String] = [:], calls: [[String]] = [], running = 0, most = 0, blocked: String? }
     private let state: Mutex<State>
@@ -149,12 +150,16 @@ private final class FakeOrca: Sendable {
 
     func reply(_ words: String, _ text: String?) { state.withLock { $0.replies[words] = text } }
     func release() { state.withLock { $0.blocked = nil } }
-    func calls(_ words: String) -> Int { state.withLock { $0.calls.count { $0.prefix(2).joined(separator: " ") == words } } }
+    func block(_ words: String) { state.withLock { $0.blocked = words } }
+    func calls(_ words: String) -> Int { state.withLock { $0.calls.count { Self.words($0) == words } } }
+    private static func words(_ arguments: [String]) -> String {
+        (arguments.prefix(2) + arguments.filter { $0.hasPrefix("--environment=") }.map { "on " + $0.dropFirst("--environment=".count) }).joined(separator: " ")
+    }
     var calls: [[String]] { state.withLock { $0.calls } }
     var mostItemsCalls: Int { state.withLock { $0.most } }
 
     func run(_ arguments: [String]) async -> CommandResult {
-        let words = arguments.prefix(2).joined(separator: " "), isItems = words == "bot item"
+        let words = Self.words(arguments), isItems = words == "bot item"
         let text = state.withLock { s in
             s.calls.append(arguments)
             if isItems { s.running += 1; s.most = max(s.most, s.running) }
@@ -168,9 +173,12 @@ private final class FakeOrca: Sendable {
 
 @MainActor private final class Reports {
     var isRunning = true, now = Date()
-    var chats: [OrcaChat] = [], status = OrcaMonitor.Status.checking
+    var all: [OrcaMonitor.Report] = []
+    var chats: [OrcaChat] { all.last?.chats ?? [] }
+    var status: OrcaMonitor.Status { all.last?.status ?? .checking }
+    var rows: [String] { chats.map(\.rowId) }
     func monitor(_ orca: FakeOrca) -> OrcaMonitor {
-        OrcaMonitor(run: orca.run, isInstalled: { true }, isRunning: { self.isRunning }, now: { self.now }) { (self.chats, self.status) = ($0, $1) }
+        OrcaMonitor(run: orca.run, isInstalled: { true }, isRunning: { self.isRunning }, now: { self.now }) { self.all.append($0) }
     }
     /// Waits at most 5 s.
     func reaches(_ condition: () -> Bool) async -> Bool {
@@ -222,7 +230,7 @@ private final class FakeOrca: Sendable {
     #expect(FileManager.default.createFile(atPath: program, contents: Data(script.utf8), attributes: [.posixPermissions: 0o700]))
     let inherited = ProcessInfo.processInfo.environment["ORCA_AGENT_SESSION_ID"]
     setenv("ORCA_AGENT_SESSION_ID", "dead", 1)
-    let monitor = OrcaMonitor(run: OrcaMonitor.command(program), isInstalled: { true }, isRunning: { true }) { (reports.chats, reports.status) = ($0, $1) }
+    let monitor = OrcaMonitor(run: OrcaMonitor.command(program), isInstalled: { true }, isRunning: { true }) { reports.all.append($0) }
     defer {
         monitor.stop()
         if let inherited { setenv("ORCA_AGENT_SESSION_ID", inherited, 1) } else { unsetenv("ORCA_AGENT_SESSION_ID") }
@@ -234,7 +242,7 @@ private final class FakeOrca: Sendable {
 }
 
 @Test @MainActor func anItemsReplyOfARemovedBotIsDropped() async {
-    let orca = FakeOrca(blocked: "bot item", bots: ["Maple"]), reports = Reports(), monitor = reports.monitor(orca)
+    let orca = FakeOrca(blocked: "bot item"), reports = Reports(), monitor = reports.monitor(orca)
     monitor.start()
     #expect(await reports.reaches { orca.mostItemsCalls == 1 && !reports.chats.isEmpty })
     orca.reply("bot list", #"{"ok":true,"result":{"bots":[]}}"#)
@@ -329,4 +337,326 @@ func aReplyFromBeforeAQuitOrStopIsDropped(quit: Bool) async {
     #expect(await reports.reaches { reports.status == .connected(1) })
     #expect(reports.chats.map(\.id) == ["a", "w"])
     monitor.stop()
+}
+
+// MARK: Bots on another Mac
+
+private let mini = OrcaServer(name: "mini", on: "mini")
+
+extension FakeOrca {
+    private static let bots = #"{"ok":true,"result":{"bots":[{"name":"Scout"},{"name":"Scout","server":{"name":"mini","on":"mini"}}],"unreachable":[]}}"#
+
+    /// The last turn of chat a failed.
+    fileprivate static let failedChat = chat("done").replacing(#""state":"done""#, with: #""state":"done","mainAgent":{"outcome":"failure"}"#)
+
+    /// A Scout on each Mac, with the same chat ids: chat a asks, and an Item of chat b.
+    fileprivate static func twoMacs(blocked: String? = nil) -> FakeOrca {
+        let orca = FakeOrca(blocked: blocked)
+        orca.reply("bot list", bots)
+        orca.reply("worktree ps on mini", chat("waiting"))
+        orca.reply("bot item on mini", item(chat: "b"))
+        return orca
+    }
+}
+
+@Test @MainActor func theChatsAndItemsOfAnotherMacAreRowsOfTheirOwn() async {
+    let orca = FakeOrca.twoMacs(), reports = Reports(), monitor = reports.monitor(orca)
+    monitor.start()
+    #expect(await reports.reaches { reports.status == .connected(4) })
+    #expect(reports.rows == ["orca:a", "orca:b", "orca@mini:a", "orca@mini:b"])
+    #expect(reports.chats.map { SessionRow(orca: $0).subtitle(folded: false, label: "Question") }
+            == ["Question · Scout", "Question · Scout", "Question · Scout · mini", "Question · Scout · mini"])
+    #expect(reports.all.last?.away == [])
+    monitor.stop()
+}
+
+@Test @MainActor func aMacThatFailsLeavesTheRowsOfThisMac() async {
+    let orca = FakeOrca.twoMacs(), reports = Reports(), monitor = reports.monitor(orca)
+    monitor.start()
+    #expect(await reports.reaches { reports.status == .connected(4) })
+    orca.reply("worktree ps on mini", nil)
+    orca.reply("bot item on mini", nil)
+    // The bot list then leaves out its bots.
+    orca.reply("bot list", #"{"ok":true,"result":{"bots":[{"name":"Scout"}],"unreachable":[{"name":"mini"}]}}"#)
+    monitor.refresh()
+    #expect(await reports.reaches { orca.calls("bot list") == 2 && reports.all.last?.away == ["mini cannot be reached."] })
+    #expect(reports.rows.count == 4 && reports.status == .connected(4))
+    let before = reports.all.count
+    reports.now += 61
+    monitor.refresh()
+    #expect(await reports.reaches { reports.rows == ["orca:a", "orca:b"] })
+    // All at once: no report in between has a chat of that Mac with another state.
+    let states = Set(reports.all[before...].flatMap(\.chats).filter { $0.server != nil }.map(\.status.state))
+    #expect(states.isSubset(of: [.needsInput]))
+    #expect(reports.status == .connected(2) && reports.all.last?.away == ["mini cannot be reached."])
+    // Only one call asks whether it is back.
+    let items = orca.calls("bot item on mini"), asks = orca.calls("worktree ps on mini")
+    monitor.refresh()
+    #expect(await reports.reaches { orca.calls("worktree ps on mini") == asks + 1 })
+    #expect(orca.calls("bot item on mini") == items)
+    monitor.stop()
+}
+
+/// Its calls never end, one for each of its bots: this Mac goes on with all its calls.
+@Test(arguments: ["worktree ps on mini", "bot item on mini", "bot list"]) @MainActor
+func aCallThatHangsOnAnotherMacDelaysNothingHere(words: String) async {
+    let orca = FakeOrca.twoMacs(blocked: words), reports = Reports(), monitor = reports.monitor(orca)
+    let bots = ["Scout", "Maple", "Birch"].map { #"{"name":"\#($0)","server":{"name":"mini","on":"mini"}}"# }.joined(separator: ",")
+    orca.reply("bot list", #"{"ok":true,"result":{"bots":[{"name":"Scout"},\#(bots)]}}"#)
+    // Its chat has no prompt, so it waits for the Items there.
+    orca.reply("worktree ps on mini", FakeOrca.chat("done"))
+    let hanging = words == "bot item on mini" ? 3 : 1
+    monitor.start()
+    #expect(await reports.reaches { reports.rows == ["orca:a", "orca:b"] && orca.calls(words) == hanging })
+    orca.reply("bot item", FakeOrca.item(chat: "c").replacing(#""uid":"1""#, with: #""uid":"2""#))
+    monitor.refresh()
+    #expect(await reports.reaches { reports.rows == ["orca:a", "orca:c"] && reports.status == .connected(2) })
+    #expect(orca.calls(words) == hanging)
+    orca.release()
+    monitor.stop()
+}
+
+/// The real time limit, with a program that sleeps for the other Mac.
+@Test @MainActor func aMacThatDoesNotAnswerIsCalledAway() async {
+    let program = FileManager.default.temporaryDirectory.appending(path: "orca-\(UUID().uuidString)").path, reports = Reports()
+    let script = """
+    #!/bin/sh
+    case "$*" in
+    *--environment=mini*) exec sleep 60 ;;
+    "worktree ps"*) echo '\(FakeOrca.chat("done"))' ;;
+    "bot list"*) echo '{"ok":true,"result":{"bots":[{"name":"Scout"},{"name":"Birch","server":{"name":"mini","on":"mini"}}]}}' ;;
+    "bot item"*) echo '\(FakeOrca.item(chat: "b"))' ;;
+    esac
+    """
+    #expect(FileManager.default.createFile(atPath: program, contents: Data(script.utf8), attributes: [.posixPermissions: 0o700]))
+    let monitor = OrcaMonitor(run: OrcaMonitor.command(program), isInstalled: { true }, isRunning: { true }) { reports.all.append($0) }
+    defer {
+        monitor.stop()
+        try? FileManager.default.removeItem(atPath: program)
+    }
+    monitor.start()
+    #expect(await reports.reaches { reports.rows == ["orca:a", "orca:b"] && reports.status == .connected(2) })
+    #expect(reports.all.last?.away == [])
+    for _ in 0..<2 where reports.all.last?.away == [] { _ = await reports.reaches { reports.all.last?.away != [] } }
+    #expect(reports.all.last?.away == ["mini cannot be reached."])
+    #expect(reports.rows == ["orca:a", "orca:b"] && reports.status == .connected(2))
+}
+
+/// The turn of the chat failed, and its Item asks. The chats load before the Items: the row waits for both.
+@Test @MainActor func aChatComesBackFromAnotherMacWithItsItem() async {
+    let orca = FakeOrca.twoMacs(), reports = Reports(), monitor = reports.monitor(orca)
+    orca.reply("worktree ps on mini", FakeOrca.failedChat)
+    orca.reply("bot item on mini", FakeOrca.item(chat: "a"))
+    monitor.start()
+    #expect(await reports.reaches { reports.rows.contains("orca@mini:a") })
+    let chats = orca.calls("worktree ps on mini")
+    orca.reply("worktree ps on mini", nil)
+    monitor.refresh()
+    #expect(await reports.reaches { orca.calls("worktree ps on mini") == chats + 1 && reports.all.last?.away != [] })
+    reports.now += 61
+    monitor.refresh()
+    #expect(await reports.reaches { reports.rows == ["orca:a", "orca:b"] })
+    orca.reply("worktree ps on mini", FakeOrca.failedChat)
+    orca.block("bot item on mini")
+    monitor.refresh()
+    #expect(await reports.reaches { reports.all.last?.away == [] })
+    #expect(reports.rows == ["orca:a", "orca:b"])
+    orca.release()
+    #expect(await reports.reaches { reports.rows == ["orca:a", "orca:b", "orca@mini:a"] })
+    #expect(Set(reports.all.flatMap(\.chats).filter { $0.server != nil }.map(\.status.state)) == [.needsInput])
+    monitor.stop()
+}
+
+/// The Items fail when the other Mac comes back, so its failed chat waits for them, with no row and no sound.
+@Test @MainActor func aFailedItemsCallIsNoAnswerWhenAMacComesBack() async {
+    let orca = FakeOrca.twoMacs(), reports = Reports(), monitor = reports.monitor(orca)
+    var queue = PushQueue(), heard = 0
+    func sounds() -> [String] {
+        defer { heard = reports.all.count }
+        return reports.all[heard...].flatMap { queue.check($0.chats.map(SessionRow.init(orca:)), states: [.needsInput, .failed], idle: 0, awayMinutes: 0) }.map(\.id)
+    }
+    orca.reply("worktree ps on mini", FakeOrca.failedChat)
+    orca.reply("bot item on mini", FakeOrca.item(chat: "a"))
+    monitor.start()
+    #expect(await reports.reaches { reports.rows == ["orca:a", "orca:b", "orca@mini:a"] })
+    _ = sounds()
+    orca.reply("worktree ps on mini", nil)
+    monitor.refresh()
+    #expect(await reports.reaches { reports.all.last?.away == ["mini cannot be reached."] })
+    reports.now += 61
+    monitor.refresh()
+    #expect(await reports.reaches { reports.rows == ["orca:a", "orca:b"] })
+    orca.reply("bot item on mini", nil)
+    orca.reply("worktree ps on mini", FakeOrca.failedChat)
+    monitor.refresh()
+    #expect(await reports.reaches { reports.all.last?.away == ["The Items on mini did not load."] })
+    #expect(reports.rows == ["orca:a", "orca:b"])
+    orca.reply("bot item on mini", FakeOrca.item(chat: "a"))
+    monitor.refresh()
+    #expect(await reports.reaches { reports.rows == ["orca:a", "orca:b", "orca@mini:a"] })
+    #expect(Set(reports.all.flatMap(\.chats).filter { $0.server != nil }.map(\.status.state)) == [.needsInput])
+    #expect(sounds() == [])
+    monitor.stop()
+}
+
+/// The Items call that began before the other Mac went away answers after its rows are gone.
+@Test @MainActor func aLateItemsReplyGivesNoRowOfAMacThatIsAway() async {
+    let orca = FakeOrca.twoMacs(), reports = Reports(), monitor = reports.monitor(orca)
+    monitor.start()
+    #expect(await reports.reaches { reports.status == .connected(4) })
+    orca.block("bot item on mini")
+    orca.reply("worktree ps on mini", nil)
+    monitor.refresh()
+    #expect(await reports.reaches { orca.calls("bot item on mini") == 2 && reports.all.last?.away == ["mini cannot be reached."] })
+    reports.now += 61
+    monitor.refresh()
+    #expect(await reports.reaches { reports.rows == ["orca:a", "orca:b"] })
+    orca.release()
+    try? await Task.sleep(for: .milliseconds(300))
+    #expect(reports.rows == ["orca:a", "orca:b"])
+    // It answers again: its Item has a row, also with no chat in the list of chats.
+    orca.reply("worktree ps on mini", FakeOrca.chat("waiting"))
+    monitor.refresh()
+    #expect(await reports.reaches { reports.rows == ["orca:a", "orca:b", "orca@mini:a", "orca@mini:b"] })
+    monitor.stop()
+}
+
+/// The Items of the other Mac never load: a prompt there shows at once, and any other chat after a minute. A failed turn
+/// makes no alert before the Items are known.
+@Test @MainActor func aMacWithItemsThatDoNotLoadKeepsItsChats() async {
+    let orca = FakeOrca.twoMacs(), reports = Reports(), monitor = reports.monitor(orca)
+    orca.reply("bot item on mini", nil)
+    monitor.start()
+    #expect(await reports.reaches { reports.rows == ["orca:a", "orca:b", "orca@mini:a"] && reports.all.last?.away == ["The Items on mini did not load."] })
+    #expect(reports.status == .connected(3))
+    orca.reply("worktree ps on mini", FakeOrca.failedChat)
+    monitor.refresh()
+    #expect(await reports.reaches { reports.rows == ["orca:a", "orca:b"] })
+    reports.now += 61
+    monitor.refresh()
+    #expect(await reports.reaches { reports.rows == ["orca:a", "orca:b", "orca@mini:a"] })
+    #expect(reports.chats.last?.status.state == .failed && reports.chats.last?.isMuted == true)
+    orca.reply("bot item on mini", #"{"ok":true,"result":{"items":[]}}"#)
+    monitor.refresh()
+    #expect(await reports.reaches { reports.chats.last?.status.state == .failed && reports.chats.last?.isMuted == false })
+    monitor.stop()
+}
+
+/// The snooze of a question on this Mac ends in the same check that drops old values of the other Mac.
+@Test(arguments: ["worktree ps on mini", "bot item on mini"]) @MainActor
+func aMacThatFailsMutesNoQuestionOfThisMac(words: String) async {
+    let orca = FakeOrca.twoMacs(), reports = Reports(), monitor = reports.monitor(orca)
+    let end = Int((reports.now.timeIntervalSince1970 + 60) * 1000)
+    orca.reply("worktree ps", FakeOrca.chat("done"))
+    orca.reply("bot item", FakeOrca.item(chat: "a").replacing(#""snoozedUntil":null"#, with: #""snoozedUntil":\#(end)"#))
+    monitor.start()
+    #expect(await reports.reaches { reports.rows == ["orca:a", "orca@mini:a", "orca@mini:b"] })
+    #expect(reports.chats[0].status.state == .finished)
+    orca.reply(words, nil)
+    monitor.refresh()
+    // A second call starts only after the reply of the first.
+    #expect(await reports.reaches { reports.all.last?.away != [] && orca.calls("bot item") == 2 })
+    let before = reports.all.count
+    reports.now += 61
+    // The question is due before any new reply comes in.
+    orca.block("bot item")
+    monitor.refresh()
+    #expect(await reports.reaches { reports.chats.first?.status.state == .needsInput })
+    #expect(!reports.all[before...].flatMap(\.chats).contains { $0.server == nil && $0.isMuted })
+    orca.release()
+    monitor.stop()
+}
+
+/// A Mac can stay away for days.
+@Test @MainActor func aMacThatStaysAwayIsOneLineInTheLog() async throws {
+    let name = "mini-" + UUID().uuidString, words = "worktree ps on " + name
+    let orca = FakeOrca(), reports = Reports(), monitor = reports.monitor(orca), begin = Date()
+    orca.reply("bot list", #"{"ok":true,"result":{"bots":[{"name":"Scout"},{"name":"Scout","server":{"name":"\#(name)","on":"\#(name)"}}]}}"#)
+    func lines() throws -> [String] {
+        let store = try OSLogStore(scope: .currentProcessIdentifier)
+        return try store.getEntries(at: store.position(date: begin), matching: NSPredicate(format: "composedMessage CONTAINS %@", name)).map(\.composedMessage)
+    }
+    monitor.start()
+    for count in 1...4 {
+        #expect(await reports.reaches { orca.calls(words) == count })
+        // Until the reply is in, a refresh overlaps no call.
+        #expect(await reports.reaches { monitor.refresh(); return orca.calls(words) > count })
+    }
+    #expect(try lines().count == 1)
+    monitor.stop()
+}
+
+/// Rounds started while the other Mac was away, so it knows only the name.
+@Test @MainActor func aMacThatOrcaCannotReachIsNamed() async {
+    let orca = FakeOrca(), reports = Reports(), monitor = reports.monitor(orca)
+    orca.reply("bot list", #"{"ok":true,"result":{"bots":[{"name":"Scout"}],"unreachable":[{"name":"mini"}]}}"#)
+    monitor.start()
+    #expect(await reports.reaches { reports.all.last?.away == ["mini cannot be reached."] && reports.status == .connected(2) })
+    monitor.stop()
+}
+
+/// Orca on this Mac no longer has the server, or that Mac has no bots left.
+@Test @MainActor func aMacThatLeftTheBotListHasNoRows() async {
+    let orca = FakeOrca.twoMacs(), reports = Reports(), monitor = reports.monitor(orca)
+    monitor.start()
+    #expect(await reports.reaches { reports.status == .connected(4) })
+    orca.reply("bot list", #"{"ok":true,"result":{"bots":[{"name":"Scout"}],"unreachable":[]}}"#)
+    monitor.refresh()
+    #expect(await reports.reaches { reports.rows == ["orca:a", "orca:b"] })
+    #expect(reports.all.last?.away == [])
+    monitor.stop()
+}
+
+@Test @MainActor func aChatOpensOnItsOwnMac() async {
+    let orca = FakeOrca(), monitor = Reports().monitor(orca)
+    func remote(worktreeId: String? = nil) -> OrcaChat {
+        OrcaChat(id: "a", title: "A", bot: "Scout", cwd: "mini:/Users/demo", signals: chat.signals, worktreeId: worktreeId, server: mini)
+    }
+    // Only that Mac confirms it: the reply of this Mac does not count.
+    #expect(await monitor.open(remote()) == false)
+    orca.reply("bot chats on mini", #"{"ok":true,"result":{"chatId":"a","focused":true}}"#)
+    #expect(await monitor.open(remote()))
+    orca.reply("worktree activate on mini", #"{"ok":true,"result":{"worktreeId":"w","activated":true,"hostWindow":"requested"}}"#)
+    #expect(await monitor.open(remote(worktreeId: "w")))
+    #expect(orca.calls.count == 3 && orca.calls.allSatisfy { $0.last == "--environment=mini" })
+}
+
+@Test @MainActor func anOpenOnAnotherMacMarksOnlyThatRowAndSaysWhere() async {
+    let model = AppModel(banner: nil), local = SessionRow(orca: chat)
+    let remote = SessionRow(orca: OrcaChat(id: chat.id, title: chat.title, bot: chat.bot, cwd: "mini:/Users/demo", signals: chat.signals, server: mini))
+    model.openInOrca = { _ in false }
+    #expect(await model.open(remote) == false)
+    #expect(model.openNotice == "Orca could not open this chat. Open Orca on mini and try again." && model.marks.seen.isEmpty)
+    model.openInOrca = { $0.server == mini }
+    // The window stays, as nothing opens on this Mac.
+    #expect(await model.open(remote) == false)
+    #expect(model.openNotice == "Orca opened this chat on mini, not on this Mac.")
+    #expect(model.marks.isSeen(remote) && !model.marks.isSeen(local))
+    #expect(remote.openLabel == "Open in Orca on mini" && local.openLabel == "Open in Orca")
+}
+
+@Test @MainActor func anOpenOnAnotherMacLeavesOrcaOfThisMacBehind() async {
+    let model = AppModel(banner: nil)
+    var shown = 0
+    (model.openInOrca, model.showOrca) = ({ _ in true }, { shown += 1 })
+    _ = await model.open(SessionRow(orca: OrcaChat(id: "a", title: "A", bot: "Scout", cwd: "mini:/Users/demo", signals: chat.signals, server: mini)))
+    #expect(shown == 0)
+    #expect(await model.open(SessionRow(orca: chat)))
+    #expect(shown == 1)
+}
+
+/// Two Macs can have the same chat id, so an open here does not stop an open there.
+@Test @MainActor func theSameChatIdOnAnotherMacOpensWhileOneOpens() async {
+    let model = AppModel(banner: nil), local = SessionRow(orca: chat)
+    let remote = SessionRow(orca: OrcaChat(id: chat.id, title: "A", bot: "Scout", cwd: "mini:/Users/demo", signals: chat.signals, server: mini))
+    var servers: [OrcaServer?] = []
+    model.openInOrca = { [unowned model] in
+        servers.append($0.server)
+        if $0.server == nil { _ = await model.open(remote) }
+        return true
+    }
+    // The last open wins.
+    #expect(await model.open(local) == false)
+    #expect(servers == [nil, mini])
+    #expect(model.marks.isSeen(remote) && !model.marks.isSeen(local))
 }
