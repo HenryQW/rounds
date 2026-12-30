@@ -38,6 +38,8 @@ final class SettingsModel {
     let mergeBases = ListEditorModel()
     let reviewChart = FlowChartState()
     let mergeChart = FlowChartState()
+    /// The setting that Show Setting of a flow chart marks, until it loses the keyboard focus.
+    var shown: FlowSetting?
 
     init(defaults: UserDefaults = .standard, importing importURL: URL = Paths.oldConfigFileToImport) {
         self.defaults = defaults
@@ -306,7 +308,9 @@ struct SettingsView: View {
     @Environment(\.undoManager) private var undoManager
     /// The text field that has focus; when it loses focus, its draft saves.
     @FocusState private var focus: TextSetting?
+    @FocusState private var shownFocus: FlowSetting?
     @AccessibilityFocusState private var spoken: FlowSetting?
+    private var place: FlowFocus { FlowFocus(shown: model.shown, keyboard: $shownFocus, spoken: $spoken) }
 
     init(model: SettingsModel, workflow: WorkflowModel, content: Content) {
         _model = Bindable(model)
@@ -350,6 +354,7 @@ struct SettingsView: View {
             }
             .onChange(of: focus) { old, _ in if let old { model.commit(old) } }
             .onDisappear {
+                model.shown = nil
                 model.commitDrafts()
                 // Undo belongs to this page: on another page, Command-Z would change a setting that the user cannot see.
                 undoManager?.removeAllActions(withTarget: model)
@@ -371,9 +376,10 @@ struct SettingsView: View {
                     merge
                 case .workflow:
                     Section { FlowChartView(.workflow(model.fields), state: workflow.chart) { show($0, scroll) } }
-                    WorkflowSection(model: workflow, settings: model, spoken: $spoken)
+                    WorkflowSection(model: workflow, settings: model, focus: place)
                 }
             }
+            .onChange(of: shownFocus) { _, new in if let new { scrollAndSpeak(new, scroll) } else { model.shown = nil } }
         }
         switch page {
         case .workflow: form.workflowPage(workflow, settings: model)
@@ -384,17 +390,20 @@ struct SettingsView: View {
         }
     }
 
-    /// Show Setting of a flow chart: scrolls to the setting, with the keyboard focus in its text field when it has one.
+    /// Show Setting of a flow chart (SET-13).
     private func show(_ name: String, _ scroll: ScrollViewProxy) {
         guard let setting = FlowSetting(rawValue: name) else { return }
-        let place = setting == .baseLabel ? .mergeBases : setting
-        scroll.scrollTo(place, anchor: .center)
-        spoken = place
-        switch setting {
-        case .requireLabel: focus = .requireLabel
-        case .baseLabel: focus = model.fields.merge.basesWithOwnLabel.first.map { .baseLabel($0.base) }
-        case .autoReview, .reviewer, .skipDrafts, .requireCI, .authors, .requestAuthors, .owners, .repos, .excludeBases, .skipKeywords, .skipPaths,
-             .autoMerge, .staging, .noChecks, .deleteBranch, .mergeBases, .routes: break
+        scroll.scrollTo(setting, anchor: .center)
+        // A text field with a border draws the ring itself.
+        if setting == .requireLabel { focus = .requireLabel } else { model.shown = setting }
+        scrollAndSpeak(setting, scroll)
+    }
+
+    /// After the keyboard focus, which moves VoiceOver and can scroll the setting under the top bar.
+    private func scrollAndSpeak(_ place: FlowSetting, _ scroll: ScrollViewProxy) {
+        DispatchQueue.main.async {
+            spoken = place
+            scroll.scrollTo(place, anchor: .center)
         }
     }
 
@@ -443,18 +452,18 @@ struct SettingsView: View {
             Toggle(isOn: model.binding(\.approve.enabled)) {
                 described("Review teammates' PRs", off ? Self.offNote : "Checks open PRs from the authors below against these rules.")
             }
-            .flowSetting(.autoReview, $spoken)
-            ReviewerRows(model: workflow, settings: model, spoken: $spoken).dimmed(off)
+            .flowSetting(.autoReview, place)
+            ReviewerRows(model: workflow, settings: model, focus: place).dimmed(off)
         }
         Section {
             Toggle(isOn: model.binding(\.approve.skipDrafts)) {
                 described("Skip drafts", "Draft PRs are never \(done).")
             }
-            .flowSetting(.skipDrafts, $spoken)
+            .flowSetting(.skipDrafts, place)
             Toggle(isOn: model.binding(\.approve.requireCIGreen)) {
                 described("Require green CI", "\(verb) only when every check passed.")
             }
-            .flowSetting(.requireCI, $spoken)
+            .flowSetting(.requireCI, place)
             Toggle(isOn: model.binding(\.approve.approveWithoutChecks)) {
                 described("\(verb) PRs with no checks", "A PR with no checks counts as green.")
             }
@@ -474,29 +483,29 @@ struct SettingsView: View {
         Group {
             ListEditor(title: "Authors", help: "\(verb) open PRs from these GitHub users.",
                        placeholder: "GitHub login", items: model.fields.approve.authors, model: model.authors,
-                       add: Validation.add(login:to:), save: { try model.save(\.approve.authors, $0) }, place: (.authors, $spoken))
+                       add: Validation.add(login:to:), save: { try model.save(\.approve.authors, $0) }, place: (.authors, place))
             ListEditor(title: "Authors on request", help: "Review open PRs from these GitHub users only when you are asked for a review. A request to a team does not count.",
                        placeholder: "GitHub login", items: model.fields.approve.requestAuthors, model: model.requestAuthors,
                        add: Validation.add(login:to:), save: { try model.save(\.approve.requestAuthors, $0) },
                        warning: reviewer.isEmpty ? "No effect while House Rules approves by itself. Pick Ask a Bot to Review It." : nil, warningIsRisk: false,
-                       place: (.requestAuthors, $spoken))
+                       place: (.requestAuthors, place))
                 .dimmed(off || reviewer.isEmpty)
             ListEditor(title: "Owners", help: "Only PRs in repos of these organizations. Empty: all.",
                        placeholder: "Organization", items: model.fields.approve.owners, model: model.owners,
-                       add: Validation.add(login:to:), save: { try model.save(\.approve.owners, $0) }, place: (.owners, $spoken))
+                       add: Validation.add(login:to:), save: { try model.save(\.approve.owners, $0) }, place: (.owners, place))
             ListEditor(title: "Repositories", help: "Only PRs in these repositories, owner/name or owner/*. Empty: all. Owners applies too.",
                        placeholder: "owner/name", items: model.fields.approve.repos, model: model.repos,
-                       add: Validation.add(repo:to:), save: { try model.save(\.approve.repos, $0) }, place: (.repos, $spoken))
+                       add: Validation.add(repo:to:), save: { try model.save(\.approve.repos, $0) }, place: (.repos, place))
             ListEditor(title: "Excluded base branches", help: "PRs into these branches are never \(done).",
                        placeholder: "Branch name", items: model.fields.approve.excludeBases, model: model.bases,
-                       add: Validation.add(branch:to:), save: { try model.save(\.approve.excludeBases, $0) }, place: (.excludeBases, $spoken))
+                       add: Validation.add(branch:to:), save: { try model.save(\.approve.excludeBases, $0) }, place: (.excludeBases, place))
             ListEditor(title: "Skip keywords", help: "PRs with one of these in the title or body are never \(done). Any case.",
                        placeholder: "Keyword", items: model.fields.approve.skipKeywords, model: model.keywords,
-                       add: Validation.add(keyword:to:), save: { try model.save(\.approve.skipKeywords, $0) }, place: (.skipKeywords, $spoken))
+                       add: Validation.add(keyword:to:), save: { try model.save(\.approve.skipKeywords, $0) }, place: (.skipKeywords, place))
             ListEditor(title: reviewer.isEmpty ? "Skip paths" : "Risk paths",
                        help: "\(reviewer.isEmpty ? "PRs that change a matching file are never approved." : "These files do not stop a PR. They tell the reviewer where to look, 20 at most.") **/ is any folder, * any name, ! an exception.",
                        placeholder: "**/Migrations/**", items: model.fields.approve.skipPaths, model: model.paths,
-                       add: Validation.add(path:to:), save: { try model.save(\.approve.skipPaths, $0) }, place: (.skipPaths, $spoken))
+                       add: Validation.add(path:to:), save: { try model.save(\.approve.skipPaths, $0) }, place: (.skipPaths, place))
         }
         .dimmed(off)
     }
@@ -512,7 +521,7 @@ struct SettingsView: View {
                 described("Merge my PRs", off ? Self.offNote : "Merges the PRs in Ready to merge.")
             }
             .help("Merge when not a draft, CI is green, approvals are met, the merge state is clean and no review thread on the current code is open.")
-            .flowSetting(.autoMerge, $spoken)
+            .flowSetting(.autoMerge, place)
             if settings.bases.contains(MergeSettings.stagingBase) {
                 let paused = settings.stagingPaused
                 LabeledContent {
@@ -526,25 +535,25 @@ struct SettingsView: View {
                     described("Staging automatic merges", "Applies only to the staging base branch.")
                 }
                 .dimmed(off)
-                .flowSetting(.staging, $spoken)
+                .flowSetting(.staging, place)
             }
         }
         Section {
             Toggle(isOn: model.binding(\.merge.allowWithoutChecks)) {
                 described("Merge PRs with no checks", "Off: a PR without checks is not green.")
             }
-            .flowSetting(.noChecks, $spoken)
+            .flowSetting(.noChecks, place)
             LabeledContent {
                 committing(TextField("Required label", text: model.text(.requireLabel), prompt: Text("None")).settingField(), .requireLabel)
             } label: {
                 described("Required label", "Merge only PRs with this label. A label for a base below is needed too.")
             }
-            .flowSetting(.requireLabel, $spoken)
+            .flowSetting(.requireLabel, place)
             fieldError(.requireLabel)
             Toggle(isOn: model.binding(\.merge.deleteBranch)) {
                 described("Delete the branch", "After a merge. Off keeps the branch.")
             }
-            .flowSetting(.deleteBranch, $spoken)
+            .flowSetting(.deleteBranch, place)
         }
         .dimmed(off)
         ListEditor(title: "Base branches", help: "Merge only PRs into these branches. A branch with a label merges only PRs with that label.",
@@ -559,7 +568,7 @@ struct SettingsView: View {
                        })
                    },
                    errors: model.fields.merge.bases.compactMap { model.fieldErrors[.baseLabel($0)] },
-                   place: (.mergeBases, $spoken))
+                   place: (.mergeBases, place))
             .dimmed(off)
     }
 
@@ -616,7 +625,7 @@ struct ListEditor: View {
     /// Why a value of the second column was not saved.
     var errors: [String] = []
     /// Where Show Setting of a flow chart leads. On the box: a scroll does not find the id of a section with no rows.
-    var place: (setting: FlowSetting, spoken: AccessibilityFocusState<FlowSetting?>.Binding)? = nil
+    var place: (setting: FlowSetting, focus: FlowFocus)? = nil
 
     struct Columns {
         let item: String
@@ -651,9 +660,11 @@ struct ListEditor: View {
                 .padding(Space.xxs)
             }
             .font(.body)
+            Group {
+                if let place { box.flowSetting(place.setting, place.focus) } else { box }
+            }
             // A footer is inset by 10 pt and has 20 pt under it; the rows of a Form are not and have not.
             .padding(EdgeInsets(top: 0, leading: -10, bottom: -20, trailing: -10))
-            if let place { box.flowSetting(place.setting, place.spoken) } else { box }
         }
     }
 

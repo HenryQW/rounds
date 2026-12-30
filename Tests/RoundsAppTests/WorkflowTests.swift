@@ -179,6 +179,10 @@ import Testing
     }
 }
 
+@MainActor private var noFocus: FlowFocus {
+    FlowFocus(shown: nil, keyboard: FocusState<FlowSetting?>().projectedValue, spoken: AccessibilityFocusState<FlowSetting?>().projectedValue)
+}
+
 /// With `ROUNDS_RENDER_DIR` set: the Orca bots section in its four states, light and dark, for a look at the layout.
 @MainActor @Test(.enabled(if: ProcessInfo.processInfo.environment["ROUNDS_RENDER_DIR"] != nil))
 func renderWorkflow() throws {
@@ -212,7 +216,7 @@ func renderWorkflow() throws {
         model.orca = orca
         if empty { try s.save { $0.events.routes = [] } } else { try s.save { $0.events = try! ConfigDocument(dictionary: rules).fields.events } }
         for dark in [false, true] {
-            let content = Form { WorkflowSection(model: model, settings: s, spoken: AccessibilityFocusState<FlowSetting?>().projectedValue) }.formStyle(.grouped)
+            let content = Form { WorkflowSection(model: model, settings: s, focus: noFocus) }.formStyle(.grouped)
             try render(content, dark: dark, to: dir.appending(path: "workflow-\(name)\(dark ? "-dark" : "").png"))
         }
     }
@@ -229,7 +233,7 @@ func renderWorkflow() throws {
                                      error: tries > 0 ? error : nil, sentAt: tries > 0 ? nil : now)]
         try s.save { $0.approve.reviewer = reviewer; $0.events.command = command }
         for dark in [false, true] {
-            let content = Form { Section { ReviewerRows(model: model, settings: s, spoken: AccessibilityFocusState<FlowSetting?>().projectedValue) } }.formStyle(.grouped)
+            let content = Form { Section { ReviewerRows(model: model, settings: s, focus: noFocus) } }.formStyle(.grouped)
             try render(content, dark: dark, to: dir.appending(path: "reviewer-\(name)\(dark ? "-dark" : "").png"))
         }
     }
