@@ -182,7 +182,7 @@ public struct QuotaSection: Sendable, Equatable, Identifiable {
     public let id: String
     public let title: String
     public let accounts: [QuotaAccount]
-    /// The limit names of its accounts, each one time, in the order they first come.
+    /// The limit names of its accounts, each one time, in the order that magpie gives them.
     public let columns: [String]
 }
 
@@ -241,7 +241,12 @@ public struct QuotaReply: Sendable, Equatable {
         return Dictionary(grouping: accounts, by: \.service).map { service, accounts in
             let sorted = accounts.sorted { before(($0.name, $0.id), ($1.name, $1.id)) }
             var columns: [String] = []
-            for limit in sorted.flatMap(\.limits) where !columns.contains(limit.name) { columns.append(limit.name) }
+            for names in sorted.map({ $0.limits.map(\.name) }) {
+                for (i, name) in names.enumerated() where !columns.contains(name) {
+                    // An account can lack a limit that the others have first.
+                    columns.insert(name, at: names[i...].lazy.compactMap(columns.firstIndex).first ?? columns.count)
+                }
+            }
             return QuotaSection(id: service, title: accounts[0].serviceTitle, accounts: sorted, columns: columns)
         }.sorted { a, b in
             let (i, j) = (order.firstIndex(of: a.id) ?? order.count, order.firstIndex(of: b.id) ?? order.count)

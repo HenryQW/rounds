@@ -30,7 +30,7 @@ private func state(_ windows: String, more: String = "") throws -> QuotaState { 
     #expect(sections.map(\.title) == ["Claude", "Codex", "Copilot", "Grok", "Alpha Plan", "Zeta Plan"])
     #expect(sections[0].accounts.map(\.name) == ["Account 2", "Account 10"])
     #expect(sections[0].accounts.map(\.plan) == [nil, "Max"])
-    #expect(sections[0].columns == ["5 hours", "7 days Fable", "Brand new", "7 days"])
+    #expect(sections[0].columns == ["7 days", "5 hours", "7 days Fable", "Brand new"])
     #expect(sections[0].accounts[0].readAt == (try internetDate("2026-12-30T09:30:00Z")))
     #expect(sections[1].accounts[0].readAt == (try internetDate("2026-12-30T09:00:00Z")))
     #expect(sections[1].accounts[0].limits[0].value(now) == .percent(40))
