@@ -270,7 +270,8 @@ struct QuotaView: View {
                         .frame(width: inColumns ? scale * QuotaLayout.name : nil, alignment: .leading)
                     if inColumns {
                         ForEach(columns, id: \.self) { name in
-                            cell(account.limits.first { $0.name == name }.map { value($0) })
+                            // The stack is there also with no limit: a frame around no view takes no width.
+                            cell(ZStack { account.limits.first { $0.name == name }.map { value($0) } })
                         }
                     }
                     Spacer(minLength: 0)

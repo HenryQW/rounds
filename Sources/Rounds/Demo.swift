@@ -379,7 +379,7 @@ enum Demo {
             DemoAccount(service: "claude", name: "Account H", plan: "Max", age: 312, limits: claude(nil, 0, 64, 70, 100)),
             DemoAccount(service: "claude", name: "Account I", plan: "Pro", age: 2 * 1440, limits: claude(nil, 0, 35, 46, 35), error: "signed out"),
             DemoAccount(service: "claude", name: "Account J", plan: "Pro", age: 5 * 1440, limits: claude(nil, 0, 77, 46, 100), isOn: false),
-            DemoAccount(service: "codex", name: "Account K", plan: "Pro", age: 8, limits: [("5 hours", ["unlimited": true], nil), ("7 days", percent(99), 164)]),
+            DemoAccount(service: "codex", name: "Account K", plan: "Pro", age: 8, limits: [("7 days", percent(99), 164)]),
             DemoAccount(service: "codex", name: "Account L", plan: "Plus", age: 190, limits: [("5 hours", nil, 0), ("7 days", percent(58), 118)], error: "no answer"),
             DemoAccount(service: "copilot", name: "Account M", plan: "Pro", age: 8, limits: [("Premium requests", percent(92), 46)]),
             DemoAccount(service: "grok", name: "Account N", plan: "SuperGrok"),
