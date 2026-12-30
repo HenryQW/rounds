@@ -88,10 +88,11 @@ final class QuotaStore {
     /// not come back each minute.
     func poll() async {
         now = Date()
-        await refresh()
+        // In a task of its own: a page that goes during a read must not drop it, because the next page skips its read then.
+        await Task { await refresh() }.value
         while (try? await Task.sleep(for: .seconds(60))) != nil {
             now = Date()
-            if problem != .keychain { await refresh() }
+            if problem != .keychain { await Task { await refresh() }.value }
         }
     }
 
@@ -114,7 +115,7 @@ final class QuotaStore {
         } else {
             result = .failure(.keychain)
         }
-        guard revision == self.revision, !Task.isCancelled else { return }
+        guard revision == self.revision else { return }
         now = Date()
         switch result {
         case .success(let new): (reply, readAt, problem) = (new, now, nil)

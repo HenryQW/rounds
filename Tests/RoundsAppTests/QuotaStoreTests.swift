@@ -101,17 +101,20 @@ private struct KeychainRefused: Error {}
     #expect(magpie.requests.count == 2)
 }
 
-@Test @MainActor func aCancelledReadChangesNothing() async {
+@Test @MainActor func aPageThatComesBackDuringAReadGetsItsResult() async {
     let magpie = FakeMagpie()
-    let store = magpie.store()
-    await store.refresh()
-    let (reply, readAt, now) = (store.reply, store.readAt, store.now)
     magpie.answer = .hang
-    let read = Task { await store.refresh() }
-    #expect(await waitUntil { magpie.requests.count == 4 })
-    read.cancel()
-    await read.value
-    #expect(store.reply == reply && store.readAt == readAt && store.now == now && store.problem == nil)
+    let store = magpie.store()
+    let left = Task { await store.poll() }
+    #expect(await waitUntil { magpie.requests.count == 2 })
+    left.cancel()
+    let back = Task { await store.poll() }
+    defer { back.cancel() }
+    try? await Task.sleep(for: .milliseconds(50))
+    magpie.answer = .down
+    #expect(await waitUntil { store.problem == .noAnswer })
+    await left.value
+    #expect(magpie.requests.count == 2)
 }
 
 @Test @MainActor func anUnreadableKeySendsNothing() async {

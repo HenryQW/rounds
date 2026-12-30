@@ -1,3 +1,4 @@
+import Combine
 import Observation
 import RoundsCore
 import RoundsUI
@@ -13,6 +14,8 @@ final class QuotaPageState {
     var width = CGFloat.infinity
     /// A refresh that the user started runs.
     var refreshing = false
+    /// False while the window is minimized or the app is hidden.
+    var windowShows = true
     var sheet = false
     var address = ""
     /// Cleared at any close: the saved key is only in the Keychain.
@@ -176,8 +179,18 @@ struct QuotaView: View {
                     }
                 }
             }
-            .task { await store.poll() }
+            .onAppear { state.windowShows = true }
+            .onReceive(Self.windowChanges) { _ in
+                // Not `occlusionState`: the black windows of Dark Screens cover each window, also for a user on another Mac.
+                let window = NSApp.windows.first { $0.identifier?.rawValue == SettingsState.windowID }
+                state.windowShows = window?.isMiniaturized == false && !NSApp.isHidden
+            }
+            .task(id: state.windowShows) { if state.windowShows { await store.poll() } }
     }
+
+    private static let windowChanges = Publishers.MergeMany([
+        NSWindow.didMiniaturizeNotification, NSWindow.didDeminiaturizeNotification, NSApplication.didHideNotification, NSApplication.didUnhideNotification,
+    ].map { NotificationCenter.default.publisher(for: $0) })
 
     private var hasValues: Bool { store.reply?.accounts.isEmpty == false }
 
@@ -333,11 +346,11 @@ struct QuotaConnectionSheet: View {
                 GridRow {
                     Text("Address")
                     // Verbatim, or the example draws as a link.
-                    TextField("Address", text: $state.address, prompt: Text(verbatim: "http://magpie.example:3425")).labelsHidden()
+                    TextField("Address", text: $state.address, prompt: Text(verbatim: "http://magpie.example:3425")).labelsHidden().accessibilityLabel("Address")
                 }
                 GridRow {
                     Text("Key")
-                    SecureField("Key", text: $state.key, prompt: Text("Paste the read-only key")).labelsHidden()
+                    SecureField("Key", text: $state.key, prompt: Text("Paste the read-only key")).labelsHidden().accessibilityLabel("Key")
                 }
             }
             .textFieldStyle(.roundedBorder)
@@ -364,8 +377,8 @@ struct QuotaConnectionSheet: View {
     private func run(_ change: @escaping () async -> String?) {
         Task {
             state.error = await change()
-            guard state.error == nil else { return }
-            state.closeSheet()
+            if state.error == nil { state.closeSheet() }
+            // Also after a failure: the change dropped the read that ran.
             await store.refresh()
         }
     }
