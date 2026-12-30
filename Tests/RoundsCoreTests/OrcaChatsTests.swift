@@ -335,7 +335,7 @@ func aQuestionRingsAgainWhenItsSnoozeEnds(cleared: Bool) throws {
 
 @Test func badRepliesThrow() {
     let good: [String: Any] = ["worktrees": [], "bots": [], "items": []]
-    let parsers: [(Data) throws -> Any] = [{ try OrcaHomes(json: $0) }, parseOrcaBots, parseOrcaItems]
+    let parsers: [(Data) throws -> Any] = [{ try OrcaHomes(json: $0) }, { try OrcaBots(json: $0) }, parseOrcaItems]
     for parse in parsers {
         #expect(throws: Never.self) { try parse(json(good)) }
         #expect(throws: (any Error).self) { try parse(json(good, ok: false)) }
@@ -346,18 +346,36 @@ func aQuestionRingsAgainWhenItsSnoozeEnds(cleared: Bool) throws {
 }
 
 @Test func botListGivesTheNames() throws {
-    #expect(try parseOrcaBots(json(["bots": [["name": "Scout", "specialty": "x"], ["name": "Maple", "server": NSNull()]]])) == ["Scout", "Maple"])
+    #expect(try OrcaBots(json: json(["bots": [["name": "Scout", "specialty": "x"], ["name": "Maple", "server": NSNull()]]])).names == [.none: ["Scout", "Maple"]])
 }
 
 @Test func aFailedCallLogsItsBotAndTheErrorCodeButNoMessage() {
     let items = ["bot", "item", "list", "--bot=Big Birch", "--status", "needs_you"]
     let refused = Data(#"{"ok":false,"error":{"code":"invalid_argument","message":"private text"}}"#.utf8)
     #expect(orcaFailure(items, exit: 1, reply: refused) == "orca bot item failed for bot Big Birch: exit 1, invalid_argument")
+    #expect(orcaFailure(items + ["--environment=mini"], exit: 1, reply: refused) == "orca bot item failed for bot Big Birch on mini: exit 1, invalid_argument")
     #expect(orcaFailure(["bot", "list", "--json"], exit: nil, reply: Data()) == "orca bot list failed: exit -1")
 }
 
-@Test func aBotOnAPairedServerIsLeftOut() throws {
-    #expect(try parseOrcaBots(json(["bots": [["name": "Scout"], ["name": "Birch", "server": ["name": "mini", "on": "mini"]]]])) == ["Scout"])
+@Test func theBotsOfAPairedServerStayApart() throws {
+    let list = try OrcaBots(json: json(["bots": [["name": "Scout"], ["name": "Scout", "server": ["name": "mini", "on": "id-1"]],
+                                                 // Not enough to call it, and never a bot of this Mac.
+                                                 ["name": "Birch", "server": ["name": "old"]]],
+                                        "unreachable": [["name": "studio"]]]))
+    #expect(list.names == [.none: ["Scout"], OrcaServer(name: "mini", on: "id-1"): ["Scout"]])
+    #expect(list.unreachable == ["studio"])
+}
+
+@Test func theSameIdsOnTwoServersAreOtherRows() throws {
+    let h = try homes(home([mainChat("working")]), workspace([worker("w")]))
+    let rows = [nil, OrcaServer(name: "mini", on: "mini"), OrcaServer(name: "studio", on: "studio")].flatMap { server in
+        joinOrca(h, items: [:], times: OrcaAskTimes(), now: now, server: server).map(SessionRow.init(orca:))
+    }
+    #expect(rows.map(\.id) == ["orca:main", "orca:w", "orca@mini:main", "orca@mini:w", "orca@studio:main", "orca@studio:w"])
+    // Each worker is under the chat of its own Mac, and a folder there is no folder here.
+    let list = group(rows, query: "", marks: SessionMarks(), trackSeen: true, rule: LastCallRule(), now: now).sessions.filter { $0.parentId == nil }
+    #expect(Set(list.map { $0.children.map(\.id) }) == [["orca:w"], ["orca@mini:w"], ["orca@studio:w"]])
+    #expect(rows[0].cwd == "/Users/demo/Bots/Scout" && rows[2].cwd == "mini:/Users/demo/Bots/Scout")
 }
 
 @Test func onlyAFocusedReplyForTheSameChatIsAnOpen() {

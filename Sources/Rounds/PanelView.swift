@@ -132,7 +132,7 @@ extension Color {
     static let roundsBlue = Color(red: 0.04, green: 0.42, blue: 0.86)
 }
 
-/// An Orca chat that did not open, else a session data error, in the foot of the window (spec 6). A source that is
+/// An Orca chat that did not open here, else a session data error, in the foot of the window (spec 6). A source that is
 /// off is a choice of the user, not an error.
 struct DrawerNotice: View {
     let model: AppModel
@@ -357,7 +357,8 @@ struct PanelView: View {
         ForEach(row.tickets, id: \.url) { ticket in
             Button(ticket.openLabel) { NSWorkspace.shared.open(ticket.url) }
         }
-        Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: row.cwd)]) }
+        // The folder of a chat on another Mac is not here.
+        if row.orcaChat?.server == nil { Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: row.cwd)]) } }
         if let branch = row.branch {
             Button("Copy Branch Name") {
                 NSPasteboard.general.clearContents()
@@ -762,7 +763,7 @@ extension Ticket {
 
 extension SessionRow {
     /// "Question · repo" for a Claude session or Codex thread; "Blocked · pi · repo" for a herdr agent; "Question · bot"
-    /// for an Orca chat. A folded parent row adds its child sessions after the state: "Working · Bash · 1 fork ·
+    /// for an Orca chat, and "Question · bot · mini" for one on another Mac. A folded parent row adds its child sessions after the state: "Working · Bash · 1 fork ·
     /// 2 subagents · repo". A Bouncer gives its working Bartenders of all, and their Barbacks, in place of its tool: "Working · 3/4 Bartenders · 5 Barbacks · repo".
     func subtitle(folded: Bool, label: String) -> String {
         let bouncer = folded && hasBartenders
@@ -781,7 +782,7 @@ extension SessionRow {
             let barbacks = children.reduce(0) { $0 + $1.barbacks }
             if barbacks > 0 { parts.append("\(barbacks) Barback\(barbacks == 1 ? "" : "s")") }
         }
-        if let chat = orcaChat { return (parts + [chat.bot]).joined(separator: " · ") }
+        if let chat = orcaChat { return (parts + [chat.bot] + (chat.server.map { [$0.name] } ?? [])).joined(separator: " · ") }
         if case .herdr(let agent) = source { parts.append(agent.agent) }
         return (parts + [URL(fileURLWithPath: cwd).lastPathComponent]).joined(separator: " · ")
     }
@@ -801,7 +802,7 @@ extension SessionRow {
         case .codex: "Open in Codex"
         case .herdr: "Open in herdr"
         case .pi: "Open in Terminal"
-        case .orca: "Open in Orca"
+        case .orca(let chat): "Open in Orca" + (chat.server.map { " on " + $0.name } ?? "")
         }
     }
 }

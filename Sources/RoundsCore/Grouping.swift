@@ -65,8 +65,8 @@ public struct SessionRow: Sendable, Equatable, Identifiable {
     }
 
     public init(orca chat: OrcaChat) {
-        (source, status, id, title, cwd) = (.orca(chat), chat.status, "orca:" + chat.id, chat.title, chat.cwd)
-        (branch, pullRequests, lastActivityAt, parentId) = (nil, [], chat.signals.since, chat.parentId.map { "orca:" + $0 })
+        (source, status, id, title, cwd) = (.orca(chat), chat.status, chat.rowId, chat.title, chat.cwd)
+        (branch, pullRequests, lastActivityAt, parentId) = (nil, [], chat.signals.since, chat.parentRowId)
     }
 
     /// The Claude desktop session, for Claude rows.

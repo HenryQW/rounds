@@ -185,7 +185,7 @@ enum Demo {
     }
 
     /// The placeholder sessions: every state, a Ready row the user opened (seen), a starred row, a parent with a direct and an isolated child, background
-    /// tasks, one and two PRs, and rows from Claude, Codex, herdr (pi) and two Orca bots. Neutral titles and folders only. `quiet`: no
+    /// tasks, one and two PRs, and rows from Claude, Codex, herdr (pi) and two Orca bots, Scout on another Mac. Neutral titles and folders only. `quiet`: no
     /// session in Your Turn, so Ready ones are Finished; pill-ready keeps Ready but no session that needs input;
     /// pill-attention has no failure (the orange pill), pill-failed has one (the red pill), pill-idle has no sessions (the clear pill).
     static func rows(now: Date = Date(), quiet: Bool = quiet) -> (claude: [SessionRow], codex: [SessionRow], herdr: [SessionRow], orca: [SessionRow]) {
@@ -252,7 +252,8 @@ enum Demo {
             let signals = OrcaSignals(state: state, outcome: outcome, isMonitoring: monitoring, isUnread: state == "done" && !quiet,
                                       items: ask == nil ? 0 : 1, since: ago(minutes))
             return SessionRow(orca: OrcaChat(id: id, title: title, bot: bot, cwd: workspace.map { root + $0 } ?? "/Users/demo/Bots/" + bot,
-                                             signals: signals, ask: ask, parentId: parent, worktreeId: workspace))
+                                             signals: signals, ask: ask, parentId: parent, worktreeId: workspace,
+                                             server: bot == "Scout" ? OrcaServer(name: "mini", on: "mini") : nil))
         }
         let waits = quiet || scene == "pill-ready" ? [] : [
             chat("demo-backup", "Check the nightly backup", "Scout", "waiting", 6),
