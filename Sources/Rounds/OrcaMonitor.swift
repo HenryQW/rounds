@@ -239,8 +239,10 @@ final class OrcaMonitor {
 
     private func publish(_ now: Date, dropped: AnyKeyPath? = nil, of droppedServer: OrcaServer? = nil) {
         let rows = hosts.flatMap { server, host in
+            // An Items reply can land after the rows of its Mac are dropped.
+            if server != nil, host.homes.value == nil { return [OrcaChat]() }
             let rows = joinOrca(host.homes.value, items: host.items.compactMapValues(\.value), times: times[server] ?? OrcaAskTimes(), now: now, server: server)
-            guard server != nil, !host.isLoaded, host.homes.value != nil else { return rows }
+            guard server != nil, !host.isLoaded else { return rows }
             let since = host.chatsSince ?? now, unknown = host.items.filter { $0.value.value == nil }
             hosts[server]?.chatsSince = since
             guard unknown.isEmpty || now.timeIntervalSince(since) >= 60 else { return rows.filter { $0.signals.prompts && $0.parentId == nil } }

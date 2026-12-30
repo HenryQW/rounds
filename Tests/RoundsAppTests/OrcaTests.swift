@@ -499,6 +499,28 @@ func aCallThatHangsOnAnotherMacDelaysNothingHere(words: String) async {
     monitor.stop()
 }
 
+/// The Items call that began before the other Mac went away answers after its rows are gone.
+@Test @MainActor func aLateItemsReplyGivesNoRowOfAMacThatIsAway() async {
+    let orca = FakeOrca.twoMacs(), reports = Reports(), monitor = reports.monitor(orca)
+    monitor.start()
+    #expect(await reports.reaches { reports.status == .connected(4) })
+    orca.block("bot item on mini")
+    orca.reply("worktree ps on mini", nil)
+    monitor.refresh()
+    #expect(await reports.reaches { orca.calls("bot item on mini") == 2 && reports.all.last?.away == ["mini cannot be reached."] })
+    reports.now += 61
+    monitor.refresh()
+    #expect(await reports.reaches { reports.rows == ["orca:a", "orca:b"] })
+    orca.release()
+    try? await Task.sleep(for: .milliseconds(300))
+    #expect(reports.rows == ["orca:a", "orca:b"])
+    // It answers again: its Item has a row, also with no chat in the list of chats.
+    orca.reply("worktree ps on mini", FakeOrca.chat("waiting"))
+    monitor.refresh()
+    #expect(await reports.reaches { reports.rows == ["orca:a", "orca:b", "orca@mini:a", "orca@mini:b"] })
+    monitor.stop()
+}
+
 /// The Items of the other Mac never load: a prompt there shows at once, and any other chat after a minute. A failed turn
 /// makes no alert before the Items are known.
 @Test @MainActor func aMacWithItemsThatDoNotLoadKeepsItsChats() async {
