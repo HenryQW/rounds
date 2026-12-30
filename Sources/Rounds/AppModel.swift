@@ -136,6 +136,8 @@ final class AppModel {
     @ObservationIgnored private var opens = 0
     /// Opens a chat in Orca, true once Orca confirms it. Tests replace it.
     @ObservationIgnored var openInOrca: (OrcaChat) async -> Bool = { _ in false }
+    /// Brings Orca of this Mac to the front. Tests replace it.
+    @ObservationIgnored var showOrca: () -> Void = {}
     @ObservationIgnored private var roots: [String: String] = [:]
     private var lastFailures: Set<URL> = []
     @ObservationIgnored private let tailCache = FileCache<LastMessage>()
@@ -539,7 +541,7 @@ final class AppModel {
 
     func connect(_ monitor: OrcaMonitor) {
         orca = monitor
-        openInOrca = monitor.open
+        (openInOrca, showOrca) = (monitor.open, monitor.show)
         if orcaOn { monitor.start() }
     }
 
@@ -617,7 +619,7 @@ final class AppModel {
             openNotice = "Orca opened this chat on \(server.name), not on this Mac."
             return false
         }
-        orca?.show()
+        showOrca()
         return true
     }
 

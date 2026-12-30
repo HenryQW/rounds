@@ -27,8 +27,9 @@ final class OrcaMonitor {
     private struct Host {
         var homes = OrcaPoll<OrcaHomes>(every: 5)
         var items: [String: OrcaPoll<[OrcaItem]>] = [:]
-        /// Another Mac shows its chats once each Items call had its first answer: before that, a chat with a question
-        /// would show as finished or failed.
+        /// When the chats of another Mac came in. Until the Items of each bot are in too, or for 60 s, only its chats with
+        /// a prompt show: any other chat can have a question, and would show as finished or failed.
+        var chatsSince: Date?
         var isLoaded = false
 
         /// Keeps the polls of the bots that stay.
@@ -176,10 +177,10 @@ final class OrcaMonitor {
                     hosts[server] = Host(homes: self[homesOf: server])
                     hosts[server]?.follow(host.items.keys)
                 }
-                publish(now, dropped: \OrcaMonitor.[homesOf: server])
+                publish(now, dropped: \OrcaMonitor.[homesOf: server], of: server)
             }
             guard server == nil || host.homes.failures == 0 else { continue }
-            for bot in host.items.keys where self[itemsOf: bot, server].expire(at: now) { publish(now, dropped: \OrcaMonitor.[itemsOf: bot, server]) }
+            for bot in host.items.keys where self[itemsOf: bot, server].expire(at: now) { publish(now, dropped: \OrcaMonitor.[itemsOf: bot, server], of: server) }
         }
     }
 
@@ -236,14 +237,21 @@ final class OrcaMonitor {
         }.value
     }
 
-    private func publish(_ now: Date, dropped: AnyKeyPath? = nil) {
-        for (server, host) in hosts where host.homes.value != nil && host.items.values.allSatisfy({ $0.value != nil || $0.failures > 0 }) {
+    private func publish(_ now: Date, dropped: AnyKeyPath? = nil, of droppedServer: OrcaServer? = nil) {
+        let rows = hosts.flatMap { server, host in
+            let rows = joinOrca(host.homes.value, items: host.items.compactMapValues(\.value), times: times[server] ?? OrcaAskTimes(), now: now, server: server)
+            guard server != nil, !host.isLoaded, host.homes.value != nil else { return rows }
+            let since = host.chatsSince ?? now, unknown = host.items.filter { $0.value.value == nil }
+            hosts[server]?.chatsSince = since
+            guard unknown.isEmpty || now.timeIntervalSince(since) >= 60 else { return rows.filter { $0.signals.prompts && $0.parentId == nil } }
             hosts[server]?.isLoaded = true
+            // The failed turn can be old, under a question that is not known.
+            for chat in rows where chat.status.state == .failed && unknown[chat.bot] != nil {
+                mutes.mute(chat, until: \OrcaMonitor.[itemsOf: chat.bot, server])
+            }
+            return rows
         }
-        let rows = hosts.filter { $0.key == nil || $0.value.isLoaded }.flatMap { server, host in
-            joinOrca(host.homes.value, items: host.items.compactMapValues(\.value), times: times[server] ?? OrcaAskTimes(), now: now, server: server)
-        }
-        let chats = mutes.apply(to: rows.sorted { $0.rowId < $1.rowId }, before: lastReport?.chats ?? [], dropped: dropped)
+        let chats = mutes.apply(to: rows.sorted { $0.rowId < $1.rowId }, before: lastReport?.chats ?? [], dropped: dropped, of: droppedServer)
         let local = hosts[.none] ?? Host()
         let status: Status = if !isInstalled() { .notFound } else if !isRunning() { .notRunning }
             else if local.homes.failures > 0 { .noAnswer }

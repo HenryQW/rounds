@@ -21,7 +21,7 @@ public struct OrcaSignals: Sendable, Equatable, Codable {
     }
 
     /// The chat itself shows a prompt, which wins over its Items.
-    var prompts: Bool { state == "waiting" || state == "blocked" }
+    public var prompts: Bool { state == "waiting" || state == "blocked" }
 }
 
 /// A paired Orca server: another Mac of the user. Nil stands for this Mac wherever a value is optional.
@@ -374,17 +374,21 @@ public struct OrcaMutes {
 
     public init() {}
 
-    /// `dropped`: the call whose value was dropped since `before`, the rows of the last report.
-    public mutating func apply(to chats: [OrcaChat], before: [OrcaChat], dropped: AnyHashable? = nil) -> [OrcaChat] {
+    /// `dropped`: the call whose value was dropped since `before`, the rows of the last report. It mutes only rows of its
+    /// own Mac, `server`: a row of another Mac that changed at the same time has news.
+    public mutating func apply(to chats: [OrcaChat], before: [OrcaChat], dropped: AnyHashable? = nil, of server: OrcaServer? = nil) -> [OrcaChat] {
         let old = Dictionary(before.map { ($0.rowId, $0.status) }) { first, _ in first }
         return chats.map { chat in
-            if let dropped, let status = old[chat.rowId], status != chat.status { muted[chat.rowId] = (chat.status, dropped) }
+            if let dropped, chat.server == server, let status = old[chat.rowId], status != chat.status { mute(chat, until: dropped) }
             if muted[chat.rowId]?.status != chat.status { muted[chat.rowId] = nil }
             var chat = chat
             chat.isMuted = muted[chat.rowId] != nil
             return chat
         }
     }
+
+    /// Mutes the row while it shows this state, until a good reply of `call`.
+    public mutating func mute(_ chat: OrcaChat, until call: AnyHashable) { muted[chat.rowId] = (chat.status, call) }
 
     public mutating func recovered(_ call: AnyHashable) { muted = muted.filter { $0.value.call != call } }
 }
