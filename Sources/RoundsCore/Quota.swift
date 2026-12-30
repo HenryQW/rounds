@@ -80,8 +80,8 @@ public enum QuotaLevel: Sendable, Comparable { case empty, low, available }
 public struct QuotaLimit: Sendable, Equatable {
     public let name: String
     public let resetsAt: Date?
-    /// The reset after which magpie has not read this limit.
-    public let notReadSince: Date?
+    /// Whether magpie gives `notReadSince`: it has not read this limit since its reset.
+    private let notRead: Bool
     /// Whether the account stops when this limit is used up (a deciding limit).
     public let stopsAccount: Bool
     /// At 0 left, the account goes on with credits it holds.
@@ -89,7 +89,7 @@ public struct QuotaLimit: Sendable, Equatable {
     private let reading: QuotaValue
 
     /// The limit started again after its last reading, so what it has left is not known.
-    public func isUnread(_ now: Date) -> Bool { notReadSince != nil || resetsAt.map { $0 <= now } ?? false }
+    public func isUnread(_ now: Date) -> Bool { notRead || resetsAt.map { $0 <= now } ?? false }
 
     /// nil while the limit is unread: magpie then says 100% left, which is not a reading.
     public func value(_ now: Date) -> QuotaValue? { isUnread(now) ? nil : reading }
@@ -121,7 +121,8 @@ public struct QuotaLimit: Sendable, Equatable {
         }
         self.name = name.replacing(" · ", with: " ")
         resetsAt = date(window["resetsAt"])
-        notReadSince = date(window["notReadSince"])
+        // Also when it is not a date: the 100% beside it is not a reading.
+        notRead = window["notReadSince"].map { !($0 is NSNull) } ?? false
         hasCredits = flag("credits")
         // " · " in a name marks a limit of one model only.
         stopsAccount = !(flag("aside") || flag("unlimited") || flag("text") || text(window["lane"]) != nil || name.contains(" · "))
@@ -133,7 +134,7 @@ public struct QuotaLimit: Sendable, Equatable {
         let amount = number.flatMap { Double($0.2.replacing(",", with: "")) }.map { number?.1 == nil ? $0 : -$0 }
         name = "Balance"
         reading = .text(balance, amount: amount)
-        (resetsAt, notReadSince, hasCredits) = (nil, nil, false)
+        (resetsAt, notRead, hasCredits) = (nil, false, false)
         self.stopsAccount = stopsAccount
     }
 }

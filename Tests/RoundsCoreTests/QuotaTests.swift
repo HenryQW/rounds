@@ -54,6 +54,12 @@ private func state(_ windows: String, more: String = "") throws -> QuotaState { 
     #expect(try state(limit + #",{"name":"7 days","remaining":0}"#) == .empty)
 }
 
+@Test(arguments: [("\"soon\"", true), ("\"\"", true), ("5", true), ("null", false)])
+func aNotReadSinceThatIsNotADateStillCounts(since: String, isUnread: Bool) throws {
+    let limit = try account(#"{"name":"5 hours","remaining":100,"notReadSince":\#(since)}"#).limits[0]
+    #expect(limit.value(now) == (isUnread ? nil : .percent(100)))
+}
+
 @Test func aLimitIsUnreadFromTheMomentOfItsReset() throws {
     let a = try account(#"{"name":"5 hours","remaining":0,"resetsAt":"2026-12-30T10:00:00Z"}"#)
     #expect(a.state(now) == .unread && a.limits[0].value(now) == nil)
@@ -73,6 +79,8 @@ private func state(_ windows: String, more: String = "") throws -> QuotaState { 
     #expect(try state(#"{"name":"5 hours","remaining":20}"#) == .available)
     #expect(try state(#"{"name":"5 hours","remaining":90},{"name":"7 days","remaining":19.9}"#) == .low)
     #expect(try state(#"{"name":"5 hours","remaining":10},{"name":"7 days","remaining":0}"#) == .empty)
+    #expect(try state(#"{"name":"5 hours","remaining":0},{"name":"7 days","remaining":90}"#) == .empty)
+    #expect(try state(#"{"name":"5 hours","remaining":10},{"name":"7 days","remaining":90}"#) == .low)
     #expect(try state(#"{"name":"5 hours","remaining":0,"credits":true}"#) == .low)
 }
 
