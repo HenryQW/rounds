@@ -29,17 +29,21 @@ import Testing
     #expect(state.visibleRows(sections("Today")).count == 3)
 }
 
-@MainActor @Test func aRowDrawsItsNotesAndItsLinearKeys() throws {
-    func drawn(_ change: (inout PRRow) -> Void = { _ in }) throws -> Data {
+@MainActor @Test func aRowDrawsItsNotesItsLinearKeysAndItsAvailableIcons() throws {
+    func drawn(icons: [RowCommand] = [], _ change: (inout PRRow) -> Void = { _ in }) throws -> Data {
         var row = PRRow(id: "a", mark: .merged, title: "Title", subtitle: "acme/api #1")
         change(&row)
-        let image = ImageRenderer(content: PRRowView(row: row, state: PRListState()).frame(width: 600))
+        let image = ImageRenderer(content: PRRowView(row: row, state: PRListState(), commands: icons).frame(width: 600))
         return try #require(image.nsImage?.tiffRepresentation)
     }
     let plain = try drawn()
-    #expect(try drawn() == plain)
-    #expect(try drawn { $0.notes = ["HTTP 405"] } != plain)
-    #expect(try drawn { $0.issues = [IssueLink(key: "ABC-12", url: URL(string: "https://linear.app/acme/issue/ABC-12")!)] } != plain)
+    // Two pictures of one row can differ by 4 bytes. The icon, the smallest change, is 48.
+    func changes(_ picture: Data) -> Bool { picture.count != plain.count || zip(picture, plain).count { $0 != $1 } > 20 }
+    #expect(changes(try drawn { $0.notes = ["HTTP 405"] }))
+    #expect(!changes(try drawn()))
+    #expect(changes(try drawn { $0.issues = [IssueLink(key: "ABC-12", url: URL(string: "https://linear.app/acme/issue/ABC-12")!)] }))
+    #expect(changes(try drawn(icons: [RowCommand(title: "Merge", symbol: "arrow.triangle.merge") {}])))
+    #expect(!changes(try drawn(icons: [RowCommand(title: "Merge", symbol: "arrow.triangle.merge", available: false) {}])))
 }
 
 @Test @MainActor func aLaterPassTriesOnlyWhatTheRulesDoNow() {
