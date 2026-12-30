@@ -28,7 +28,7 @@ private struct Paint {
 }
 
 @Test(arguments: [NSAppearance.Name.aqua, .darkAqua])
-func theColoursOfAPRRowCanBeRead(_ name: NSAppearance.Name) throws {
+@MainActor func theColoursOfAPRRowCanBeRead(_ name: NSAppearance.Name) throws {
     let paint = Paint(appearance: try #require(NSAppearance(named: name)))
     let window = paint.color(Color(nsColor: .windowBackgroundColor))
     let grounds = [("window", window), ("hover", paint.color(.primary.opacity(Fill.hover), over: window)),
