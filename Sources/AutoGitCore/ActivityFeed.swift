@@ -52,15 +52,17 @@ public enum ActivityFeed {
         calendar.date(byAdding: .day, value: -6, to: calendar.startOfDay(for: now)) ?? now
     }
 
-    /// `visit`: the last look (nil: no new group). A failed review row has its `EventNotice.id`, for Send Again.
-    public static func sections(_ s: ActivitySnapshot, now: Date, calendar: Calendar, visit: Date?) -> [PRSection] {
+    /// `visit`: the last look (nil: no new group). `retries`: what the next pass does with the settings of now. A failed
+    /// review row has its `EventNotice.id`, for Send Again.
+    public static func sections(_ s: ActivitySnapshot, now: Date, calendar: Calendar, visit: Date?,
+                                retries: Set<ActionRecord.Kind> = [.merge, .approve]) -> [PRSection] {
         let words = Words(now: now, calendar: calendar)
         let asked = Asked(s.actions, s.reviews), notSent = s.reviews.filter(\.failed)
         // A review with no try left is in Failed, and not also queued.
         let isNotSent = { (a: ActionRecord) in a.kind == .review && notSent.contains { $0.repo == a.repo && $0.number == a.number && $0.payload.headSHA == a.headSHA } }
         var events = s.actions.filter { $0.ok && $0.kind != .error && !isNotSent($0) }.map { Event(at: $0.at, row: row($0, dryRun: s.dryRun, asked: asked)) }
         var open: [Event] = []
-        for (event, isOpen) in passFailures(s, words) + actionFailures(s, words) {
+        for (event, isOpen) in passFailures(s, words) + actionFailures(s, words, retries: retries) {
             if isOpen { open.append(event) } else if event.at >= s.since { events.append(event) }
         }
         open.sort { $0.at > $1.at }
@@ -74,7 +76,9 @@ public enum ActivityFeed {
             row.time = words.time(event.at)
             return row
         }
-        var sections = failed.isEmpty ? [] : [PRSection(id: "failed", title: "Failed", note: s.moreFailures ? "The newest \(maxOpen). There are more." : nil, rows: failed)]
+        var sections = failed.isEmpty ? [] : [PRSection(id: "failed", title: "Failed",
+                                                             // The page does not know how many more there are, so it gives no count.
+                                                             count: s.moreFailures ? nil : failed.count, note: s.moreFailures ? "The newest \(maxOpen). There are more." : nil, rows: failed)]
         if let pass = s.passes.first(where: \.isGood) {
             sections.append(waiting(s, pass: pass, failed: Set(failed.compactMap(\.url)), words))
         }
@@ -283,8 +287,10 @@ public enum ActivityFeed {
     }
 
     /// The failed actions. Failures of one PR with no proof between them are one row, at the last of them.
-    private static func actionFailures(_ s: ActivitySnapshot, _ words: Words) -> [(Event, isOpen: Bool)] {
+    private static func actionFailures(_ s: ActivitySnapshot, _ words: Words, retries: Set<ActionRecord.Kind>) -> [(Event, isOpen: Bool)] {
         var out: [(Event, isOpen: Bool)] = [], first: Date?, count = 0
+        // A later pass that did not try it, or a merge that the user asked for, says nothing about the next pass.
+        let last = s.passes.first(where: \.isGood)?.id
         for (i, f) in s.failures.enumerated() {
             let a = f.record
             first = first ?? a.at
@@ -301,7 +307,12 @@ public enum ActivityFeed {
             case nil: nil
             }
             var row = failedRow(a)
-            row.notes += [since(count, first ?? a.at, words), ended].compactMap { $0 }
+            let passes = since(count, first ?? a.at, words)
+            if f.ended == nil, !s.dryRun, a.passID == last, retries.contains(a.kind) {
+                row.notes.append([passes, "A later pass tries again if the rules allow it."].compactMap { $0 }.joined(separator: ". "))
+            } else {
+                row.notes += [passes, ended].compactMap { $0 }
+            }
             out.append((Event(at: a.at, row: row), f.ended == nil))
             (first, count) = (nil, 0)
         }
@@ -328,7 +339,8 @@ public enum ActivityFeed {
                 others.append(a)
                 continue
             }
-            var row = base(a, mark: .waitsForCI, status: Chip(PRList.sentence(block), tone: block == MergeBlock.ciFailing.text ? .failed : .waits))
+            let state = Chip.reason(block)
+            var row = base(a, mark: .status(state), status: state)
             row.id = "waits \(a.url?.absoluteString ?? "")"
             row.time = nil
             row.reasons = asked ? [Chip("Review requested", tone: .muted)] : []
@@ -339,8 +351,8 @@ public enum ActivityFeed {
         others.removeAll { a in a.info?.reason == ownPR && (a.url.map(mine.contains) ?? false) }
 
         let isOld = s.passes.prefix { $0.id != pass.id }.contains { $0.error != nil } || words.now.timeIntervalSince(pass.started) > 3600
-        return PRSection(id: "waiting", title: rows.isEmpty ? "No reviews waiting for CI" : "Reviews waiting for CI",
-                         note: isOld ? "As of \(words.moment(pass.started))" : nil, rows: rows,
+        return PRSection(id: "waiting", title: rows.isEmpty ? "No reviews waiting for CI" : "Reviews waiting for CI to pass",
+                         count: rows.isEmpty ? nil : rows.count, note: isOld ? "As of \(words.moment(pass.started))" : nil, rows: rows,
                          folds: others.isEmpty ? [] : [otherLine(others, areRest: !rows.isEmpty || !failed.isEmpty)])
     }
 
@@ -367,7 +379,7 @@ public enum ActivityFeed {
     }
 
     private static func urgency(_ skips: [ActionRecord]) -> Int {
-        skips.map { RowMark.Tone(reason: first(of: $0)).urgency }.min() ?? 3
+        skips.map { Chip.urgency(first(of: $0)) }.min() ?? 3
     }
 
     /// The reasons that count as one, as the title of the group and as words after a number.

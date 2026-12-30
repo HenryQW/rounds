@@ -186,6 +186,10 @@ final class AutoGitModel {
         }
         refreshSummary()
         workflow.sendEvents = { [weak self] in self?.sendEvents() }
+        activity.retries = { [weak self] in
+            if Demo.isOn { return [.merge, .approve] }
+            return self.map { Self.retries(isOn: $0.isOn, loadConfig().0) } ?? []
+        }
         // The failed notices of Last Call show from launch.
         workflow.reload()
         Task { while true { await tick(); try? await Task.sleep(for: .seconds(30)) } }
@@ -193,6 +197,13 @@ final class AutoGitModel {
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in await self?.tick() }
         }
+    }
+
+    /// The failed actions that a later pass tries again.
+    static func retries(isOn: Bool, _ c: ConfigFields) -> Set<ActionRecord.Kind> {
+        guard isOn else { return [] }
+        let approves = Pass.approveRuns(c.approve, includeOff: false) && c.approve.reviewer.isEmpty
+        return Set((c.merge.enabled ? [.merge] : []) + (approves ? [.approve] : []))
     }
 
     /// The state and the last pass, for each place that shows them (`AutoGitStateLine`; ATT-3, WIN-2, D53).
@@ -231,6 +242,7 @@ final class AutoGitModel {
     func stop() {
         isOn = false
         if !Demo.isOn { UserDefaults.standard.set(false, forKey: Self.onKey) }
+        activity.reloadIfShown()
     }
 
     /// The Dry Run command: runs one dry run and opens Activity, where it is the first section (D55).

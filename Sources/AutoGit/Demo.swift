@@ -94,6 +94,7 @@ enum Demo {
             mine("acme/infra", 77, "Bump the Terraform provider to 5.2 and move every module to the new state backend", ago(180),
                  review: "REVIEW_REQUIRED", mergeState: "BLOCKED", approvals: 1),
             mine("acme/web", 876, "Cache feature flags per request", ago(360), mergeState: "BEHIND", approvals: 2),
+            mine("acme/web", 895, "Show the plan name on the billing page", ago(15), rollup: "PENDING", mergeState: "BLOCKED", approvals: 2, keys: ["ABC-18"]),
             // Its reasons wrap under the subtitle in a narrow row (D66).
             mine("acme/billing", 412, "Split invoice totals by tax region", ago(50), base: "staging", rollup: "FAILURE",
                  review: "CHANGES_REQUESTED", mergeState: "DIRTY"),
@@ -157,7 +158,7 @@ enum Demo {
             3: [review("acme/api", 1251, "Fix the sort order of the contact list when two names are the same", "octocat")],
             11: [merge("acme/web", 880, "Show the invoice date in the export, in the time zone of the company and not of the server that writes the file")],
             31: [review("acme/api", 1243, "Store the time of the last message in one column", "hubot", ["migrations/0042_last_message.sql"])],
-            34: [merge("acme/infra", 77, "Use the shared runner image for every build")],
+            34: [merge("acme/infra", 71, "Use the shared runner image for every build")],
         ]
         switch activity {
         case .normal: break

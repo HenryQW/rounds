@@ -109,20 +109,8 @@ extension FlowChart.Role {
         }
     }
 
-    /// The fill of a tile and its lines: the system colour, darker where the white glyph would be under 3:1.
-    var fill: Color {
-        let step: CGFloat = switch self {
-        case .done: 0.18
-        case .needsYou: 0.15
-        case .skipped, .waits: 0.12
-        default: 0
-        }
-        return Color(nsColor: NSColor(name: nil) { [base] appearance in
-            var c = base
-            appearance.performAsCurrentDrawingAppearance { c = base.usingColorSpace(.sRGB) ?? base }
-            return c.blended(withFraction: step, of: .black) ?? c
-        })
-    }
+    /// The fill of a tile and its lines.
+    var fill: Color { Color.tile(base) }
 
     /// Yellow is too light for a white glyph.
     var glyph: Color { self == .waits ? Color(nsColor: .black).opacity(0.85) : .white }

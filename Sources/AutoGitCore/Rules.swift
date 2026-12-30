@@ -234,7 +234,7 @@ public enum MergeBlock: Equatable, Sendable {
 public enum MergeRules {
     /// Every condition that blocks a merge; empty when the PR can merge. A draft is only `[.draft]`. Else the one the
     /// user must act on first comes first (MRG-3): a failure, then the user's move, then work in progress, then
-    /// waiting on others (the colours of LST-4); with the same colour, this order: base in the merge bases; CI green;
+    /// waiting on others (`Chip.urgency`); with the same urgency, this order: base in the merge bases; CI green;
     /// review decision APPROVED; merge state CLEAN; no unresolved review thread; the required label, when one is set;
     /// the label that the base needs, when one is set and is not the required label; a known merge method. The order
     /// changes only the reasons, never whether the PR merges.
@@ -254,10 +254,8 @@ public enum MergeRules {
         if all.count > 1 { all.removeAll { [.mergeState("BLOCKED"), .mergeState("UNSTABLE")].contains($0) } }
         if pr.base == MergeSettings.stagingBase && s.isStagingPaused { all.insert(.stagingPaused, at: 0) }
         // Sorted by rank, with the list order kept within a rank.
-        return all.enumerated().sorted { (urgency($0.element), $0.offset) < (urgency($1.element), $1.offset) }.map(\.element)
+        return all.enumerated().sorted { (Chip.urgency($0.element.text), $0.offset) < (Chip.urgency($1.element.text), $1.offset) }.map(\.element)
     }
-
-    static func urgency(_ b: MergeBlock) -> Int { RowMark.Tone(reason: b.text).urgency }
 
     /// The per-repo setting, else the repo's default merge method for the user.
     static func method(_ pr: PullRequest, settings s: MergeSettings) -> String {

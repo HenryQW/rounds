@@ -46,8 +46,8 @@ extension View {
     }
 
     /// A section label: small and tracked, because it is taxonomy and not a title.
-    public func sectionLabel() -> some View {
-        font(.caption.weight(.semibold)).tracking(0.4).foregroundStyle(.secondary) // style-ok: the one tracked text
+    public func sectionLabel(_ color: some ShapeStyle = .secondary) -> some View {
+        font(.caption.weight(.semibold)).tracking(0.4).foregroundStyle(color) // style-ok: the one tracked text
     }
 }
 
@@ -60,6 +60,21 @@ extension Color {
             appearance.performAsCurrentDrawingAppearance { resolved = base.usingColorSpace(.sRGB) ?? base }
             let light = appearance.bestMatch(from: [.aqua, .darkAqua]) == .aqua
             return resolved.blended(withFraction: light ? lightStep : darkStep, of: light ? .black : .white) ?? resolved
+        })
+    }
+
+    /// The fill of a tile with a glyph: the system colour, darker where a white glyph would be under 3:1.
+    public static func tile(_ base: NSColor) -> Color {
+        let step: CGFloat = switch base {
+        case .systemGreen: 0.23
+        case .systemOrange: 0.18
+        case .systemGray, .systemYellow: 0.12
+        default: 0
+        }
+        return Color(nsColor: NSColor(name: nil) { appearance in
+            var resolved = base
+            appearance.performAsCurrentDrawingAppearance { resolved = base.usingColorSpace(.sRGB) ?? base }
+            return resolved.blended(withFraction: step, of: .black) ?? resolved
         })
     }
 }
