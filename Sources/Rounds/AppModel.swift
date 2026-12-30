@@ -127,6 +127,8 @@ final class AppModel {
         }
     }
     private(set) var orcaStatus = OrcaMonitor.Status.checking
+    /// A line for each other Mac whose bots Rounds cannot read now.
+    private(set) var orcaAway: [String] = []
     private var orcaSnapshot = SessionSnapshot()
     @ObservationIgnored private var orca: OrcaMonitor?
     /// The Orca chat that opens now, and the number of the last open: an open that is no longer the last one does nothing more.
@@ -134,6 +136,8 @@ final class AppModel {
     @ObservationIgnored private var opens = 0
     /// Opens a chat in Orca, true once Orca confirms it. Tests replace it.
     @ObservationIgnored var openInOrca: (OrcaChat) async -> Bool = { _ in false }
+    /// Brings Orca of this Mac to the front. Tests replace it.
+    @ObservationIgnored var showOrca: () -> Void = {}
     @ObservationIgnored private var roots: [String: String] = [:]
     private var lastFailures: Set<URL> = []
     @ObservationIgnored private let tailCache = FileCache<LastMessage>()
@@ -238,7 +242,7 @@ final class AppModel {
     /// The sources that are no files, and the 30 s timer.
     private func follow() {
         herdr = HerdrMonitor { [weak self] agents, status in self?.updateHerdr(agents, status) }
-        connect(OrcaMonitor { [weak self] chats, status in self?.updateOrca(chats, status) })
+        connect(OrcaMonitor { [weak self] in self?.updateOrca($0) })
         timer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.refreshAll()
@@ -537,13 +541,13 @@ final class AppModel {
 
     func connect(_ monitor: OrcaMonitor) {
         orca = monitor
-        openInOrca = monitor.open
+        (openInOrca, showOrca) = (monitor.open, monitor.show)
         if orcaOn { monitor.start() }
     }
 
-    func updateOrca(_ chats: [OrcaChat], _ status: OrcaMonitor.Status) {
-        orcaStatus = status
-        orcaSnapshot = SessionSnapshot(chats) { (SessionRow(orca: $0), .orca($0.signals)) }
+    func updateOrca(_ report: OrcaMonitor.Report) {
+        (orcaStatus, orcaAway) = (report.status, report.away)
+        orcaSnapshot = SessionSnapshot(report.chats) { (SessionRow(orca: $0), .orca($0.signals)) }
         // By time, not by the first answer: the Items of each bot come in answers of their own.
         learnRows(orcaSnapshot.rows.filter { $0.status.since < startedAt })
         regroup()
@@ -553,7 +557,7 @@ final class AppModel {
     private func followOrcaSwitch() {
         if let orca {
             orcaSnapshot = SessionSnapshot()
-            orcaStatus = .checking
+            (orcaStatus, orcaAway) = (.checking, [])
             if orcaOn { orca.start() } else { orca.stop() }
         }
         regroup()
@@ -572,7 +576,7 @@ final class AppModel {
 
     /// Claude sessions and Codex threads open through their app's link (spec 5.5), which also brings the app to the
     /// front; herdr agents are focused in herdr. False only for an Orca chat: not
-    /// confirmed, already opening, or canceled.
+    /// confirmed, already opening, canceled, or open on another Mac.
     func open(_ row: SessionRow) async -> Bool {
         if let chat = row.orcaChat { return await open(chat, of: row) }
         cancelOpen()
@@ -598,19 +602,24 @@ final class AppModel {
 
     /// A chat that did not open stays unseen. A second open of the same chat while one runs does nothing.
     private func open(_ chat: OrcaChat, of row: SessionRow) async -> Bool {
-        guard opening != chat.id else { return false }
+        guard opening != row.id else { return false }
         cancelOpen()
-        opening = chat.id
+        opening = row.id
         let current = opens
         let opened = await openInOrca(chat)
         guard opens == current else { return false }
         opening = nil
         guard opened else {
-            openNotice = "Orca could not open this chat. Open Orca and try again."
+            openNotice = "Orca could not open this chat. Open Orca\(chat.server.map { " on " + $0.name } ?? "") and try again."
             return false
         }
-        orca?.show()
         updateMarks { $0.markSeen(row.id, at: Date()) }
+        if let server = chat.server {
+            // Orca of this Mac would show another chat, and the user could answer in it.
+            openNotice = "Orca opened this chat on \(server.name), not on this Mac."
+            return false
+        }
+        showOrca()
         return true
     }
 

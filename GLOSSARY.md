@@ -19,6 +19,10 @@ _Avoid_: enabled, connected, disabled
 **Thread**:
 Codex's word for a session; used only when the text is about Codex.
 
+**Orca server**:
+Another Mac that the user paired with Orca on this Mac. The chats and Items of its bots show in Rounds with its name.
+_Avoid_: host, environment, remote
+
 **Orca Item**:
 A note of an Orca bot, often with a question to the user. While it is in Orca's Needs You list, its chat is Needs input.
 _Avoid_: task, ticket, notice

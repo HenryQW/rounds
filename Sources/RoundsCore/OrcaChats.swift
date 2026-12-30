@@ -21,12 +21,29 @@ public struct OrcaSignals: Sendable, Equatable, Codable {
     }
 
     /// The chat itself shows a prompt, which wins over its Items.
-    var prompts: Bool { state == "waiting" || state == "blocked" }
+    public var prompts: Bool { state == "waiting" || state == "blocked" }
+}
+
+/// A paired Orca server: another Mac of the user. Nil stands for this Mac wherever a value is optional.
+public struct OrcaServer: Sendable, Hashable {
+    /// The name the user gave it.
+    public let name: String
+    /// What `--environment` takes: the name, or the id when the name is not enough.
+    public let on: String
+
+    public init(name: String, on: String) { (self.name, self.on) = (name, on) }
+
+    static let flag = "--environment="
+    /// The argument that sends a call to this server.
+    public var argument: String { Self.flag + on }
+
+    /// A folder on that Mac, as `mini:/path`: it never reads as a folder of this Mac.
+    func folder(_ path: String) -> String { on + ":" + (path.hasPrefix("/") ? "" : "/") + path }
 }
 
 /// One chat of the user with an Orca bot, or a running worker that such a chat started.
-public struct OrcaChat: Sendable, Equatable, Identifiable {
-    /// The id that opens the chat; it stays the same after `/clear`.
+public struct OrcaChat: Sendable, Equatable {
+    /// The id that opens the chat; it stays the same after `/clear`. Only `rowId` is unique: two servers can have one id.
     public let id: String
     public let title: String
     public let bot: String
@@ -36,6 +53,8 @@ public struct OrcaChat: Sendable, Equatable, Identifiable {
     public let parentId: String?
     /// The Orca workspace of a worker outside a bot home, which `orca bot chats open` refuses; nil for a chat in a bot home.
     public let worktreeId: String?
+    /// The Mac of the bot; nil for this one.
+    public let server: OrcaServer?
     public let signals: OrcaSignals
     /// The question of the one Item that waits, or its title when it has none. Only for the row: never saved or logged.
     public let ask: String?
@@ -43,10 +62,15 @@ public struct OrcaChat: Sendable, Equatable, Identifiable {
     public var isMuted = false
 
     public init(id: String, title: String, bot: String, cwd: String, signals: OrcaSignals, ask: String? = nil,
-                parentId: String? = nil, worktreeId: String? = nil) {
+                parentId: String? = nil, worktreeId: String? = nil, server: OrcaServer? = nil) {
         (self.id, self.title, self.bot, self.cwd, self.signals, self.ask) = (id, title, bot, cwd, signals, ask)
-        (self.parentId, self.worktreeId) = (parentId, worktreeId)
+        (self.parentId, self.worktreeId, self.server) = (parentId, worktreeId, server)
     }
+
+    /// `orca:<id>`, or `orca@<server>:<id>` on another Mac.
+    public var rowId: String { rowId(of: id) }
+    var parentRowId: String? { parentId.map(rowId(of:)) }
+    private func rowId(of id: String) -> String { "orca" + (server.map { "@" + $0.on } ?? "") + ":" + id }
 
     public var status: SessionStatus {
         let status = decideOrca(signals).status
@@ -97,16 +121,22 @@ private struct OrcaReply<Result: Decodable>: Decodable {
     static func read(_ json: Data) throws -> Result { try JSONDecoder().decode(Self.self, from: json).result }
 }
 
-/// The log line of a failed call: the command, its bot, the exit status and the `error.code` of Orca. It leaves out
+/// The start of a log line of a call: the command, what it did, its bot and its server.
+public func orcaCall(_ arguments: [String], _ did: String) -> String {
+    func value(_ flag: String) -> Substring? { arguments.first { $0.hasPrefix(flag) }?.dropFirst(flag.count) }
+    return "orca \(arguments.prefix(2).joined(separator: " ")) \(did)" + (value("--bot=").map { " for bot " + $0 } ?? "")
+        + (value(OrcaServer.flag).map { " on " + $0 } ?? "")
+}
+
+/// The log line of a failed call, with the exit status and the `error.code` of Orca. It leaves out
 /// `error.message`, which can hold text of the user.
 public func orcaFailure(_ arguments: [String], exit: Int32?, reply: Data) -> String {
     struct Reply: Decodable {
         struct Failure: Decodable { let code: String }
         let error: Failure
     }
-    let bot = arguments.first { $0.hasPrefix("--bot=") }.map { " for bot " + $0.dropFirst("--bot=".count) } ?? ""
     let code = (try? JSONDecoder().decode(Reply.self, from: reply)).map { ", " + $0.error.code } ?? ""
-    return "orca \(arguments.prefix(2).joined(separator: " ")) failed\(bot): exit \(exit ?? -1)\(code)"
+    return "\(orcaCall(arguments, "failed")): exit \(exit ?? -1)\(code)"
 }
 
 /// A worker at work, also while it waits.
@@ -114,8 +144,8 @@ private func orcaRuns(_ state: String?) -> Bool { ["working", "waiting", "blocke
 
 private func date(ms: Double) -> Date { Date(timeIntervalSince1970: ms / 1000) }
 
-/// `orca worktree ps --json`: the user's chats in the bot homes of this Mac, the folder of each bot home, and the
-/// workers on this Mac. The reply also holds prompts and replies; only the fields below are read.
+/// `orca worktree ps --json`: the user's chats in the bot homes of the Mac that answers (it calls itself `local`), the
+/// folder of each bot home, and the workers on that Mac. The reply also holds prompts and replies; only the fields below are read.
 public struct OrcaHomes: Sendable, Equatable {
     struct Chat: Sendable, Equatable {
         let id: String, title: String?
@@ -133,7 +163,7 @@ public struct OrcaHomes: Sendable, Equatable {
     /// By chat id: the chats another agent started, finished ones too. `parentId` is nil when that agent is not in `chats`.
     let workers: [String: Chat]
     /// Bot name to its home folder.
-    let folders: [String: String]
+    public let folders: [String: String]
 
     public init(json: Data) throws {
         struct Result: Decodable { let worktrees: [Worktree] }
@@ -193,15 +223,26 @@ public struct OrcaHomes: Sendable, Equatable {
     }
 }
 
-/// `orca bot list --json`: the names of the bots on this Mac. Orca also lists the bots of paired servers, with a
-/// `server`, but `orca bot item` on this Mac refuses them.
-public func parseOrcaBots(_ json: Data) throws -> [String] {
-    struct Result: Decodable {
+/// `orca bot list --json`: the names of the bots on this Mac (nil) and on each paired server.
+public struct OrcaBots: Sendable, Equatable {
+    public let names: [OrcaServer?: [String]]
+    /// The names of the servers that did not answer Orca. The list has none of their bots.
+    public let unreachable: Set<String>
+
+    public init(json: Data) throws {
+        struct Result: Decodable { let bots: [Bot], unreachable: [Server]? }
         struct Bot: Decodable { let name: String, server: Server? }
-        struct Server: Decodable {}
-        let bots: [Bot]
+        struct Server: Decodable { let name: String?, on: String? }
+        let result = try OrcaReply<Result>.read(json)
+        var names: [OrcaServer?: [String]] = [.none: []]
+        for bot in result.bots {
+            guard let server = bot.server else { names[.none, default: []].append(bot.name); continue }
+            // No bot of another Mac may pass for one of this Mac.
+            guard let name = server.name, let on = server.on else { continue }
+            names[OrcaServer(name: name, on: on), default: []].append(bot.name)
+        }
+        (self.names, unreachable) = (names, Set((result.unreachable ?? []).compactMap(\.name)))
     }
-    return try OrcaReply<Result>.read(json).bots.filter { $0.server == nil }.map(\.name)
 }
 
 /// One Item of a bot that waits for the user in a chat.
@@ -283,7 +324,8 @@ public struct OrcaAskTimes: Sendable, Equatable {
 /// does not list. The Items of one chat are one row. Without a prompt, it takes the newest question's time, so a new
 /// question rings again. An Item is an explicit question to the user, so it makes a row also when its chat is a
 /// worker's or is outside a bot home. Any other worker is a row only while it runs, under the chat that started it.
-public func joinOrca(_ homes: OrcaHomes?, items: [String: [OrcaItem]], times: OrcaAskTimes, now: Date) -> [OrcaChat] {
+/// All of it comes from one Mac, `server`.
+public func joinOrca(_ homes: OrcaHomes?, items: [String: [OrcaItem]], times: OrcaAskTimes, now: Date, server: OrcaServer? = nil) -> [OrcaChat] {
     var asks: [String: [(bot: String, item: OrcaItem, since: Date)]] = [:]
     for (bot, list) in items.sorted(by: { $0.key < $1.key }) {
         for item in list where item.snoozedUntil.map({ $0 <= now }) ?? true {
@@ -296,8 +338,8 @@ public func joinOrca(_ homes: OrcaHomes?, items: [String: [OrcaItem]], times: Or
         let asks = asks[id] ?? []
         signals.items = asks.count
         if !signals.prompts, let newest = asks.map(\.since).max() { signals.since = newest }
-        return OrcaChat(id: id, title: title, bot: bot, cwd: cwd, signals: signals, ask: asks.count == 1 ? asks[0].item.ask : nil,
-                        parentId: parentId, worktreeId: worktreeId)
+        return OrcaChat(id: id, title: title, bot: bot, cwd: server?.folder(cwd) ?? cwd, signals: signals, ask: asks.count == 1 ? asks[0].item.ask : nil,
+                        parentId: parentId, worktreeId: worktreeId, server: server)
     }
     let chats = homes?.chats ?? [:]
     func itemTitle(_ id: String) -> String? { asks[id]?.compactMap(\.item.chatTitle).first { !$0.isEmpty } }
@@ -332,17 +374,21 @@ public struct OrcaMutes {
 
     public init() {}
 
-    /// `dropped`: the call whose value was dropped since `before`, the rows of the last report.
-    public mutating func apply(to chats: [OrcaChat], before: [OrcaChat], dropped: AnyHashable? = nil) -> [OrcaChat] {
-        let old = Dictionary(before.map { ($0.id, $0.status) }) { first, _ in first }
+    /// `dropped`: the call whose value was dropped since `before`, the rows of the last report. It mutes only rows of its
+    /// own Mac, `server`: a row of another Mac that changed at the same time has news.
+    public mutating func apply(to chats: [OrcaChat], before: [OrcaChat], dropped: AnyHashable? = nil, of server: OrcaServer? = nil) -> [OrcaChat] {
+        let old = Dictionary(before.map { ($0.rowId, $0.status) }) { first, _ in first }
         return chats.map { chat in
-            if let dropped, let status = old[chat.id], status != chat.status { muted[chat.id] = (chat.status, dropped) }
-            if muted[chat.id]?.status != chat.status { muted[chat.id] = nil }
+            if let dropped, chat.server == server, let status = old[chat.rowId], status != chat.status { mute(chat, until: dropped) }
+            if muted[chat.rowId]?.status != chat.status { muted[chat.rowId] = nil }
             var chat = chat
-            chat.isMuted = muted[chat.id] != nil
+            chat.isMuted = muted[chat.rowId] != nil
             return chat
         }
     }
+
+    /// Mutes the row while it shows this state, until a good reply of `call`.
+    public mutating func mute(_ chat: OrcaChat, until call: AnyHashable) { muted[chat.rowId] = (chat.status, call) }
 
     public mutating func recovered(_ call: AnyHashable) { muted = muted.filter { $0.value.call != call } }
 }
