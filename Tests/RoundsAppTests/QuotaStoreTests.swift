@@ -7,7 +7,7 @@ import Testing
 
 /// A magpie and a Keychain in memory. No test uses the network, and no test reads the Keychain.
 private final class FakeMagpie: @unchecked Sendable {
-    enum Answer { case status(Int, String), down, hang }
+    enum Answer { case status(Int, String), down, blocked, hang }
 
     private let lock = NSLock()
     private var _answer = Answer.status(200, #"{"data":[{"provider":"claude","kind":"subscription","alias":"Account A","windows":[]}]}"#)
@@ -24,13 +24,14 @@ private final class FakeMagpie: @unchecked Sendable {
     init(address: String? = "http://localhost:3000") { defaults.set(address, forKey: "magpieAddress") }
     deinit { defaults.removePersistentDomain(forName: suite) }
 
-    @MainActor func store(save: (@Sendable (String) throws -> Void)? = nil) -> QuotaStore {
-        QuotaStore(keys: .init(read: { self.key }, save: save ?? { self.key = $0 }, delete: { self.key = nil }), defaults: defaults) { request in
+    @MainActor func store(read: (@Sendable () -> String?)? = nil, save: (@Sendable (String) throws -> Void)? = nil) -> QuotaStore {
+        QuotaStore(keys: .init(read: read ?? { self.key }, save: save ?? { self.key = $0 }, delete: { self.key = nil }), defaults: defaults) { request in
             self.lock.withLock { self._requests.append(request) }
             switch self.answer {
             case .status(let code, let body):
                 return (Data(body.utf8), HTTPURLResponse(url: request.url!, statusCode: code, httpVersion: nil, headerFields: nil)!)
             case .down: throw URLError(.cannotConnectToHost)
+            case .blocked: throw URLError(.appTransportSecurityRequiresSecureConnection)
             case .hang:
                 while case .hang = self.answer { try await Task.sleep(for: .milliseconds(10)) }
                 throw URLError(.timedOut)
@@ -170,6 +171,44 @@ private struct KeychainRefused: Error {}
     #expect(magpie.key == nil && magpie.address == nil && store.address == nil && store.reply == nil)
     await store.refresh()
     #expect(magpie.requests.count == 2)
+}
+
+@Test @MainActor func aDisconnectDropsTheReadThatRuns() async {
+    let magpie = FakeMagpie()
+    magpie.answer = .hang
+    let store = magpie.store()
+    let read = Task { await store.refresh() }
+    #expect(await waitUntil { magpie.requests.count == 2 })
+    #expect(await store.disconnect() == nil)
+    magpie.answer = .down
+    await read.value
+    #expect(store.address == nil && store.reply == nil && store.problem == nil)
+}
+
+@Test @MainActor func aDisconnectWhileTheKeyIsReadSendsNothing() async {
+    let magpie = FakeMagpie()
+    let isReading = Mutex(false), gate = DispatchSemaphore(value: 0)
+    let store = magpie.store(read: {
+        isReading.withLock { $0 = true }
+        gate.wait()
+        return "test-key"
+    })
+    let read = Task { await store.refresh() }
+    #expect(await waitUntil { isReading.withLock { $0 } })
+    let disconnect = Task { await store.disconnect() }
+    #expect(await waitUntil { store.isChanging })
+    gate.signal()
+    #expect(await disconnect.value == nil)
+    await read.value
+    #expect(magpie.requests.isEmpty && store.address == nil && store.problem == nil)
+}
+
+@Test @MainActor func aRequestThatMacOSBlocksIsNotAServerThatDoesNotAnswer() async {
+    let magpie = FakeMagpie()
+    magpie.answer = .blocked
+    let store = magpie.store()
+    await store.refresh()
+    #expect(store.problem == .blocked)
 }
 
 @Test @MainActor func aWrongAddressOrKeyIsRefusedBeforeAnyChange() async {

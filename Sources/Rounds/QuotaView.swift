@@ -126,6 +126,7 @@ extension QuotaStore.Problem {
     var title: String {
         switch self {
         case .noAnswer: "No Answer"
+        case .blocked: "Request Blocked"
         case .keyRefused: "Key Refused"
         case .badReply: "Bad Reply"
         case .keychain: "Key Not Available"
@@ -135,6 +136,7 @@ extension QuotaStore.Problem {
     var words: (what: String, fix: String?) {
         switch self {
         case .noAnswer: ("magpie does not answer.", nil)
+        case .blocked: ("macOS blocked the http request to magpie.", "Try again, or use an https address in Connection.")
         case .keyRefused: ("magpie refused the key.", "Set a new key in Connection.")
         case .badReply: ("magpie sent a reply that Rounds cannot read.", nil)
         case .keychain: ("Could not read the magpie key from Keychain.", "Try again, or set a new key in Connection.")
@@ -346,7 +348,7 @@ struct QuotaConnectionSheet: View {
                 GridRow {
                     Text("Address")
                     // Verbatim, or the example draws as a link.
-                    TextField("Address", text: $state.address, prompt: Text(verbatim: "http://magpie.example:3425")).labelsHidden().accessibilityLabel("Address")
+                    TextField("Address", text: $state.address, prompt: Text(verbatim: "https://magpie.example")).labelsHidden().accessibilityLabel("Address")
                 }
                 GridRow {
                     Text("Key")

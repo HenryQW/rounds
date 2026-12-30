@@ -8,7 +8,7 @@ import RoundsCore
 final class QuotaStore {
     static let shared = QuotaStore()
 
-    enum Problem: Error { case noAnswer, keyRefused, badReply, keychain }
+    enum Problem: Error { case noAnswer, blocked, keyRefused, badReply, keychain }
 
     /// Runs on `keychainIO`; tests replace it.
     struct KeyStore: Sendable {
@@ -135,7 +135,10 @@ final class QuotaStore {
 
     /// A redirect is not followed, so it is an answer with a status other than 200.
     private func body(_ request: URLRequest) async throws(Problem) -> Data {
-        guard let (data, response) = try? await fetch(request) else { throw .noAnswer }
+        let data: Data, response: URLResponse
+        do { (data, response) = try await fetch(request) } catch {
+            throw (error as? URLError)?.code == .appTransportSecurityRequiresSecureConnection ? .blocked : .noAnswer
+        }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         if status == 200 { return data }
         log.info("magpie: status \(status)")
