@@ -45,7 +45,7 @@ struct RoundsApp: App {
         Window("Rounds", id: SettingsState.windowID) {
             SettingsView(model: model, state: SettingsState.shared)
         }
-        .defaultSize(width: 960, height: 844)
+        .defaultSize(width: 960, height: 908)
         .windowResizability(.contentMinSize)
         .defaultLaunchBehavior(.suppressed)
         .commands {

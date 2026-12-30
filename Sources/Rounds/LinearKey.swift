@@ -10,7 +10,7 @@ private protocol LinearKeychainProtocol {
     @objc(removeItem:account:withReply:) func removeItem(_ service: String, account: String, reply: (Int32) -> Void)
 }
 
-/// One Rounds item in the login Keychain: the Linear key, or the values of one push channel. Call on keychainIO.
+/// One Rounds item in the login Keychain. Call on keychainIO.
 /// Only the embedded service of a signed build touches the Keychain: its code signature stays the same across app
 /// updates, so the user's Always Allow stays valid. Without the service there is no item, and a save or delete throws.
 struct KeychainItem {
@@ -18,6 +18,8 @@ struct KeychainItem {
     let account: String
 
     static let linearKey = KeychainItem(service: "com.henryqw.rounds.linear", account: "api-key")
+    /// Under the push service, because the pinned helper accepts only that service with a new account name.
+    static let magpieKey = KeychainItem(service: "com.henryqw.rounds.push", account: "magpie")
     static func push(_ channel: PushChannel) -> KeychainItem { KeychainItem(service: "com.henryqw.rounds.push", account: channel.rawValue) }
 
     private static let helper = "com.henryqw.rounds.linear-keychain"

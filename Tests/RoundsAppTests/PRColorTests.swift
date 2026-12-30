@@ -46,7 +46,7 @@ private struct Paint {
     }
     // A grey mark is plain (`RowMark.status`), so it has no tile.
     for tone in RowMark.Tone.allCases where tone != .muted {
-        let tile = paint.color(tone.tile, over: window), ratio = paint.contrast(paint.color(tone.glyphColor, over: tile), tile)
+        let tile = paint.color(.tile(tone.nsColor), over: window), ratio = paint.contrast(paint.color(.glyph(tone.nsColor), over: tile), tile)
         #expect(ratio >= 3, "glyph of \(tone): \(ratio)")
     }
 }

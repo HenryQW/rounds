@@ -1,6 +1,7 @@
 import AppKit
 import Observation
 import AutoGitCore
+import RoundsUI
 import SwiftUI
 
 @MainActor @Observable
@@ -219,25 +220,6 @@ struct MyPRsPage: View {
                 Task { await manual(.close(pr)) }
             },
         ]
-    }
-}
-
-/// An error over a list: a red mark and selectable text (GEN-3).
-struct ErrorLine: View {
-    let text: String
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red).accessibilityLabel("Error")
-                Text(text).textSelection(.enabled)
-                Spacer(minLength: 0)
-            }
-            .font(.callout)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
-            Divider()
-        }
     }
 }
 

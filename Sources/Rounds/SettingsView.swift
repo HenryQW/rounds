@@ -44,6 +44,7 @@ final class SettingsState {
     /// The Connect sheet checks the values with the service before it saves them.
     var pushChecking = false
     var pushError: String?
+    let quota = QuotaPageState()
     @ObservationIgnored private let defaults: UserDefaults
 
     static let windowID = "rounds"
@@ -75,6 +76,7 @@ final class SettingsState {
         (installTarget, linearSheet, pushSheet) = (nil, false, nil)
         linearKey = ""
         pushValues = [:]
+        quota.closeSheet()
         HistoryState.shared.close()
     }
 }
@@ -83,13 +85,16 @@ final class SettingsState {
 enum SettingsPage: String, CaseIterable, Identifiable {
     /// The pull request lists (spec 8). The House Rules module owns their names and views; the raw values are the same.
     case myPRs = "my-prs", activity, merged
+    /// What each AI account has left (spec 2.12).
+    case quota = "ai-quota"
     case general, pill, awake = "keep-awake", dark = "dark-screens", filters, agents, organizations, tickets, notifications, history, keys
     /// The House Rules pages (spec 8). The House Rules module owns their names and forms; the raw values are the same.
     case autoGit = "house-rules", autoApprove = "auto-approve", autoMerge = "auto-merge", workflow
     var id: Self { self }
 
     static let lists: [SettingsPage] = [.myPRs, .activity, .merged]
-    var isList: Bool { listPage != nil }
+    /// Not a settings page.
+    var isList: Bool { self == .quota || listPage != nil }
     var listPage: Page? { Page(rawValue: rawValue) }
 
     /// The settings pages of Rounds itself, in sidebar order.
@@ -98,9 +103,9 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     static func autoGit(on: Bool) -> [SettingsPage] { on ? [.autoGit, .autoApprove, .autoMerge, .workflow] : [.autoGit] }
     var autoGitPage: AutoGitSettingsPage? { AutoGitSettingsPage(rawValue: rawValue) }
 
-    /// The page itself, or the nearest page that the sidebar has: with House Rules off, it has no list and no rule page.
+    /// The page itself, or the nearest page that the sidebar has: with House Rules off, it has no pull request list and no rule page.
     func shown(houseRules on: Bool) -> SettingsPage {
-        if on || Self.rounds.contains(self) { return self }
+        if on || self == .quota || Self.rounds.contains(self) { return self }
         return isList ? .general : .autoGit
     }
 
@@ -117,6 +122,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .myPRs, .activity, .merged: listPage?.title ?? ""
+        case .quota: "AI Quota"
         case .general: "General"
         case .pill: "Pill"
         case .awake: "Keep Awake"
@@ -135,6 +141,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .myPRs, .activity, .merged: listPage?.symbol ?? ""
+        case .quota: "gauge.with.dots.needle.33percent"
         case .general: "gearshape"
         case .pill: "sidebar.right"
         case .awake: "cup.and.saucer"
@@ -152,7 +159,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
 
     var summary: String {
         switch self {
-        case .myPRs, .activity, .merged: ""
+        case .myPRs, .activity, .merged, .quota: ""
         case .general: "How Rounds starts, opens sessions and opens its window."
         case .pill: "The pill at the screen edge and the window it opens."
         case .awake: "Stops the sleep of the Mac and its displays."
@@ -197,6 +204,7 @@ struct SettingsView: View {
                                 ForEach(SettingsPage.lists) { row($0).badge($0 == .myPRs ? AutoGitFeature.myPRsCount : 0) }
                             }
                         }
+                        Section("AI accounts") { row(.quota) }
                         Section("Settings") { ForEach(SettingsPage.rounds) { row($0) } }
                         Section("House Rules") { ForEach(SettingsPage.autoGit(on: houseRules)) { row($0) } }
                     }
@@ -212,6 +220,8 @@ struct SettingsView: View {
             Group {
                 if let list = shown.listPage {
                     AutoGitListPage(page: list)
+                } else if shown == .quota {
+                    QuotaView(store: .shared, state: state.quota)
                 } else {
                     // The window title names the page for Mission Control; the page shows its own title.
                     settings(shown).navigationTitle(shown.title).toolbar(removing: .title)
@@ -229,6 +239,7 @@ struct SettingsView: View {
         // Cancel or any other close clears a key typed but not saved.
         .sheet(isPresented: $state.linearSheet, onDismiss: { state.linearKey = "" }) { linearSheet }
         .sheet(item: $state.pushSheet, onDismiss: { (state.pushValues, state.pushChecking, state.pushError) = ([:], false, nil) }) { pushSheet($0) }
+        .sheet(isPresented: Bindable(state.quota).sheet, onDismiss: state.quota.closeSheet) { QuotaConnectionSheet(store: .shared, state: state.quota) }
         .onChange(of: houseRules, initial: true) { _, on in state.page = state.page.shown(houseRules: on) }
         .onAppear {
             // A regular app while the window is open: the menu bar shows Rounds, with a Dock icon (spec 5.4).
@@ -256,7 +267,7 @@ struct SettingsView: View {
 
     @ViewBuilder private func settings(_ shown: SettingsPage) -> some View {
         switch shown {
-        case .myPRs, .activity, .merged: EmptyView()
+        case .myPRs, .activity, .merged, .quota: EmptyView()
         case .general: page(.general) { general }
         case .pill: page(.pill) { pill }
         case .awake: page(.awake) { KeepAwakeSettings(state: state) }

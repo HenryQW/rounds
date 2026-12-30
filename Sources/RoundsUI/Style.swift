@@ -63,6 +63,24 @@ extension Color {
         })
     }
 
+    /// The grey text of a list at 4.5:1 or more. The secondary colour of the system is 3.9:1 on white.
+    public static let quiet = Color.readable(.secondaryLabelColor, light: 0.18, dark: 0.1)
+
+    /// A role colour for small text on the page: 4.5:1 or more, also on the hover fill (`PRColorTests`). Orange has
+    /// just enough black for that and yellow has more, so the two do not look alike.
+    public static func stateText(_ base: NSColor) -> Color {
+        switch base {
+        case .secondaryLabelColor: .quiet
+        case .systemYellow: .readable(base, light: 0.66, dark: 0.10)
+        case .systemOrange: .readable(base, light: 0.43)
+        case .systemGreen: .readable(base, light: 0.44)
+        default: .readable(base)
+        }
+    }
+
+    /// The glyph on `tile(_:)`. Yellow is too light for a white glyph.
+    public static func glyph(_ base: NSColor) -> Color { base == .systemYellow ? Color(nsColor: .black) : .white }
+
     /// The fill of a tile with a glyph: the system colour, darker where a white glyph would be under 3:1.
     public static func tile(_ base: NSColor) -> Color {
         let step: CGFloat = switch base {

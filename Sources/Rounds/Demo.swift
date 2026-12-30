@@ -16,6 +16,7 @@ private final class EmptyDefaults: UserDefaults {
 /// launch, with no key or pointer events (window-why: with the Why This State… popover; window-bouncer: with a Bouncer pool;
 /// window-workers: with two workers under an Orca chat, folded; window-workers-open: the same, unfolded); `--demo-appearance light|dark`
 /// sets the appearance; `--demo-awake indefinite|timed|app` keeps the Mac awake in looks only (timed: 42 minutes left);
+/// `--demo-quota` sets the state of the AI Quota page (`showQuota`);
 /// `--demo-dark` shows the mark and the menu of dark screens, with no black window.
 enum Demo {
     static let isOn = CommandLine.arguments.contains("--demo")
@@ -29,7 +30,7 @@ enum Demo {
     /// The content size of the Rounds window: `--demo-size`, else the first size, larger for
     /// `settings-organizations`, which then shows both columns and both demo organizations.
     static var windowSize: NSSize {
-        snapshotSize ?? (scene == "settings-organizations" ? NSSize(width: 1180, height: 900) : NSSize(width: 960, height: 844))
+        snapshotSize ?? (scene == "settings-organizations" ? NSSize(width: 1180, height: 900) : NSSize(width: 960, height: 908))
     }
     /// `--demo-size <width>x<height>`: the content size in points of the Rounds window, and of the window that the snapshot draws.
     private static let snapshotSize: NSSize? = argument("--demo-size").flatMap { text in
@@ -74,8 +75,11 @@ enum Demo {
                 if let scene, scene.hasPrefix("settings") {
                     // settings-agents opens the Agents page, and so on.
                     SettingsState.shared.page = SettingsPage(rawValue: String(scene.dropFirst("settings-".count))) ?? .general
+                    if SettingsState.shared.page == .quota {
+                        showQuota(argument("--demo-quota"))
+                        SettingsState.shared.show()
                     // The app menu's Settings… item (⌘,).
-                    if let menu = NSApp.mainMenu?.items.first?.submenu, let item = menu.items.firstIndex(where: { $0.keyEquivalent == "," }) {
+                    } else if let menu = NSApp.mainMenu?.items.first?.submenu, let item = menu.items.firstIndex(where: { $0.keyEquivalent == "," }) {
                         menu.performActionForItem(at: item)
                     }
                 }
@@ -328,6 +332,85 @@ enum Demo {
             }
         }
         return intervals
+    }
+
+    /// The AI Quota page: `list` (nil), `no-answer` and `refused` (with the last values), `setup`, `sheet` or `none`.
+    @MainActor private static func showQuota(_ name: String?, now: Date = Date()) {
+        if name == "setup" { return }
+        if name == "sheet" { return SettingsState.shared.quota.openSheet(nil) }
+        let problem: QuotaStore.Problem? = switch name {
+        case "no-answer": .noAnswer
+        case "refused": .keyRefused
+        default: nil
+        }
+        let readAt = problem == nil ? now : now.addingTimeInterval(-42 * 60)
+        QuotaStore.shared.setDemo(address: try! MagpieAddress("https://magpie.example"), reply: quota(name == "none" ? [] : quotaAccounts, now: readAt),
+                                  readAt: readAt, problem: problem)
+    }
+
+    private struct DemoAccount {
+        let service: String, name: String, plan: String?
+        /// Minutes since magpie read it.
+        var age: Double? = nil
+        /// `left`: the fields of magpie (nil: not read since the reset). `hours`: to the reset.
+        var limits: [(name: String, left: [String: Any]?, hours: Double?)] = []
+        var error: String? = nil
+        var isOn = true
+    }
+
+    private static func percent(_ left: Double) -> [String: Any] { ["remaining": left] }
+
+    /// The limits of a Claude plan. magpie marks the credits, an extra, with `aside`.
+    private static func claude(_ five: Double?, _ fiveHours: Double, _ week: Double?, _ weekHours: Double, _ model: Double?, credits: Double = 0)
+        -> [(name: String, left: [String: Any]?, hours: Double?)] {
+        [("5 hours", five.map(percent), fiveHours), ("7 days", week.map(percent), weekHours), ("7 days · Fable", model.map(percent), weekHours),
+         ("Usage credits", ["remaining": credits, "aside": true], nil)]
+    }
+
+    private static var quotaAccounts: [DemoAccount] {
+        [
+            DemoAccount(service: "claude", name: "Account A", plan: "Max", age: 4, limits: claude(100, 4, 87, 140, 100)),
+            DemoAccount(service: "claude", name: "Account B", plan: "Max", age: 26, limits: claude(72, 3, 83, 140, 0, credits: 40)),
+            DemoAccount(service: "claude", name: "Account C", plan: "Max", age: 2, limits: claude(14.9, 1, 41, 118, 55)),
+            DemoAccount(service: "claude", name: "Account D", plan: "Max", age: 86, limits: claude(100, 3, 9, 118, 100)),
+            DemoAccount(service: "claude", name: "Account E", plan: "Max", age: 11, limits: claude(0, 1.5, 52, 94, 70)),
+            DemoAccount(service: "claude", name: "Account F", plan: "Max", age: 146, limits: claude(100, 2, 0, 70, 0)),
+            DemoAccount(service: "claude", name: "Account G", plan: "Max", age: 16 * 1440, limits: claude(nil, 0, nil, 0, nil)),
+            DemoAccount(service: "claude", name: "Account H", plan: "Max", age: 312, limits: claude(nil, 0, 64, 70, 100)),
+            DemoAccount(service: "claude", name: "Account I", plan: "Pro", age: 2 * 1440, limits: claude(nil, 0, 35, 46, 35), error: "signed out"),
+            DemoAccount(service: "claude", name: "Account J", plan: "Pro", age: 5 * 1440, limits: claude(nil, 0, 77, 46, 100), isOn: false),
+            DemoAccount(service: "codex", name: "Account K", plan: "Pro", age: 8, limits: [("5 hours", ["unlimited": true], nil), ("7 days", percent(99), 164)]),
+            DemoAccount(service: "codex", name: "Account L", plan: "Plus", age: 190, limits: [("5 hours", nil, 0), ("7 days", percent(58), 118)], error: "no answer"),
+            DemoAccount(service: "copilot", name: "Account M", plan: "Pro", age: 8, limits: [("Premium requests", percent(92), 46)]),
+            DemoAccount(service: "grok", name: "Account N", plan: "SuperGrok"),
+            // A service and a limit that Rounds does not know, and a long name.
+            DemoAccount(service: "example", name: "Account O of the shared design team", plan: nil, age: 8,
+                        limits: [("Images this month", ["text": true, "display": "12 of 50 images"], 46), ("Balance", ["balance": 12.4, "balanceText": "$12.40"], nil)]),
+        ]
+    }
+
+    /// The two answers of magpie for the accounts, read at `now`.
+    private static func quota(_ accounts: [DemoAccount], now: Date) -> QuotaReply {
+        func time(_ hours: Double) -> String { now.addingTimeInterval(hours * 3600).formatted(.iso8601) }
+        func body(_ items: [[String: Any]]) -> Data { try! JSONSerialization.data(withJSONObject: ["data": items]) }
+        let quotas = accounts.filter { !$0.limits.isEmpty }.map { account in
+            var item: [String: Any] = ["provider": account.service, "pin": account.name, "name": "Example AI", "alias": account.name]
+            item["readAt"] = account.age.map { time(-$0 / 60) }
+            item["error"] = account.error
+            item["windows"] = account.limits.map { limit in
+                var window = limit.left ?? ["remaining": 100, "notReadSince": time(-1)]
+                window["name"] = limit.name
+                if limit.left != nil { window["resetsAt"] = limit.hours.map(time) }
+                return window
+            }
+            return item
+        }
+        let listed = accounts.map { account in
+            var item: [String: Any] = ["provider": account.service, "pin": account.name, "kind": "account", "label": account.name, "on": account.isOn]
+            item["plan"] = account.plan
+            return item
+        }
+        return try! QuotaReply(quotas: body(quotas), accounts: body(listed))
     }
 
     /// The tickets `TicketStore` shows in demo mode, by lookup: a Linear issue on the login row's branch, the GitHub
