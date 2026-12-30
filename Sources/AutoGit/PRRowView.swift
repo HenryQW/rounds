@@ -2,14 +2,9 @@ import AutoGitCore
 import RoundsUI
 import SwiftUI
 
-extension Color {
-    /// The grey text of My PRs and Activity at 4.5:1 or more. The secondary colour of the system is 3.9:1 on white.
-    static let quiet = Color.readable(.secondaryLabelColor, light: 0.18, dark: 0.1)
-}
-
 /// The one row of My PRs and Activity (LST-2).
 struct PRRowView: View {
-    static let markWidth: CGFloat = 22
+    static let markWidth = FilledMark.size
     /// From the mark to the title.
     static let textEdge = markWidth + Space.sm
     private static let iconSize: CGFloat = 20
@@ -87,14 +82,13 @@ struct PRRowView: View {
 
     /// A skip has no symbol: its words say it.
     private var mark: some View {
-        let mark = row.mark, shape = Image(systemName: mark.glyph).frame(width: Self.markWidth, height: Self.markWidth)
+        let mark = row.mark
         return Group {
             if mark.filled {
-                shape.font(.caption.weight(.semibold))
-                    .foregroundStyle(mark.tone.glyphColor)
-                    .background(mark.tone.tile, in: .rect(cornerRadius: Radius.row))
+                FilledMark(symbol: mark.glyph, base: mark.tone.nsColor)
             } else {
-                shape.font(.body.weight(.medium)).foregroundStyle(color(mark.tone)).opacity(mark == .skipped ? 0 : 1)
+                Image(systemName: mark.glyph).frame(width: Self.markWidth, height: Self.markWidth)
+                    .font(.body.weight(.medium)).foregroundStyle(color(mark.tone)).opacity(mark == .skipped ? 0 : 1)
             }
         }
     }

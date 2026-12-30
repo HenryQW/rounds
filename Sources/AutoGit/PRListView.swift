@@ -222,34 +222,17 @@ struct PRListView<Empty: View>: View {
 
     private func heading(_ s: PRSection) -> some View {
         let folded = state.isFolded(s), hoverID = "section " + s.id
-        return Button { state.toggle(s) } label: {
-            HStack(alignment: .firstTextBaseline, spacing: 0) {
-                Image(systemName: "chevron.right").rotationEffect(.degrees(folded ? 0 : 90))
-                    .frame(width: inset - Space.xs, alignment: .leading)
-                // A long note goes under the title in a narrow list.
-                Flow(spacing: Space.xs, lineSpacing: 0) {
-                    Text(s.title)
-                    if let count = s.count { Text("\(count)").monospacedDigit() }
-                    if let note = s.note { Text(note).font(.caption) }
-                }
-                Spacer(minLength: 0)
+        return FoldHeading(label: [s.title, s.count.map(String.init), s.note].compactMap { $0 }.joined(separator: ", "),
+                           folded: folded, hovered: state.hovered == hoverID, inset: inset, toggle: { state.toggle(s) }) {
+            // A long note goes under the title in a narrow list.
+            Flow(spacing: Space.xs, lineSpacing: 0) {
+                Text(s.title)
+                if let count = s.count { Text("\(count)").monospacedDigit() }
+                if let note = s.note { Text(note).font(.caption) }
             }
-            .sectionLabel(Color.quiet)
-            .padding(.leading, Space.xs)
-            .padding(.vertical, Space.xxs)
-            .hoverFill(state.hovered == hoverID)
-            .contentShape(.rect)
         }
-        .buttonStyle(.plain)
         .allowsHitTesting(!state.isSearching)
         .onHover { state.hover(hoverID, $0) }
-        .help(folded ? "Show the rows" : "Hide the rows")
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel([s.title, s.count.map(String.init), s.note].compactMap { $0 }.joined(separator: ", "))
-        .accessibilityValue(folded ? "Folded" : "Unfolded")
-        .accessibilityAddTraits(.isHeader)
-        .accessibilityRemoveTraits(.isButton)
-        .accessibilityAction { state.toggle(s) }
     }
 
     /// Each line and, when it is open, its rows on its own grid and then the lines in it, one step to the right.
@@ -605,19 +588,6 @@ extension RowMark.Tone {
         }
     }
 
-    /// The fill of a filled mark, and the glyph on it. Yellow is too light for a white glyph.
-    var tile: Color { Color.tile(nsColor) }
-    var glyphColor: Color { self == .waits ? Color(nsColor: .black) : .white }
-
-    /// The role colour for small text on the page: 4.5:1 or more, also on the hover fill (`PRColorTests`). Orange has
-    /// just enough black for that and yellow has more, so the two do not look alike.
-    var textColor: Color {
-        switch self {
-        case .muted: .quiet
-        case .waits: .readable(nsColor, light: 0.66, dark: 0.10)
-        case .needsUser: .readable(nsColor, light: 0.43)
-        case .ready: .readable(nsColor, light: 0.44)
-        case .running, .failed, .merged: .readable(nsColor)
-        }
-    }
+    /// The role colour for small text on the page (`PRColorTests`).
+    var textColor: Color { .stateText(nsColor) }
 }
