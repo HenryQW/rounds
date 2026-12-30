@@ -41,15 +41,9 @@ struct PRRowView: View {
                 Text(row.title).font((small ? Font.callout : .body).weight(.medium)).lineLimit(2).help(row.title)
                     .foregroundStyle(row.dimmed ? quiet : selected ? .white : .primary)
                 // No separator between them, so none starts a line.
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .firstTextBaseline, spacing: Space.sm) {
-                        words.lineLimit(1).fixedSize()
-                        greyLine.lineLimit(1).fixedSize()
-                    }
-                    VStack(alignment: .leading, spacing: Space.xxs) {
-                        words.lineLimit(8)
-                        greyLine.lineLimit(2)
-                    }
+                OneLineOrTwo {
+                    words.lineLimit(8)
+                    greyLine.lineLimit(2)
                 }
                 ForEach(Array(row.notes.enumerated()), id: \.offset) { Text($1).font(.callout).lineLimit(8) }
                 if narrow, row.time != nil || !buttons.isEmpty {
@@ -147,9 +141,10 @@ struct PRRowView: View {
         return Text("\(Text(line[..<start]))\(Text(line[start..<end]).font(.caption.monospaced()))\(Text(line[end...]))")
     }
 
-    /// The words of a ready PR and of a draft say only the CI state, so the label names their mark.
+    /// The words of a ready PR, a draft and a row of a dry run say only the CI state, so the label names their mark.
     static func label(_ row: PRRow) -> String {
-        let named = [.readyToMerge, .draft].contains(row.mark) || (row.status == nil && !row.words.contains { $0.text == row.mark.name })
+        let saysOnlyCI = row.status.map { status in [RowMark.ciPassing, .ciFailing, .ciRunning, .ciNone].contains { $0.name == status.text } } ?? true
+        let named = saysOnlyCI && !row.words.contains { $0.text == row.mark.name }
         return named ? "\(row.mark.name), \(row.title)" : row.title
     }
 
@@ -157,5 +152,41 @@ struct PRRowView: View {
     static func spoken(_ row: PRRow) -> String {
         (row.words.map(\.text) + [row.greyLine] + row.issues.map(\.key) + row.notes + [row.time?.text ?? ""])
             .filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+}
+
+/// Its views on one line, on one baseline, or on a line each when they do not fit. `ViewThatFits` with two stacks measures
+/// each text more times, which made the first open of a long list slower.
+private struct OneLineOrTwo: Layout {
+    private typealias Item = (origin: CGPoint, size: CGSize, proposal: ProposedViewSize)
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        arrange(proposal.width ?? .infinity, subviews).reduce(.zero) {
+            CGSize(width: max($0.width, $1.origin.x + $1.size.width), height: max($0.height, $1.origin.y + $1.size.height))
+        }
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (view, item) in zip(subviews, arrange(bounds.width, subviews)) {
+            view.place(at: CGPoint(x: bounds.minX + item.origin.x, y: bounds.minY + item.origin.y), proposal: item.proposal)
+        }
+    }
+
+    private func arrange(_ width: CGFloat, _ subviews: Subviews) -> [Item] {
+        let ideal = subviews.map { $0.dimensions(in: .unspecified) }
+        if ideal.reduce(0, { $0 + $1.width }) + Space.sm * CGFloat(ideal.count - 1) <= width {
+            let baseline = ideal.map { $0[.firstTextBaseline] }.max() ?? 0
+            var x: CGFloat = 0
+            return ideal.map { d in
+                defer { x += d.width + Space.sm }
+                return (CGPoint(x: x, y: baseline - d[.firstTextBaseline]), CGSize(width: d.width, height: d.height), .unspecified)
+            }
+        }
+        var y: CGFloat = 0
+        return subviews.map { view in
+            let proposal = ProposedViewSize(width: width, height: nil), size = view.sizeThatFits(proposal)
+            defer { y += size.height + Space.xxs }
+            return (CGPoint(x: 0, y: y), size, proposal)
+        }
     }
 }

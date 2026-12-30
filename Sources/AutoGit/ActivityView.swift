@@ -118,7 +118,7 @@ final class ActivityModel {
     /// The dry run that the first section of the page shows (`DryRunModel.section`). The Dry Runs scope leaves it out,
     /// so one dry run shows one time (D55).
     @ObservationIgnored var shownDryRun: Int64?
-    /// What the next pass tries again.
+    /// The failed actions that a later pass tries again (`AutoGitModel.retries`).
     @ObservationIgnored var retries: () -> Set<ActionRecord.Kind> = { [] }
     /// The page shows, so a new action loads the passes again.
     @ObservationIgnored private var isShown = false

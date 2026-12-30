@@ -29,6 +29,11 @@ final class PRListState {
     func isFolded(_ s: PRSection) -> Bool { !isSearching && s.folded != toggled.contains(s.id) }
     func isOpen(_ fold: PRSection.Fold) -> Bool { (isSearching && fold.passID == nil) || fold.open != toggledFolds.contains(fold.id) }
 
+    /// Not during a search, which shows each row: the user would see the fold only later.
+    func toggle(_ s: PRSection) {
+        if !isSearching { toggled.formSymmetricDifference([s.id]) }
+    }
+
     /// The rows that show, top to bottom: the arrow keys move through them.
     func visibleRows(_ sections: [PRSection]) -> [PRRow] {
         sections.flatMap { s in isFolded(s) ? [] : s.rows + s.folds.flatMap(visibleRows) }
@@ -217,9 +222,7 @@ struct PRListView<Empty: View>: View {
 
     private func heading(_ s: PRSection) -> some View {
         let folded = state.isFolded(s), hoverID = "section " + s.id
-        return Button {
-            state.toggled.formSymmetricDifference([s.id])
-        } label: {
+        return Button { state.toggle(s) } label: {
             HStack(alignment: .firstTextBaseline, spacing: 0) {
                 Image(systemName: "chevron.right").rotationEffect(.degrees(folded ? 0 : 90))
                     .frame(width: inset - Space.xs, alignment: .leading)
@@ -238,13 +241,15 @@ struct PRListView<Empty: View>: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .allowsHitTesting(!state.isSearching)
         .onHover { state.hover(hoverID, $0) }
         .help(folded ? "Show the rows" : "Hide the rows")
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([s.title, s.count.map(String.init), s.note].compactMap { $0 }.joined(separator: ", "))
         .accessibilityValue(folded ? "Folded" : "Unfolded")
-        .accessibilityAddTraits([.isHeader, .isButton])
-        .accessibilityAction { state.toggled.formSymmetricDifference([s.id]) }
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityRemoveTraits(.isButton)
+        .accessibilityAction { state.toggle(s) }
     }
 
     /// Each line and, when it is open, its rows on its own grid and then the lines in it, one step to the right.

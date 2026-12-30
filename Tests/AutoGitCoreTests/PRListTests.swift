@@ -78,7 +78,8 @@ private func pr(_ n: Int, draft: Bool = false, rollup: String? = "SUCCESS", revi
     // The note of a rule that is off opens its Settings page.
     #expect(sections.map(\.noteTarget) == [nil, "auto-approve", nil, nil])
     #expect(sections[0].rows[0].mark == .wouldMerge && sections[0].rows[0].subtitle == "o/r #1 · into dev · squash, delete branch")
-    #expect(sections[1].rows[0].mark == .wouldApproveOff && sections[1].rows[0].subtitle == "acme/web #5 · bob · no checks")
+    #expect(sections[1].rows[0].mark == .wouldApproveOff && sections[1].rows[0].subtitle == "acme/web #5 · bob")
+    #expect(sections[1].rows[0].status == Chip("No checks", tone: .muted))
     #expect(sections[2].folded && sections[2].rows.map(\.subtitle) == ["acme/web #6 · carol"])
     #expect(sections[3].folded && sections[3].rows.map(\.subtitle) == ["o/r #2"])
     #expect(sections[3].rows[0].reasons == [Chip("Needs approval", tone: .waits)])
@@ -113,7 +114,7 @@ private func summary(dryRun: Bool = false, counts: [PassSummary.Kind: Int]) -> P
         ("changes requested", .needsUser), ("Behind base", .needsUser), ("1 unresolved review thread", .needsUser),
         ("3 unresolved review threads", .needsUser), ("label ready-to-merge missing", .needsUser),
         ("unknown merge method FAST", .needsUser),
-        ("CI running", .waits), ("Merge state not known yet", .waits), ("needs approval", .waits), ("no checks", .waits),
+        ("CI running", .waits), ("Merge state not known yet", .waits), ("needs approval", .waits), ("no checks", .muted),
         ("blocked by branch protection", .waits), ("draft", .muted), ("no Auto Merge into main", .muted), ("base dev excluded", .muted),
         ("merge state HAS_HOOKS", .muted),
         ("CI not green yet", .muted), ("many unresolved review threads", .muted), ("", .muted),
@@ -216,7 +217,8 @@ private func summary(dryRun: Bool = false, counts: [PassSummary.Kind: Int]) -> P
 
     let dry = PRList.dryRun([action], config: c, error: nil, at: t0)
     #expect(dry.map(\.title) == ["Would ask bot:Checker to review"] && !dry[0].folded && dry[0].note == nil)
-    #expect(dry[0].rows[0].mark == .wouldAsk && dry[0].rows[0].subtitle == "acme/web #5 · bob · CI green")
+    #expect(dry[0].rows[0].mark == .wouldAsk && dry[0].rows[0].subtitle == "acme/web #5 · bob")
+    #expect(dry[0].rows[0].status == Chip("CI passing", tone: .ready))
     #expect(dry[0].rows[0].reasons.map(\.text) == chips)
     let fold = PRList.dryRunSection(dry, id: 7, finished: "x").folds[0]
     #expect(fold.label == "1 would ask bot:Checker to review" && fold.open)

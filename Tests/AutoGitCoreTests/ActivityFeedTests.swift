@@ -115,7 +115,7 @@ private func text(_ fold: PRSection.Fold) -> String {
                         merge(2), notMerged(4, "draft")], failing: [2: "HTTP 405"])
     let page = try r.sections(at(12, 5))
     #expect(text(page) == [
-        "Failed", "- Mine 2 | Merge failed | acme/api #2 | HTTP 405 | 2 passes since 11:00 AM. The next pass tries again. | 12:00",
+        "Failed", "- Mine 2 | Merge failed | acme/api #2 | HTTP 405 | 2 passes since 11:00 AM. A later pass tries again if the rules allow it. | 12:00",
         "Reviews waiting for CI to pass",
         "- Theirs 22 | CI running | acme/web #22 · octocat",
         "- Theirs 23 | CI failing | Review requested | acme/web #23 · octocat",
@@ -130,9 +130,9 @@ private func text(_ fold: PRSection.Fold) -> String {
     ])
     // A group of a state has a count, and a day has none.
     #expect(page.map(\.count) == [1, 3, nil])
-    // What holds now has a filled mark.
-    #expect(page[0].rows[0].mark.filled && page[1].rows.allSatisfy(\.mark.filled) && page[2].rows.allSatisfy { !$0.mark.filled })
-    #expect(page[1].rows.map(\.status?.tone) == [.waits, .failed, .waits])
+    // What holds now has a filled mark, but not a grey one ("No checks").
+    #expect(page[0].rows[0].mark.filled && page[1].rows.map(\.mark.filled) == [true, true, false] && page[2].rows.allSatisfy { !$0.mark.filled })
+    #expect(page[1].rows.map(\.status?.tone) == [.waits, .failed, .muted])
     #expect(page[2].folds[0].folds.map(text) == [
         "12:00 PM · Schedule: 4 skipped, 1 error", "11:30 AM · My PRs: 1 closed", "11:00 AM · Schedule: 1 error",
         "10:00 AM · Schedule: 1 picked for review, 1 skipped", "9:00 AM · Schedule: 1 approved, 1 merged",
@@ -186,7 +186,7 @@ private func ending(_ after: (Record) throws -> Void) throws -> String? {
     let sections = try r.sections(at(12))
     let rows = sections.flatMap(\.rows).filter { $0.status?.text == "Merge failed" }
     #expect(rows.count == 1)
-    #expect((sections[0].title == "Failed") == [["HTTP 405"], ["HTTP 405", "The next pass tries again."]].contains(rows[0].notes))
+    #expect((sections[0].title == "Failed") == [["HTTP 405"], ["HTTP 405", "A later pass tries again if the rules allow it."]].contains(rows[0].notes))
     return sections[0].title == "Failed" ? nil : rows[0].notes.last.map(clean)
 }
 
@@ -226,7 +226,7 @@ private func ending(_ after: (Record) throws -> Void) throws -> String? {
 @Test func aMergeThatFailsInEachPassIsOneOpenFailureWithTheUserInAuthors() throws {
     let r = try Record()
     for minute in [0, 10, 20] { try r.pass(at(9, minute), [notReviewedOwn(1), merge(1)], failing: [1: "HTTP 405"]) }
-    let failed = ["Failed", "- Mine 1 | Merge failed | acme/api #1 | HTTP 405 | 3 passes since 9:00 AM. The next pass tries again. | 09:20"]
+    let failed = ["Failed", "- Mine 1 | Merge failed | acme/api #1 | HTTP 405 | 3 passes since 9:00 AM. A later pass tries again if the rules allow it. | 09:20"]
     let page = try r.page(at(9, 21))
     #expect(page.prefix(2) == failed[...] && page.count { $0.contains("Merge failed") } == 1)
     // Auto Merge is off now, and the PR is still open.
@@ -244,7 +244,7 @@ private func ending(_ after: (Record) throws -> Void) throws -> String? {
     #expect(try r.page(at(11, 1)).contains("- Theirs 20 | Approval failed | acme/web #20 · octocat | HTTP 422 | No error in the pass at 11:00 AM | 09:00"))
 }
 
-@Test func aFailureSaysThatTheNextPassTriesAgainOnlyWhenItDoes() throws {
+@Test func aFailureSaysThatALaterPassTriesAgainOnlyWhenItDoes() throws {
     let r = try Record()
     try r.pass(at(9), [merge(1)], failing: [1: "HTTP 405"])
     let live = try r.store.activity(since: at(0), dryRun: false, hiding: nil)
@@ -253,7 +253,7 @@ private func ending(_ after: (Record) throws -> Void) throws -> String? {
     func notes(_ s: ActivitySnapshot, _ retries: Set<ActionRecord.Kind>) -> [String]? {
         ActivityFeed.sections(s, now: at(9, 5), calendar: utc, visit: nil, retries: retries).first?.rows.first?.notes
     }
-    #expect(notes(live, [.merge]) == ["HTTP 405", "The next pass tries again."])
+    #expect(notes(live, [.merge]) == ["HTTP 405", "A later pass tries again if the rules allow it."])
     #expect(notes(live, [.approve]) == ["HTTP 405"] && notes(dry, [.merge]) == ["HTTP 405"])
 }
 
@@ -278,7 +278,7 @@ private func ending(_ after: (Record) throws -> Void) throws -> String? {
     #expect(section.rows.count == all && section.note == "The newest 100. There are more.")
     // 100 is not how many failed.
     #expect(section.count == nil)
-    #expect(section.rows.contains { $0.title == "Mine 0" && $0.notes.map(clean) == ["HTTP 405", "2 passes since 8:00 AM. The next pass tries again."] })
+    #expect(section.rows.contains { $0.title == "Mine 0" && $0.notes.map(clean) == ["HTTP 405", "2 passes since 8:00 AM. A later pass tries again if the rules allow it."] })
     #expect(!section.rows.contains { $0.title == "Mine 1" })
 }
 
@@ -305,7 +305,7 @@ private func ending(_ after: (Record) throws -> Void) throws -> String? {
     try r.pass(at(11), [merge(1)], failing: [1: "HTTP 409"])
     let page = try r.page(at(11, 5))
     #expect(page.filter { $0.contains("Merge failed") } == [
-        "- Mine 1 | Merge failed | acme/api #1 | HTTP 409 | The next pass tries again. | 11:00",
+        "- Mine 1 | Merge failed | acme/api #1 | HTTP 409 | A later pass tries again if the rules allow it. | 11:00",
         "- Mine 1 | Merge failed | acme/api #1 | HTTP 405 | No error in the pass at 10:00 AM | 09:00",
     ])
 }
@@ -320,9 +320,11 @@ private func ending(_ after: (Record) throws -> Void) throws -> String? {
     let page = try r.sections(at(9, 11))
     #expect(text(page).prefix(5) == [
         "Failed", "- Theirs 20 | Review not sent to Checker after 5 tries | acme/web #20 · octocat | status 1: no bot | 09:05",
-        "- Mine 1 | Merge failed | acme/api #1 | HTTP 405 | 2 passes since 9:00 AM. The next pass tries again. | 09:10",
+        "- Mine 1 | Merge failed | acme/api #1 | HTTP 405 | 2 passes since 9:00 AM. A later pass tries again if the rules allow it. | 09:10",
         "No reviews waiting for CI", "> 1 other PR skipped: 1 draft",
     ])
+    // The count has both.
+    #expect(page[0].count == 2)
     // The view finds the notice of Send Again by the id of the row.
     #expect(try r.store.eventNotices().map(\.id) == [page[0].rows[0].id])
     // No pass wants the PR now: the failure stays, and Send Again gives the tries back.
@@ -520,18 +522,18 @@ private func stopped(by block: MergeBlock) -> PullRequest {
     try r.pass(at(8, day: -5), [merge(1)])
     try r.pass(at(23, 50), [merge(2), merge(3)], failing: [2: "HTTP 405"])
     #expect(try r.page(at(23, 55)) == [
-        "Failed", "- Mine 2 | Merge failed | acme/api #2 | HTTP 405 | The next pass tries again. | 23:50",
+        "Failed", "- Mine 2 | Merge failed | acme/api #2 | HTTP 405 | A later pass tries again if the rules allow it. | 23:50",
         "No reviews waiting for CI", "Today", "- Mine 3 | Merged | acme/api #3 | 23:50", "> 1 pass",
         "Friday", "- Mine 1 | Merged | acme/api #1 | 08:00", "> 1 pass",
     ])
     #expect(try r.page(at(0, 5, day: 1)) == [
-        "Failed", "- Mine 2 | Merge failed | acme/api #2 | HTTP 405 | The next pass tries again. | age",
+        "Failed", "- Mine 2 | Merge failed | acme/api #2 | HTTP 405 | A later pass tries again if the rules allow it. | age",
         "No reviews waiting for CI", "Yesterday", "- Mine 3 | Merged | acme/api #3 | 23:50", "> 1 pass",
         "Friday", "- Mine 1 | Merged | acme/api #1 | 08:00", "> 1 pass",
     ])
     // Every day is out of the 7; the failure has no day limit.
     #expect(try r.page(at(0, 5, day: 9)) == [
-        "Failed", "- Mine 2 | Merge failed | acme/api #2 | HTTP 405 | The next pass tries again. | age", "No reviews waiting for CI (As of December 9 at 11:50 PM)",
+        "Failed", "- Mine 2 | Merge failed | acme/api #2 | HTTP 405 | A later pass tries again if the rules allow it. | age", "No reviews waiting for CI (As of December 9 at 11:50 PM)",
     ])
 }
 

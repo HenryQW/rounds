@@ -188,9 +188,7 @@ final class AutoGitModel {
         workflow.sendEvents = { [weak self] in self?.sendEvents() }
         activity.retries = { [weak self] in
             if Demo.isOn { return [.merge, .approve] }
-            guard let self, isOn else { return [] }
-            let c = loadConfig().0, approves = Pass.approveRuns(c.approve, includeOff: false) && c.approve.reviewer.isEmpty
-            return Set((c.merge.enabled ? [.merge] : []) + (approves ? [.approve] : []))
+            return self.map { Self.retries(isOn: $0.isOn, loadConfig().0) } ?? []
         }
         // The failed notices of Last Call show from launch.
         workflow.reload()
@@ -199,6 +197,13 @@ final class AutoGitModel {
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in await self?.tick() }
         }
+    }
+
+    /// The failed actions that a later pass tries again.
+    static func retries(isOn: Bool, _ c: ConfigFields) -> Set<ActionRecord.Kind> {
+        guard isOn else { return [] }
+        let approves = Pass.approveRuns(c.approve, includeOff: false) && c.approve.reviewer.isEmpty
+        return Set((c.merge.enabled ? [.merge] : []) + (approves ? [.approve] : []))
     }
 
     /// The state and the last pass, for each place that shows them (`AutoGitStateLine`; ATT-3, WIN-2, D53).

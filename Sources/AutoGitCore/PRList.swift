@@ -82,7 +82,7 @@ extension RowMark.Tone {
             && ["unresolved review thread", "unresolved review threads"].contains(words[1]): self = .needsUser
         case _ where r.hasPrefix("label ") && (r.hasSuffix(" missing") || r.contains(" missing for ")): self = .needsUser
         case _ where r.hasPrefix("unknown merge method "): self = .needsUser
-        case "ci running", "merge state not known yet", "needs approval", "blocked by branch protection", "no checks": self = .waits
+        case "ci running", "merge state not known yet", "needs approval", "blocked by branch protection": self = .waits
         default: self = .muted
         }
     }
@@ -101,6 +101,11 @@ public struct Chip: Equatable, Sendable {
     /// A reason in sentence case with its tone.
     public static func reason(_ text: String) -> Chip {
         Chip(PRList.sentence(text), tone: RowMark.Tone(reason: text))
+    }
+
+    /// The CI state of a PR, for a row with no reason that says it.
+    public static func ci(_ state: CIState) -> Chip {
+        state == .passing ? Chip(RowMark.ciPassing.name, tone: .ready) : reason(RowMark.ci(state).name)
     }
 
     /// Between the reasons of one skip in the log and the record ("merge conflicts; needs approval").
@@ -289,8 +294,7 @@ public enum PRList {
                             subtitle: "\(pr.repo) #\(pr.number) · into \(pr.base)", reasons: pr.isDraft ? [] : chips, dimmed: pr.isDraft, time: .age(pr.updatedAt),
                             approvals: pr.isDraft ? nil : pr.approvals, issues: issues(pr.linearKeys, workspace: c.linearWorkspace), url: pr.url)
             if row.reasons.isEmpty {
-                let ci = RowMark.ci(pr.ci)
-                row.status = Chip(ci.name, tone: pr.ci == .pending ? .waits : ci.tone)
+                row.status = .ci(pr.ci)
             }
             switch blocks.first {
             case nil: ready.append(row)
@@ -318,9 +322,10 @@ public enum PRList {
     public static func dryRun(_ plan: [Pass.Action], config c: ConfigFields, error: String?, at: Date) -> [PRSection] {
         var merge: [PRRow] = [], approve: [PRRow] = [], review: [PRRow] = [], notApproved: [PRRow] = [], notMerged: [PRRow] = []
         func teammate(_ pr: ApproveCandidate, _ id: String, _ mark: RowMark, reasons: [String] = []) -> PRRow {
-            let ci = CI.block(rollup: pr.rollupState, allowWithoutChecks: false)?.text ?? "CI green"
-            return PRRow(id: "\(id) \(pr.url)", mark: mark, title: pr.title, subtitle: "\(pr.repo) #\(pr.number) · \(pr.author) · \(ci)",
-                         reasons: reasons.map(Chip.reason), time: pr.updatedAt.map(RowTime.age), url: pr.url)
+            var row = PRRow(id: "\(id) \(pr.url)", mark: mark, title: pr.title, subtitle: "\(pr.repo) #\(pr.number) · \(pr.author)",
+                            reasons: reasons.map(Chip.reason), time: pr.updatedAt.map(RowTime.age), url: pr.url)
+            row.status = .ci(CIState(rollup: pr.rollupState))
+            return row
         }
         for action in plan {
             switch action {

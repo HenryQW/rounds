@@ -309,7 +309,7 @@ public enum ActivityFeed {
             var row = failedRow(a)
             let passes = since(count, first ?? a.at, words)
             if f.ended == nil, !s.dryRun, a.passID == last, retries.contains(a.kind) {
-                row.notes.append([passes, "The next pass tries again."].compactMap { $0 }.joined(separator: ". "))
+                row.notes.append([passes, "A later pass tries again if the rules allow it."].compactMap { $0 }.joined(separator: ". "))
             } else {
                 row.notes += [passes, ended].compactMap { $0 }
             }

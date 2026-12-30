@@ -664,13 +664,13 @@ Append only. One entry per decision: `D<n>`, date, the question, the options, th
 - Rejected: one section for each PR, and a list view only for Activity.
 - Check: `Tests/AutoGitCoreTests/ActivityFeedTests.swift` covers the groups and the search, and `Tests/RoundsAppTests/ActivityTests.swift` the visit, the loads and Send Again. Not checked: the page in the installed app with a real record.
 
-## D76: My PRs and Activity have one look
+## D77: My PRs and Activity have one look
 
 - Question (2026-12-30): the two pages showed the same state in two ways. "CI running" was a blue chip on My PRs and yellow words on Activity, and failing CI was a red cross on one page and a yellow hourglass on the other. The headings, the rows, the type sizes and the edges were different too. What is the one look?
 - Choice (the owner picked it from pictures, 2026-12-30): one row and one section heading for both pages. The row is the airy row of Activity (D75): the state in words first, then one grey line. The headings, the type sizes and the edges are those of the root `DESIGN.md`. The headings are the small section labels, as on Merged, and they fold on both pages.
-- One state has one colour, one symbol and the same words. Yellow means "waits" on both pages, as in a flow chart: CI running, no checks, needs approval, blocked by branch protection, merge state not known yet. Blue is only for what runs now: an action of the user, or a check in the open details.
+- One state has one colour, one symbol and the same words. Yellow means "waits" on both pages: CI running, needs approval, blocked by branch protection, merge state not known yet. "No checks" is grey on every row, because no check runs. Blue is only for what runs now: an action of the user, or a check in the open details.
 - The order of the reasons stays as it was before (MRG-3). It came from the colours, and the merge rules and the notices read the same list, so the order now has its own rank.
-- Two texts changed, because a reader of the pictures did not understand them: "Reviews waiting for CI to pass" (the group also has PRs with failing CI), and "The next pass tries again." on a merge or an approval that failed.
+- Two texts changed, because a reader of the pictures did not understand them: "Reviews waiting for CI to pass" (the group also has PRs with failing CI), and "A later pass tries again if the rules allow it." on a merge or an approval that failed. Rejected: "The next pass tries again.", because the next pass can be offline, or the PR or a setting can change before it.
 - What stays different: the sections (who acts, or the day), the time (age, or time of day), the grey line (base, or author), the toolbar and the content of the open details. The two pages answer different questions. The session window keeps its small marks and chips, because it is a dense list (D55, D69).
 - This replaces the two looks of D75, the grey "waits" and the chips of My PRs (D26, D30, D41, D66), and the buttons over the text (D27).
 - The two design files disagreed. The root file won on the headings, the time and the gaps, and it now has the yellow and the darker grey of `docs/auto-git/design.md`.

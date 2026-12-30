@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 @testable import AutoGit
 @testable import AutoGitCore
@@ -19,6 +20,38 @@ import Testing
     // A search opens a folded section.
     state.query = "a"
     #expect(state.visibleRows(sections("Today")).count == 3)
+    // A click during the search does not change what shows after it.
+    state.toggle(sections("Today")[0])
+    state.toggle(sections("Today")[1])
+    state.query = ""
+    #expect(state.visibleRows(sections("Today")).map(\.id) == ["c"])
+    state.toggle(sections("Today")[0])
+    #expect(state.visibleRows(sections("Today")).count == 3)
+}
+
+@MainActor @Test func aRowDrawsItsNotesAndItsLinearKeys() throws {
+    func drawn(_ change: (inout PRRow) -> Void = { _ in }) throws -> Data {
+        var row = PRRow(id: "a", mark: .merged, title: "Title", subtitle: "acme/api #1")
+        change(&row)
+        let image = ImageRenderer(content: PRRowView(row: row, state: PRListState()).frame(width: 600))
+        return try #require(image.nsImage?.tiffRepresentation)
+    }
+    let plain = try drawn()
+    #expect(try drawn() == plain)
+    #expect(try drawn { $0.notes = ["HTTP 405"] } != plain)
+    #expect(try drawn { $0.issues = [IssueLink(key: "ABC-12", url: URL(string: "https://linear.app/acme/issue/ABC-12")!)] } != plain)
+}
+
+@Test @MainActor func aLaterPassTriesOnlyWhatTheRulesDoNow() {
+    var c = ConfigFields()
+    (c.merge.enabled, c.approve.enabled, c.approve.authors, c.approve.reviewer) = (true, true, ["octocat"], "")
+    #expect(AutoGitModel.retries(isOn: true, c) == [.merge, .approve])
+    #expect(AutoGitModel.retries(isOn: false, c) == [])
+    // With a reviewer, a pass asks for a review and approves nothing.
+    c.approve.reviewer = "bot:Checker"
+    #expect(AutoGitModel.retries(isOn: true, c) == [.merge])
+    c.merge.enabled = false
+    #expect(AutoGitModel.retries(isOn: true, c) == [])
 }
 
 /// The view draws and VoiceOver reads the same fields of a row.
