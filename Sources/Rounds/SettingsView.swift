@@ -215,9 +215,9 @@ struct SettingsView: View {
                     settings(shown).navigationTitle(shown.title).toolbar(removing: .title)
                 }
             }
-            // The active window draws the toolbar background over the page from 5 pt left of the sidebar edge (macOS 27),
-            // a step at the corner (WIN-5). Without it, the page runs up under the title, as the sidebar does.
-            .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+            // The page runs up under the top bar, whose own background keeps its text from the title and the controls (WIN-5).
+            // With the toolbar background hidden, the system draws no edge here, a hard one included.
+            .scrollEdgeEffectStyle(.hard, for: .top)
         }
         // The window resizes from this minimum (its scene uses .contentMinSize).
         .frame(minWidth: 600, minHeight: 456)

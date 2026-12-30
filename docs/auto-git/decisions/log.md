@@ -663,3 +663,10 @@ Append only. One entry per decision: `D<n>`, date, the question, the options, th
 - This replaces the sections for each pass, their count chips and the groups of passes with nothing to do (D23), and the place of the review requests that wait (D72).
 - Rejected: one section for each PR, and a list view only for Activity.
 - Check: `Tests/AutoGitCoreTests/ActivityFeedTests.swift` covers the groups and the search, and `Tests/RoundsAppTests/ActivityTests.swift` the visit, the loads and Send Again. Not checked: the page in the installed app with a real record.
+
+## D76: The top bar has its background
+
+- Question (2026-12-30): the text of a page that scrolled showed through the title, the subtitle and the controls of the top bar. WIN-5 hid the toolbar background, because it started 5 pt left of the sidebar edge.
+- Choice: the native background with a hard scroll edge on each page. The step is not there in a window that draws as active on macOS 27.0 (light and dark, 2 px for each point).
+- Rejected: a hard scroll edge with the hidden background (the system draws nothing), the automatic edge (the text under the subtitle stays legible), and a background of our own.
+- Check: pictures of each page. A test cannot see this without a compare of pictures, because the system draws the edge.
