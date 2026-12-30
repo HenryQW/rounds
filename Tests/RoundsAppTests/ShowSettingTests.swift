@@ -86,7 +86,7 @@ func showSettingShowsItsSetting(_ size: NSSize, _ index: Int) async throws {
     let model = SettingsModel(defaults: try #require(UserDefaults(suiteName: name)), importing: folder.appending(path: "config.json"))
     let workflow = WorkflowModel(store: SharedStore(path: folder.appending(path: "auto-git.sqlite")))
     let host = NSHostingView(rootView: SettingsView(model: model, workflow: workflow, content: .page(page)).transaction { $0.disablesAnimations = true })
-    let window = KeyWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
+    let window = KeyWindow(contentRect: NSRect(origin: .zero, size: large), styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
     // The page scrolls under the top bar, as in the Rounds window.
     window.toolbar = NSToolbar()
     window.toolbarStyle = .unified
@@ -105,6 +105,8 @@ func showSettingShowsItsSetting(_ size: NSSize, _ index: Int) async throws {
     // The page reads the stored settings when it appears.
     #expect(await wait { !scrollViews(host).isEmpty })
     try model.save { $0 = fields }
+    // The user makes the window smaller, and the wide chart becomes one column.
+    window.setContentSize(size)
 
     let chart: FlowChart = switch page {
     case .autoApprove: .autoReview(model.fields)

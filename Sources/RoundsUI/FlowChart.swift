@@ -286,7 +286,8 @@ public struct FlowChartView: View {
         Group {
             if FlowLayout.fits(chart, in: state.width) { wide(FlowLayout(chart, width: state.width)) } else { narrow }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        // With no minimum, the wide chart would hold its width, and the page could not get narrower with its window.
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { state.width = $0 }
         .accessibilityElement(children: .contain)
         // The state outlives the page, so an open popover would come back with it.
