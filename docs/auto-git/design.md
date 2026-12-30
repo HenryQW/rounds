@@ -50,7 +50,7 @@ The page of a rule starts with a chart of what the rule does (SET-13, D73). The 
 - An end that is not picked is a small dashed tile under the picked end. A dashed branch goes to it from the line after the last check, and no line goes from one end to the other.
 - The check tiles get a little smaller when there are many, so that each arrow keeps its head.
 - When the checks do not fit across, the chart is one column, with the outcomes of each check under it.
-- A click on a part opens a popover with one sentence, and Show Setting when the page has the setting. VoiceOver reads the parts in order, each check with its outcomes and their reasons.
+- A click on a part opens a popover with one sentence, and Show Setting when the page has the setting. The setting that it shows has the focus ring of macOS, and no other mark. VoiceOver reads the parts in order, each check with its outcomes and their reasons.
 
 ## Type, symbols and numbers
 

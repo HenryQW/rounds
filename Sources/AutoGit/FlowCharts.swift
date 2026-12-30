@@ -3,15 +3,29 @@ import RoundsUI
 import SwiftUI
 
 /// A setting that Show Setting of a flow chart scrolls to; the raw value is `FlowChart.Part.setting`.
-enum FlowSetting: String {
+enum FlowSetting: String, CaseIterable {
     case autoReview, reviewer, skipDrafts, requireCI, authors, requestAuthors, owners, repos, excludeBases, skipKeywords, skipPaths
-    case autoMerge, staging, noChecks, requireLabel, deleteBranch, mergeBases, baseLabel, routes
+    case autoMerge, staging, noChecks, requireLabel, deleteBranch, mergeBases, routes
+}
+
+/// What Show Setting points at: `shown` gets the keyboard focus, whose ring marks it, and then the VoiceOver focus.
+struct FlowFocus {
+    let shown: FlowSetting?
+    let keyboard: FocusState<FlowSetting?>.Binding
+    let spoken: AccessibilityFocusState<FlowSetting?>.Binding
 }
 
 extension View {
-    /// The place that Show Setting scrolls to, and that VoiceOver reads next.
-    func flowSetting(_ setting: FlowSetting, _ spoken: AccessibilityFocusState<FlowSetting?>.Binding) -> some View {
-        id(setting).accessibilityFocused(spoken, equals: setting)
+    /// The place that Show Setting scrolls to and marks. The view that takes the focus is behind the setting and only there
+    /// while it shows, so Tab and a click work on the controls as before.
+    func flowSetting(_ setting: FlowSetting, _ focus: FlowFocus) -> some View {
+        background {
+            if focus.shown == setting {
+                Color.clear.focusable().focused(focus.keyboard, equals: setting).accessibilityLabel("Setting of the chart")
+                    .onAppear { DispatchQueue.main.async { focus.keyboard.wrappedValue = setting } }
+            }
+        }
+        .id(setting).accessibilityFocused(focus.spoken, equals: setting)
     }
 }
 
@@ -291,7 +305,7 @@ extension MergeCheck {
         case .baseLabel:
             let own = s.basesWithOwnLabel
             return part("tag.square.fill", "By base", own.count == 1 ? own[0].label : "\(own.count) labels",
-                        own.map { "A PR into \($0.base) has the label \($0.label)." }.joined(separator: " "), .baseLabel)
+                        own.map { "A PR into \($0.base) has the label \($0.label)." }.joined(separator: " "), .mergeBases)
         case .method: return part("arrow.triangle.merge", "Method", "Known", "The merge method of the repo is merge, squash or rebase.")
         }
     }
