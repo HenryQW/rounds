@@ -265,6 +265,8 @@ private struct AcrossLayout: Layout {
 @MainActor @Observable public final class FlowChartState {
     var width: CGFloat = 0
     var open: String?
+    /// The setting of Show Setting, while the popover closes.
+    var leaving: String?
     public init() {}
 }
 
@@ -304,10 +306,16 @@ public struct FlowChartView: View {
                 VStack(alignment: .leading, spacing: Space.xs) {
                     Text(part.phrase).fixedSize(horizontal: false, vertical: true)
                     if let setting = part.setting {
-                        Button("Show Setting") { state.open = nil; showSetting(setting) }
+                        Button("Show Setting") { (state.open, state.leaving) = (nil, setting) }
                     }
                 }
                 .padding(Space.sm).frame(width: 260, alignment: .leading)
+                // An open popover has the keyboard focus, so the page can give it to the setting only after the popover closed.
+                .onDisappear {
+                    guard let setting = state.leaving else { return }
+                    state.leaving = nil
+                    showSetting(setting)
+                }
             }
             .help(part.phrase)
             .accessibilityLabel(label)

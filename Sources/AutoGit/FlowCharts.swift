@@ -8,10 +8,24 @@ enum FlowSetting: String {
     case autoMerge, staging, noChecks, requireLabel, deleteBranch, mergeBases, baseLabel, routes
 }
 
+/// What Show Setting points at: `shown` gets the keyboard focus, whose ring marks it, and then the VoiceOver focus.
+struct FlowFocus {
+    let shown: FlowSetting?
+    let keyboard: FocusState<FlowSetting?>.Binding
+    let spoken: AccessibilityFocusState<FlowSetting?>.Binding
+}
+
 extension View {
-    /// The place that Show Setting scrolls to, and that VoiceOver reads next.
-    func flowSetting(_ setting: FlowSetting, _ spoken: AccessibilityFocusState<FlowSetting?>.Binding) -> some View {
-        id(setting).accessibilityFocused(spoken, equals: setting)
+    /// The place that Show Setting scrolls to and marks. The view that takes the focus is behind the setting and only there
+    /// while it shows, so Tab and a click work on the controls as before.
+    func flowSetting(_ setting: FlowSetting, _ focus: FlowFocus) -> some View {
+        background {
+            if focus.shown == setting {
+                Color.clear.focusable().focused(focus.keyboard, equals: setting).accessibilityLabel("Setting of the chart")
+                    .onAppear { DispatchQueue.main.async { focus.keyboard.wrappedValue = setting } }
+            }
+        }
+        .id(setting).accessibilityFocused(focus.spoken, equals: setting)
     }
 }
 
