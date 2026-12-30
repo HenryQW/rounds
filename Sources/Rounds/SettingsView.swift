@@ -11,6 +11,8 @@ final class SettingsState {
     static let shared = SettingsState()
     /// The hooks file the install sheet previews; nil when the sheet is closed.
     var installTarget: HookTarget?
+    /// The page is not scrolled (WIN-5).
+    var pageAtTop = true
     var error: String?
     let recorder = RecorderState()
     var isOpen = false
@@ -215,9 +217,10 @@ struct SettingsView: View {
                     settings(shown).navigationTitle(shown.title).toolbar(removing: .title)
                 }
             }
-            // The active window draws the toolbar background over the page from 5 pt left of the sidebar edge (macOS 27),
-            // a step at the corner (WIN-5). Without it, the page runs up under the title, as the sidebar does.
-            .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+            // Do not hide the toolbar background: the system then draws no scroll edge, a hard one included (WIN-5).
+            // A hard edge draws its line also at rest, so a page at its top has the automatic one.
+            .scrollEdgeEffectStyle(state.pageAtTop ? .automatic : .hard, for: .top)
+            .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y <= -$0.contentInsets.top } action: { state.pageAtTop = $1 }
         }
         // The window resizes from this minimum (its scene uses .contentMinSize).
         .frame(minWidth: 600, minHeight: 456)

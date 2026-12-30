@@ -42,10 +42,10 @@ import Testing
     }
 
     @discardableResult
-    func pass(_ minutes: Double, _ actions: [Pass.Action] = [], dryRun: Bool = false) throws -> Int64 {
+    func pass(_ minutes: Double, _ actions: [Pass.Action] = [], dryRun: Bool = false, error: String? = nil) throws -> Int64 {
         let record = try store.get(), at = at(minutes)
         let id = try record.beginPass(source: .app, trigger: dryRun ? .dryRun : .schedule, dryRun: dryRun, at: at)
-        for a in actions { try record.insert(a.record(passID: id, error: nil, at: at, dryRun: dryRun)) }
+        for a in actions { try record.insert(a.record(passID: id, error: error, at: at, dryRun: dryRun)) }
         try record.finishPass(id, at: at, error: nil)
         return id
     }
@@ -83,6 +83,16 @@ private func skip(_ n: Int, _ reason: String) -> Pass.Action {
     // The visit ends at the last good load, not when the page closes: the user did not see what came after it.
     page.close(30)
     #expect(page.defaults.object(forKey: ActivityVisit.key) as? Date == page.at(0))
+}
+
+@MainActor @Test func aFailureShowsThatALaterPassTriesItOnlyWhenTheAppDoes() async throws {
+    let page = try Page()
+    try page.pass(-5, [approve(1)], error: "HTTP 422")
+    await page.open(0)
+    #expect(page.model.sections.first?.rows.first?.notes == ["HTTP 422"])
+    page.model.retries = { [.approve] }
+    await page.open(1)
+    #expect(page.model.sections.first?.rows.first?.notes == ["HTTP 422", "A later pass tries again if the rules allow it."])
 }
 
 @MainActor @Test func aReturnWithinTenMinutesKeepsTheVisit() async throws {
@@ -253,7 +263,7 @@ private func skip(_ n: Int, _ reason: String) -> Pass.Action {
     func darkest(label: String, note: String) throws -> CGFloat {
         var fold = PRSection.Fold(id: "pass 1", label: label, rows: [])
         (fold.note, fold.passID) = (note, 1)
-        let list = PRListView(title: "", subtitle: "", sections: [PRSection(id: "day", title: "", rows: [], folds: [fold])], state: PRListState(), roomy: true,
+        let list = PRListView(title: "", subtitle: "", sections: [PRSection(id: "day", title: "", rows: [], folds: [fold])], state: PRListState(),
                               commands: { _ in [] }, details: { _ in AnyView(EmptyView()) }) { EmptyView() }
         let view = NSHostingView(rootView: list.frame(width: 520, height: 120))
         view.frame = NSRect(x: 0, y: 0, width: 520, height: 120)

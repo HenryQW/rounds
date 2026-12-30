@@ -54,10 +54,10 @@ actor ActivityReader {
         return store
     }
 
-    func page(dryRun: Bool, hiding: Int64?, visit: Date?, open: [Int64], now: Date) throws -> Page {
+    func page(dryRun: Bool, hiding: Int64?, visit: Date?, retries: Set<ActionRecord.Kind>, open: [Int64], now: Date) throws -> Page {
         let store = try store(), calendar = Calendar.current
         let snapshot = try store.activity(since: ActivityFeed.start(now: now, calendar: calendar), dryRun: dryRun, hiding: hiding)
-        return Page(sections: ActivityFeed.sections(snapshot, now: now, calendar: calendar, visit: visit),
+        return Page(sections: ActivityFeed.sections(snapshot, now: now, calendar: calendar, visit: visit, retries: retries),
                     passes: Dictionary(uniqueKeysWithValues: try open.map { ($0, try rows(passID: $0, dryRun: dryRun)) }))
     }
 
@@ -118,6 +118,8 @@ final class ActivityModel {
     /// The dry run that the first section of the page shows (`DryRunModel.section`). The Dry Runs scope leaves it out,
     /// so one dry run shows one time (D55).
     @ObservationIgnored var shownDryRun: Int64?
+    /// The failed actions that a later pass tries again (`AutoGitModel.retries`).
+    @ObservationIgnored var retries: () -> Set<ActionRecord.Kind> = { [] }
     /// The page shows, so a new action loads the passes again.
     @ObservationIgnored private var isShown = false
     @ObservationIgnored private var visit: ActivityVisit
@@ -160,11 +162,11 @@ final class ActivityModel {
     /// The newest load wins: it cancels the one before.
     private func load() {
         loading?.cancel()
-        let at = now(), dryRun = scope == .dryRuns
+        let at = now(), dryRun = scope == .dryRuns, retries = retries()
         loading = Task {
             do {
                 let page = try await read { [shownDryRun, since = dryRun ? nil : visit.since, open = Array(passes[scope, default: [:]].keys)] in
-                    try await $0.page(dryRun: dryRun, hiding: shownDryRun, visit: since, open: open, now: at)
+                    try await $0.page(dryRun: dryRun, hiding: shownDryRun, visit: since, retries: retries, open: open, now: at)
                 }
                 guard !Task.isCancelled else { return }
                 (sections, updated, loadError) = (page.sections, at, nil)
@@ -265,7 +267,7 @@ struct ActivityPage: View {
     let openPage: (String) -> Void
 
     var body: some View {
-        PRListView(title: "Activity", subtitle: "Last 7 days", sections: Self.sections(model, dryRun), state: list, roomy: true,
+        PRListView(title: "Activity", subtitle: "Last 7 days", sections: Self.sections(model, dryRun), state: list,
                    search: model.shown, commands: commands, openNote: openPage, opened: { model.open($0) },
                    details: { AnyView(ActivityDetailsView(row: $0, model: model)) }) {
             // Before the first answer the page says nothing, not that it is empty.

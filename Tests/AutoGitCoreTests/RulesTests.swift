@@ -199,13 +199,13 @@ func mergeablePR() -> PullRequest {
 
 @Test func theBlockThatTheUserMustActOnComesFirst() {
     let s = MergeSettings()
-    // Conflicts (red) before a missing review (grey, waiting on others).
+    // Conflicts (red) before a missing review (waiting on others).
     var pr = mergeablePR(); pr.reviewDecision = "REVIEW_REQUIRED"; pr.mergeStateStatus = "DIRTY"
     #expect(MergeRules.blocks(pr, settings: s).first == .mergeState("DIRTY"))
-    // Behind base (the user's move) before CI that still runs (blue).
+    // Behind base (the user's move) before CI that still runs.
     pr = mergeablePR(); pr.rollupState = "PENDING"; pr.mergeStateStatus = "BEHIND"
     #expect(MergeRules.blocks(pr, settings: s).first == .mergeState("BEHIND"))
-    // Same colour: the order of the rule list decides, so CI failing stays before conflicts.
+    // Same urgency: the order of the rule list decides, so CI failing stays before conflicts.
     pr = mergeablePR(); pr.rollupState = "FAILURE"; pr.mergeStateStatus = "DIRTY"
     #expect(MergeRules.blocks(pr, settings: s).first == .ciFailing)
     // BLOCKED says nothing that "needs approval" does not; alone it stays.
@@ -216,6 +216,37 @@ func mergeablePR() -> PullRequest {
     // A draft is always a draft: its row is in Drafts and shows no reason.
     pr = mergeablePR(); pr.isDraft = true; pr.mergeStateStatus = "DIRTY"
     #expect(MergeRules.blocks(pr, settings: s).first == .draft)
+}
+
+/// Passes, notices and the record read the first reason, so a new colour must not move one.
+@Test func theReasonsKeepTheirOrder() {
+    var s = MergeSettings()
+    s.branches = [MergeBranch(base: "dev"), MergeBranch(base: "staging", label: "go")]
+    (s.stagingPaused, s.requireLabel) = (true, "ready")
+    let order: [[String]] = [
+        ["CI failing", "merge conflicts", "a check is not green"],
+        ["changes requested", "behind base", "2 unresolved review threads", "label ready missing", "label go missing for staging", "unknown merge method X"],
+        ["CI running", "merge state not known yet"],
+        ["staging automatic merges paused", "no Auto Merge into main", "no checks", "needs approval", "blocked by branch protection", "merge state HAS_HOOKS"],
+    ]
+    var seen: Set<String> = []
+    for base in ["dev", "staging", "main"] {
+        for rollup in ["SUCCESS", "PENDING", "FAILURE", nil] {
+            for review in ["APPROVED", "CHANGES_REQUESTED", "REVIEW_REQUIRED"] {
+                for state in ["CLEAN", "BLOCKED", "UNKNOWN", "DIRTY", "UNSTABLE", "BEHIND", "HAS_HOOKS"] {
+                    for (threads, labels, method) in [(0, ["ready", "go"], "SQUASH"), (2, [], "X")] {
+                        var pr = mergeablePR()
+                        (pr.base, pr.rollupState, pr.reviewDecision, pr.mergeStateStatus) = (base, rollup, review, state)
+                        (pr.unresolvedThreads, pr.labels, pr.defaultMergeMethod) = (threads, labels, method)
+                        let reasons = MergeRules.blocks(pr, settings: s).map(\.text)
+                        #expect(reasons == order.flatMap(\.self).filter(reasons.contains))
+                        seen.formUnion(reasons)
+                    }
+                }
+            }
+        }
+    }
+    #expect(seen == Set(order.flatMap(\.self)))
 }
 
 // MARK: Skip paths

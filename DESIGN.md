@@ -11,10 +11,13 @@ colors:
   attention: "systemOrange"
   attention-ink: "#2B1A00"
   running: "systemBlue"
+  waits: "systemYellow"
+  waits-ink: "#000000"
   ready: "systemGreen"
   failed: "systemRed"
   failed-ink: "#330505"
   muted: "systemGray"
+  quiet: "secondaryLabelColor, darker (lighter in dark) to 4.5:1"
   selection: "controlAccentColor"
   hover: "primary at 8%"
   tile-fill: "primary at 3%"
@@ -81,15 +84,15 @@ Rounds is a background utility, so its design gets out of the way. It uses nativ
 
 ## Colors
 
-Colour is information. Orange means a session needs the user, blue means it runs, green means a result is ready (the pill turns green, still, while only unseen results wait: Ready, Finished, Stopped), red means a failure, grey means nothing to do. The Served tile is the one exception: its symbol is green, for drinks served. The PR mark takes GitHub's colours on its symbol only: green open, purple merged, grey closed (not red, which means a failure). The ticket mark is grey: its shape gives the ticket's state (a circle, a half-filled circle, a check, a cross), as orange and blue already mean session states. Hover is a grey fill and selection is the system accent, and the two never look alike.
+Colour is information. Orange means a session needs the user, blue means it runs, green means a result is ready (the pill turns green, still, while only unseen results wait: Ready, Finished, Stopped), red means a failure, yellow means a pull request waits (for CI, a reviewer or GitHub), grey means nothing to do. Yellow is only for pull requests, because a session does not have that state. The Served tile is the one exception: its symbol is green, for drinks served. The PR mark takes GitHub's colours on its symbol only: green open, purple merged, grey closed (not red, which means a failure). The ticket mark is grey: its shape gives the ticket's state (a circle, a half-filled circle, a check, a cross), as orange and blue already mean session states. Hover is a grey fill and selection is the system accent, and the two never look alike.
 
 ## Typography
 
-System fonts only (SF Pro, SF Mono). Counts and titles take a small negative tracking; section labels take +0.4 pt, as taxonomy rather than titles. Times, PR numbers and ticket identifiers are monospaced, so columns do not jump. Tile names are drinking puns (Last Call, On Tap, Served, Aged); their plain names (Your Turn, Running, Quiet, Older) are in the hints and VoiceOver. Copy follows ASD-STE100 Simplified Technical English, with no em or en dashes.
+System fonts only (SF Pro, SF Mono). Counts and titles take a small negative tracking; section labels take +0.4 pt, as taxonomy rather than titles. Times, PR numbers and ticket identifiers are monospaced, so columns do not jump. The rows of My PRs and Activity use the same types: `row-title` on two lines at most, the state in words in callout, one `row-subtitle` line, `row-time`, and a `section-label` over each section. Their grey text is `quiet`, because the system secondary colour is only 3.9:1 on white. Tile names are drinking puns (Last Call, On Tap, Served, Aged); their plain names (Your Turn, Running, Quiet, Older) are in the hints and VoiceOver. Copy follows ASD-STE100 Simplified Technical English, with no em or en dashes.
 
 ## Layout
 
-The session window has three left edges: 16 pt for the filter bar, the section icon, the chevron and the bottom bar; 40 pt for the section name and the row dot under it; 82 pt for the row title, where child rows start. Hover and selection fills start 8 pt from the window edge. Every gap comes from 4, 8, 12, 16 or 24 pt. Child disclosure targets are 24 by 24 pt without shifting their symbols or titles. Waiting and failed reasons can use two lines; at narrow widths, times and links move below the text. The footer has Settings; Quit is in the pill menu. Hover previews the drawer without focus; a click or shortcut activates it. The window fits its rows in one step, with no height animation; slides move only the origin.
+The session window has three left edges: 16 pt for the filter bar, the section icon, the chevron and the bottom bar; 40 pt for the section name and the row dot under it; 82 pt for the row title, where child rows start. Hover and selection fills start 8 pt from the window edge. My PRs and Activity have the same first two edges: 16 pt for the chevron, 40 pt for the section name and the row mark, then 74 pt for the row title (16, 32 and 66 pt in a list narrower than 480 pt). Every gap comes from 4, 8, 12, 16 or 24 pt. Child disclosure targets are 24 by 24 pt without shifting their symbols or titles. Waiting and failed reasons can use two lines; at narrow widths, times and links move below the text. The footer has Settings; Quit is in the pill menu. Hover previews the drawer without focus; a click or shortcut activates it. The window fits its rows in one step, with no height animation; slides move only the origin.
 
 ## Elevation
 

@@ -109,20 +109,8 @@ extension FlowChart.Role {
         }
     }
 
-    /// The fill of a tile and its lines: the system colour, darker where the white glyph would be under 3:1.
-    var fill: Color {
-        let step: CGFloat = switch self {
-        case .done: 0.18
-        case .needsYou: 0.15
-        case .skipped, .waits: 0.12
-        default: 0
-        }
-        return Color(nsColor: NSColor(name: nil) { [base] appearance in
-            var c = base
-            appearance.performAsCurrentDrawingAppearance { c = base.usingColorSpace(.sRGB) ?? base }
-            return c.blended(withFraction: step, of: .black) ?? c
-        })
-    }
+    /// The fill of a tile and its lines.
+    var fill: Color { Color.tile(base) }
 
     /// Yellow is too light for a white glyph.
     var glyph: Color { self == .waits ? Color(nsColor: .black).opacity(0.85) : .white }
@@ -265,6 +253,7 @@ private struct AcrossLayout: Layout {
 @MainActor @Observable public final class FlowChartState {
     var width: CGFloat = 0
     var open: String?
+    var pendingSetting: String?
     public init() {}
 }
 
@@ -284,7 +273,8 @@ public struct FlowChartView: View {
         Group {
             if FlowLayout.fits(chart, in: state.width) { wide(FlowLayout(chart, width: state.width)) } else { narrow }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        // With no minimum, the wide chart would hold its width, and the page could not get narrower with its window.
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { state.width = $0 }
         .accessibilityElement(children: .contain)
         // The state outlives the page, so an open popover would come back with it.
@@ -304,10 +294,16 @@ public struct FlowChartView: View {
                 VStack(alignment: .leading, spacing: Space.xs) {
                     Text(part.phrase).fixedSize(horizontal: false, vertical: true)
                     if let setting = part.setting {
-                        Button("Show Setting") { state.open = nil; showSetting(setting) }
+                        Button("Show Setting") { (state.open, state.pendingSetting) = (nil, setting) }
                     }
                 }
                 .padding(Space.sm).frame(width: 260, alignment: .leading)
+                // An open popover has the keyboard focus, so the page can give it to the setting only after the popover closed.
+                .onDisappear {
+                    guard let setting = state.pendingSetting else { return }
+                    state.pendingSetting = nil
+                    showSetting(setting)
+                }
             }
             .help(part.phrase)
             .accessibilityLabel(label)

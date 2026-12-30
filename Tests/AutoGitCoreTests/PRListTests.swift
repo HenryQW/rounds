@@ -16,12 +16,12 @@ private func pr(_ n: Int, draft: Bool = false, rollup: String? = "SUCCESS", revi
     return p
 }
 
-@Test func myPRsGroupByWhoActsWithCIMarksAndEveryBlock() {
+@Test func myPRsGroupByWhoActsAndSayEveryBlock() {
     var c = ConfigFields()
     var behind = pr(5, review: "REVIEW_REQUIRED"); behind.mergeStateStatus = "BEHIND"
     let sections = PRList.myPRs([pr(1), pr(2, rollup: "PENDING"), pr(3, review: "CHANGES_REQUESTED"), pr(4, draft: true, rollup: nil),
                                  pr(6, rollup: "FAILURE"), pr(7, review: "REVIEW_REQUIRED"), behind], config: c)
-    // A red or orange first reason needs the user; a blue or grey one waits on others (D32).
+    // A red or orange first reason needs the user; a yellow or grey one waits on others (D32).
     #expect(sections.map(\.id) == ["needs-you", "ready", "waiting", "drafts"])
     #expect(sections.map(\.title) == ["Needs you", "Ready to merge", "Waiting on others", "Drafts"])
     #expect(sections.map { $0.rows.map(\.subtitle) } == [["o/r #3 · into dev", "o/r #6 · into dev", "o/r #5 · into dev"],
@@ -32,22 +32,25 @@ private func pr(_ n: Int, draft: Bool = false, rollup: String? = "SUCCESS", revi
     #expect(PRList.needsYou([pr(1), pr(4, draft: true, rollup: "FAILURE")], config: c).isEmpty)
     let needsYou = sections[0].rows, waiting = sections[2].rows
     #expect(needsYou[0].reasons == [Chip("Changes requested", tone: .needsUser)])
-    #expect(needsYou[2].reasons == [Chip("Behind base", tone: .needsUser), Chip("Needs approval", tone: .muted)])
-    // The mark is the first reason's tone and shape (D41): a conflict is red, not the green CI dot.
+    #expect(needsYou[2].reasons == [Chip("Behind base", tone: .needsUser), Chip("Needs approval", tone: .waits)])
+    // The mark is the first reason's tone and shape (D41): a conflict is red, not green for its CI.
     #expect(needsYou.map(\.mark.tone) == [.needsUser, .failed, .needsUser])
-    #expect(needsYou[1].mark == .ciFailing)
-    #expect(waiting.map(\.mark.tone) == [.running, .muted] && waiting[1].mark.name == "Needs approval")
-    #expect(sections[1].rows[0].mark == .ciPassing)
+    // The session window draws the symbol of Needs you, and the pages draw its glyph on a tile.
+    #expect(needsYou.map(\.mark.symbol) == ["exclamationmark.circle.fill", "xmark.circle.fill", "exclamationmark.circle.fill"])
+    #expect(needsYou.map(\.mark.glyph) == ["exclamationmark", "xmark", "exclamationmark"] && needsYou[1].mark.name == "CI failing")
+    #expect(waiting.map(\.mark.tone) == [.waits, .waits] && waiting[1].mark.name == "Needs approval")
+    #expect(sections[1].rows[0].mark == .readyToMerge)
     var conflict = pr(8); conflict.mergeStateStatus = "DIRTY"
     let red = PRList.myPRs([conflict], config: c)[0].rows[0].mark
-    #expect(red.tone == .failed && red.symbol == "exclamationmark.triangle.fill" && red.name == "Merge conflicts")
-    #expect(waiting.map(\.reasons) == [[Chip("CI running", tone: .running)], [Chip("Needs approval", tone: .muted)]])
-    // The approvals mark is green only when the review decision is APPROVED.
-    #expect(waiting.map(\.approved) == [true, false])
-    // Ready and draft rows have no reason; a draft is grey and has no approvals mark.
-    #expect(sections[1].rows[0].reasons.isEmpty)
-    #expect(sections[3].rows[0].reasons.isEmpty)
-    #expect(sections[3].rows[0].dimmed && sections[3].rows[0].approvals == nil && sections[3].rows[0].mark == .ciNone)
+    #expect(red.tone == .failed && red.symbol == "exclamationmark.triangle.fill" && red.glyph == red.symbol && red.name == "Merge conflicts")
+    #expect(waiting.map(\.reasons) == [[Chip("CI running", tone: .waits)], [Chip("Needs approval", tone: .waits)]])
+    #expect(waiting[0].greyLine == "o/r #2 · into dev · 1 approval")
+    // Ready and draft rows have no reason, so they say the CI state.
+    #expect(sections[1].rows[0].words == [Chip("CI passing", tone: .ready)])
+    #expect(sections[3].rows[0].words == [Chip("No checks", tone: .muted)])
+    #expect(sections[3].rows[0].dimmed && sections[3].rows[0].greyLine == "o/r #4 · into dev" && sections[3].rows[0].mark == .draft)
+    let drafts = PRList.myPRs([pr(1, draft: true, rollup: "PENDING"), pr(2, draft: true, rollup: "FAILURE")], config: c)[0].rows
+    #expect(drafts.map(\.words) == [[Chip("CI running", tone: .waits)], [Chip("CI failing", tone: .failed)]] && drafts.allSatisfy { $0.mark == .draft })
     // No Linear workspace: no keys (PRS-4).
     #expect(sections[0].rows[0].issues.isEmpty)
     c.linearWorkspace = "acme"
@@ -75,10 +78,11 @@ private func pr(_ n: Int, draft: Bool = false, rollup: String? = "SUCCESS", revi
     // The note of a rule that is off opens its Settings page.
     #expect(sections.map(\.noteTarget) == [nil, "auto-approve", nil, nil])
     #expect(sections[0].rows[0].mark == .wouldMerge && sections[0].rows[0].subtitle == "o/r #1 · into dev · squash, delete branch")
-    #expect(sections[1].rows[0].mark == .wouldApproveOff && sections[1].rows[0].subtitle == "acme/web #5 · bob · no checks")
+    #expect(sections[1].rows[0].mark == .wouldApproveOff && sections[1].rows[0].subtitle == "acme/web #5 · bob")
+    #expect(sections[1].rows[0].status == Chip("No checks", tone: .muted))
     #expect(sections[2].folded && sections[2].rows.map(\.subtitle) == ["acme/web #6 · carol"])
     #expect(sections[3].folded && sections[3].rows.map(\.subtitle) == ["o/r #2"])
-    #expect(sections[3].rows[0].reasons == [Chip("Needs approval", tone: .muted)])
+    #expect(sections[3].rows[0].reasons == [Chip("Needs approval", tone: .waits)])
 
     let failed = PRList.dryRun([], config: c, error: "gh: HTTP 502", at: t0)
     #expect(failed.map(\.title) == ["Errors"])
@@ -110,9 +114,9 @@ private func summary(dryRun: Bool = false, counts: [PassSummary.Kind: Int]) -> P
         ("changes requested", .needsUser), ("Behind base", .needsUser), ("1 unresolved review thread", .needsUser),
         ("3 unresolved review threads", .needsUser), ("label ready-to-merge missing", .needsUser),
         ("unknown merge method FAST", .needsUser),
-        ("CI running", .running), ("Merge state not known yet", .running),
-        ("needs approval", .muted), ("draft", .muted), ("no Auto Merge into main", .muted), ("base dev excluded", .muted),
-        ("no checks", .muted), ("blocked by branch protection", .muted), ("merge state HAS_HOOKS", .muted),
+        ("CI running", .waits), ("Merge state not known yet", .waits), ("needs approval", .waits), ("no checks", .muted),
+        ("blocked by branch protection", .waits), ("draft", .muted), ("no Auto Merge into main", .muted), ("base dev excluded", .muted),
+        ("merge state HAS_HOOKS", .muted),
         ("CI not green yet", .muted), ("many unresolved review threads", .muted), ("", .muted),
     ]
     for (reason, tone) in cases { #expect(RowMark.Tone(reason: reason) == tone, "\(reason)") }
@@ -139,7 +143,7 @@ private func summary(dryRun: Bool = false, counts: [PassSummary.Kind: Int]) -> P
 @Test func aWaitingRowShowsEveryReasonTheUrgentFirst() {
     var p = pr(5, review: "REVIEW_REQUIRED"); p.mergeStateStatus = "DIRTY"
     let row = PRList.myPRs([p], config: ConfigFields())[0].rows[0]
-    #expect(row.reasons == [Chip("Merge conflicts", tone: .failed), Chip("Needs approval", tone: .muted)])
+    #expect(row.reasons == [Chip("Merge conflicts", tone: .failed), Chip("Needs approval", tone: .waits)])
     // Search finds a reason that is not the first.
     #expect(PRSection.search(PRList.myPRs([p], config: ConfigFields()), "needs approval").first?.rows.count == 1)
 }
@@ -150,9 +154,9 @@ private func summary(dryRun: Bool = false, counts: [PassSummary.Kind: Int]) -> P
     let plan = Pass.plan(GitHubData.Snapshot(user: GitHubUser(login: "me", avatarURL: nil), prs: [p], approveCandidates: []), config: c)
     guard case .skip(_, _, let reason, _) = plan.first else { Issue.record("no skip"); return }
     #expect(reason == "behind base; CI running")
-    #expect(Chip.reasons(reason) == [Chip("Behind base", tone: .needsUser), Chip("CI running", tone: .running)])
+    #expect(Chip.reasons(reason) == [Chip("Behind base", tone: .needsUser), Chip("CI running", tone: .waits)])
     // A record from before D30 has one reason.
-    #expect(Chip.reasons("needs approval") == [Chip("Needs approval", tone: .muted)])
+    #expect(Chip.reasons("needs approval") == [Chip("Needs approval", tone: .waits)])
 }
 
 // MARK: Status line (D42, D53)
@@ -213,7 +217,8 @@ private func summary(dryRun: Bool = false, counts: [PassSummary.Kind: Int]) -> P
 
     let dry = PRList.dryRun([action], config: c, error: nil, at: t0)
     #expect(dry.map(\.title) == ["Would ask bot:Checker to review"] && !dry[0].folded && dry[0].note == nil)
-    #expect(dry[0].rows[0].mark == .wouldAsk && dry[0].rows[0].subtitle == "acme/web #5 · bob · CI green")
+    #expect(dry[0].rows[0].mark == .wouldAsk && dry[0].rows[0].subtitle == "acme/web #5 · bob")
+    #expect(dry[0].rows[0].status == Chip("CI passing", tone: .ready))
     #expect(dry[0].rows[0].reasons.map(\.text) == chips)
     let fold = PRList.dryRunSection(dry, id: 7, finished: "x").folds[0]
     #expect(fold.label == "1 would ask bot:Checker to review" && fold.open)

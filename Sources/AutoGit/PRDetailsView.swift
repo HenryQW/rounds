@@ -3,7 +3,7 @@ import AutoGitCore
 import RoundsUI
 import SwiftUI
 
-/// The details of an open My PRs row (PRS-9, D34), below the row: a label column in the secondary colour, then the
+/// The details of an open My PRs row (PRS-9, D34), below the row: a grey label column, then the
 /// failed and running checks (a click opens a check's page) and the count of passed ones, the reviews, the unresolved
 /// threads and the Linear keys. Opening the row fetches the details (`PRsModel.loadDetails`).
 struct PRDetailsView: View {
@@ -14,12 +14,10 @@ struct PRDetailsView: View {
     var body: some View {
         let pr = model.ownPR(row)
         content(pr.flatMap { model.details.entry($0.url, head: $0.headOid) })
-            .font(.subheadline)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
+            .font(.callout)
+            .padding(Space.sm)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(nsColor: .controlBackgroundColor), in: .rect(cornerRadius: Radius.box))
-            .overlay { RoundedRectangle(cornerRadius: Radius.box).strokeBorder(Color(nsColor: .separatorColor), lineWidth: 0.5) }
+            .lifted()
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Details of \(row.title)")
             // Each opening asks again; the model skips the fetch while the details of this commit are fresh.
@@ -31,11 +29,11 @@ struct PRDetailsView: View {
     @ViewBuilder private func content(_ entry: PRDetailsCache.Entry?) -> some View {
         switch entry {
         case .loaded(let d, _)?:
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: Space.xs) {
                 line("Checks") { checks(d) }
                 line("Reviews") { reviews(d) }
                 line("Threads") {
-                    if d.unresolvedThreads == 0 { Text("None").foregroundStyle(.secondary) } else { Text("\(d.unresolvedThreads) unresolved") }
+                    if d.unresolvedThreads == 0 { Text("None").foregroundStyle(Color.quiet) } else { Text("\(d.unresolvedThreads) unresolved") }
                 }
                 if !row.issues.isEmpty {
                     line("Linear") {
@@ -61,14 +59,14 @@ struct PRDetailsView: View {
 
     private func line<V: View>(_ label: String, @ViewBuilder _ value: () -> V) -> some View {
         HStack(alignment: .top, spacing: 8) {
-            Text(label).foregroundStyle(.secondary).frame(width: 64, alignment: .leading)
+            Text(label).foregroundStyle(Color.quiet).frame(width: 64, alignment: .leading)
             value().frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
     @ViewBuilder private func checks(_ d: PRDetails) -> some View {
         if d.failed.isEmpty && d.running.isEmpty && d.passed == 0 {
-            Text("No checks").foregroundStyle(.secondary)
+            Text("No checks").foregroundStyle(Color.quiet)
         } else {
             let marked = d.failed.map { ($0, RowMark.ciFailing, "failed") } + d.running.map { ($0, RowMark.ciRunning, "running") }
             Flow {
@@ -94,7 +92,7 @@ struct PRDetailsView: View {
                     .accessibilityLabel("\(d.passed) passed")
                 }
                 if d.unseenChecks > 0 {
-                    Text("\(d.unseenChecks) more on GitHub").foregroundStyle(.secondary)
+                    Text("\(d.unseenChecks) more on GitHub").foregroundStyle(Color.quiet)
                 }
             }
         }
@@ -102,7 +100,7 @@ struct PRDetailsView: View {
 
     @ViewBuilder private func reviews(_ d: PRDetails) -> some View {
         if d.reviews.isEmpty {
-            Text("None").foregroundStyle(.secondary)
+            Text("None").foregroundStyle(Color.quiet)
         } else {
             Flow {
                 ForEach(Array(d.reviews.enumerated()), id: \.offset) { _, r in
@@ -121,7 +119,7 @@ struct PRDetailsView: View {
     private static func symbol(_ r: PRDetails.Review) -> String {
         switch r.state {
         case "APPROVED": "checkmark"
-        case "CHANGES_REQUESTED": RowMark.status(Chip.reason("changes requested"), ci: .none).symbol
+        case "CHANGES_REQUESTED": RowMark.status(Chip.reason("changes requested")).symbol
         case "PENDING": "circle"
         case "COMMENTED": "text.bubble"
         default: "minus.circle"

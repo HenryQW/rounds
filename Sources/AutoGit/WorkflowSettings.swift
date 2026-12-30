@@ -231,7 +231,7 @@ extension View {
 struct WorkflowSection: View {
     @Bindable var model: WorkflowModel
     @Bindable var settings: SettingsModel
-    let spoken: AccessibilityFocusState<FlowSetting?>.Binding
+    let focus: FlowFocus
 
     var body: some View {
         let routes = settings.fields.events.routes
@@ -253,7 +253,7 @@ struct WorkflowSection: View {
                 Text("Tells a bot when House Rules merges a PR of the owner or cannot merge it, and when your PR has a merge conflict or failing CI. One notice for each change of state.")
                     .font(.callout).foregroundStyle(.secondary)
             }
-            .flowSetting(.routes, spoken)
+            .flowSetting(.routes, focus)
         }
     }
 
@@ -335,7 +335,7 @@ struct WorkflowSection: View {
 struct ReviewerRows: View {
     let model: WorkflowModel
     let settings: SettingsModel
-    let spoken: AccessibilityFocusState<FlowSetting?>.Binding
+    let focus: FlowFocus
 
     var body: some View {
         let reviewer = settings.fields.approve.reviewer
@@ -352,7 +352,7 @@ struct ReviewerRows: View {
             described("When a PR passes the rules", reviewer.isEmpty ? "House Rules approves it with your GitHub login."
                 : "House Rules approves nothing. The bot reviews with your GitHub login.")
         }
-        .flowSetting(.reviewer, spoken)
+        .flowSetting(.reviewer, focus)
         if !reviewer.isEmpty {
             LabeledContent {
                 BotPicker(title: "Bot", recipient: Binding(get: { reviewer }, set: { model.setReviewer($0, settings: settings) }),
