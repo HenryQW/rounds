@@ -265,6 +265,20 @@ A wait is the time a session is in Last Call (Your Turn) in one of Needs input, 
 - Privacy: the titles and project names stay on this Mac. No history leaves it.
 - Demo mode writes nothing and shows fixed history.
 
+### 2.12 AI quota (magpie)
+
+magpie is a gateway that holds the user's AI accounts. Rounds reads how much quota each account has left and when it comes back. The words are in the [glossary](../GLOSSARY.md#ai-quota).
+
+- Requests: `GET /v1/magpie/quotas?kept=1&holds=0` and `GET /v1/magpie/accounts`, together, with the user's magpie API key as the bearer token and 15 s each. `kept=1` is always there: magpie then gives its last reading, and without it magpie asks each AI provider.
+- Address: a server and an optional port, with no path, user, query or fragment. An address with no scheme gets http. http is good only for localhost, 127.0.0.0/8, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16 and 100.64.0.0/10 (Tailscale), because macOS blocks it for each other host. `Resources/Info.plist` has the exception for the last range.
+- Fields of a quota item: `provider`, `name`, `kind`, `plan`, `user`, `alias`, `seat`, `pin`, `windows`, `balance`, `error`, `readError`, `readAt` (else `asOf`) and `signInEnds`. Fields of an account item: `provider`, `providerName`, `pin`, `kind`, `label`, `user`, `plan` and `on`. An item with no provider and a window with no name or value are skipped. A body that is not a list makes the read fail.
+- Accounts: a quota item goes with the account item of the same `pin`, else of the same provider and user; with none, the account is on. An account with no quota item has no value. A key with no quota item does not show. The name is the first one there is of the alias, the label, the user, the seat and the service.
+- Limits: each window is one limit, in magpie's order, and " · " in its name shows as a space. Its value is the percent left, a text of magpie (a balance too), or unlimited. A limit with `notReadSince`, or with a reset that is not after now, has no value: magpie then says 100% left, which is not a reading.
+- Deciding limits: each limit decides, except one with `aside`, `unlimited`, `text` or a `lane`, and one for one model only (" · " in the name). The `balance` of an item becomes the limit "Balance". It decides when the kind is "balance" or the item has no windows; beside the windows of a subscription it is only extra credits. A balance is used up when its first number is 0 or less.
+- State of an account, first match: off; signed out (`signInEnds` is not after now, or an error says so); failed (another error, but not "still being read"); no value (no limits); empty (a deciding limit at 0); low (one under 20%, or one at 0 with `credits`); available; unread (all deciding limits are unread). With no deciding limit, the account is available.
+- Order: Claude, Codex, Copilot and Grok, then each other service by its title. Accounts go by name. The columns of a service are the limit names of its accounts, in the order they first come.
+- `MagpieConnection`, `QuotaReply` and `QuotaAccount` (RoundsCore) make the requests and decide the states. The error text of magpie is not kept, because it can hold an email.
+
 ## 3. Classification
 
 `Classifier` is a pure function: `(DesktopSession, HookState?, LastMessage?, claudeRunning: Bool, now) -> Status` (`LastMessage`: what the transcript tail says). It copies the desktop sidebar order (`xS()` in the desktop main process). The first match wins.

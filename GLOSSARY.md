@@ -243,6 +243,24 @@ A filter that shows or hides all sessions of one agent.
 The app's own colour: the icon, the running pill and the Another Round? banner.
 _Avoid_: brand blue, accent (that is the system's selection colour)
 
+## AI quota
+
+**Limit**:
+One allowance of an AI account in magpie, such as "5 hours" or "7 days", with what is left and when it resets.
+_Avoid_: window (that is a window of the app), quota (alone), meter
+
+**Deciding limit**:
+A limit that stops the account when it is used up. A limit of one model only, or of extra credits, is not one.
+_Avoid_: main limit, blocking limit
+
+**Low**:
+The state of an account with a deciding limit under 20% left, or at 0 while the account goes on with credits.
+_Avoid_: almost empty, warning
+
+**Not read since the reset**:
+A limit that started again after its last reading, so what is left is not known. Short: unread.
+_Avoid_: stale, 100% left
+
 ## House Rules
 
 Approves teammates' PRs, merges my own when they are ready, and lists my open PRs.

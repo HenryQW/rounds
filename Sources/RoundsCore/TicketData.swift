@@ -198,7 +198,7 @@ private func linearTicket(_ i: LinearIssue) throws -> Ticket {
     let parts = i.url.pathComponents
     let url = parts.count > 4 && parts[2] == "issue" ? URL(string: "https://linear.app/\(parts[1])/issue/\(parts[3])") ?? i.url : i.url
     return Ticket(url: url, identifier: i.identifier, service: .linear, title: i.title, stateName: i.state.name, stateType: i.state.type,
-           person: i.assignee?.name, updatedAt: try date(i.updatedAt), archived: i.archivedAt != nil)
+           person: i.assignee?.name, updatedAt: try internetDate(i.updatedAt), archived: i.archivedAt != nil)
 }
 
 private func decode<T: Decodable>(_ any: Any, _ type: T.Type) throws -> T {
@@ -208,7 +208,8 @@ private func decode<T: Decodable>(_ any: Any, _ type: T.Type) throws -> T {
     } catch { throw TicketDataError.invalidResponse }
 }
 
-private func date(_ s: String) throws -> Date {
+/// An RFC 3339 date with any offset, with or without a fraction of a second.
+func internetDate(_ s: String) throws -> Date {
     let f = ISO8601DateFormatter()
     f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
     if let d = f.date(from: s) { return d }
@@ -302,7 +303,7 @@ public func decodeGitHub(_ data: Data, aliases: [String: Lookup]) throws -> [Loo
                 let name = p.url.pathComponents.dropFirst().prefix(2).joined(separator: "/")
                 let state = p.state.lowercased()
                 let pull = Ticket(url: p.url, identifier: "#\(p.number)", service: .pullRequest, repository: name, title: p.title,
-                                  stateName: state.capitalized, stateType: state, person: p.author?.login, updatedAt: try date(p.updatedAt))
+                                  stateName: state.capitalized, stateType: state, person: p.author?.login, updatedAt: try internetDate(p.updatedAt))
                 result[lookup] = [pull] + (try p.closingIssuesReferences.nodes.compactMap { $0 }.map(githubTicket))
             case .ref(.github(let owner, let name, let number)):
                 guard !missing.contains(alias), !forbidden.contains(alias), let issue = repo?["issue"], !(issue is NSNull) else {
@@ -324,7 +325,7 @@ private func githubTicket(_ i: GitHubIssue) throws -> Ticket {
     let open = i.state == "OPEN"
     return Ticket(url: i.url, identifier: "#\(i.number)", service: .github, repository: i.repository.nameWithOwner, title: i.title,
                   stateName: open ? "Open" : "Closed", stateType: open ? "open" : (["NOT_PLANNED", "DUPLICATE"].contains(i.stateReason) ? "not_planned" : "completed"),
-                  person: i.assignees.nodes.first?.login, updatedAt: try date(i.updatedAt))
+                  person: i.assignees.nodes.first?.login, updatedAt: try internetDate(i.updatedAt))
 }
 
 /// The PR of a PR card from GitHub's last result for its lookup (`stored`, nil before the first). A result without the
