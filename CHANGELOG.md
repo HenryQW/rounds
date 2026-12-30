@@ -21,6 +21,7 @@ and changes only to code, tests, docs or the build.
 - Keep Awake: right-click the pill to keep the Mac and its displays awake until you stop it or for a time, or select apps in Settings, on the Keep Awake page, that keep it awake while they run. A cup on the pill shows it, with the time left. With the Accessibility permission, Rounds also makes a small mouse move every 1 to 5 minutes when there is no input.
 - Dark Screens: keep the screens of this Mac black for people near it while you control it with Screen Sharing, and after you disconnect. Rounds does not lock the Mac for this, and the remote view and screenshots stay normal. If the Mac was locked when the other Mac connected, macOS locks it again at the disconnect. Turn it on in Settings, on the Dark Screens page, or right-click the pill. ⌃⌥⌘D lights the screens up again, but not while Screen Sharing is in front on this Mac. There is one exception for the lock: if a display cannot be made black, Rounds locks the Mac.
 - With Orca on, Rounds also shows the chats and Items of the bots on each other Mac that you paired with Orca, with the name of that Mac. A Mac that is away changes nothing in the rows of this Mac, and the Agents page of Settings names it.
+- AI Quota is a new page of the Rounds window: how much each of your AI accounts has left and when it resets, from your magpie gateway. Connect it with the address of magpie and a read-only key.
 
 ### Fixes
 

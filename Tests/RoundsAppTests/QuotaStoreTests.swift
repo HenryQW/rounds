@@ -130,6 +130,7 @@ private struct KeychainRefused: Error {}
     })
     #expect(await store.connect(address: "https://magpie.example/", key: " new-key ") == nil)
     #expect(magpie.key == "new-key" && magpie.address == "https://magpie.example")
+    await store.refresh()
     #expect(magpie.requests.count == 2)
     #expect(magpie.requests.allSatisfy { $0.url?.host() == "magpie.example" && $0.value(forHTTPHeaderField: "Authorization") == "Bearer new-key" })
     #expect(store.reply != nil)
@@ -152,6 +153,7 @@ private struct KeychainRefused: Error {}
     #expect(await waitUntil { magpie.requests.count == 2 })
     magpie.answer = .status(200, #"{"data":[]}"#)
     #expect(await store.connect(address: "https://magpie.example", key: "new-key") == nil)
+    await store.refresh()
     #expect(store.reply != nil && magpie.requests.count == 4)
     await old.value
     #expect(store.problem == nil && store.reply != nil)

@@ -75,7 +75,7 @@ components:
   row-selected: { fill: "{colors.selection}", text: white }
   settings-integration-row: { logo-tile: "28pt, logo 18pt, corner 7pt, {colors.hairline} 0.5pt, no fill or shadow", content: "two lines 2pt apart: the name, one callout line in secondary, or a wrapping orange explanation when action is needed", end: "right-aligned, centred: a status menu (7pt state dot and borderless menu), a native button, a repair or update button with a secondary removal menu, or the dot and word only", width: "full, no label column (Agents and Tickets pages)" }
   keycap: { padding: "6 by 2pt", min-width: 20pt, rounded: "{rounded.xs}", hairline: "{colors.hairline} 0.5pt" }
-  settings-sidebar: { width: 230pt, head: "while House Rules is on: a state dot, House Rules, Start or Stop, and two caption lines", sections: "Pull requests, Settings, House Rules" }
+  settings-sidebar: { width: 230pt, head: "while House Rules is on: a state dot, House Rules, Start or Stop, and two caption lines", sections: "Pull requests, AI accounts, Settings, House Rules" }
 ---
 
 ## Overview
@@ -84,7 +84,7 @@ Rounds is a background utility, so its design gets out of the way. It uses nativ
 
 ## Colors
 
-Colour is information. Orange means a session needs the user, blue means it runs, green means a result is ready (the pill turns green, still, while only unseen results wait: Ready, Finished, Stopped), red means a failure, yellow means a pull request waits (for CI, a reviewer or GitHub), grey means nothing to do. Yellow is only for pull requests, because a session does not have that state. The Served tile is the one exception: its symbol is green, for drinks served. The PR mark takes GitHub's colours on its symbol only: green open, purple merged, grey closed (not red, which means a failure). The ticket mark is grey: its shape gives the ticket's state (a circle, a half-filled circle, a check, a cross), as orange and blue already mean session states. Hover is a grey fill and selection is the system accent, and the two never look alike.
+Colour is information. Orange means a session needs the user, blue means it runs, green means a result is ready (the pill turns green, still, while only unseen results wait: Ready, Finished, Stopped), red means a failure, yellow means a wait that the user cannot end: a pull request waits (for CI, a reviewer or GitHub), or an AI account is empty until its reset. Grey means nothing to do. A session has no yellow, because it does not have that state. The Served tile is the one exception: its symbol is green, for drinks served. The PR mark takes GitHub's colours on its symbol only: green open, purple merged, grey closed (not red, which means a failure). The ticket mark is grey: its shape gives the ticket's state (a circle, a half-filled circle, a check, a cross), as orange and blue already mean session states. Hover is a grey fill and selection is the system accent, and the two never look alike.
 
 ## Typography
 
@@ -92,7 +92,7 @@ System fonts only (SF Pro, SF Mono). Counts and titles take a small negative tra
 
 ## Layout
 
-The session window has three left edges: 16 pt for the filter bar, the section icon, the chevron and the bottom bar; 40 pt for the section name and the row dot under it; 82 pt for the row title, where child rows start. Hover and selection fills start 8 pt from the window edge. My PRs and Activity have the same first two edges: 16 pt for the chevron, 40 pt for the section name and the row mark, then 74 pt for the row title (16, 32 and 66 pt in a list narrower than 480 pt). Every gap comes from 4, 8, 12, 16 or 24 pt. Child disclosure targets are 24 by 24 pt without shifting their symbols or titles. Waiting and failed reasons can use two lines; at narrow widths, times and links move below the text. The footer has Settings; Quit is in the pill menu. Hover previews the drawer without focus; a click or shortcut activates it. The window fits its rows in one step, with no height animation; slides move only the origin.
+The session window has three left edges: 16 pt for the filter bar, the section icon, the chevron and the bottom bar; 40 pt for the section name and the row dot under it; 82 pt for the row title, where child rows start. Hover and selection fills start 8 pt from the window edge. My PRs and Activity have the same first two edges: 16 pt for the chevron, 40 pt for the section name and the row mark, then 74 pt for the row title (16, 32 and 66 pt in a list narrower than 480 pt). AI Quota has the same edges and the same state mark. It is a table: 134 pt for the account, 104 pt for each limit, then the age. Its bars are grey, because the length says how much is left and the mark has the colour. Every gap comes from 4, 8, 12, 16 or 24 pt. Child disclosure targets are 24 by 24 pt without shifting their symbols or titles. Waiting and failed reasons can use two lines; at narrow widths, times and links move below the text. The footer has Settings; Quit is in the pill menu. Hover previews the drawer without focus; a click or shortcut activates it. The window fits its rows in one step, with no height animation; slides move only the origin.
 
 ## Elevation
 

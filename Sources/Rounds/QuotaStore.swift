@@ -49,7 +49,8 @@ final class QuotaStore {
         address = defaults.string(forKey: Self.addressKey).flatMap { try? MagpieAddress($0) }
     }
 
-    /// Returns the sentence for the user when the input is not valid or the save fails.
+    /// Saves the connection and reads nothing: the caller refreshes. Returns the sentence for the user when the input is
+    /// not valid or the save fails.
     func connect(address text: String, key: String) async -> String? {
         let new: MagpieConnection
         do { new = try MagpieConnection(address: MagpieAddress(text), key: key) } catch { return error.text }
@@ -68,13 +69,12 @@ final class QuotaStore {
         }
         defaults.set(new.address.url.absoluteString, forKey: Self.addressKey)
         use(new)
-        await refresh()
         return nil
     }
 
     /// Returns the sentence for the user when the key stays in the Keychain; nothing changes then.
     func disconnect() async -> String? {
-        guard !isChanging, address != nil else { return nil }
+        guard !Demo.isOn, !isChanging, address != nil else { return nil }
         isChanging = true
         revision += 1
         let deleted = await onKeychain { [keys] in try keys.delete() }
@@ -97,7 +97,7 @@ final class QuotaStore {
     }
 
     func refresh() async {
-        guard let address, !isChanging, reading != revision else { return }
+        guard !Demo.isOn, let address, !isChanging, reading != revision else { return }
         let revision = revision
         reading = revision
         defer { if reading == revision { reading = nil } }
@@ -121,6 +121,11 @@ final class QuotaStore {
         case .success(let new): (reply, readAt, problem) = (new, now, nil)
         case .failure(let failure): problem = failure
         }
+    }
+
+    /// Demo mode shows made-up values, and reads neither magpie nor the Keychain.
+    func setDemo(address: MagpieAddress, reply: QuotaReply?, readAt: Date?, problem: Problem?) {
+        (self.address, self.reply, self.readAt, self.problem) = (address, reply, readAt, problem)
     }
 
     private func use(_ new: MagpieConnection?) {

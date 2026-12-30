@@ -22,7 +22,7 @@ private func withDefaults(_ body: (UserDefaults) throws -> Void) rethrows {
     #expect(SettingsPage.saved("activity", houseRules: false) == .general)
     #expect(SettingsPage.saved("auto-merge", houseRules: false) == .autoGit)
     for page in SettingsPage.allCases {
-        let sidebar = SettingsPage.rounds + SettingsPage.autoGit(on: false)
+        let sidebar = [.quota] + SettingsPage.rounds + SettingsPage.autoGit(on: false)
         #expect(sidebar.contains(page.shown(houseRules: false)))
         #expect(page.shown(houseRules: true) == page)
     }
@@ -47,6 +47,19 @@ private func withDefaults(_ body: (UserDefaults) throws -> Void) rethrows {
     }
 }
 
+@MainActor @Test func aiQuotaIsAPageWithHouseRulesOffAndNotASettingsPage() {
+    withDefaults { defaults in
+        let state = SettingsState(defaults: defaults, houseRules: false)
+        state.isOpen = true
+        state.page = .tickets
+        state.page = .quota
+        #expect(!state.holdsSessionWindow)
+        let restarted = SettingsState(defaults: defaults, houseRules: false)
+        #expect(restarted.page == .quota && restarted.lastSettingsPage == .tickets)
+        #expect(SettingsPage.savedSettings("ai-quota", houseRules: true) == .general)
+    }
+}
+
 @MainActor @Test func theSessionWindowStaysOpenOnlyWhileASettingsPageShows() {
     withDefaults { defaults in
         let state = SettingsState(defaults: defaults, houseRules: true)
@@ -65,9 +78,12 @@ private func withDefaults(_ body: (UserDefaults) throws -> Void) rethrows {
         for next in [SettingsPage.notifications, .autoMerge, .myPRs] {
             state.page = .tickets
             (state.linearKey, state.linearSheet, state.pushValues) = ("typed", true, ["token": "typed"])
+            state.quota.openSheet(nil)
+            state.quota.key = "typed"
             state.recorder.recording = true
             state.page = next
             #expect(state.linearKey.isEmpty && !state.linearSheet && state.pushValues.isEmpty && !state.recorder.recording, "\(next)")
+            #expect(state.quota.key.isEmpty && !state.quota.sheet, "\(next)")
         }
     }
 }
