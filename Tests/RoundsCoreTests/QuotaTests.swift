@@ -9,7 +9,6 @@ private func reply(_ quotas: String, accounts: String = "") throws -> QuotaReply
     try QuotaReply(quotas: Data(#"{"object":"list","data":[\#(quotas)]}"#.utf8), accounts: Data(#"{"object":"list","data":[\#(accounts)]}"#.utf8))
 }
 
-/// One Claude account with these windows.
 private func account(_ windows: String, more: String = "") throws -> QuotaAccount {
     try #require(try reply(#"{"provider":"claude","name":"Claude Code","kind":"subscription","user":"a@example.com","windows":[\#(windows)]\#(more)}"#).accounts.first)
 }

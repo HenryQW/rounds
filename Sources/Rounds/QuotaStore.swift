@@ -8,10 +8,9 @@ import RoundsCore
 final class QuotaStore {
     static let shared = QuotaStore()
 
-    /// Why the last read gave nothing new.
     enum Problem: Error { case noAnswer, keyRefused, badReply, keychain }
 
-    /// Where the key is kept; tests replace it. Runs on `keychainIO`.
+    /// Runs on `keychainIO`; tests replace it.
     struct KeyStore: Sendable {
         var read: @Sendable () throws -> String? = { try KeychainItem.magpieKey.read().flatMap { String(data: $0, encoding: .utf8) } }
         var save: @Sendable (String) throws -> Void = { try KeychainItem.magpieKey.save(Data($0.utf8)) }
@@ -24,13 +23,12 @@ final class QuotaStore {
 
     /// nil while Rounds is not connected to magpie.
     private(set) var address: MagpieAddress?
-    /// The last good reply and its time. A failed read keeps them.
+    /// A failed read keeps the last good reply and its time.
     private(set) var reply: QuotaReply?
     private(set) var readAt: Date?
     private(set) var problem: Problem?
-    /// The time for the states and ages, new at each round of `poll`.
+    /// The time for the states and ages.
     private(set) var now = Date()
-    /// Whether a connect or a disconnect runs.
     private(set) var isChanging = false
 
     /// nil until the key is read.
@@ -51,7 +49,7 @@ final class QuotaStore {
         address = defaults.string(forKey: Self.addressKey).flatMap { try? MagpieAddress($0) }
     }
 
-    /// Saves the address and the key, then reads. Returns the sentence for the user when it could not save them.
+    /// Returns the sentence for the user when the input is not valid or the save fails.
     func connect(address text: String, key: String) async -> String? {
         let new: MagpieConnection
         do { new = try MagpieConnection(address: MagpieAddress(text), key: key) } catch { return error.text }
@@ -87,8 +85,8 @@ final class QuotaStore {
         return nil
     }
 
-    /// Reads now and each 60 s, until the task is cancelled. After a Keychain failure only a new call of `refresh` or
-    /// `poll` tries again, so a refused Keychain prompt does not come back each minute.
+    /// After a Keychain failure only a new call of `refresh` or `poll` tries again, so a refused Keychain prompt does
+    /// not come back each minute.
     func poll() async {
         now = Date()
         await refresh()
@@ -98,7 +96,6 @@ final class QuotaStore {
         }
     }
 
-    /// One read at a time.
     func refresh() async {
         guard let address, !isChanging, reading != revision else { return }
         let revision = revision
@@ -131,7 +128,7 @@ final class QuotaStore {
         (reply, readAt, problem) = (nil, nil, nil)
     }
 
-    /// The body of an answer with status 200. A redirect is not followed, so it is an answer with another status.
+    /// A redirect is not followed, so it is an answer with a status other than 200.
     private func body(_ request: URLRequest) async throws(Problem) -> Data {
         guard let (data, response) = try? await fetch(request) else { throw .noAnswer }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0

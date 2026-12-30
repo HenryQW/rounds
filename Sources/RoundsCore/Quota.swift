@@ -1,6 +1,6 @@
 import Foundation
 
-/// What the user typed for magpie is not valid; `text` is the sentence to show.
+/// `text` is the sentence to show the user.
 public struct MagpieInputError: Error, Equatable {
     public let text: String
 }
@@ -38,7 +38,7 @@ public struct MagpieAddress: Sendable, Equatable {
     }
 }
 
-/// An address with its key, and the only two requests Rounds makes to magpie.
+/// The only two requests Rounds makes to magpie.
 public struct MagpieConnection: Sendable, Equatable {
     public let address: MagpieAddress
     public let key: String
@@ -73,7 +73,7 @@ public enum QuotaValue: Sendable, Equatable {
     case unlimited
 }
 
-/// How much a read limit has left, worst first.
+/// Worst first, so the `min` of the deciding limits gives the state of the account.
 public enum QuotaLevel: Sendable, Comparable { case empty, low, available }
 
 /// One allowance of an account, such as "5 hours" or "7 days".
@@ -94,7 +94,6 @@ public struct QuotaLimit: Sendable, Equatable {
     /// nil while the limit is unread: magpie then says 100% left, which is not a reading.
     public func value(_ now: Date) -> QuotaValue? { isUnread(now) ? nil : reading }
 
-    /// nil while the limit is unread.
     public func level(_ now: Date) -> QuotaLevel? {
         switch value(now) {
         case nil: nil
@@ -139,8 +138,9 @@ public struct QuotaLimit: Sendable, Equatable {
     }
 }
 
-/// The state of an account, from the first rule that holds in this order; the last four come from its limits.
-public enum QuotaState: Sendable, Equatable { case off, signedOut, failed, noValue, empty, low, unread, available }
+/// The state of an account, from the first rule of `QuotaAccount.state` that holds. It is `unread` only when no
+/// deciding limit has a reading.
+public enum QuotaState: Sendable, Equatable { case off, signedOut, failed, noValue, empty, low, available, unread }
 
 public struct QuotaAccount: Sendable, Equatable, Identifiable {
     public let id: String
@@ -179,7 +179,6 @@ public struct QuotaAccount: Sendable, Equatable, Identifiable {
 
 /// The accounts of one service, as one table.
 public struct QuotaSection: Sendable, Equatable, Identifiable {
-    /// magpie's id of the service.
     public let id: String
     public let title: String
     public let accounts: [QuotaAccount]
@@ -237,7 +236,6 @@ public struct QuotaReply: Sendable, Equatable {
         self.accounts = result
     }
 
-    /// The known services first, then the others by title. Accounts are in the order of their names.
     public var sections: [QuotaSection] {
         let order = Self.known.map(\.0)
         return Dictionary(grouping: accounts, by: \.service).map { service, accounts in
@@ -259,13 +257,12 @@ public struct QuotaReply: Sendable, Equatable {
     }
 }
 
-/// By the text as the Finder sorts it, then by the id, so equal texts keep one order.
+/// The id breaks a tie, so equal texts keep one order.
 private func before(_ a: (text: String, id: String), _ b: (text: String, id: String)) -> Bool {
     let order = a.text.localizedStandardCompare(b.text)
     return order == .orderedSame ? a.id < b.id : order == .orderedAscending
 }
 
-/// The trimmed text, or nil when it is not a text or is empty.
 private func text(_ value: Any?) -> String? {
     let text = (value as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     return text.isEmpty ? nil : text

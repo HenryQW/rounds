@@ -10,8 +10,7 @@ private protocol LinearKeychainProtocol {
     @objc(removeItem:account:withReply:) func removeItem(_ service: String, account: String, reply: (Int32) -> Void)
 }
 
-/// One Rounds item in the login Keychain: the Linear key, the values of one push channel, or the magpie key. Call on
-/// keychainIO.
+/// One Rounds item in the login Keychain. Call on keychainIO.
 /// Only the embedded service of a signed build touches the Keychain: its code signature stays the same across app
 /// updates, so the user's Always Allow stays valid. Without the service there is no item, and a save or delete throws.
 struct KeychainItem {
