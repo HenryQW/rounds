@@ -9,13 +9,13 @@ final class QuotaPageState {
     /// The services whose section is folded.
     var folded: Set<String> = []
     var hovered: String?
-    /// The width of the page; not known before its first layout.
+    /// Not known before the first layout.
     var width = CGFloat.infinity
     /// A refresh that the user started runs.
     var refreshing = false
     var sheet = false
     var address = ""
-    /// The key as the user types it; cleared at any close (the key itself lives only in the Keychain).
+    /// Cleared at any close: the saved key is only in the Keychain.
     var key = ""
     var error: String?
 
@@ -34,7 +34,7 @@ final class QuotaPageState {
     }
 }
 
-/// The widths of a section. The limits of an account are in columns, or in a grid under its name when they do not fit.
+/// The limits of an account are in columns, or in a grid under its name when they do not fit.
 enum QuotaLayout {
     static let name: CGFloat = 134, limit: CGFloat = 104, age: CGFloat = 64
 
@@ -65,7 +65,6 @@ struct QuotaWords: Equatable {
     /// Rounded down, so it never says more than there is.
     static func percent(_ left: Double) -> String { left <= 0 ? "Empty" : left < 1 ? "<1% left" : "\(Int(left))% left" }
 
-    /// In the next 24 hours a time is enough.
     private static func time(_ date: Date, now: Date) -> String {
         date.timeIntervalSince(now) < 24 * 3600 ? "at " + date.formatted(date: .omitted, time: .shortened)
             : date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
@@ -130,7 +129,6 @@ extension QuotaStore.Problem {
         }
     }
 
-    /// What is wrong, then what the user can do.
     var words: (what: String, fix: String?) {
         switch self {
         case .noAnswer: ("magpie does not answer.", nil)
@@ -145,7 +143,6 @@ extension QuotaStore.Problem {
 struct QuotaView: View {
     let store: QuotaStore
     let state: QuotaPageState
-    /// The column widths follow the text size.
     @ScaledMetric(relativeTo: .callout) private var scale: CGFloat = 1
 
     private var narrow: Bool { state.width < 480 }
@@ -216,11 +213,11 @@ struct QuotaView: View {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(sections) { section($0, isFirst: $0.id == sections.first?.id) }
             }
-            // Without a minimum, the columns would keep the page as wide as they are, and the window cut them off.
+            // Without a minimum, the page cannot get narrower than its columns.
             .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, Space.xs)
             .padding(.bottom, Space.xs)
-            // Not of the scroll view: a scroll bar that always shows takes its part.
+            // Not on the scroll view: its width includes a scroll bar that always shows.
             .onGeometryChange(for: CGFloat.self, of: \.size.width) { state.width = $0 }
         }
     }
@@ -307,13 +304,13 @@ struct QuotaView: View {
 
     @ViewBuilder private func value(_ limit: QuotaLimit) -> some View {
         let words = QuotaWords(limit, now: store.now), level = limit.level(store.now)
-        // An extra, such as usage credits, neither stops the account nor comes back: it shows with no colour and no bar.
+        // Such as usage credits.
         let isExtra = !limit.stopsAccount && limit.resetsAt == nil
         VStack(alignment: .leading, spacing: 1) {
             Text(words.value).font(.callout.weight(level == .low || level == .empty ? .medium : .regular)).monospacedDigit()
                 .foregroundStyle(level == nil || level == .empty && isExtra ? Color.quiet : level == .empty ? .stateText(.systemYellow) : .primary)
             if case .percent(let left) = limit.value(store.now), left > 0, !isExtra {
-                // Grey: the length says how much, and the colour of a state is on the mark and the words.
+                // Grey: the mark and the words have the colour of the state.
                 ProgressView(value: left, total: 100).progressViewStyle(.linear).tint(Color.quiet).controlSize(.small).labelsHidden()
                     .frame(width: 80)
             }
@@ -322,7 +319,7 @@ struct QuotaView: View {
     }
 }
 
-/// Asks for the address and the key of magpie (spec 5.4); Return connects.
+/// Asks for the address and the key of magpie (spec 5.4).
 struct QuotaConnectionSheet: View {
     let store: QuotaStore
     @Bindable var state: QuotaPageState

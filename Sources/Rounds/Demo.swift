@@ -343,7 +343,6 @@ enum Demo {
         case "refused": .keyRefused
         default: nil
         }
-        // The last values are 42 minutes old when magpie does not give new ones.
         let readAt = problem == nil ? now : now.addingTimeInterval(-42 * 60)
         QuotaStore.shared.setDemo(address: try! MagpieAddress("https://magpie.example"), reply: quota(name == "none" ? [] : quotaAccounts, now: readAt),
                                   readAt: readAt, problem: problem)
@@ -353,7 +352,7 @@ enum Demo {
         let service: String, name: String, plan: String?
         /// Minutes since magpie read it.
         var age: Double? = nil
-        /// The name of a limit, with what is left as the fields of magpie (nil: not read since the reset) and the hours to its reset.
+        /// `left`: the fields of magpie (nil: not read since the reset). `hours`: to the reset.
         var limits: [(name: String, left: [String: Any]?, hours: Double?)] = []
         var error: String? = nil
         var isOn = true
@@ -361,7 +360,7 @@ enum Demo {
 
     private static func percent(_ left: Double) -> [String: Any] { ["remaining": left] }
 
-    /// The four limits of a Claude plan. The credits are an extra, which magpie marks with `aside`.
+    /// The limits of a Claude plan. magpie marks the credits, an extra, with `aside`.
     private static func claude(_ five: Double?, _ fiveHours: Double, _ week: Double?, _ weekHours: Double, _ model: Double?, credits: Double = 0)
         -> [(name: String, left: [String: Any]?, hours: Double?)] {
         [("5 hours", five.map(percent), fiveHours), ("7 days", week.map(percent), weekHours), ("7 days · Fable", model.map(percent), weekHours),

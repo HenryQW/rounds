@@ -49,8 +49,7 @@ final class QuotaStore {
         address = defaults.string(forKey: Self.addressKey).flatMap { try? MagpieAddress($0) }
     }
 
-    /// Saves the connection and reads nothing: the caller refreshes. Returns the sentence for the user when the input is
-    /// not valid or the save fails.
+    /// The caller refreshes. Returns the sentence for the user when the input is not valid or the save fails.
     func connect(address text: String, key: String) async -> String? {
         let new: MagpieConnection
         do { new = try MagpieConnection(address: MagpieAddress(text), key: key) } catch { return error.text }
