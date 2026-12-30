@@ -325,7 +325,7 @@ A PR that cannot merge and whose first reason is red or orange (LST-4): the user
 _Avoid_: urgent, blocked
 
 **Waiting on others**:
-A PR that cannot merge and whose first reason is blue or grey: GitHub or a reviewer acts next (D32).
+A PR that cannot merge and whose first reason is yellow or grey: GitHub or a reviewer acts next (D32).
 _Avoid_: waiting, pending
 
 **Part week**:

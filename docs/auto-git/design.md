@@ -4,7 +4,7 @@ How House Rules should feel, and the ideas behind each screen. Specific rules (s
 
 ## Character
 
-A quiet switch. One line at the foot of the session window of Rounds says if House Rules is started and what the last pass did; the head of the sidebar of the Rounds window says the same, with when the next pass runs. It asks before it starts, because a pass approves and merges real pull requests. After that it speaks with an alert only when a command fails. The Rounds window holds every list and every settings page behind one sidebar, as Mail or Reminders do, and what a service needs is on the page of that service. Its lists are one list view with two looks; colour only where it names who acts. My PRs is dense and Linear-style: a state mark, a title, the reason as a chip, a time. Activity is roomy, because the user reads it like a page (D75): headings by urgency and then by day, and what happened in words.
+A quiet switch. One line at the foot of the session window of Rounds says if House Rules is started and what the last pass did; the head of the sidebar of the Rounds window says the same, with when the next pass runs. It asks before it starts, because a pass approves and merges real pull requests. After that it speaks with an alert only when a command fails. The Rounds window holds every list and every settings page behind one sidebar, as Mail or Reminders do, and what a service needs is on the page of that service. My PRs and Activity are one list view with one look (D76): small section labels that fold, and airy rows with a state mark, a title, the state in words, one grey line and a time. Colour is only where it names who acts. The two pages differ only where their questions differ: My PRs has sections by who acts, and Activity by urgency and then by day.
 
 ## Principles
 
@@ -12,9 +12,9 @@ A quiet switch. One line at the foot of the session window of Rounds says if Hou
 2. **Minimal.** Every element earns its place. Hierarchy comes from layout and grouping, not from decoration: no custom backgrounds, borders, gradients or shadows for emphasis. A crowded toolbar is a signal to remove or demote actions.
 3. **Not flashy.** Normal is quiet: no colour and no motion. Motion explains a change and never decorates. Reduce Motion turns it off.
 4. **Colour is information.** The Rounds roles (D15), never mixed:
-   - State, on a small mark or a short label only: orange needs the user, blue runs, green is ready or done, red is a failure, grey has nothing to do or waits on others. Merged is GitHub purple.
-   - Activity uses yellow, the colour of "waits" in a flow chart, for reviews that wait for CI. A state that holds now has a filled mark there, and what is over has a plain one.
-   - Colour may sit on state marks, reason chips, the words of a state and the approval mark, never on surfaces (rows, headers, sidebar) or for decoration. Each colour must name a role; when it tells the user nothing, it stays grey. Grey is quiet: no fill.
+   - State, on a small mark or a short label only: orange needs the user, blue runs, green is ready or done, red is a failure, yellow waits (for CI, a reviewer or GitHub), grey has nothing to do. Merged is GitHub purple.
+   - One state has one colour, one symbol and the same words on My PRs, on Activity and in a flow chart (D76). A state that holds now has a filled mark on the two pages, and a draft and what is over have a plain one.
+   - Colour may sit on state marks, the words of a state and the reason chips of the session window, never on surfaces (rows, headers, sidebar) or for decoration. Each colour must name a role; when it tells the user nothing, it stays grey. Grey is quiet: no fill.
    - Small coloured text uses the role colour made darker in the light appearance, so it stays readable; marks use the plain system colour.
    - Interaction: the system accent marks the selection; hover is a grey fill (primary at 8 %). The two never look alike.
    - Actions (menu items, buttons) have no colour.
@@ -33,16 +33,16 @@ A quiet switch. One line at the foot of the session window of Rounds says if Hou
 - Toolbar: items grouped by function and frequency; one primary action is prominent; secondary actions go in a "more" menu. Do not put a text button next to an icon button.
 - Hierarchy by lift, not by shadow. A window has at most three levels: the window background, a lifted box, and a hover fill. A box that groups content is one small step of the primary colour (4 %) with a separator hairline (`lifted()`); hover is the primary colour at 8 % (`hoverFill`). The system draws the shadows of what floats (popovers, menus, sheets); the app draws none.
 - No pure black and no pure white surface. System backgrounds only: they carry the tint of the appearance.
-- One spacing scale on a 4 pt base: 4, 8, 12, 16, 24, 32 (`Space`), with 8 pt for most insets and gaps. System default spacing inside controls.
+- One spacing scale on a 4 pt base: 4, 8, 12, 16, 24 (`Space`), with 8 pt for most insets and gaps. 32 is not a gap: it is the inset of a row from the edge of its fill, so its mark is at 40 pt. System default spacing inside controls.
 - One radius scale for custom shapes: 4 for a chip, 6 for a row or a hover fill, 8 for a box, 12 for a card (`Radius`). No pill shapes, except the tag of a label (D60), which looks like a Finder tag; a segmented control is the tab.
-- A row of My PRs is dense: a state mark, the title, the subtitle, state as chips (`ChipView`), and the time at the trailing edge. A row of Activity is roomy: up to two lines of title, then the state in words, with no chips. The sizes are in LST-2.
+- A row of My PRs and of Activity is the same view: a state mark, up to two lines of title, the state in words, one grey line, and the time at the trailing edge. Chips are only in the session window, which is dense. The sizes are in LST-2.
 - Density is compact and aligned. No boxes for decoration. Content comes first, and the toolbar and the sidebar stay quiet.
 
 ## Flow charts
 
-The page of a rule starts with a chart of what the rule does (SET-13, D73). The chart is the one place where colour fills a line. It fills a tile here and on the mark of a state that holds now in Activity. Its background stays that of a settings row.
+The page of a rule starts with a chart of what the rule does (SET-13, D73). The chart is the one place where colour fills a line. It fills a tile here and on the mark of a state that holds now in My PRs and Activity. Its background stays that of a settings row.
 
-- One colour has one meaning. Blue is a start and the clock, indigo is a check, green is done, purple is merged. The outcomes of a check are yellow (waits), grey (skipped), orange (needs the user) and red (failed). Indigo exists only in a chart, and yellow only in a chart and for a review that waits for CI in Activity (D75). In My PRs, a PR that waits stays grey.
+- One colour has one meaning. Blue is a start and the clock, indigo is a check, green is done, purple is merged. The outcomes of a check are yellow (waits), grey (skipped), orange (needs the user) and red (failed). Indigo exists only in a chart. Yellow means the same in a chart, in My PRs and in Activity (D76).
 - A part is a white SF Symbol on a tile with the colour of its meaning. The glyph on yellow is black. A tile whose white glyph would have too little contrast is a darker step of the system colour. A name or a value goes with each tile, so colour is never the only cue.
 - A line has the colour of the part that it goes to, and an arrowhead at its end. The arrows do not move.
 - The checks are on one line, in their order. Under them are the outcome tiles, each with its reasons. An outcome comes again as a second tile where one tile would make lines cross.
@@ -54,15 +54,15 @@ The page of a rule starts with a chart of what the rule does (SET-13, D73). The 
 
 ## Type, symbols and numbers
 
-- System text styles only, in three weights: regular, medium and semibold. No tracking: the system font tracks each size itself. The one exception is a section label, which is taxonomy and not a title: caption, semibold, tracked 0.4, secondary (`sectionLabel()`).
-- Two levels of text to read: primary (titles, values) and secondary (subtitles, explanations, metadata, counts). Tertiary is only for placeholders and disabled text. No custom grey, with one exception: the secondary text of Activity is the secondary colour made darker (`Color.quiet`), so it reads at 4.5:1.
+- System text styles only, in three weights: regular, medium and semibold. No tracking: the system font tracks each text style itself. The negative tracking of the root `DESIGN.md` is for its counts and titles with a fixed size, and a House Rules page has none of those. The one exception is a section label, which is taxonomy and not a title: caption, semibold, tracked 0.4 (`sectionLabel()`).
+- Two levels of text to read: primary (titles, values) and secondary (subtitles, explanations, metadata, counts). Tertiary is only for placeholders and disabled text. No custom grey, with one exception: the secondary text of My PRs and Activity is the secondary colour made darker (`Color.quiet`; lighter in the dark appearance), so it reads at 4.5:1.
 - Monospaced only for code, identifiers and numbers. Numbers that change use monospaced digits.
 - SF Symbols for system concepts. A custom symbol only when the domain needs it, drawn to match SF Symbols.
 - The app icon is layered and checked in the default, dark, clear and tinted appearances.
 
 ## Mac citizen
 
-- Auto Merge uses a native button beside the plain staging status. A paused reason in My PRs and Activity uses the grey waiting tone.
+- Auto Merge uses a native button beside the plain staging status. A paused reason in My PRs and Activity is grey, because no person or check acts next.
 - Menus: the standard App, File, Edit, View, Window and Help menus that apply. Settings is in the App menu with ⌘,. For workspace apps, route both to the sidebar Settings page after History or the bottom-left gear. Menu items enable and disable with the selection.
 - Standard shortcuts work (⌘N, ⌘O, ⌘F, ⌘C, ⌘V, ⌘Z) where they apply. Undo and redo work where the user edits.
 - Text uses system text components, so selection, Services and the context menu work.

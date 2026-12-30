@@ -253,7 +253,7 @@ private func skip(_ n: Int, _ reason: String) -> Pass.Action {
     func darkest(label: String, note: String) throws -> CGFloat {
         var fold = PRSection.Fold(id: "pass 1", label: label, rows: [])
         (fold.note, fold.passID) = (note, 1)
-        let list = PRListView(title: "", subtitle: "", sections: [PRSection(id: "day", title: "", rows: [], folds: [fold])], state: PRListState(), roomy: true,
+        let list = PRListView(title: "", subtitle: "", sections: [PRSection(id: "day", title: "", rows: [], folds: [fold])], state: PRListState(),
                               commands: { _ in [] }, details: { _ in AnyView(EmptyView()) }) { EmptyView() }
         let view = NSHostingView(rootView: list.frame(width: 520, height: 120))
         view.frame = NSRect(x: 0, y: 0, width: 520, height: 120)

@@ -186,6 +186,12 @@ final class AutoGitModel {
         }
         refreshSummary()
         workflow.sendEvents = { [weak self] in self?.sendEvents() }
+        activity.retries = { [weak self] in
+            if Demo.isOn { return [.merge, .approve] }
+            guard let self, isOn else { return [] }
+            let c = loadConfig().0, approves = Pass.approveRuns(c.approve, includeOff: false) && c.approve.reviewer.isEmpty
+            return Set((c.merge.enabled ? [.merge] : []) + (approves ? [.approve] : []))
+        }
         // The failed notices of Last Call show from launch.
         workflow.reload()
         Task { while true { await tick(); try? await Task.sleep(for: .seconds(30)) } }
@@ -231,6 +237,7 @@ final class AutoGitModel {
     func stop() {
         isOn = false
         if !Demo.isOn { UserDefaults.standard.set(false, forKey: Self.onKey) }
+        activity.reloadIfShown()
     }
 
     /// The Dry Run command: runs one dry run and opens Activity, where it is the first section (D55).

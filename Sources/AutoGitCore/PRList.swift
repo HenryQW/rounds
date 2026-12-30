@@ -3,15 +3,25 @@ import Foundation
 /// The state mark at the start of a row: an SF Symbol, its colour role and its VoiceOver name. The shape differs for
 /// each state, so colour is never the only cue.
 public struct RowMark: Equatable, Sendable {
-    /// The Rounds colour roles (DESIGN.md P4, D15): orange needs the user, blue runs, green is ready or done, red is a
-    /// failure, grey has nothing to do or waits on others, purple is merged, yellow waits for CI (Activity).
-    public enum Tone: Sendable { case running, ready, failed, muted, merged, needsUser, waits }
+    /// The Rounds colour roles (DESIGN.md P4, D15): orange needs the user, blue is an action or a check that runs, green
+    /// is ready or done, red is a failure, yellow waits for CI, GitHub or another person, grey has nothing to do, purple
+    /// is merged.
+    public enum Tone: CaseIterable, Sendable { case running, ready, failed, muted, merged, needsUser, waits }
 
     public let symbol: String
     public let tone: Tone
     public let name: String
     /// A state that holds now, not a thing that happened: the mark has a filled tile.
     public var filled = false
+
+    /// The symbol as a tile shows it: the tile is the shape around it, so a symbol with a circle of its own has none.
+    public var glyph: String {
+        switch symbol {
+        case "xmark.circle.fill" where filled: "xmark"
+        case "exclamationmark.circle.fill" where filled: "exclamationmark"
+        default: symbol
+        }
+    }
 
     public static let ciPassing = RowMark(symbol: "circle.fill", tone: .ready, name: "CI passing")
     public static let ciFailing = RowMark(symbol: "xmark.circle.fill", tone: .failed, name: "CI failing")
@@ -24,7 +34,6 @@ public struct RowMark: Equatable, Sendable {
     public static let queued = RowMark(symbol: "paperplane", tone: .ready, name: "Queued for review")
     public static let sent = RowMark(symbol: "paperplane.fill", tone: .ready, name: "Sent for review")
     public static let notSent = RowMark(symbol: "paperplane", tone: .muted, name: "Not sent for review")
-    public static let waitsForCI = RowMark(symbol: "hourglass", tone: .waits, name: "Waiting for CI", filled: true)
     public static let wouldAsk = RowMark(symbol: "paperplane", tone: .ready, name: "Would ask to review")
     public static let wouldAskOff = RowMark(symbol: "paperplane", tone: .muted, name: "Would ask to review, rule off")
     public static let merged = RowMark(symbol: "arrow.triangle.merge", tone: .merged, name: "Merged")
@@ -33,17 +42,18 @@ public struct RowMark: Equatable, Sendable {
     public static let skipped = RowMark(symbol: "forward", tone: .muted, name: "Skipped")
     public static let error = RowMark(symbol: "exclamationmark.triangle.fill", tone: .failed, name: "Error")
     public static let openError = RowMark(symbol: error.symbol, tone: .failed, name: "Error", filled: true)
+    public static let readyToMerge = RowMark(symbol: wouldMerge.symbol, tone: .ready, name: "Ready to merge", filled: true)
+    public static let draft = RowMark(symbol: "pencil", tone: .muted, name: "Draft")
 
     /// The mark of an open PR (D41): the tone and a shape of its first reason, so the row says at a glance what holds
-    /// it, in Last Call and in My PRs. With no reason (ready to merge) or as a draft, the CI mark.
-    public static func status(_ first: Chip?, ci state: CIState) -> RowMark {
-        guard let first else { return ci(state) }
-        switch first.tone {
-        case .failed where first.text == "CI failing": return ciFailing
-        case .failed: return RowMark(symbol: "exclamationmark.triangle.fill", tone: .failed, name: first.text)
-        case .needsUser: return RowMark(symbol: "exclamationmark.circle.fill", tone: .needsUser, name: first.text)
-        case .running: return RowMark(symbol: "circle.dotted", tone: .running, name: first.text)
-        default: return RowMark(symbol: "circle", tone: .muted, name: first.text)
+    /// it, in Last Call, in My PRs and in the waiting rows of Activity. No reason: ready to merge.
+    public static func status(_ first: Chip?) -> RowMark {
+        guard let first else { return readyToMerge }
+        return switch first.tone {
+        case .failed: RowMark(symbol: first.text == ciFailing.name ? ciFailing.symbol : error.symbol, tone: .failed, name: first.text, filled: true)
+        case .needsUser: RowMark(symbol: "exclamationmark.circle.fill", tone: .needsUser, name: first.text, filled: true)
+        case .waits: RowMark(symbol: "hourglass", tone: .waits, name: first.text, filled: true)
+        default: first.text == draft.name ? draft : RowMark(symbol: "circle", tone: .muted, name: first.text)
         }
     }
 
@@ -58,9 +68,9 @@ public struct RowMark: Equatable, Sendable {
 }
 
 extension RowMark.Tone {
-    /// The role of a reason text (LST-4): who acts next. Red: a check or the code failed. Orange: the user must act.
-    /// Blue: GitHub is still working. Green: done. Grey: nothing to do, or waiting on others, and every reason that it
-    /// does not know. Case-insensitive, because rows show the reason in sentence case.
+    /// The one map from a reason text to its role (LST-4): who acts next. Red: a check or the code failed. Orange: the
+    /// user must act. Yellow: the PR waits for CI, GitHub or another person. Grey: nothing to do, and every reason that
+    /// it does not know. Case-insensitive, because rows show the reason in sentence case.
     public init(reason: String) {
         let r = reason.lowercased()
         let words = r.split(separator: " ", maxSplits: 1).map(String.init)
@@ -72,18 +82,8 @@ extension RowMark.Tone {
             && ["unresolved review thread", "unresolved review threads"].contains(words[1]): self = .needsUser
         case _ where r.hasPrefix("label ") && (r.hasSuffix(" missing") || r.contains(" missing for ")): self = .needsUser
         case _ where r.hasPrefix("unknown merge method "): self = .needsUser
-        case "ci running", "merge state not known yet": self = .running
+        case "ci running", "merge state not known yet", "needs approval", "blocked by branch protection", "no checks": self = .waits
         default: self = .muted
-        }
-    }
-
-    /// Lower acts first.
-    var urgency: Int {
-        switch self {
-        case .failed: 0
-        case .needsUser: 1
-        case .running: 2
-        default: 3
         }
     }
 }
@@ -110,6 +110,16 @@ public struct Chip: Equatable, Sendable {
     public static func reasons(_ text: String) -> [Chip] {
         text.components(separatedBy: separator).filter { !$0.isEmpty }.map(reason)
     }
+
+    /// The order of the reasons, lower first. By the reason and not only by its colour, because passes and notices read
+    /// the first one: what ends by itself comes before what waits on another person, and both are yellow.
+    static func urgency(_ reason: String) -> Int {
+        switch RowMark.Tone(reason: reason) {
+        case .failed: 0
+        case .needsUser: 1
+        default: ["ci running", "merge state not known yet"].contains(reason.lowercased()) ? 2 : 3
+        }
+    }
 }
 
 /// The time at the end of a row.
@@ -133,27 +143,25 @@ public struct PRRow: Identifiable, Equatable, Sendable {
     public var title: String
     /// Repo and number, then the author or base. Empty: no subtitle line.
     public var subtitle: String
-    /// What happened, in the colour of its tone, before the subtitle ("Merged"); nil on the pages whose mark says it.
+    /// What happened ("Merged"), or the CI state of a PR with no reason to wait.
     public var status: Chip?
-    /// Why the PR waits or was skipped, as chips after the subtitle, the one to act on first first (LST-4, D30).
+    /// Why the PR waits or was skipped, the one to act on first first (LST-4, D30).
     public var reasons: [Chip]
     /// Plain lines under the subtitle: the risk paths, the text of an error, when it worked again.
     public var notes: [String] = []
     /// A grey title: a draft.
     public var dimmed = false
     public var time: RowTime?
-    /// The approvals mark under the time; nil shows none.
+    /// The count in the grey line; nil shows none.
     public var approvals: Int?
-    /// The review decision is APPROVED: the approvals mark is green.
-    public var approved = false
     public var issues: [IssueLink] = []
     /// The PR; nil for a row with no PR (a pass error).
     public var url: URL?
-    /// A row action that runs now ("Merging…"): it shows in place of the reasons and the row buttons (NTF-2).
+    /// A row action that runs now ("Merging…"): it shows in place of the words and the row buttons (NTF-2).
     public var progress: String?
 
     public init(id: String, mark: RowMark, title: String, subtitle: String, reasons: [Chip] = [],
-                dimmed: Bool = false, time: RowTime? = nil, approvals: Int? = nil, approved: Bool = false, issues: [IssueLink] = [],
+                dimmed: Bool = false, time: RowTime? = nil, approvals: Int? = nil, issues: [IssueLink] = [],
                 url: URL? = nil) {
         self.id = id
         self.mark = mark
@@ -163,9 +171,17 @@ public struct PRRow: Identifiable, Equatable, Sendable {
         self.dimmed = dimmed
         self.time = time
         self.approvals = approvals
-        self.approved = approved
         self.issues = issues
         self.url = url
+    }
+
+    /// The coloured words of the row: its state, then each reason, or the action that runs in their place. The view and
+    /// VoiceOver both read them.
+    public var words: [Chip] { progress.map { [Chip($0, tone: .running)] } ?? [status].compactMap { $0 } + reasons }
+
+    /// The grey line of the row, before its issue keys. The view and VoiceOver both read it.
+    public var greyLine: String {
+        [subtitle.isEmpty ? nil : subtitle, approvals.map { "\($0) approval\($0 == 1 ? "" : "s")" }].compactMap { $0 }.joined(separator: " · ")
     }
 
     func matches(_ query: String) -> Bool {
@@ -173,7 +189,8 @@ public struct PRRow: Identifiable, Equatable, Sendable {
     }
 }
 
-/// A section of the shared list: a header that folds, its rows, and rows behind fold lines ("Not merged").
+/// A section of the shared list: a heading that folds, its rows, and rows behind fold lines ("Not merged"). `id` keeps the
+/// fold, so it stays the same when the title or the rows change.
 public struct PRSection: Identifiable, Equatable, Sendable {
     /// Rows and lines behind one fold line.
     public struct Fold: Identifiable, Equatable, Sendable {
@@ -261,22 +278,25 @@ public struct PRSection: Identifiable, Equatable, Sendable {
 /// The mapping from each data source to the sections of the shared list.
 public enum PRList {
     /// My PRs by who acts (PRS-1, D32): Needs you (the first reason is red or orange), Ready to merge, Waiting on others
-    /// (the first reason is blue or grey), Drafts, from the merge rules. The mark is CI; a waiting row's reasons are every
-    /// blocking condition, the one to act on first first (MRG-3). Linear keys show only with a workspace (PRS-4).
+    /// (the first reason is yellow or grey), Drafts, from the merge rules. A row says every blocking condition, the one to
+    /// act on first first (MRG-3); a row with none, and a draft, say the CI state. Linear keys show only with a workspace
+    /// (PRS-4).
     public static func myPRs(_ prs: [PullRequest], config c: ConfigFields) -> [PRSection] {
         var needsYou: [PRRow] = [], ready: [PRRow] = [], waiting: [PRRow] = [], drafts: [PRRow] = []
         for pr in prs {
-            let blocks = MergeRules.blocks(pr, settings: c.merge)
-            let reasons = blocks == [.draft] ? [] : blocks.map { Chip.reason($0.text) }
-            let row = PRRow(id: pr.url.absoluteString, mark: .status(reasons.first, ci: pr.ci), title: pr.title,
-                            subtitle: "\(pr.repo) #\(pr.number) · into \(pr.base)", reasons: reasons, dimmed: pr.isDraft, time: .age(pr.updatedAt), approvals: pr.isDraft ? nil : pr.approvals,
-                            approved: pr.reviewDecision == "APPROVED", issues: issues(pr.linearKeys, workspace: c.linearWorkspace),
-                            url: pr.url)
+            let blocks = MergeRules.blocks(pr, settings: c.merge), chips = blocks.map { Chip.reason($0.text) }
+            var row = PRRow(id: pr.url.absoluteString, mark: .status(chips.first), title: pr.title,
+                            subtitle: "\(pr.repo) #\(pr.number) · into \(pr.base)", reasons: pr.isDraft ? [] : chips, dimmed: pr.isDraft, time: .age(pr.updatedAt),
+                            approvals: pr.isDraft ? nil : pr.approvals, issues: issues(pr.linearKeys, workspace: c.linearWorkspace), url: pr.url)
+            if row.reasons.isEmpty {
+                let ci = RowMark.ci(pr.ci)
+                row.status = Chip(ci.name, tone: pr.ci == .pending ? .waits : ci.tone)
+            }
             switch blocks.first {
             case nil: ready.append(row)
             case .draft?: drafts.append(row)
             default:
-                if let tone = row.reasons.first?.tone, tone == .failed || tone == .needsUser { needsYou.append(row) } else { waiting.append(row) }
+                if row.mark.tone == .failed || row.mark.tone == .needsUser { needsYou.append(row) } else { waiting.append(row) }
             }
         }
         return [
