@@ -215,8 +215,7 @@ struct SettingsView: View {
                     settings(shown).navigationTitle(shown.title).toolbar(removing: .title)
                 }
             }
-            // The page runs up under the top bar, whose own background keeps its text from the title and the controls (WIN-5).
-            // With the toolbar background hidden, the system draws no edge here, a hard one included.
+            // Do not hide the toolbar background: the system then draws no scroll edge, a hard one included (WIN-5).
             .scrollEdgeEffectStyle(.hard, for: .top)
         }
         // The window resizes from this minimum (its scene uses .contentMinSize).

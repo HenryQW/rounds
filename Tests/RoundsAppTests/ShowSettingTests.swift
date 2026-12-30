@@ -105,7 +105,7 @@ func showSettingShowsItsSetting(_ size: NSSize, _ index: Int) async throws {
     // The page reads the stored settings when it appears.
     #expect(await wait { !scrollViews(host).isEmpty })
     try model.save { $0 = fields }
-    // The user makes the window smaller, and the wide chart becomes one column.
+    // At the small size, the resize must turn the wide chart into one column.
     window.setContentSize(size)
 
     let chart: FlowChart = switch page {
@@ -140,7 +140,7 @@ func showSettingShowsItsSetting(_ size: NSSize, _ index: Int) async throws {
         #expect(await wait { popover() == nil }, "\(part.title)")
 
         var place = NSRect.zero, looks = 0
-        // The page rests when five looks give the same place.
+        // Wait for the scroll to stop.
         let shown = await wait {
             guard let focused = window.accessibilityFocusedUIElement as? NSObject, focused !== window, focused !== host else { return false }
             let now = Element(object: focused).frame

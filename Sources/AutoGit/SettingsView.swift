@@ -379,7 +379,7 @@ struct SettingsView: View {
                     WorkflowSection(model: workflow, settings: model, focus: place)
                 }
             }
-            .onChange(of: shownFocus) { _, new in if let new { rest(at: new, scroll) } else { model.shown = nil } }
+            .onChange(of: shownFocus) { _, new in if let new { scrollAndSpeak(new, scroll) } else { model.shown = nil } }
         }
         switch page {
         case .workflow: form.workflowPage(workflow, settings: model)
@@ -390,7 +390,7 @@ struct SettingsView: View {
         }
     }
 
-    /// Show Setting of a flow chart: scrolls to the setting and gives it the keyboard focus, or its text field when it has one.
+    /// Show Setting of a flow chart (SET-13).
     private func show(_ name: String, _ scroll: ScrollViewProxy) {
         guard let setting = FlowSetting(rawValue: name) else { return }
         let place = setting == .baseLabel ? .mergeBases : setting
@@ -401,11 +401,11 @@ struct SettingsView: View {
         case .autoReview, .reviewer, .skipDrafts, .requireCI, .authors, .requestAuthors, .owners, .repos, .excludeBases, .skipKeywords, .skipPaths,
              .autoMerge, .staging, .noChecks, .deleteBranch, .mergeBases, .routes: model.shown = place
         }
-        rest(at: place, scroll)
+        scrollAndSpeak(place, scroll)
     }
 
-    /// The keyboard focus moves VoiceOver, and scrolls its view just into view, which can be under the top bar. So this is after it.
-    private func rest(at place: FlowSetting, _ scroll: ScrollViewProxy) {
+    /// After the keyboard focus, which moves VoiceOver and can scroll the setting under the top bar.
+    private func scrollAndSpeak(_ place: FlowSetting, _ scroll: ScrollViewProxy) {
         DispatchQueue.main.async {
             spoken = place
             scroll.scrollTo(place, anchor: .center)
