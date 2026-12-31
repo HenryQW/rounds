@@ -170,7 +170,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .organizations: "Which organizations may send session information."
         case .tickets: "Shows the Linear and GitHub issues of each session."
         case .notifications: "Sounds on this Mac, and remote messages when you are away."
-        case .history: "When agents waited for you, in the last 90 days."
+        case .history: "When agents waited for you, today or in the last 7 or 30 days."
         case .keys: "Keyboard shortcuts in the session window."
         case .autoGit, .autoApprove, .autoMerge, .workflow: autoGitPage?.summary ?? ""
         }
@@ -182,7 +182,7 @@ struct SettingsView: View {
     @Bindable var state: SettingsState
     @Bindable private var drawer = DrawerSettings.shared
     @Bindable private var updater = Updater.shared
-    @Bindable private var push = PushStore.shared
+    @Bindable var push = PushStore.shared
     /// House Rules is off until the user turns it on, on its page (spec 8). Read here so that the sidebar follows the switch.
     @AppStorage(AutoGitFeature.enabledKey) private var autoGit = false
     @FocusState private var sidebarFocused: Bool
@@ -266,7 +266,7 @@ struct SettingsView: View {
 
     private func row(_ page: SettingsPage) -> some View { Label(page.title, systemImage: page.symbol).tag(page) }
 
-    @ViewBuilder private func settings(_ shown: SettingsPage) -> some View {
+    @ViewBuilder func settings(_ shown: SettingsPage) -> some View {
         switch shown {
         case .myPRs, .activity, .merged, .quota: EmptyView()
         case .general: page(.general) { general }
@@ -334,7 +334,7 @@ struct SettingsView: View {
     }
 
     private func page(_ page: SettingsPage, @ViewBuilder _ content: () -> some View) -> some View {
-        SettingsPageForm(page.title, page.summary, isWide: page == .tickets || page == .history, content: content)
+        SettingsPageForm(page.title, page.summary, isWide: [.tickets, .notifications, .history].contains(page), content: content)
     }
 
     @ViewBuilder private var general: some View {
@@ -592,86 +592,122 @@ struct SettingsView: View {
 
     private static let soundStates: [(SessionState, Color)] = [(.needsInput, .orange), (.failed, .red), (.ready, .green)]
 
-    /// Sounds on this Mac and the remote channels (spec 2.9), then what sends and when.
+    /// One rule in three steps (spec 5.4): which states count, the sound at once, and the message when the user is away.
     @ViewBuilder private var notifications: some View {
+        let connected = PushChannel.allCases.contains { push.status(of: $0) != .notSet }
+        let atOnce = RuleStep(.init("speaker.wave.2.fill", .done, "At once", isOff: !push.sounds), [])
+        let away = RuleStep(.init("paperplane.fill", .done, "Away", isOff: !connected), connected ? [] : [
+            .init(.init("forward.fill", .skipped, "No message", phrase: "Connect Telegram or Bark."), "until you connect a service", reasons: ["no service is connected"]),
+        ])
         Section {
-            Toggle(isOn: $push.sounds) { described("Play sounds", "When a session comes into Your Turn.") }
-            ForEach(Self.soundStates, id: \.0) { s, color in
-                let name = push.soundNames[s] ?? ""
-                LabeledContent {
-                    HStack(spacing: 6) {
-                        Picker("", selection: Binding(get: { name }, set: { push.soundNames[s] = $0 })) {
-                            Text("None").tag("")
-                            ForEach(PushStore.soundList, id: \.self) { Text($0).tag($0) }
+            VStack(alignment: .leading, spacing: 0) {
+                RuleStepView(RuleStep(.init("bell.badge.fill", .start, "When"), []), next: atOnce) {
+                    RuleRow("Session") {
+                        HStack(alignment: .firstTextBaseline, spacing: 0) {
+                            Text("Sound at once").frame(width: Self.soundColumn, alignment: .leading)
+                            Text("Message if away")
                         }
-                        .labelsHidden().fixedSize()
-                        Button { push.play(name) } label: { Image(systemName: "play.fill") }
-                            .buttonStyle(.borderless)
-                            .padding(4)
-                            .hoverFill(state.hoveredButton == "play-\(s.rawValue)")
-                            .onHover { if $0 { state.hoveredButton = "play-\(s.rawValue)" } else if state.hoveredButton == "play-\(s.rawValue)" { state.hoveredButton = nil } }
-                            .help("Play")
-                            .disabled(name.isEmpty)
+                        .foregroundStyle(.secondary)
                     }
-                } label: {
-                    HStack(spacing: 6) {
-                        Circle().fill(color).frame(width: 7, height: 7)
-                        Text(s.title)
+                    ForEach(Self.soundStates, id: \.0) { s, color in stateRow(s, color, connected: connected) }
+                }
+                RuleStepView(atOnce, next: away) {
+                    RuleRow("Play sounds") {
+                        Toggle("Play sounds", isOn: $push.sounds).labelsHidden().toggleStyle(.switch).controlSize(.small)
+                        explanation("On this Mac, when a session comes into Your Turn.")
                     }
                 }
-                .disabled(!push.sounds)
-            }
-        } header: {
-            // The first header after the page title gets the title's small grey style and no gap; this matches "Remote".
-            Text("Sounds").font(.headline).foregroundStyle(.primary).padding(.top, 12)
-        }
-        // A broken folder rule blocks each remote message, so a connected channel names it.
-        let broken = OrganizationSettingsState.shared.brokenRules
-        Section {
-            ForEach(PushChannel.allCases) { channel in
-                let status = push.status(of: channel)
-                let failure: String? = if case .failed(let text) = status { text } else { nil }
-                let problem = status == .notSet ? nil : broken ?? failure
-                integrationRow(channel.title, problem ?? channel.line, problem: problem != nil, logo: serviceLogo(channel.rawValue, Self.color(channel.color))) {
-                    if status == .notSet {
-                        Button("Connect…") { state.pushSheet = channel }
-                    } else {
-                        statusMenu(channel.title, problem == nil ? "Connected" : broken == nil ? "Send failed" : "Blocked", problem == nil ? .green : .orange) {
-                            Button("Send Test") { push.sendTest(channel) }
-                            Button("Change…") { state.pushSheet = channel }
-                            Button("Remove") { push.remove(channel) }
+                RuleStepView(away, next: nil) {
+                    RuleRow("After") {
+                        HStack(alignment: .firstTextBaseline, spacing: 4) {
+                            TextField("Minutes away", value: Binding(get: { push.awayMinutes }, set: { push.awayMinutes = min(max($0, 0), 60) }), format: .number)
+                                .textFieldStyle(.roundedBorder).labelsHidden().multilineTextAlignment(.trailing).monospacedDigit().frame(width: 40)
+                                .accessibilityLabel("Minutes away")
+                            Text("min")
+                            Stepper("Minutes away", value: $push.awayMinutes, in: 0...60).labelsHidden()
+                            explanation("with no key or pointer input.").padding(.leading, 4)
                         }
                     }
+                    ForEach(PushChannel.allCases) { channelRow($0) }
                 }
-                .help("Rounds sends the state, the session title, the detail and the folder name to Telegram, or to the Bark server and from there to Apple. Never prompt text. The values stay in your Keychain.")
-            }
-        } header: {
-            Text("Remote")
-        }
-        Section {
-            described("Send for", "The states that send a remote message.")
-            ForEach(Self.soundStates, id: \.0) { s, color in
-                Toggle(isOn: Binding(get: { push.states.contains(s) }, set: { if $0 { push.states.insert(s) } else { push.states.remove(s) } })) {
-                    HStack(spacing: 6) {
-                        Circle().fill(color).frame(width: 7, height: 7)
-                        Text(s.title)
-                    }
-                }
-                .toggleStyle(.checkbox)
-            }
-            LabeledContent {
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    TextField("", value: Binding(get: { push.awayMinutes }, set: { push.awayMinutes = min(max($0, 0), 60) }), format: .number)
-                        .multilineTextAlignment(.trailing).monospacedDigit().frame(width: 40)
-                    Text("min")
-                    Stepper("", value: $push.awayMinutes, in: 0...60).labelsHidden()
-                }
-            } label: {
-                described("Send remote messages after", "Time with no key or pointer input.")
             }
         }
         // The notice of House Rules, only while it is on (spec 5.4).
         AutoGitNotificationSettings()
+    }
+
+    /// The width of the sounds, so the check boxes make one column under their name.
+    private static let soundColumn: CGFloat = 176
+
+    /// A state with its sound and its message.
+    private func stateRow(_ s: SessionState, _ color: Color, connected: Bool) -> some View {
+        let name = push.soundNames[s] ?? "", id = "play-\(s.rawValue)"
+        return RuleRow(s.title, dot: color) {
+            HStack(spacing: 0) {
+                HStack(spacing: 6) {
+                    Picker("Sound for \(s.title)", selection: Binding(get: { name }, set: { push.soundNames[s] = $0 })) {
+                        Text("None").tag("")
+                        ForEach(PushStore.soundList, id: \.self) { Text($0).tag($0) }
+                    }
+                    .labelsHidden().fixedSize()
+                    .frame(width: 124, alignment: .leading)
+                    Button { push.play(name) } label: { Image(systemName: "play.fill") }
+                        .buttonStyle(.borderless)
+                        .padding(4)
+                        .hoverFill(state.hoveredButton == id)
+                        .onHover { if $0 { state.hoveredButton = id } else if state.hoveredButton == id { state.hoveredButton = nil } }
+                        .help("Play")
+                        .accessibilityLabel("Play the sound for \(s.title)")
+                        .disabled(name.isEmpty)
+                }
+                .disabled(!push.sounds)
+                .frame(width: Self.soundColumn, alignment: .leading)
+                Toggle("Send", isOn: Binding(get: { push.states.contains(s) }, set: { if $0 { push.states.insert(s) } else { push.states.remove(s) } }))
+                    .toggleStyle(.checkbox)
+                    .accessibilityLabel("Send a message for \(s.title)")
+                    // It has no effect yet, but the choice stays open.
+                    .opacity(connected ? 1 : 0.5)
+            }
+        }
+    }
+
+    /// A service that sends the message: its status menu or Connect…, and what it does or what is wrong.
+    private func channelRow(_ channel: PushChannel) -> some View {
+        let status = push.status(of: channel)
+        let failure: String? = if case .failed(let text) = status { text } else { nil }
+        // A broken folder rule blocks each remote message, so a connected channel names it.
+        let broken = OrganizationSettingsState.shared.brokenRules
+        let problem = status == .notSet ? nil : broken ?? failure
+        return RuleRow(channel.title) {
+            HStack(spacing: Space.xs) {
+                serviceLogo(channel.rawValue, Self.color(channel.color)).frame(width: 18, height: 18).accessibilityHidden(true)
+                if status == .notSet {
+                    Button("Connect…") { state.pushSheet = channel }.accessibilityLabel("Connect \(channel.title)…")
+                } else {
+                    let word = problem == nil ? "Connected" : broken == nil ? "Send failed" : "Blocked"
+                    statusMenu(channel.title, word, problem == nil ? .green : .orange) {
+                        Button("Send Test") { push.sendTest(channel) }
+                        Button("Change…") { state.pushSheet = channel }
+                        Button("Remove") { push.remove(channel) }
+                    }
+                    .fixedSize()
+                }
+                if problem == nil { explanation(channel.line) }
+            }
+            if let problem {
+                Label {
+                    Text(problem).foregroundStyle(Color.stateText(.systemOrange))
+                } icon: {
+                    Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange)
+                }
+                .font(.callout).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .help("Rounds sends the state, the session title, the detail and the folder name to Telegram, or to the Bark server and from there to Apple. Never prompt text. The values stay in your Keychain.")
+    }
+
+    private func explanation(_ text: String) -> some View {
+        Text(text).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).explanationWidth()
     }
 
     /// An agent row with hooks or an extension: Install… opens the preview sheet; a problem shows its repair action
@@ -747,6 +783,7 @@ struct SettingsView: View {
             Circle().fill(color).frame(width: 7, height: 7)
             Menu(content: items) { Text(text) }
                 .menuStyle(.borderlessButton)
+                .accessibilityLabel("\(id): \(text)")
                 .padding(.horizontal, 4).padding(.vertical, 2)
                 .hoverFill(state.hoveredButton == id)
                 .onHover { if $0 { state.hoveredButton = id } else if state.hoveredButton == id { state.hoveredButton = nil } }

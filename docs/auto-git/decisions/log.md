@@ -734,7 +734,14 @@ Append only. One entry per decision: `D<n>`, date, the question, the options, th
 ## D82: Each settings page starts at the left, and a rule page grows to 960 pt
 
 - Question (2027-01-01): in a large window, each settings page was a form with rows of 684 pt in the middle, and its title moved when the page changed. How does a settings page use the width?
-- Choice (the owner picked it from pictures, 2027-01-01): each page starts at the left. A page with a rule, name fields or a chart (Auto Review, Auto Merge, Workflow, Tickets, History) has a card that grows to 960 pt. The other pages stay the native form of 684 pt. AI Quota keeps its width, and also starts at the left. Rejected: the card in the middle, and 1120 pt, which only moves the empty space into the card.
+- Choice (the owner picked it from pictures, 2027-01-01): each page starts at the left. A page with a rule, name fields or a chart (Auto Review, Auto Merge, Workflow, Tickets, Notifications, History) has a card that grows to 960 pt. The other pages stay the native form of 684 pt. AI Quota keeps its width, and also starts at the left. Rejected: the card in the middle, and 1120 pt, which only moves the empty space into the card.
 - The native grouped form stops at 684 pt and centres itself, and no public setting changes that. So the simple pages give the free width to the trailing margin, and the wide pages have a custom `FormStyle` (`WideFormStyle` in `RoundsUI`) with the look of the native form. Rejected: a maximum width on the form, because the scroll bar then moves into the page.
-- Cost: outside the native form, a menu (the bot of an owner) has the look of a button.
+- Cost: outside the native form, a menu (the bot of an owner, the sound of a state) has the look of a button.
 - Check: `Tests/RoundsAppTests/PageWidthTests.swift`. Not checked: VoiceOver by ear.
+
+## D83: The bars of Merged are purple
+
+- Question (2027-01-01): the bars of Merged had the accent colour, which means selection, and looks like the blue of "running". Which colour do they have?
+- Choice (the owner picked it from pictures, 2027-01-01): the purple that means "merged" on the other pages (P4). A part week stays pale. The "N more" row and the repos that a filter leaves out stay grey.
+- Cost: the bars do not follow the accent colour of the Mac.
+- Check: `Tests/RoundsAppTests/MergedPageTests.swift`.

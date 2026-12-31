@@ -110,6 +110,8 @@ struct MergedPage: View {
     @Bindable var model: MergedModel
     @FocusState private var reposFocused: Bool
     @Environment(\.colorScheme) private var scheme
+    /// The colour that means "merged" on every page.
+    private static let merged = Color(nsColor: .systemPurple)
 
     var body: some View {
         let stats = model.stats
@@ -184,21 +186,12 @@ struct MergedPage: View {
 
     private func numbers(_ stats: MergedStats) -> some View {
         HStack(alignment: .top, spacing: 32) {
-            number("\(stats.total)", "merged")
+            PageNumber("\(stats.total)", "merged")
             // With a repo filter the repo count is always 1, and the subtitle names the repo.
-            if model.repo == nil { number("\(stats.repoCount)", stats.repoCount == 1 ? "repo" : "repos") }
-            number(stats.medianOpen.map(MergedStats.durationText) ?? "None", "median open to merge")
-            number(stats.perWeek.formatted(.number.precision(.fractionLength(stats.perWeek < 10 ? 1 : 0))), "per week")
+            if model.repo == nil { PageNumber("\(stats.repoCount)", stats.repoCount == 1 ? "repo" : "repos") }
+            PageNumber(stats.medianOpen.map(MergedStats.durationText) ?? "None", "median open to merge")
+            PageNumber(stats.perWeek.formatted(.number.precision(.fractionLength(stats.perWeek < 10 ? 1 : 0))), "per week")
         }
-    }
-
-    private func number(_ value: String, _ label: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(value).font(.title.weight(.semibold)).monospacedDigit()
-            Text(label).font(.caption).foregroundStyle(.secondary)
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(label): \(value)")
     }
 
     private func heading(_ text: String) -> some View {
@@ -214,8 +207,8 @@ struct MergedPage: View {
             Chart(stats.weeks) { week in
                 // A part week (the first or the current one) is lighter, so its low count does not read as a slow week.
                 BarMark(x: .value("Week", week.start, unit: .weekOfYear), y: .value("Merged", week.count))
-                    // 40 % of the accent is almost the dark background, so a part week is 60 % there.
-                    .foregroundStyle(Color.accentColor.opacity(!week.isPart ? 1 : scheme == .dark ? 0.6 : 0.4))
+                    // 40 % of the purple is almost the dark background, so a part week is 60 % there.
+                    .foregroundStyle(Self.merged.opacity(!week.isPart ? 1 : scheme == .dark ? 0.6 : 0.4))
                     .accessibilityLabel("Week of \(week.start.formatted(date: .abbreviated, time: .omitted))"
                         + (week.partText.map { ". \($0)" } ?? ""))
                     .accessibilityValue("\(week.count) merged")
@@ -284,12 +277,12 @@ struct MergedPage: View {
         return .handled
     }
 
-    /// One repo: its name, a bar and its count. The bar is the accent, and grey for the "N more" row and, while a repo
+    /// One repo: its name, a bar and its count. The bar is purple, and grey for the "N more" row and, while a repo
     /// filter is on, for the other repos (DESIGN.md P4). The "N more" row does not react to a click.
     @ViewBuilder
     private func repoRow(_ r: MergedStats.Repo, most: Int, nameWidth: CGFloat) -> some View {
         let selected = r.repo != nil && model.repo == r.repo
-        let accent = r.repo != nil && (model.repo == nil || selected)
+        let purple = r.repo != nil && (model.repo == nil || selected)
         let line = HStack(spacing: 12) {
             Text(r.label)
                 .fontWeight(selected ? .semibold : .regular)
@@ -298,7 +291,7 @@ struct MergedPage: View {
                 .frame(width: nameWidth, alignment: .leading)
             GeometryReader { g in
                 RoundedRectangle(cornerRadius: 2) // style-ok: a 10 pt bar; a radius of 4 makes it a pill
-                    .fill(accent ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(HierarchicalShapeStyle.tertiary))
+                    .fill(purple ? AnyShapeStyle(Self.merged) : AnyShapeStyle(HierarchicalShapeStyle.tertiary))
                     .frame(width: max(2, g.size.width * CGFloat(r.count) / CGFloat(max(most, 1))))
             }
             .frame(height: 10)

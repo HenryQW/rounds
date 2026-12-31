@@ -13,10 +13,13 @@ and changes only to code, tests, docs or the build.
 - The Auto Merge page shows its rule in the same way, as four steps. When you remove a base branch, the page says that its label goes too, and it warns you when that branch comes back without its label.
 - The Workflow page shows its rule in the same way, as two steps: which events give a notice, and which bot gets it. You change the bot and the events of an owner on its line.
 - Team keys on the Tickets page are names in the same kind of field.
+- The Notifications page is one rule in three steps: when, at once and away. Each session state shows one time, with its sound and its message.
 - The AI Quota page has a card for each service, green bars, and an icon at each limit that is low, empty or not read.
 - You can hide an account from the AI Quota page on this Mac, and show it again. magpie does not change.
 - Refresh on the AI Quota page makes magpie ask the AI providers again, for all accounts, one service or one account, and says which ones have new values. It needs a second magpie key. Without it, the page still reads the last values of magpie, but Refresh is off.
-- Each settings page and AI Quota start at the left edge of a large window. Auto Review, Auto Merge, Workflow, Tickets and History use up to 960 points of the width.
+- Each settings page and AI Quota start at the left edge of a large window. Auto Review, Auto Merge, Workflow, Tickets, Notifications and History use up to 960 points of the width.
+- The History page shows its three numbers in one line with the period, the time of each state above the chart, and the state of each long wait with its colour.
+- The bars of the Merged page are purple, the colour that means merged on the other pages.
 
 ### Fixes
 
