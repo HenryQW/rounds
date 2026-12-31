@@ -8,17 +8,22 @@ import Testing
 
 /// Show Setting of the flow charts (SET-13), pressed in a window with the real settings page. SwiftUI puts its views in the
 /// accessibility tree only for an app that asks for it; the tree of the own process needs no permission.
-@MainActor private struct Element {
+@MainActor struct Element {
     let object: NSObject
 
     private func value(_ key: String) -> Any? { object.responds(to: Selector((key))) ? object.value(forKey: key) : nil }
-    var isButton: Bool { value("accessibilityRole") as? String == "AXButton" }
+    var role: String { value("accessibilityRole") as? String ?? "" }
+    var isButton: Bool { role == "AXButton" }
     var label: String { (value("accessibilityLabel") as? String ?? "") + (value("accessibilityTitle") as? String ?? "") }
+    var text: String { value("accessibilityValue") as? String ?? "" }
     var help: String { value("accessibilityHelp") as? String ?? "" }
     var frame: NSRect { (value("accessibilityFrame") as? NSValue)?.rectValue ?? .zero }
     func press() { _ = object.perform(Selector(("accessibilityPerformPress"))) }
-    var buttons: [Element] {
-        (isButton ? [self] : []) + (value("accessibilityChildren") as? [NSObject] ?? []).flatMap { Element(object: $0).buttons }
+    var all: [Element] { [self] + (value("accessibilityChildren") as? [NSObject] ?? []).flatMap { Element(object: $0).all } }
+    var buttons: [Element] { all.filter(\.isButton) }
+
+    static func turnOn() {
+        _ = (NSApplication.shared as NSObject).perform(Selector(("accessibilitySetValue:forAttribute:")), with: true as NSNumber, with: "AXEnhancedUserInterface" as NSString)
     }
 }
 
@@ -58,27 +63,12 @@ private func config(_ change: (inout ConfigFields) -> Void) -> ConfigFields {
     return c
 }
 
-private func review(_ c: inout ConfigFields) {
-    c.approve.authors = ["alice"]
-    c.approve.requestAuthors = ["bob"]
-    c.approve.owners = ["acme"]
-    c.approve.repos = ["acme/api"]
-    c.approve.excludeBases = ["main"]
-    c.approve.skipKeywords = ["wip"]
-    c.approve.skipPaths = ["infra/**"]
-}
-
 private func merge(_ c: inout ConfigFields) {
     c.merge.branches = [MergeBranch(base: "dev"), MergeBranch(base: "staging", label: "go")]
     (c.merge.stagingPaused, c.merge.requireLabel, c.merge.deleteBranch) = (true, "ready", true)
 }
 
 private let pages: [(AutoGitSettingsPage, ConfigFields)] = [
-    (.autoApprove, config { review(&$0) }),
-    (.autoApprove, config { review(&$0); $0.approve.reviewer = "bot:Checker" }),
-    (.autoApprove, config { $0.approve.enabled = false }),
-    (.autoApprove, config { review(&$0); ($0.approve.authors, $0.approve.requestAuthors) = ([], []) }),
-    (.autoApprove, config { review(&$0); $0.approve.reviewer = ApproveSettings.noBot }),
     (.autoMerge, config { merge(&$0); $0.merge.enabled = true }),
     (.autoMerge, config { merge(&$0) }),
     (.workflow, config { $0.events = EventSettings(command: Orca.command, routes: [EventRoute(repo: "acme/*", recipient: "bot:Builder", events: [.merged, .blocked])]) }),
@@ -88,11 +78,10 @@ private let pages: [(AutoGitSettingsPage, ConfigFields)] = [
 /// The parts of the chart of a page that have Show Setting.
 private func chartParts(_ page: AutoGitSettingsPage, _ fields: ConfigFields) -> [FlowChart.Part] {
     let chart: FlowChart = switch page {
-    case .autoApprove: .autoReview(fields)
     case .autoMerge: .autoMerge(fields)
     default: .workflow(fields)
     }
-    return (chart.starts + [chart.clock] + chart.checks.map(\.part) + [chart.end, chart.next, chart.other].compactMap(\.self)).filter { $0.setting != nil }
+    return (chart.starts + [chart.clock] + chart.checks.map(\.part) + [chart.end, chart.next].compactMap(\.self)).filter { $0.setting != nil }
 }
 
 @Test func pagesPressEachSetting() {
@@ -104,7 +93,7 @@ private let small = NSSize(width: 420, height: 420)
 private let large = NSSize(width: 800, height: 1300)
 
 /// Each button of each chart closes its popover, and its setting then has the focus and its ring, in view and not under the top bar.
-@MainActor @Test(arguments: [(small, 1), (small, 5), (small, 7)] + pages.indices.map { (large, $0) })
+@MainActor @Test(arguments: [(small, 0), (small, 2)] + pages.indices.map { (large, $0) })
 func showSettingShowsItsSetting(_ size: NSSize, _ index: Int) async throws {
     let (page, fields) = pages[index]
     let folder = FileManager.default.temporaryDirectory.appending(path: "rounds-test-\(UUID())")
@@ -127,7 +116,7 @@ func showSettingShowsItsSetting(_ size: NSSize, _ index: Int) async throws {
         model.defaults.removePersistentDomain(forName: name)
         try? FileManager.default.removeItem(at: folder)
     }
-    _ = (NSApplication.shared as NSObject).perform(Selector(("accessibilitySetValue:forAttribute:")), with: true as NSNumber, with: "AXEnhancedUserInterface" as NSString)
+    Element.turnOn()
 
     // The page reads the stored settings when it appears.
     #expect(await wait { !scrollViews(host).isEmpty })

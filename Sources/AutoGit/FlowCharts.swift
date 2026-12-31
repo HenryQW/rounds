@@ -4,7 +4,6 @@ import SwiftUI
 
 /// A setting that Show Setting of a flow chart scrolls to; the raw value is `FlowChart.Part.setting`.
 enum FlowSetting: String, CaseIterable {
-    case autoReview, reviewer, skipDrafts, requireCI, authors, requestAuthors, owners, repos, excludeBases, skipKeywords, skipPaths
     case autoMerge, staging, noChecks, requireLabel, deleteBranch, mergeBases, routes
 }
 
@@ -29,106 +28,9 @@ extension View {
     }
 }
 
-/// The charts of the settings pages. The rules decide (`Pass.plan`, `MergeCheck.blocks`, `EventSettings`); this file gives
+/// The charts of the settings pages. The rules decide (`MergeCheck.blocks`, `EventSettings`); this file gives
 /// the words.
 extension FlowChart {
-    /// The chart of Auto Review: the search on GitHub (`GitHubData.searchFields`), then the rules in the order of `Pass.plan`.
-    static func autoReview(_ c: ConfigFields) -> FlowChart {
-        let s = c.approve, off = !Pass.approveRuns(s, includeOff: false), asksBot = !s.reviewer.isEmpty
-        let bot = s.needsBot ? "The bot" : botName(s.reviewer)
-        func or(_ list: [String]) -> String { list.formatted(.list(type: .or)) }
-        /// The names when they fit, else their count.
-        func short(_ list: [String], _ unit: String, fit: Int = 10) -> String {
-            let names = list.joined(separator: ", ")
-            return names.count <= fit ? names : "\(list.count) \(unit)\(list.count == 1 ? "" : "s")"
-        }
-        /// `value` is nil for a check that the settings turn off.
-        func check(_ symbol: String, _ title: String, _ value: String?, _ exits: [Exit], only: Int? = nil, setting: FlowSetting? = nil, _ phrase: String) -> Check {
-            Check(Part(symbol, .check, title, value ?? "Off", phrase: phrase, isOff: off || value == nil, setting: setting), exits: exits, only: only)
-        }
-        func skipped(_ reasons: String...) -> [Exit] { [Exit(.skipped, reasons.joined(separator: ", "))] }
-
-        var checks = [
-            check("building.2.fill", "Owner", s.owners.isEmpty ? nil : short(s.owners, "owner"), [Exit(.notLookedAt, "other owner")], setting: .owners,
-                  s.owners.isEmpty ? "A PR in a repo of each owner passes." : "The owner of the repo is \(or(s.owners))."),
-            check("calendar", "Age", "Under 72 h", [Exit(.notLookedAt, "older than 72\u{a0}h")], "The PR was created in the last 72 hours."),
-            check("person.fill", "Author", "Not you", skipped("your own PR"), "The PR is not yours."),
-            check("checkmark.seal.fill", "Approval", s.readsRequests ? "Needed" : nil,
-                  skipped("you approved it already", "has enough approvals", "you asked for changes", "you have a review in progress", "request time not known"),
-                  only: 1, s.readsRequests ? "The PR still needs your review: it does not have enough approvals, you did not approve it or ask for changes, and you have no review in progress."
-                      : "Auto Review looks at no review request."),
-            check("folder.fill", "Repos", s.repos.isEmpty ? nil : short(s.repos, "repo"), skipped("repository not in the list"), setting: .repos,
-                  s.repos.isEmpty ? "A PR in each repo passes." : "The repo of the PR is \(or(s.repos))."),
-            check("pencil", "Draft", s.skipDrafts ? "No" : nil, skipped("draft"), setting: .skipDrafts, s.skipDrafts ? "The PR is not a draft." : "A draft passes too."),
-            check("arrow.triangle.branch", "Base", s.excludeBases.isEmpty ? nil : s.excludeBases.count == 1 && s.excludeBases[0].count <= 8 ? "Not \(s.excludeBases[0])" : "\(s.excludeBases.count) excluded",
-                  skipped(s.excludeBases.count == 1 ? "base \(s.excludeBases[0]) excluded" : "base excluded"), setting: .excludeBases,
-                  s.excludeBases.isEmpty ? "A PR into each base branch passes." : "The PR does not go into \(or(s.excludeBases))."),
-            check("text.magnifyingglass", "Keyword", s.skipKeywords.isEmpty ? nil : s.skipKeywords.count == 1 && s.skipKeywords[0].count <= 8 ? "No \(s.skipKeywords[0])" : short(s.skipKeywords, "word", fit: 0),
-                  skipped("keyword in the title or body"), setting: .skipKeywords,
-                  s.skipKeywords.isEmpty ? "The title and the body can have each word." : "The title and the body do not have \(or(s.skipKeywords.map { "\"\($0)\"" })), in any case."),
-            check("hammer.fill", "CI", s.requireCIGreen ? "Green" : nil,
-                  [Exit(.waits, ([.ciRunning] + (s.approveWithoutChecks ? [] : [.noChecks]) + [MergeBlock.ciFailing]).map(\.text).joined(separator: ", "))], setting: .requireCI,
-                  s.requireCIGreen ? greenCI(noChecks: s.approveWithoutChecks) : "The PR passes with each state of CI."),
-        ]
-        // A pattern with "!" takes files out, so it is no path of its own.
-        let patterns = s.skipPaths.filter { !$0.hasPrefix("!") }, exceptions = s.skipPaths.filter { $0.hasPrefix("!") }
-        let paths = (patterns.isEmpty ? "none, because the list has exceptions only" : or(patterns)) + (exceptions.isEmpty ? "" : ". Exceptions: \(exceptions.joined(separator: ", "))")
-        if asksBot {
-            let once = (s.authors.isEmpty ? [] : ["this commit and base of the PR"]) + (s.readsRequests ? ["this request"] : [])
-            checks.append(check("bell.badge.fill", "Review", "New", skipped("already sent", "queued", "\(Events.maxTries) tries failed"),
-                                "The bot was not asked about \(or(once)) before. A review that was sent does not wait for CI."))
-            if !s.skipPaths.isEmpty {
-                checks.append(check("flag.fill", "Risk paths", "Flagged", [], setting: .skipPaths,
-                                    "These files do not stop a PR. The bot gets the names of the changed files that match, 20 at most. Paths: \(paths)."))
-            }
-        } else if !s.skipPaths.isEmpty {
-            let hit = patterns.isEmpty ? [] : ["changes a skip path"]
-            checks.append(check("doc.fill", "Skip paths", patterns.isEmpty ? "None" : short(patterns, "path", fit: 0),
-                                [Exit(.skipped, (hit + ["files not known", "over 100 files"]).joined(separator: ", "))], setting: .skipPaths,
-                                "The PR changes no skip path. House Rules reads 100 files of a PR, so a PR with more does not pass. Paths: \(paths)."))
-        }
-
-        let approves = "House Rules approves the PR with your GitHub login."
-        let once = [s.authors.isEmpty ? nil : "commit", s.readsRequests ? "request" : nil].compactMap(\.self).joined(separator: " or ")
-        let asked = [s.authors.isEmpty ? nil : "one time for each head commit and base", s.readsRequests ? "one time for each review request" : nil]
-            .compactMap(\.self).joined(separator: ", and ")
-        let waits = c.events.command.isEmpty ? " The event command is empty, so each review waits."
-            : Orca.isOrca(c.events.command) ? " While Orca is not running, the reviews wait." : ""
-        return FlowChart(
-            starts: [
-                Part("person.2.fill", .start, "Authors: \(s.authors.isEmpty ? "none" : short(s.authors, "user", fit: 22))", s.authors.isEmpty ? "Off" : "Each open PR, until you review it",
-                     phrase: s.authors.isEmpty ? "The list Authors is empty."
-                         : "House Rules looks at each open PR of \(or(s.authors)) until \(asksBot ? "you or the bot reviews it. A PR comes back with a new commit after the bot asked for changes" : "you review it").",
-                     isOff: off || s.authors.isEmpty, setting: .authors),
-                Part("person.badge.clock.fill", .start, "Requests: \(s.requestAuthors.isEmpty ? "none" : short(s.requestAuthors, "user", fit: 22))",
-                     s.requestAuthors.isEmpty ? "Off" : asksBot ? "Only when you are asked by name" : "No effect with Approve It",
-                     phrase: s.requestAuthors.isEmpty ? "The list Authors on request is empty."
-                         : asksBot ? "House Rules looks at an open PR of \(or(s.requestAuthors)) when you are asked by name for a review, also when you reviewed it before. A request to a team does not count."
-                         : "House Rules does not look at review requests, because Approve It is picked.",
-                     isOff: off || !s.readsRequests, setting: .requestAuthors),
-            ],
-            clock: off ? stopped(s) : everyPass(c),
-            note: "The first check that fails gives the reason.",
-            checks: checks,
-            end: asksBot
-                ? Part("sparkles", .done, bot, s.needsBot ? "Not picked yet" : c.events.command.isEmpty ? "Each review waits" : "Once for each \(once)",
-                       phrase: "House Rules asks \(s.needsBot ? "the bot" : bot) to review the PR\(asked.isEmpty ? "" : ", \(asked)"). It approves nothing.\(waits)", isOff: off, setting: .reviewer)
-                : Part("checkmark", .done, "Approve It", "House Rules approves", phrase: approves, isOff: off, setting: .reviewer),
-            other: asksBot
-                ? Part("checkmark", .done, "Approve It", "Not picked", phrase: "With Approve It, \(approves)", isOff: true, setting: .reviewer)
-                : Part("sparkles", .done, "Ask a Bot", "Not picked", phrase: "With Ask a Bot to Review It, House Rules approves nothing and an Orca bot reviews the PR.", isOff: true, setting: .reviewer))
-    }
-
-    /// Why Auto Review does not run (`Pass.approveRuns`): the words and the order of `StartPlan`.
-    private static func stopped(_ s: ApproveSettings) -> Part {
-        func part(_ title: String, _ detail: String, _ phrase: String, _ setting: FlowSetting) -> Part {
-            Part("clock.fill", .start, title, detail, phrase: "\(title), so it \(phrase).", isOff: true, setting: setting)
-        }
-        if !s.enabled { return part("Auto Review is off", "The chart shows what it does when it is on", "approves nothing and asks nobody", .autoReview) }
-        if s.authors.isEmpty && !s.readsRequests { return part("Auto Review has no authors", "Add one to the list Authors", "looks at no PR", .authors) }
-        return part("Auto Review has no bot", "Pick one in the row Bot", "approves nothing and asks nobody", .reviewer)
-    }
-
     private static func everyPass(_ c: ConfigFields) -> Part {
         Part("clock.fill", .start, "Every \(c.intervalMinutes) min", "while House Rules is started",
              phrase: "A pass runs every \(c.intervalMinutes == 1 ? "minute" : "\(c.intervalMinutes) minutes") while House Rules is started. The Schedule page sets the time.")
@@ -247,9 +149,9 @@ extension FlowChart.Part {
         self.init(symbol, role, title, detail, phrase: phrase, isOff: isOff, setting: setting?.rawValue)
     }
 
-    fileprivate static let waits = Self("hourglass", .waits, "Waits", phrase: "The next pass checks it again.")
-    fileprivate static let notLookedAt = Self("eye.slash.fill", .skipped, "Not looked at", phrase: "The search on GitHub leaves the PR out, so Activity does not show it.")
-    fileprivate static let skipped = Self("forward.fill", .skipped, "Skipped", phrase: "House Rules does nothing with the PR in this pass. A dry run in Activity shows the reason.")
+    static let waits = Self("hourglass", .waits, "Waits", phrase: "The next pass checks it again.")
+    static let notLookedAt = Self("eye.slash.fill", .skipped, "Not looked at", phrase: "The search on GitHub leaves the PR out, so Activity does not show it.")
+    static let skipped = Self("forward.fill", .skipped, "Skipped", phrase: "House Rules does nothing with the PR in this pass. A dry run in Activity shows the reason.")
     fileprivate static let noNotice = Self("forward.fill", .skipped, "No notice", phrase: "House Rules sends nothing.")
     fileprivate static let notSent = Self("exclamationmark.triangle.fill", .failed, "Not sent", phrase: "House Rules does not try again. Last Call shows it, with Send Again.")
 

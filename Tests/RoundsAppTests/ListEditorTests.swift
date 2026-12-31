@@ -19,6 +19,7 @@ private struct EditorPage: View {
             ListEditor(title: "Authors", help: "Help.", placeholder: "GitHub login", items: names.items, model: model,
                        add: Validation.add(login:to:), save: { names.items = $0 },
                        columns: table ? ListEditor.Columns(item: "Name", detail: "Label") { _ in AnyView(Text("x")) } : nil)
+                .section()
             Section { Text("Below").frame(height: 400) }
         }
         .formStyle(.grouped)

@@ -49,12 +49,10 @@ public struct FlowChart: Equatable, Sendable {
     public var end: Part
     /// What can follow the end; often off.
     public var next: Part?
-    /// The end that the settings do not pick, in the place of `next`, on a branch of its own from the last check.
-    public var other: Part?
 
-    public init(starts: [Part], clock: Part, note: String, checks: [Check], end: Part, next: Part? = nil, other: Part? = nil) {
+    public init(starts: [Part], clock: Part, note: String, checks: [Check], end: Part, next: Part? = nil) {
         (self.starts, self.clock, self.note, self.checks) = (starts, clock, note, checks)
-        (self.end, self.next, self.other) = (end, next, other)
+        (self.end, self.next) = (end, next)
     }
 
     var isOff: Bool { clock.isOff }
@@ -182,23 +180,18 @@ struct FlowLayout {
     static let endWidth: CGFloat = 104, checkTile: CGFloat = 38
     let width: CGFloat, column: CGFloat, tracks: [Track]
 
-    /// The room beside the end: `endWidth`, and 8 pt for the branch to `other`.
-    private static func side(_ chart: FlowChart) -> CGFloat { chart.other == nil ? endWidth : endWidth + 8 }
-
     static func fits(_ chart: FlowChart, in width: CGFloat) -> Bool {
-        CGFloat(chart.checks.count) * (chart.other == nil ? 56 : 50) + side(chart) <= width
+        CGFloat(chart.checks.count) * 56 + endWidth <= width
     }
 
     func x(_ check: Int) -> CGFloat { column * (CGFloat(check) + 0.5) }
     var endX: CGFloat { width - Self.endWidth / 2 }
-    var branchX: CGFloat { width - Self.endWidth - 4 }
     /// Smaller in a narrow column, so that an arrow with its head shows between two tiles.
     var tile: CGFloat { min(Self.checkTile, column - 18) }
     var levels: Int { (tracks.map(\.level).max() ?? 0) + 1 }
 
     init(_ chart: FlowChart, width: CGFloat) {
-        let side = Self.side(chart)
-        let column = (width - side) / CGFloat(max(chart.checks.count, 1))
+        let column = (width - Self.endWidth) / CGFloat(max(chart.checks.count, 1))
         let groups = chart.groups
         var tracks = groups.indices.map { g in
             let stubs = groups[g].checks.map { i in
@@ -208,7 +201,7 @@ struct FlowLayout {
             return Track(stubs: stubs, target: (stubs.first! + stubs.last!) / 2)
         }
         // Each tile as near to the middle of its checks as the text of its neighbours permits.
-        let right = width - side + 8, edge: CGFloat = 39
+        let right = width - Self.endWidth + 8, edge: CGFloat = 39
         let gap = min(94, (right - 2 * edge) / CGFloat(max(tracks.count - 1, 1)))
         for i in tracks.indices { tracks[i].target = max(tracks[i].target, i == 0 ? edge : tracks[i - 1].target + gap) }
         for i in tracks.indices.reversed() { tracks[i].target = min(tracks[i].target, i == tracks.count - 1 ? right - edge : tracks[i + 1].target - gap) }
@@ -351,7 +344,6 @@ public struct FlowChartView: View {
 
     private func wide(_ l: FlowLayout) -> some View {
         let outcomeTop = Self.laneY + CGFloat(max(l.levels - 1, 1)) * Self.laneStep + 24
-        let below = chart.next ?? chart.other
         return VStack(alignment: .leading, spacing: Space.xxs) {
             ZStack(alignment: .topLeading) {
                 arrows(l, outcomeTop: outcomeTop).accessibilityHidden(true)
@@ -363,9 +355,9 @@ public struct FlowChartView: View {
                         .position(x: l.tracks[g].target, y: outcomeTop + Self.outcomeTile / 2)
                 }
                 button("end", chart.end, size: Self.endTile, says: "End: \(chart.end.phrase)").position(x: l.endX, y: Self.checkY)
-                if let below { belowButton(below, size: Self.outcomeTile).position(x: l.endX, y: outcomeTop + Self.outcomeTile / 2) }
+                if let next = chart.next { nextButton(next, size: Self.outcomeTile).position(x: l.endX, y: outcomeTop + Self.outcomeTile / 2) }
             }
-            .frame(width: l.width, height: l.tracks.isEmpty && below == nil ? Self.labelY + 67 : outcomeTop + Self.outcomeTile, alignment: .topLeading)
+            .frame(width: l.width, height: l.tracks.isEmpty && chart.next == nil ? Self.labelY + 67 : outcomeTop + Self.outcomeTile, alignment: .topLeading)
             AcrossLayout(places: l.tracks.map { ($0.target, $0.width) } + [(l.endX, FlowLayout.endWidth - 4)], width: l.width) {
                 ForEach(l.tracks.indices, id: \.self) { g in
                     VStack(spacing: 0) {
@@ -374,9 +366,9 @@ public struct FlowChartView: View {
                     }
                 }
                 VStack(spacing: 0) {
-                    if let below {
-                        Text(below.title).foregroundStyle(below.isOff ? AnyShapeStyle(.secondary) : below.role.text)
-                        Text(below.isOff && below.detail.isEmpty ? "Off" : below.detail).font(Self.small).foregroundStyle(.secondary)
+                    if let next = chart.next {
+                        Text(next.title).foregroundStyle(next.isOff ? AnyShapeStyle(.secondary) : next.role.text)
+                        Text(next.isOff && next.detail.isEmpty ? "Off" : next.detail).font(Self.small).foregroundStyle(.secondary)
                     }
                 }
             }
@@ -385,9 +377,8 @@ public struct FlowChartView: View {
         }
     }
 
-    /// The part under the end: `next` or `other`.
-    private func belowButton(_ part: FlowChart.Part, size: CGFloat) -> some View {
-        button("below", part, size: size, says: ([part.phrase] + (chart.other == nil ? off(part) : ["Not picked."])).joined(separator: " "))
+    private func nextButton(_ part: FlowChart.Part, size: CGFloat) -> some View {
+        button("next", part, size: size, says: ([part.phrase] + off(part)).joined(separator: " "))
     }
 
     @ViewBuilder private func arrows(_ l: FlowLayout, outcomeTop: CGFloat) -> some View {
@@ -404,10 +395,6 @@ public struct FlowChartView: View {
         startLine([CGPoint(x: first, y: Self.clockY + Self.clockTile / 2), CGPoint(x: first, y: Self.checkY - l.tile / 2 - 2)], on: !off, hasHead: true)
         ForEach(chart.checks.indices.dropFirst(), id: \.self) { i in
             FlowArrow([CGPoint(x: l.x(i - 1) + l.tile / 2, y: Self.checkY), CGPoint(x: l.x(i) - l.tile / 2 - 2, y: Self.checkY)], live(FlowChart.Role.check.fill), dashed: off)
-        }
-        if chart.other != nil {
-            let y = outcomeTop + Self.outcomeTile / 2
-            FlowArrow([CGPoint(x: l.branchX, y: Self.checkY), CGPoint(x: l.branchX, y: y), CGPoint(x: l.endX - Self.outcomeTile / 2 - 2, y: y)], .secondary, dashed: true)
         }
         FlowArrow([CGPoint(x: l.x(chart.checks.count - 1) + l.tile / 2, y: Self.checkY), CGPoint(x: l.endX - Self.endTile / 2 - 2, y: Self.checkY)], live(chart.end.role.fill), dashed: off)
         ForEach(l.tracks.indices, id: \.self) { g in
@@ -507,13 +494,6 @@ public struct FlowChartView: View {
                                 .accessibilityHidden(true)
                             }
                         }
-                        if i == chart.checks.count - 1, let other = chart.other {
-                            HStack(spacing: 6) {
-                                FlowArrow([CGPoint(x: -23, y: 13), CGPoint(x: 20, y: 13)], .secondary, dashed: true).frame(width: 20, height: 26)
-                                belowButton(other, size: 26)
-                                PartText(part: other)
-                            }
-                        }
                     }
                 }
                 .padding(.bottom, 18)
@@ -524,7 +504,7 @@ public struct FlowChartView: View {
             }
             row("end", chart.end, size: 34, says: "End: \(chart.end.phrase)", arrow: chart.next.map { ($0.isOff ? .secondary : $0.role.fill, $0.isOff) }) { PartText(part: chart.end) }
             if let next = chart.next {
-                HStack(spacing: Space.xs) { belowButton(next, size: 34); PartText(part: next) }.padding(.bottom, 6)
+                HStack(spacing: Space.xs) { nextButton(next, size: 34); PartText(part: next) }.padding(.bottom, 6)
             }
             Text(chart.note).font(Self.small).foregroundStyle(.secondary).padding(.top, 4)
         }

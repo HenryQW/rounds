@@ -5,6 +5,12 @@ line for each change a user can see, in words a user knows, grouped under Breaki
 the commits of one feature on one line. Leave out commits that undo each other, fixes to work that was not released,
 and changes only to code, tests, docs or the build.
 
+## Unreleased
+
+### Features
+
+- The Auto Review page shows its rule as five steps, from who to what happens then, and each step has its settings. You add a name when you type it in a field, and you remove it with Delete.
+
 ## 0.2.0
 
 ### Breaking changes

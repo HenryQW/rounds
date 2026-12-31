@@ -129,7 +129,7 @@ final class WorkflowModel {
         if isBot, !unsent.isEmpty { sendAgain(unsent) }
     }
 
-    /// The picker "When a PR passes the rules" (SET-11). The same choice again keeps the bot.
+    /// The picker Action (SET-11). The same choice again keeps the bot.
     func setAsksBot(_ asks: Bool, settings: SettingsModel) {
         guard asks == settings.fields.approve.reviewer.isEmpty else { return }
         setReviewer(asks ? ApproveSettings.noBot : "", settings: settings)
@@ -332,37 +332,39 @@ struct WorkflowSection: View {
 }
 
 /// What Auto Review does with a PR that passes, and the bot that it asks with the status of its notices (SET-11).
-struct ReviewerRows: View {
+struct ReviewerAction: View {
     let model: WorkflowModel
     let settings: SettingsModel
-    let focus: FlowFocus
+
+    var asksBot: Binding<Bool> {
+        Binding(get: { !settings.fields.approve.reviewer.isEmpty }, set: { model.setAsksBot($0, settings: settings) })
+    }
 
     var body: some View {
         let reviewer = settings.fields.approve.reviewer
         let status = Events.status(of: model.notices.filter { $0.payload.kind == .review },
                                    orcaWaits: model.orca == .notRunning || model.orca == .notInstalled)
-        LabeledContent {
-            Picker("When a PR passes the rules", selection: Binding(get: { !reviewer.isEmpty }, set: { model.setAsksBot($0, settings: settings) })) {
+        Flow(spacing: Space.xs) {
+            Picker("Action", selection: asksBot) {
                 Text("Approve It").tag(false)
                 Text("Ask a Bot to Review It").tag(true)
             }
             .labelsHidden()
             .fixedSize()
-        } label: {
-            described("When a PR passes the rules", reviewer.isEmpty ? "House Rules approves it with your GitHub login."
-                : "House Rules approves nothing. The bot reviews with your GitHub login.")
-        }
-        .flowSetting(.reviewer, focus)
-        if !reviewer.isEmpty {
-            LabeledContent {
-                BotPicker(title: "Bot", recipient: Binding(get: { reviewer }, set: { model.setReviewer($0, settings: settings) }),
-                          bots: model.bots)
-            } label: {
-                described("Bot", "The Orca bot that gets the PRs.")
+            if !reviewer.isEmpty {
+                let bot = BotPicker(title: "Bot", recipient: Binding(get: { reviewer }, set: { model.setReviewer($0, settings: settings) }), bots: model.bots)
+                bot.menu
+                bot.purpose.padding(.leading, 12).frame(minHeight: 24)
             }
-            if settings.fields.approve.needsBot {
-                warning("Pick a bot. Until then, House Rules approves nothing and asks nobody.")
-            } else if settings.fields.events.command.isEmpty {
+        }
+        // A picker in a grouped Form has this much empty room before its text.
+        .padding(.leading, -12)
+        Text(reviewer.isEmpty ? "House Rules approves it with your GitHub login." : "House Rules approves nothing. The bot reviews with your GitHub login.")
+            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        if settings.fields.approve.needsBot {
+            warning("Pick a bot. Until then, House Rules approves nothing and asks nobody.")
+        } else if !reviewer.isEmpty {
+            if settings.fields.events.command.isEmpty {
                 HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
                     warning("The event command is empty, so each review waits.")
                     Button("Use Orca") { model.setReviewer(reviewer, settings: settings) }
@@ -467,17 +469,23 @@ struct BotPicker: View {
 
     var body: some View {
         VStack(alignment: .trailing, spacing: Space.xxs) {
-            Picker(title, selection: $recipient) {
-                ForEach(choices, id: \.recipient) { Text($0.text).tag($0.recipient) }
-            }
-            .labelsHidden()
-            .fixedSize()
-            .disabled(choices.isEmpty)
-            if let purpose = bots?.first(where: { $0.recipient == recipient })?.specialty, !purpose.isEmpty {
-                Text(purpose).font(.callout).foregroundStyle(.secondary)
-                    .multilineTextAlignment(.trailing).lineLimit(2)
-                    .help(purpose)
-            }
+            menu
+            purpose.multilineTextAlignment(.trailing)
+        }
+    }
+
+    var menu: some View {
+        Picker(title, selection: $recipient) {
+            ForEach(choices, id: \.recipient) { Text($0.text).tag($0.recipient) }
+        }
+        .labelsHidden()
+        .fixedSize()
+        .disabled(choices.isEmpty)
+    }
+
+    @ViewBuilder var purpose: some View {
+        if let purpose = bots?.first(where: { $0.recipient == recipient })?.specialty, !purpose.isEmpty {
+            Text(purpose).font(.callout).foregroundStyle(.secondary).lineLimit(2).help(purpose)
         }
     }
 
