@@ -41,6 +41,7 @@ private func remove(_ s: (defaults: UserDefaults, file: URL)) {
 
 @MainActor @Test func theBasesNoteNamesTheLabelOfEachBase() {
     var m = MergeSettings()
+    m.enabled = true
     m.branches = [MergeBranch(base: "dev"), MergeBranch(base: "develop"), MergeBranch(base: "staging", label: "merge-now")]
     #expect(SettingsView.mergeBasesNote(m) == "Auto Merge merges PRs into dev and develop without you. staging needs the label merge-now.")
     m.bases = ["staging"]

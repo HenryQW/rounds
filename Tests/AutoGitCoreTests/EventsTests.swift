@@ -611,6 +611,26 @@ func aCancelledCallStopsItsProgram(script: String) async throws {
     #expect(throws: ConfigError.invalidEvents("events.routes[0].recipient is empty.")) { try doc.dictionary(with: fields) }
 }
 
+/// A route by hand has a key that Rounds does not know. It stays when another route goes, and comes back with its own route.
+@Test func aRouteKeepsItsUnknownKeysThroughEachSave() throws {
+    let web: [String: Any] = ["repo": "acme/web", "base": "dev", "recipient": "bot:A", "enabled": true, "events": ["merged"], "note": ["by": "noa", "n": 2] as [String: Any]]
+    let all: [String: Any] = ["repo": "acme/*", "recipient": "bot:B", "enabled": false, "events": ["blocked"], "team": "web"]
+    func routes(_ d: ConfigDocument) -> NSArray { (d.raw["events"] as? [String: Any])?["routes"] as? NSArray ?? [] }
+    func save(_ d: ConfigDocument, _ change: (inout [EventRoute]) -> Void) throws -> ConfigDocument {
+        var f = d.fields
+        change(&f.events.routes)
+        return try ConfigDocument(dictionary: d.dictionary(with: f))
+    }
+    let first = try ConfigDocument(dictionary: ["events": ["routes": [web, all]]])
+    #expect(routes(try save(first) { $0[1].enabled = true }).isEqual(to: [web, all.merging(["enabled": true]) { $1 }]))
+    let gone = try save(first) { $0.remove(at: 0) }
+    #expect(routes(gone).isEqual(to: [all]))
+    #expect(routes(try save(gone) { $0 = first.fields.events.routes }).isEqual(to: [web, all]))
+    // A known key wins over a stored one.
+    #expect(routes(try save(first) { ($0[0].base, $0[0].recipient) = (nil, "bot:C") }).firstObject as? NSDictionary
+        == web.merging(["recipient": "bot:C"]) { $1 }.filter { $0.key != "base" } as NSDictionary)
+}
+
 // MARK: 7. The Workflow page
 
 @Test func orcaBotListIsReadDefensively() {

@@ -165,15 +165,11 @@ import Testing
 @MainActor @Test func aBotThatOrcaDoesNotListStays() {
     for bots in [nil, [], [Orca.Bot(name: "Checker", specialty: "")]] as [[Orca.Bot]?] {
         let choices = BotPicker(title: "Bot", recipient: .constant("bot:Gone"), bots: bots).choices
-        #expect(choices.first?.recipient == "bot:Gone" && choices.first?.text == "bot:Gone")
+        #expect(choices.first?.recipient == "bot:Gone" && choices.first?.text == "Gone")
     }
 }
 
-@MainActor private var noFocus: FlowFocus {
-    FlowFocus(shown: nil, keyboard: FocusState<FlowSetting?>().projectedValue, spoken: AccessibilityFocusState<FlowSetting?>().projectedValue)
-}
-
-/// With `ROUNDS_RENDER_DIR` set: the Orca bots section in its four states, light and dark, for a look at the layout.
+/// With `ROUNDS_RENDER_DIR` set: the Workflow page in its states, light and dark, for a look at the layout.
 @MainActor @Test(.enabled(if: ProcessInfo.processInfo.environment["ROUNDS_RENDER_DIR"] != nil))
 func renderWorkflow() throws {
     let dir = URL(fileURLWithPath: ProcessInfo.processInfo.environment["ROUNDS_RENDER_DIR"]!)
@@ -199,14 +195,28 @@ func renderWorkflow() throws {
         ("orca-off", [notice(1229), notice(881)], .notRunning, false),
         ("empty", [], .running, true),
     ]
+    // The page reads its notices from the record.
+    func record(_ notices: [EventNotice]) throws -> SharedStore {
+        let store = tempStore(), record = try store.get()
+        for n in notices {
+            _ = try record.apply(.queue(n.payload, state: n.state), at: now)
+            func row() throws -> EventNotice { try #require(record.eventNotices().first { $0.number == n.number }) }
+            for _ in 0..<n.tries { _ = try record.eventFailed(row(), error: n.error ?? "", at: now) }
+            if n.sentAt != nil { try record.eventSent(row(), at: now) }
+        }
+        return store
+    }
     for (name, notices, orca, empty) in states {
-        let model = WorkflowModel(store: tempStore())
-        model.notices = notices
+        let fake = TestOrca()
+        fake.state = orca
+        let model = WorkflowModel(store: try record(notices), programs: fake.programs)
         model.orca = orca
         if empty { try s.save { $0.events.routes = [] } } else { try s.save { $0.events = try! ConfigDocument(dictionary: rules).fields.events } }
         for dark in [false, true] {
-            let content = Form { WorkflowSection(model: model, settings: s, focus: noFocus) }.formStyle(.grouped)
-            try render(content, dark: dark, to: dir.appending(path: "workflow-\(name)\(dark ? "-dark" : "").png"))
+            for size in [CGSize(width: 712, height: 700), CGSize(width: 420, height: 1100)] {
+                let content = SettingsView(model: s, workflow: model, content: .page(.workflow))
+                try render(content, dark: dark, size: size, to: dir.appending(path: "workflow-\(name)-\(Int(size.width))\(dark ? "-dark" : "").png"))
+            }
         }
     }
     let review = Events.review(ApproveCandidate(number: 12, url: URL(string: "https://github.com/acme/api/pull/12")!, repo: "acme/api",
@@ -216,7 +226,7 @@ func renderWorkflow() throws {
     for (name, reviewer, command, tries) in [("none", "", Orca.command, 0), ("sent", "bot:Checker", Orca.command, 0),
                                              ("error", "bot:Checker", Orca.command, 5), ("no-bot", ApproveSettings.noBot, [], 5),
                                              ("no-command", "bot:Checker", [], 0)] {
-        let model = WorkflowModel(store: tempStore())
+        let model = WorkflowModel(store: tempStore(), programs: TestOrca().programs)
         model.orca = .running
         model.notices = [EventNotice(repo: "acme/api", number: 12, state: state, payload: payload, tries: tries, at: now,
                                      error: tries > 0 ? error : nil, sentAt: tries > 0 ? nil : now)]
@@ -230,9 +240,9 @@ func renderWorkflow() throws {
     try render(row, dark: false, to: dir.appending(path: "last-call-row.png"))
 }
 
-@MainActor private func render(_ content: some View, dark: Bool, to url: URL) throws {
-    let view = NSHostingView(rootView: content.frame(width: 640, height: 360))
-    view.frame = NSRect(x: 0, y: 0, width: 640, height: 360)
+@MainActor private func render(_ content: some View, dark: Bool, size: CGSize = CGSize(width: 640, height: 360), to url: URL) throws {
+    let view = NSHostingView(rootView: content.frame(width: size.width, height: size.height))
+    view.frame = NSRect(origin: .zero, size: size)
     let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
     window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
     window.contentView = view
