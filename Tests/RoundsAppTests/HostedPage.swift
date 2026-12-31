@@ -6,9 +6,10 @@ import SwiftUI
 import TestDefaults
 import Testing
 
-@MainActor private final class KeyWindow: NSWindow {
+@MainActor final class PageWindow: NSWindow {
     // A test run is not the active app, so its window never gets the keyboard focus.
-    override var isKeyWindow: Bool { true }
+    var isKey = true
+    override var isKeyWindow: Bool { isKey }
     // A sheet orders its window to the front, so the window is outside the screen.
     override func constrainFrameRect(_ frame: NSRect, to screen: NSScreen?) -> NSRect { frame }
 }
@@ -16,8 +17,8 @@ import Testing
 @MainActor final class Hosted {
     let model: SettingsModel
     let workflow: WorkflowModel
-    let window: NSWindow
-    private let host: NSHostingView<SettingsView>
+    let window: PageWindow
+    private let host: NSHostingView<AnyView>
     private let folder: URL
 
     init(_ page: AutoGitSettingsPage, _ change: (inout ConfigFields) -> Void) throws {
@@ -25,16 +26,20 @@ import Testing
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         model = SettingsModel(defaults: MemoryDefaults(), importing: folder.appending(path: "config.json"))
         workflow = WorkflowModel(store: SharedStore(path: folder.appending(path: "auto-git.sqlite")))
-        window = KeyWindow(contentRect: NSRect(x: -20_000, y: 0, width: 640, height: 480), styleMask: [.titled], backing: .buffered, defer: false)
+        window = PageWindow(contentRect: NSRect(x: -20_000, y: 0, width: 640, height: 480), styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        host = NSHostingView(rootView: SettingsView(model: model, workflow: workflow, content: .page(.autoGit)))
+        host = NSHostingView(rootView: AnyView(EmptyView()))
         storeFields(change)
         window.contentView = host
         show(page)
     }
 
     func show(_ page: AutoGitSettingsPage) {
-        host.rootView = SettingsView(model: model, workflow: workflow, content: .page(page))
+        show(SettingsView(model: model, workflow: workflow, content: .page(page)))
+    }
+
+    func show(_ view: some View) {
+        host.rootView = AnyView(view)
         settle()
     }
 

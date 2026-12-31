@@ -698,32 +698,39 @@ struct SettingsView: View {
     /// The Linear group of the Tickets page (SET-9). The workspace of a connected Linear key is the workspace of the
     /// links, so the field shows only with no connected key. The header shows in each state of the group, so it has the
     /// lifecycle of the settings.
-    @ViewBuilder private func linear(_ connected: String?) -> some View {
-        let header = AnyView(lifecycle(Text("Linear keys in My PRs")))
-        if let error = model.loadError {
-            Section {
+    private func linear(_ connected: String?) -> some View {
+        Section {
+            if let error = model.loadError {
                 Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
-            } header: {
-                header
-            }
-        } else {
-            if connected == nil {
-                Section {
-                    LabeledContent {
+            } else {
+                if connected == nil {
+                    linearRow("Workspace", "Keys open linear.app/<name>. Empty: off.") {
                         committing(TextField("Workspace", text: model.text(.workspace), prompt: Text("None")).settingField(), .workspace)
-                    } label: {
-                        described("Workspace", "Keys open linear.app/<name>. Empty: off.")
+                        fieldError(.workspace)
                     }
-                    fieldError(.workspace)
-                } header: {
-                    header
                 }
+                let isDimmed = LinearKeys.workspace(connected: connected, saved: model.fields.linearWorkspace).isEmpty
+                linearRow("Team keys", "Only keys of these teams link. Empty: all teams.") {
+                    TokenList(title: "Team keys", placeholder: "All. Type a team key.", path: \.linearTeamKeys, add: Validation.add(teamKey:to:),
+                              settings: model, model: model.teams, isDimmed: isDimmed)
+                    if !isDimmed, model.fields.linearTeamKeys.isEmpty { note("Empty: all. The keys of every team link.") }
+                }
+                .dimmed(isDimmed)
             }
-            ListEditor(title: "Team keys", help: "Only keys of these teams link. Empty: all teams.",
-                       placeholder: "Team key", items: model.fields.linearTeamKeys, model: model.teams,
-                       add: Validation.add(teamKey:to:), save: { try model.save(\.linearTeamKeys, $0) })
-                .section(header: connected == nil ? nil : header)
-                .dimmed(LinearKeys.workspace(connected: connected, saved: model.fields.linearWorkspace).isEmpty)
+        } header: {
+            lifecycle(Text("Linear keys in My PRs"))
+                // The Workspace field comes or goes: its draft saves, and Undo cannot change it out of sight.
+                .onChange(of: connected == nil) {
+                    model.commitDrafts()
+                    model.pageGoes()
+                }
+        }
+    }
+
+    private func linearRow(_ title: String, _ explanation: String, @ViewBuilder field: () -> some View) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Space.md) {
+            described(title, explanation)
+            VStack(alignment: .leading, spacing: Space.xxs) { field() }.frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }
@@ -755,11 +762,9 @@ struct ListEditor: View {
         }
     }
 
-    func section(header: AnyView? = nil) -> some View {
+    func section() -> some View {
         Section {
             EmptyView()
-        } header: {
-            if let header { header }
         } footer: {
             // A grouped Form turns off the scrolling of a list in its rows, and no modifier turns it on. The footer is not
             // a row, so the list is there, in a box that looks like one.
