@@ -1005,7 +1005,6 @@ const desk = pool.map(([name, src]) => {
   const upload: Row = ["working", "pi", "Fix flaky upload test", "pi", "atlas", "2 min ago"];
   const tests: Row = ["working", "codex", "Speed up the test suite", "Thinking", "harbor", "1 min ago"];
   const notes: Row = ["background", "claude", "Update the release notes", "2 tasks", "notes", "4 min ago"];
-  const guide: Row = ["finished", "codex", "Write the upgrade guide", "", "notes", "1 hr ago"];
   const flags: Row = ["stopped", "claude", "Clean up old flags", "", "harbor", "48 min ago"];
   const search: Row = ["input", "claude", "Add search to the docs", "Permission: Bash", "atlas", "3 min ago"];
   const login: Row = ["failed", "claude", "Fix login redirect", "error", "harbor", "7 min ago"];
@@ -1016,8 +1015,8 @@ const desk = pool.map(([name, src]) => {
   const scenes: Record<string, Row[]> = {
     running: [parser, upload, tests, parcel, flags],
     input: [search, backup, parser, upload, tests],
-    failed: [login, search, parser, tests, notes, guide],
-    ready: [tokenizer, api, parser, tests, notes, flags],
+    failed: [login, search, parser, tests, notes],
+    ready: [tokenizer, api, parser, tests, notes],
   };
   const look: Record<string, [color: string, filled: boolean, label: string, tile: Tile]> = {
     input: ["#ff9500", true, "Needs input", "call"], failed: ["#ff3b30", true, "Failed", "call"],

@@ -84,6 +84,7 @@ Each agent uses its own words for what a session does. Rounds puts these words i
   </tbody>
 </table>
 </div>
+
 - **Dot:** a filled dot wants you or runs; a ring is quiet or opened; a dashed ring means that the state is not known. A result in Last Call has a filled green dot, the colour of the pill.
 - **Finished and Stopped:** both end a turn. Finished means that the agent ended its turn. Stopped means that you ended it while it ran.
 
