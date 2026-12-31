@@ -12,6 +12,7 @@ and changes only to code, tests, docs or the build.
 - The Auto Review page shows its rule as five steps, from who to what happens then, and each step has its settings. You add a name when you type it in a field, and you remove it with Delete.
 - The Auto Merge page shows its rule in the same way, as four steps. When you remove a base branch, the page says that its label goes too, and it warns you when that branch comes back without its label.
 - Team keys on the Tickets page are names in the same kind of field.
+- The AI Quota page has a card for each service, green bars, and an icon at each limit that is low, empty or not read.
 
 ## 0.2.0
 

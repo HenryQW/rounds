@@ -71,7 +71,7 @@ private func leftEdge(_ a: NSBitmapImageRep, _ b: NSBitmapImageRep) throws -> CG
     return CGFloat(try #require(x)) * a.size.width / CGFloat(a.pixelsWide)
 }
 
-/// Changes one heading, then one value: each time, only that text differs. The columns are 104 pt apart.
+/// Changes one heading, then one value: each time, only that text differs. The columns are 99 pt apart.
 @Test(arguments: [["7 days"], ["5 hours", "Balance"], ["Balance"], ["5 hours", "7 days", "Balance"]])
 @MainActor func eachValueIsUnderItsHeadingWhenAnAccountLacksALimit(has: [String]) throws {
     func page(_ name: String = "", as heading: String = "", left: Double = 70) throws -> NSBitmapImageRep {
