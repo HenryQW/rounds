@@ -25,6 +25,13 @@ public struct MagpieAddress: Sendable, Equatable {
         self.url = url
     }
 
+    /// The name of the server, the same in any case and with the default port or none.
+    public var server: String {
+        guard var server = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url.absoluteString }
+        if server.port == (server.scheme == "https" ? 443 : 80) { server.port = nil }
+        return (server.string ?? url.absoluteString).lowercased()
+    }
+
     /// The hosts that macOS lets the app reach with http. Resources/Info.plist has the exception for 100.64.0.0/10.
     private static func allowsHTTP(_ host: String) -> Bool {
         if host.lowercased() == "localhost" { return true }
@@ -38,7 +45,7 @@ public struct MagpieAddress: Sendable, Equatable {
     }
 }
 
-/// The only two requests Rounds makes to magpie.
+/// The only requests Rounds makes to magpie. The key goes only to this address.
 public struct MagpieConnection: Sendable, Equatable {
     public let address: MagpieAddress
     public let key: String
@@ -53,13 +60,29 @@ public struct MagpieConnection: Sendable, Equatable {
         self.key = key
     }
 
-    /// Always with `kept=1`: magpie answers from its last reading. Without it, magpie asks each AI provider.
+    /// With `kept=1`, magpie answers from its last reading and asks no AI provider.
     public var quotas: URLRequest { request("quotas?kept=1&holds=0") }
     public var accounts: URLRequest { request("accounts") }
+    /// magpie answers with its last reading, then asks the AI providers for each value older than one minute.
+    public var plainQuotas: URLRequest { request("quotas", timeout: 20) }
 
-    private func request(_ path: String) -> URLRequest {
+    /// magpie asks the AI providers, then answers: for all accounts, one provider, or one account.
+    public func refresh(provider: String? = nil, user: String? = nil) -> URLRequest {
+        let query = [("provider", provider), ("user", user)].compactMap { name, value in
+            // Each other character is encoded: a server can read "+" as a space.
+            value?.addingPercentEncoding(withAllowedCharacters: Self.unreserved).map { "\(name)=\($0)" }
+        }
+        var request = request((["quotas/refresh"] + (query.isEmpty ? [] : [query.joined(separator: "&")])).joined(separator: "?"), timeout: 35)
+        request.httpMethod = "POST"
+        return request
+    }
+
+    /// Of RFC 3986, so ASCII only.
+    private static let unreserved = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+
+    private func request(_ path: String, timeout: TimeInterval = 15) -> URLRequest {
         var request = URLRequest(url: URL(string: "\(address.url.absoluteString)/v1/magpie/\(path)")!,
-                                 cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
+                                 cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
         request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
         return request
     }
@@ -143,7 +166,7 @@ public struct QuotaLimit: Sendable, Equatable {
 /// deciding limit has a reading.
 public enum QuotaState: Sendable, Equatable { case off, signedOut, failed, noValue, empty, low, available, unread }
 
-public struct QuotaAccount: Sendable, Equatable, Identifiable {
+public struct QuotaAccount: Sendable, Equatable, Identifiable, CustomReflectable {
     public let id: String
     /// magpie's fixed ID of the account; nil when magpie leaves it out, for example for an account of a remote magpie.
     public let pin: String?
@@ -151,11 +174,15 @@ public struct QuotaAccount: Sendable, Equatable, Identifiable {
     public let service: String
     public let serviceTitle: String
     public let name: String
+    /// As magpie has it, spaces too: a refresh sends it back. It can be an email.
+    public let user: String?
     public let plan: String?
     /// In magpie's order.
     public let limits: [QuotaLimit]
     /// When magpie read the limits.
     public let readAt: Date?
+    /// The last good read: only the `readAt` of magpie, so a refresh can compare it.
+    public let lastRead: Date?
     /// Whether magpie may send requests to the account.
     public let isOn: Bool
     let signInEnds: Date?
@@ -163,6 +190,14 @@ public struct QuotaAccount: Sendable, Equatable, Identifiable {
     let problem: Problem?
 
     enum Problem { case signedOut, failed }
+
+    /// For a print, a dump and a failed test: the user is not in it.
+    public var customMirror: Mirror { Mirror(self, children: ["id": id, "lastRead": lastRead as Any, "isOn": isOn]) }
+
+    /// Whether both are one account, in two answers of magpie. Not by the `id`: it can hold a position.
+    public func isSame(as other: QuotaAccount) -> Bool {
+        (service, pin, user, name) == (other.service, other.pin, other.user, other.name)
+    }
 
     public func state(_ now: Date) -> QuotaState {
         if !isOn { return .off }
@@ -191,6 +226,43 @@ public struct QuotaSection: Sendable, Equatable, Identifiable {
     public let columns: [String]
 
     public var shown: [QuotaAccount] { accounts.filter { !hidden.contains($0.id) } }
+}
+
+/// The accounts that a key sees, from its answer of `accounts`.
+public struct QuotaScope: Sendable {
+    private let pins: Set<String>
+    private let users: Set<[String]>
+
+    /// Throws when the body is not a list.
+    public init(accounts: Data) throws {
+        let items = try QuotaReply.items(accounts)
+        pins = Set(items.compactMap { text($0["pin"]) })
+        users = Set(items.compactMap { item in text(item["provider"]).map { Self.user($0, item["user"]) } })
+    }
+
+    public func contains(_ account: QuotaAccount) -> Bool {
+        account.pin.map(pins.contains) ?? users.contains(Self.user(account.service, account.user))
+    }
+
+    private static func user(_ provider: String, _ user: Any?) -> [String] { [provider, text(user) ?? ""].map { $0.lowercased() } }
+}
+
+/// What a refresh did for an account, best first.
+public enum QuotaResult: Sendable, Comparable {
+    case updated
+    /// magpie read it less than one minute before the click, so it did not ask again.
+    case justUpdated
+    /// Off in magpie, so magpie can leave it out.
+    case notAsked
+    case notUpdated
+}
+
+public struct QuotaRefreshed: Sendable, Equatable {
+    /// From the answer after the refresh, or the asked one when that answer does not have it.
+    public let account: QuotaAccount
+    public let result: QuotaResult
+
+    public init(account: QuotaAccount, result: QuotaResult) { (self.account, self.result) = (account, result) }
 }
 
 /// Both answers of magpie, as accounts.
@@ -226,8 +298,10 @@ public struct QuotaReply: Sendable, Equatable {
                 // Not the pin of an account that only has the same user: another row can have that pin.
                 pin: text((quota.isEmpty ? listed : quota)["pin"]), service: service, serviceTitle: title,
                 name: text(quota["alias"]) ?? text(listed["label"]) ?? text(quota["user"]) ?? text(quota["seat"]) ?? title,
+                // Not the user of the account item beside a card: the card can be of another account.
+                user: (quota.isEmpty ? listed : quota)["user"].flatMap { text($0) == nil ? nil : $0 as? String },
                 plan: text(quota["plan"]) ?? text(listed["plan"]), limits: limits,
-                readAt: date(quota["readAt"]) ?? date(quota["asOf"]), isOn: listed["on"] as? Bool ?? true,
+                readAt: date(quota["readAt"]) ?? date(quota["asOf"]), lastRead: date(quota["readAt"]), isOn: listed["on"] as? Bool ?? true,
                 signInEnds: date(quota["signInEnds"]), problem: signedOut ? .signedOut : errors.isEmpty ? nil : .failed))
         }
 
@@ -264,7 +338,36 @@ public struct QuotaReply: Sendable, Equatable {
         }
     }
 
-    private static func items(_ body: Data) throws -> [[String: Any]] {
+    /// Whether a refresh of this account can name it to magpie: its provider and user are of no other account.
+    public func canName(_ account: QuotaAccount) -> Bool {
+        let accounts = accounts.filter { $0.service == account.service }
+        guard accounts.count > 1 else { return true }
+        guard let user = account.user?.lowercased() else { return false }
+        return accounts.count { $0.user?.lowercased() == user } == 1
+    }
+
+    /// What a refresh did for each of `asked`. `before`: the answer just before it. When more accounts match one, the worst counts.
+    public func results(of asked: [QuotaAccount], since before: QuotaReply, clicked: Date) -> [QuotaRefreshed] {
+        asked.map { account in
+            let old = before.accounts.filter(account.isSame), new = accounts.filter(account.isSame)
+            let recent = clicked.addingTimeInterval(-60)
+            // With no time before, a time of long ago is not a new read.
+            let last = old.compactMap(\.lastRead).max() ?? recent
+            let results = new.map { new -> QuotaResult in
+                if new.problem != nil { return .notUpdated }
+                if let read = new.lastRead, read > last { return .updated }
+                if let read = new.lastRead, read > recent { return .justUpdated }
+                return new.isOn ? .notUpdated : .notAsked
+            }
+            return QuotaRefreshed(account: new.max { ($0.lastRead ?? .distantPast) < ($1.lastRead ?? .distantPast) } ?? account,
+                                  result: new.count < old.count ? .notUpdated : results.max() ?? .notUpdated)
+        }
+    }
+
+    /// Throws when the body of an answer is not a list.
+    public static func check(_ body: Data) throws { _ = try items(body) }
+
+    fileprivate static func items(_ body: Data) throws -> [[String: Any]] {
         guard let object = try JSONSerialization.jsonObject(with: body) as? [String: Any], let data = object["data"] as? [Any] else {
             throw InvalidBody()
         }
