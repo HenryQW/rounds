@@ -2,23 +2,22 @@ import AppKit
 @testable import AutoGitCore
 import Foundation
 import SwiftUI
+import TestDefaults
 import Testing
 @testable import AutoGit
 
-/// The House Rules settings in a window that never shows, with the settings and the record in a temp folder.
+/// The House Rules settings in a window that never shows, with the settings in memory and the record in a temp folder.
 @MainActor private final class HostedPages {
     let model: SettingsModel
     let workflow: WorkflowModel
     let window: NSWindow
-    private let name: String
     private let folder: URL
     private let host: NSHostingView<SettingsView>
 
     init(_ page: AutoGitSettingsPage) throws {
         folder = FileManager.default.temporaryDirectory.appending(path: "rounds-test-\(UUID())")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        name = folder.appending(path: "settings").path
-        model = SettingsModel(defaults: try #require(UserDefaults(suiteName: name)), importing: folder.appending(path: "config.json"))
+        model = SettingsModel(defaults: MemoryDefaults(), importing: folder.appending(path: "config.json"))
         workflow = WorkflowModel(store: SharedStore(path: folder.appending(path: "auto-git.sqlite")))
         host = NSHostingView(rootView: SettingsView(model: model, workflow: workflow, content: .page(page)))
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 480), styleMask: [.titled], backing: .buffered, defer: false)
@@ -41,7 +40,6 @@ import Testing
 
     func close() {
         window.contentView = nil
-        model.defaults.removePersistentDomain(forName: name)
         try? FileManager.default.removeItem(at: folder)
     }
 

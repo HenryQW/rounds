@@ -2,6 +2,7 @@ import AppKit
 @testable import AutoGitCore
 import Foundation
 import SwiftUI
+import TestDefaults
 import Testing
 @testable import AutoGit
 
@@ -10,21 +11,16 @@ import Testing
     SharedStore(path: FileManager.default.temporaryDirectory.appending(path: "rounds-test-\(UUID())/auto-git.sqlite"))
 }
 
-/// Settings in a defaults suite of a temp folder, never the app's.
-@MainActor private func settings(_ rules: [String: Any]) throws -> (SettingsModel, cleanup: () -> Void) {
-    let folder = FileManager.default.temporaryDirectory.appending(path: "rounds-test-\(UUID())")
-    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    let name = folder.appending(path: "settings").path
-    let defaults = try #require(UserDefaults(suiteName: name))
+@MainActor private func settings(_ rules: [String: Any]) -> SettingsModel {
+    let defaults = MemoryDefaults()
     defaults.set(rules, forKey: "houseRules")
-    let model = SettingsModel(defaults: defaults, importing: folder.appending(path: "config.json"))
+    let model = SettingsModel(defaults: defaults, importing: FileManager.default.temporaryDirectory.appending(path: "rounds-test-\(UUID())/config.json"))
     model.load()
-    return (model, { defaults.removePersistentDomain(forName: name); try? FileManager.default.removeItem(at: folder) })
+    return model
 }
 
 @MainActor @Test func addOwnerWritesAnOwnerRouteAndOrcasCommand() throws {
-    let (s, cleanup) = try settings([:])
-    defer { cleanup() }
+    let s = settings([:])
     let model = WorkflowModel(store: tempStore())
     let draft = RouteDraft(index: nil, route: nil)
     draft.owner = " acme "
@@ -46,9 +42,8 @@ import Testing
 }
 
 @MainActor @Test func editKeepsTheRepoAndBaseOfARouteThatIsNotAnOwner() throws {
-    let (s, cleanup) = try settings(["events": ["command": ["/usr/local/bin/notify"],
+    let s = settings(["events": ["command": ["/usr/local/bin/notify"],
                                                 "routes": [["repo": "acme/api", "base": "dev", "recipient": "bot:A"]]]])
-    defer { cleanup() }
     let model = WorkflowModel(store: tempStore())
     let draft = RouteDraft(index: 0, route: s.fields.events.routes[0])
     #expect(draft.fixed?.name == "acme/api, base dev")
@@ -60,8 +55,7 @@ import Testing
 
 @MainActor @Test func editKeepsAnEmptyCommandAndAChangeMadeOutside() throws {
     let rules: [String: Any] = ["events": ["routes": [["repo": "acme/*", "recipient": "bot:A"]]]]
-    let (s, cleanup) = try settings(rules)
-    defer { cleanup() }
+    let s = settings(rules)
     let model = WorkflowModel(store: tempStore())
     let draft = RouteDraft(index: 0, route: s.fields.events.routes[0])
     draft.kinds = [.merged]
@@ -75,8 +69,7 @@ import Testing
 }
 
 @MainActor @Test func editOfARouteRemovedOutsideChangesNothing() throws {
-    let (s, cleanup) = try settings(["events": ["routes": [["repo": "acme/*", "recipient": "bot:A"]]]])
-    defer { cleanup() }
+    let s = settings(["events": ["routes": [["repo": "acme/*", "recipient": "bot:A"]]]])
     let model = WorkflowModel(store: tempStore())
     let draft = RouteDraft(index: 0, route: s.fields.events.routes[0])
     s.defaults.set(["events": ["routes": [] as [Any]]], forKey: "houseRules")
@@ -87,8 +80,7 @@ import Testing
 
 /// The model has no notices here, so the record stays closed.
 @MainActor @Test func aReviewerWritesOrcasCommandOnlyWhenThereIsNone() throws {
-    let (s, cleanup) = try settings([:])
-    defer { cleanup() }
+    let s = settings([:])
     let model = WorkflowModel(store: tempStore())
     model.setReviewer("bot:Checker", settings: s)
     #expect(s.fields.approve.reviewer == "bot:Checker" && s.fields.events.command == Orca.command)
@@ -113,8 +105,7 @@ import Testing
 
 /// A review for an earlier bot has no more tries. The record is a file of this test, never the app's.
 @MainActor @Test func askABotSavesNoBotAndSendsNothing() throws {
-    let (s, cleanup) = try settings(["approve": ["review_body": "Looks good"]])
-    defer { cleanup() }
+    let s = settings(["approve": ["review_body": "Looks good"]])
     let folder = FileManager.default.temporaryDirectory.appending(path: "rounds-test-\(UUID())")
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: folder) }
@@ -143,8 +134,7 @@ import Testing
 }
 
 @MainActor @Test func noBotPickedStaysNoBotAfterARestart() throws {
-    let (s, cleanup) = try settings([:])
-    defer { cleanup() }
+    let s = settings([:])
     WorkflowModel(store: tempStore()).setAsksBot(true, settings: s)
     let c = restarted(s)
     #expect(c.approve.reviewer == "bot:" && c.approve.needsBot)
@@ -192,8 +182,7 @@ func renderWorkflow() throws {
         ["repo": "acme/*", "recipient": "bot:Builder"],
         ["repo": "acme-labs/*", "recipient": "bot:Reviewer", "enabled": false, "events": ["merged"]],
     ]]]
-    let (s, cleanup) = try settings(rules)
-    defer { cleanup() }
+    let s = settings(rules)
     let now = Date()
     func notice(_ number: Int, tries: Int = 0, error: String? = nil, sent: Bool = false) -> EventNotice {
         let payload = EventPayload(kind: .merged, recipient: "bot:Builder", repo: "acme/api", number: number, title: "t",

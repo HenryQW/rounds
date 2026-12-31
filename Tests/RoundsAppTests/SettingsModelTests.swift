@@ -1,20 +1,19 @@
 import AutoGitCore
 import CoreFoundation
 import Foundation
+import TestDefaults
 import Testing
 @testable import AutoGit
 
-/// A defaults suite and a config.json path in a temp folder of its own, so a test never touches the app's settings, the
-/// user's file or ~/Library/Preferences. The suite name is the path of its plist, which the system writes late.
-private func testSettings() throws -> (defaults: UserDefaults, file: URL, name: String) {
+/// Settings in memory and a config.json path in a temp folder of its own, so a test never touches the app's settings or the
+/// user's file.
+private func testSettings() throws -> (defaults: UserDefaults, file: URL) {
     let folder = FileManager.default.temporaryDirectory.appending(path: "rounds-test-\(UUID())")
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    let name = folder.appending(path: "settings").path
-    return (try #require(UserDefaults(suiteName: name)), folder.appending(path: "config.json"), name)
+    return (MemoryDefaults(), folder.appending(path: "config.json"))
 }
 
-private func remove(_ s: (defaults: UserDefaults, file: URL, name: String)) {
-    s.defaults.removePersistentDomain(forName: s.name)
+private func remove(_ s: (defaults: UserDefaults, file: URL)) {
     try? FileManager.default.removeItem(at: s.file.deletingLastPathComponent())
 }
 
