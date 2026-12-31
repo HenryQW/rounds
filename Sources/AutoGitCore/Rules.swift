@@ -151,7 +151,7 @@ public enum ApproveRules {
     }
 }
 
-/// The checks of Auto Merge, in the order that its flow chart shows.
+/// The checks of Auto Merge.
 public enum MergeCheck: CaseIterable, Sendable {
     case draft, staging, base, ci, approval, mergeState, threads, label, baseLabel, method
 

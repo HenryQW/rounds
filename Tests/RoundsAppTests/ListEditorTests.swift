@@ -12,13 +12,11 @@ import Testing
 private struct EditorPage: View {
     let names: Names
     let model: ListEditorModel
-    let table: Bool
 
     var body: some View {
         Form {
             ListEditor(title: "Authors", help: "Help.", placeholder: "GitHub login", items: names.items, model: model,
-                       add: Validation.add(login:to:), save: { names.items = $0 },
-                       columns: table ? ListEditor.Columns(item: "Name", detail: "Label") { _ in AnyView(Text("x")) } : nil)
+                       add: Validation.add(login:to:), save: { names.items = $0 })
                 .section()
             Section { Text("Below").frame(height: 400) }
         }
@@ -26,9 +24,9 @@ private struct EditorPage: View {
     }
 }
 
-@MainActor @Test(arguments: [false, true]) func aLongListScrollsAndShowsANewOrDuplicateName(table: Bool) throws {
+@MainActor @Test func aLongListScrollsAndShowsANewOrDuplicateName() throws {
     let names = Names(), model = ListEditorModel()
-    let view = NSHostingView(rootView: EditorPage(names: names, model: model, table: table))
+    let view = NSHostingView(rootView: EditorPage(names: names, model: model))
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
     window.contentView = view

@@ -25,31 +25,6 @@ enum TagColor: Int, CaseIterable {
     var branchText: Color { Color.readable(nsColor, light: 0.62, dark: 0.42) }
 }
 
-struct BranchCell: View {
-    let name: String
-    let selected: Bool
-    @Environment(\.backgroundProminence) private var prominence
-
-    var body: some View {
-        Text(name).foregroundStyle(
-            prominence == .increased ? Self.emphasizedText
-                : selected ? Color(nsColor: .labelColor) : TagColor(name: name).branchText
-        )
-    }
-
-    static let emphasizedText = Color(nsColor: NSColor(name: nil) { appearance in
-        var foreground = NSColor.alternateSelectedControlTextColor
-        appearance.performAsCurrentDrawingAppearance {
-            guard let fill = NSColor.selectedContentBackgroundColor.usingColorSpace(.sRGB) else { return }
-            let rgb = [fill.redComponent, fill.greenComponent, fill.blueComponent]
-            let linear = rgb.map { $0 <= 0.04045 ? $0 / 12.92 : pow(($0 + 0.055) / 1.055, 2.4) }
-            let luminance = 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
-            if 1.05 / (luminance + 0.05) < 4.5 { foreground = .black }
-        }
-        return foreground
-    })
-}
-
 /// The label of a base branch: its field, and over the field a tag pill while the label is not edited. The field stays
 /// in the view tree, so a click, Tab and VoiceOver reach it.
 struct BaseLabelCell<Field: View>: View {
@@ -63,8 +38,6 @@ struct BaseLabelCell<Field: View>: View {
             .foregroundStyle(pill ? AnyShapeStyle(.clear) : AnyShapeStyle(.foreground))
             .overlay(alignment: .leading) {
                 if pill {
-                    // Opaque, with the label colour and not the white of a selected row: white text on some accent
-                    // colours (orange, yellow, green) is under 4.5:1.
                     HStack(spacing: 4) {
                         Circle().fill(Color(nsColor: tag)).frame(width: 8, height: 8)
                         Text(label).lineLimit(1)
@@ -74,6 +47,8 @@ struct BaseLabelCell<Field: View>: View {
                     .padding(.vertical, 1)
                     .background(Color(nsColor: tag).opacity(0.15), in: Capsule())
                     .background(Color(nsColor: .controlBackgroundColor), in: Capsule())
+                    // The inset of the text in the border of the field.
+                    .padding(.horizontal, 4)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
                 }

@@ -698,3 +698,14 @@ Append only. One entry per decision: `D<n>`, date, the question, the options, th
 - With "Approve It", the outcome of Who says "people not in Authors", because On request then has no effect.
 - The order of the checks is not on the page: a reason is in the step of its setting.
 - Check: `Tests/RoundsAppTests/FlowChartTests.swift` compares the steps with `Pass.plan` and the search over many settings and PRs. `Tests/RoundsAppTests/AutoReviewPageTests.swift` uses the page in a window that never shows. Not checked: VoiceOver by ear.
+
+## D79: The Auto Merge page is the rule in four steps
+
+- Question (2026-12-31): the Auto Merge page was 1.3 times as high as its window, and it showed the rule two times: a chart, then the settings. Does it get the design of Auto Review (D78)?
+- Choice (the owner picked it from mockups, 2026-12-31): yes. The rule is four steps (Who, Where, When, Then), and each step holds its own settings and its outcomes. This replaces the chart of Auto Merge in D73 and the table of D59. Workflow keeps its chart until its own page changes.
+- The base branches are a token field, and each base has its label on a line under the field, because a token holds only a name.
+- A removed base loses its label, as before (D59). New: the page says so, and warns in orange when the base comes back with no label, because Auto Merge then merges into it without the user. Rejected: to give the label back, because the user removed it.
+- "Command-Z brings back both" shows only while it is true. After another change, or while a field has typed text, Command-Z takes that back first.
+- Undo and Redo take the focus out of a text field. With the focus there, the undo of the field ran after the undo of the saved change, and the field showed a label that was not saved. This holds on each House Rules page.
+- The conditions with no setting ("Green CI: Always", "Also needed") are on the page, because the chart that showed them went.
+- Check: `Tests/RoundsAppTests/FlowChartTests.swift` compares the steps with `MergeRules.blocks` over many settings and PRs. `Tests/RoundsAppTests/AutoMergePageTests.swift` uses the page in a window that never shows: remove, Undo, Redo, paste, a change from outside, typed text and a page change. Not checked: VoiceOver by ear.

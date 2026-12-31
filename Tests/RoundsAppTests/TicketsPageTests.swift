@@ -6,8 +6,7 @@ import Testing
 
 /// The House Rules group of the Tickets page in a form, as Settings shows it (SET-9).
 @MainActor private func tickets(connected: String?, _ change: (inout ConfigFields) -> Void = { _ in }) throws -> Hosted {
-    let page = try Hosted { _ in }
-    try page.model.save(change)
+    let page = try Hosted(.autoGit, change)
     page.show(Form { SettingsView(model: page.model, workflow: page.workflow, content: .linear(connected: connected)) }.formStyle(.grouped))
     return page
 }

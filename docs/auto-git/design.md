@@ -18,7 +18,7 @@ A quiet switch. One line at the foot of the session window of Rounds says if Hou
    - Small coloured text uses the role colour made darker in the light appearance, so it stays readable; marks use the plain system colour.
    - Interaction: the system accent marks the selection; hover is a grey fill (primary at 8 %). The two never look alike.
    - Actions (menu items, buttons) have no colour.
-   - Identity (D60): a base branch and its label in Settings show one of the Finder tag colours (red, orange, yellow, green, blue, purple, grey), from the name, so one name has one colour at each launch. The colour identifies the branch or label. It appears on the branch name or the tag dot. A selected row uses selection text for the branch name.
+   - Identity (D60): a base branch and its label in Settings show one of the Finder tag colours (red, orange, yellow, green, blue, purple, grey), from the name, so one name has one colour at each launch. The colour identifies the branch or label. It appears on the branch name or the tag dot. The tokens of the field Base branches have the system colour.
    Colour is never the only cue; a shape or text goes with it.
 5. **Overview first, details on demand.** The main view gives the shape at a glance; a selection shows details; a double-click goes one level deeper.
 6. **Stable.** The window never resizes itself, controls do not jump, numbers keep their column.
@@ -40,9 +40,9 @@ A quiet switch. One line at the foot of the session window of Rounds says if Hou
 
 ## Flow charts
 
-The Auto Merge and Workflow pages start with a chart of what they do (SET-13, D73). A chart and the steps of a rule (Rule steps, below) are the one place where colour fills a line. It fills a tile here and on the mark of a state that holds now in My PRs and Activity. Its background stays that of a settings row.
+The Workflow page starts with a chart of what it does (SET-13, D73). A chart and the steps of a rule (Rule steps, below) are the one place where colour fills a line. It fills a tile here and on the mark of a state that holds now in My PRs and Activity. Its background stays that of a settings row.
 
-- One colour has one meaning. Blue is a start and the clock, indigo is a check, green is done, purple is merged. The outcomes of a check are yellow (waits), grey (skipped), orange (needs the user) and red (failed). Indigo exists only in a chart and in the steps of a rule. Yellow means "waits" in a chart, in My PRs and in Activity (D77). A chart has one tile for all that waits, so "no checks", a draft and another base are yellow there, and in the steps of Auto Review also "CI failing". The two pages show these in their own colour (LST-4).
+- One colour has one meaning. Blue is a start and the clock, indigo is a check, green is done, purple is merged. The outcomes of a check are yellow (waits), grey (skipped), orange (needs the user) and red (failed). Indigo exists only in a chart and in the steps of a rule. Yellow means "waits" in a chart, in My PRs and in Activity (D77). A chart and a step have one tile for all that waits, so "no checks", a draft and another base are yellow there, and in the steps of Auto Review also "CI failing". The two pages show these in their own colour (LST-4).
 - A part is a white SF Symbol on a tile with the colour of its meaning. The glyph on yellow is black. A tile whose white glyph would have too little contrast is a darker step of the system colour. A name or a value goes with each tile, so colour is never the only cue.
 - A line has the colour of the part that it goes to, and an arrowhead at its end. The arrows do not move.
 - The checks are on one line, in their order. Under them are the outcome tiles, each with its reasons. An outcome comes again as a second tile where one tile would make lines cross.
@@ -53,11 +53,12 @@ The Auto Merge and Workflow pages start with a chart of what they do (SET-13, D7
 
 ## Rule steps
 
-The Auto Review page has no chart: the rule is its settings, in five steps (SET-14, D78). A step uses the tiles and the arrows of a chart (`FlowTile`, `FlowArrow`), with the same colours and names, so a tile means the same on each page.
+The Auto Review and Auto Merge pages have no chart: the rule is its settings, in steps (SET-14, D78; SET-15, D79). A step uses the tiles and the arrows of a chart (`FlowTile`, `FlowArrow`), with the same colours and names, so a tile means the same on each page.
 
 - A line goes down from each tile to the next one, in the colour of the next step. The outcomes of a step are beside it, under its settings, with one side arrow for each line of them. Dashed and grey is a rule that does not run.
-- Three columns: the step, the name of the setting, and the field with its explanation under it. A switch is beside its name, not at the right edge, so all controls start on one line. This page does not use the 240 pt label column. In a narrow window the names go above the fields.
-- A list of short names is a token field with the system tokens, also on a page with no steps (Team keys on Tickets), where the label stays in the 240 pt column. A long list of patterns is a count and Edit…, which opens the list in a sheet.
+- Three columns: the step, the name of the setting, and the field with its explanation under it. A switch is beside its name, not at the right edge, so all controls start on one line. These pages do not use the 240 pt label column. In a narrow window the names go above the fields.
+- A list of short names is a token field with the system tokens, also on a page with no steps (Team keys on Tickets), where the label stays in the 240 pt column. When each name has a value of its own (the label of a base branch), the values are under the field, one line for each name.
+- A condition that has no setting is a row of its step with plain text in place of a control, so the page hides nothing of the rule. A long list of patterns is a count and Edit…, which opens the list in a sheet.
 
 ## Type, symbols and numbers
 
