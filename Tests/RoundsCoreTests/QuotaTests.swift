@@ -165,12 +165,24 @@ func aNotReadSinceThatIsNotADateStillCounts(since: String, isUnread: Bool) throw
     #expect(!String(reflecting: a).contains("@example.com"))
 }
 
-@Test(arguments: [("$0.00", QuotaState.empty), ("-$3.20", .empty), ("$-3", .empty), ("$0.50", .available), ("¥1,234.50 left", .available), ("Unknown", .available)])
+@Test(arguments: [("$0.00", QuotaState.empty), ("-$3.20", .empty), ("$0.50", .available), ("¥1,234.50 left", .available), ("Unknown", .available)])
 func aBalanceStopsTheAccountAtZero(balance: String, expected: QuotaState) throws {
     let a = try #require(try reply(#"{"provider":"deepseek","name":"DeepSeek","kind":"balance","windows":[],"balance":"\#(balance)"}"#).accounts.first)
     #expect(a.state(now) == expected)
     #expect(a.limits.map(\.name) == ["Balance"])
     guard case .text(balance, _) = a.limits[0].value(now) else { Issue.record("The words of magpie are lost."); return }
+}
+
+@Test(arguments: [
+    ("$-2.76", "-$2.76", QuotaState.empty), ("-$2.76", "-$2.76", .empty), ("$12.40", "$12.40", .available), ("5-10 left", "5-10 left", .available),
+    ("€-3", "-€3", .empty), ("HK$-3.50", "-HK$3.50", .empty), ("USD-2.76", "-USD2.76", .empty), ("GPT-5 left", "GPT-5 left", .empty),
+]) func theMinusComesBeforeTheCurrency(words: String, shown: String, state expected: QuotaState) throws {
+    let balance = try #require(try reply(#"{"provider":"deepseek","kind":"balance","windows":[],"balance":"\#(words)"}"#).accounts.first)
+    let limit = try account(#"{"name":"Wallet","remaining":100,"balance":-2.76,"balanceText":"\#(words)"}"#)
+    for value in [balance, limit].map({ $0.limits[0].value(now) }) {
+        guard case .text(shown, _) = value else { Issue.record("\(String(describing: value))"); continue }
+    }
+    #expect(balance.state(now) == expected && limit.state(now) == .empty)
 }
 
 @Test func extraCreditsOfASubscriptionDoNotEmptyIt() throws {

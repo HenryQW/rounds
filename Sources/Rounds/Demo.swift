@@ -410,6 +410,7 @@ enum Demo {
             // A service and a limit that Rounds does not know, and a long name.
             DemoAccount(service: "example", name: "Account O of the shared design team", plan: nil, age: 8,
                         limits: [("Images this month", ["text": true, "display": "12 of 50 images"], 46), ("Balance", ["balance": 12.4, "balanceText": "$12.40"], nil)]),
+            DemoAccount(service: "example", name: "Account P", plan: nil, age: 8, limits: [("Balance", ["balance": -2.76, "balanceText": "$-2.76"], nil)]),
         ]
     }
 
