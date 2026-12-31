@@ -52,9 +52,9 @@ func thePercentNeverSaysMoreThanThereIs(left: Double, text: String) throws {
     let store: QuotaStore, state = QuotaPageState()
     private let window: PageWindow, host: NSHostingView<AnyView>
 
-    init(_ accounts: [(pin: String?, limits: [(name: String, left: Double)])], hidden: Set<String> = [], width: CGFloat = 730, refreshKey: Bool = true) throws {
+    init(_ accounts: [(pin: String?, limits: [(name: String, left: Double)])], hidden: Set<String> = [], width: CGFloat = 730, refreshKey: Bool = true, name: String = "Account 0") throws {
         let items = accounts.enumerated().map { i, account -> [String: Any] in
-            var item: [String: Any] = ["provider": "codex", "alias": "Account \(i)", "windows": account.limits.map { ["name": $0.name, "remaining": $0.left] }]
+            var item: [String: Any] = ["provider": "codex", "alias": i == 0 ? name : "Account \(i)", "windows": account.limits.map { ["name": $0.name, "remaining": $0.left] }]
             item["pin"] = account.pin
             item["user"] = account.pin
             item["readAt"] = now.addingTimeInterval(-600).formatted(.iso8601)
@@ -254,6 +254,32 @@ private func difference(_ a: NSBitmapImageRep, _ b: NSBitmapImageRep) throws -> 
     }
     try page.show(.all)
     #expect(try frames() == places)
+}
+
+@Test(arguments: [730, 400] as [CGFloat], [false, true]) @MainActor func aLongNameStaysOnItsLine(width: CGFloat, isHidden: Bool) throws {
+    let long = "a-very-long-account-name@example.com"
+    func draw(_ name: String, left: Double = 70) throws -> (image: NSBitmapImageRep, frame: NSRect) {
+        let page = try QuotaPage([("codex/1", [("7 days", left)]), ("codex/2", [("7 days", 70)])], hidden: isHidden ? ["codex/1"] : [], width: width, name: name)
+        defer { page.close() }
+        page.state.showHidden(isHidden, try #require(page.store.reply).sections(hidden: page.store.hidden))
+        return (try page.draw(), try page.row("\(name), \(isHidden ? "Hidden" : "Has quota")").frame)
+    }
+    let plain = try draw("M"), other = try draw(long)
+    #expect(plain.frame == other.frame)
+    if width < 480 || isHidden { return }
+    let name = try difference(plain.image, other.image), value = try difference(plain.image, draw("M", left: 20).image)
+    #expect(name.width > 90 && name.maxX + 12 <= value.minX, "name \(name), value \(value)")
+}
+
+@Test @MainActor func theHelpOfANameIsTheFullName() {
+    let long = "a-very-long-account-name@example.com", window = PageWindow(contentRect: NSRect(x: -20_000, y: 0, width: 132, height: 40), styleMask: [.borderless], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    let host = NSHostingView(rootView: QuotaName(name: long, line: "Max", isQuiet: false).frame(width: 132))
+    window.contentView = host
+    defer { window.contentView = nil }
+    Element.turnOn()
+    RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+    #expect(Element(object: host).all.contains { $0.help == long })
 }
 
 private func crop(_ image: NSBitmapImageRep, from top: CGFloat) throws -> NSBitmapImageRep {

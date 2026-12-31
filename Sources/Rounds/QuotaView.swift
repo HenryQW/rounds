@@ -592,8 +592,8 @@ struct QuotaView: View {
         HStack(spacing: 0) {
             FilledMark(symbol: Self.hiddenSymbol, base: nil, size: FilledMark.large).frame(width: CardLayout.gutter, alignment: .leading)
             QuotaName(name: account.name, line: [account.plan, "Hidden"].compactMap { $0 }.joined(separator: " · "), isQuiet: true)
-            // Over the free room, so nothing moves.
-            Spacer(minLength: Space.xs).overlay(alignment: .trailing) {
+            // Always room for the note, so nothing moves.
+            Spacer(minLength: scale * QuotaLayout.age + Space.xs).overlay(alignment: .trailing) {
                 Group { if isReading(account) { QuotaReading() } else if let note = note(account) { QuotaMark(text: note) } }.padding(.trailing, Space.xs)
             }
             Button("Unhide") { toggleHidden(account) }.controlSize(.small).fixedSize()
@@ -612,7 +612,6 @@ struct QuotaView: View {
                               isQuiet: accountState == .off,
                               // A role colour is under 4.5:1 on the grey selection of a window that is not active.
                               base: !selected && [.signedOut, .failed].contains(accountState) ? accountState.base : nil)
-                        .padding(.trailing, Space.xxs)
                         .frame(width: inColumns ? scale * QuotaLayout.name : nil, alignment: .leading)
                     if inColumns {
                         ForEach(columns, id: \.self) { name in
@@ -713,8 +712,8 @@ private struct QuotaMark: View {
     var body: some View { Text(text).font(.caption.weight(.semibold)).fixedSize() }
 }
 
-/// The name of an account, and the plan and a note under it.
-private struct QuotaName: View {
+/// The name of an account, and the plan and a note under it, with a gap to what comes after them.
+struct QuotaName: View {
     let name: String
     let line: String
     let isQuiet: Bool
@@ -723,9 +722,10 @@ private struct QuotaName: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if isQuiet { title.modifier(QuietText()) } else { title }
+            Group { if isQuiet { title.modifier(QuietText()) } else { title } }.lineLimit(1).truncationMode(.middle).help(name)
             if !line.isEmpty { Text(line).font(.callout).modifier(QuietText(base: base)) }
         }
+        .padding(.trailing, Space.sm)
     }
 
     private var title: Text { Text(name).fontWeight(.semibold) }
