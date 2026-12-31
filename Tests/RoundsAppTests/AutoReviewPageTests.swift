@@ -55,8 +55,8 @@ import Testing
         try? FileManager.default.removeItem(at: folder)
     }
 
-    func settle() {
-        RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+    func settle(_ seconds: Double = 0.15) {
+        RunLoop.main.run(until: Date().addingTimeInterval(seconds))
         host.layoutSubtreeIfNeeded()
     }
 
@@ -240,7 +240,7 @@ func aNameThatIsRefusedStaysAsText(_ name: String, _ reason: String) throws {
 @MainActor @Test func aChangeFromOutsideWaitsForMarkedText() throws {
     let page = try Hosted { $0.skipKeywords = ["wip"] }
     defer { page.close() }
-    let editor = try page.edit("Keyword"), here = NSRange(location: NSNotFound, length: 0)
+    let editor = try page.edit("Keyword")
     editor.setMarkedText("ni", selectedRange: NSRange(location: 2, length: 0), replacementRange: here)
     page.store { $0.skipKeywords = ["wip", "hold"] }
     page.model.load()
@@ -251,6 +251,163 @@ func aNameThatIsRefusedStaysAsText(_ name: String, _ reason: String) throws {
     #expect(try page.shows("Keyword") == ["wip", "hold", "text:你"])
     try page.key(newline)
     #expect(page.saved.approve.skipKeywords == ["wip", "hold", "你"])
+}
+
+private let here = NSRange(location: NSNotFound, length: 0)
+
+@MainActor @Test func aCommandThatDoesNotDeleteANameKeepsTheList() throws {
+    let page = try Hosted { $0.owners = ["acme", "globex"] }
+    defer { page.close() }
+    let commands = ["deleteToBeginningOfLine:", "deleteToEndOfLine:", "deleteToBeginningOfParagraph:", "deleteToEndOfParagraph:", "deleteWordBackward:",
+                    "deleteWordForward:", "deleteToMark:", "deleteBackwardByDecomposingPreviousCharacter:", "transpose:", "yank:", "uppercaseWord:",
+                    "capitalizeWord:", "insertTabIgnoringFieldEditor:", "cancelOperation:"]
+    for command in commands {
+        for range in [NSRange(location: 5, length: 0), NSRange(location: 1, length: 0), NSRange(location: 0, length: 5)] {
+            try page.edit("Owners")
+            page.model.owners.input = "big"
+            page.settle(0.03)
+            try page.edit("Owners").setSelectedRange(range)
+            try #require(page.window.firstResponder as? NSTextView).doCommand(by: Selector((command)))
+            page.settle(0.03)
+            #expect(page.saved.approve.owners == ["acme", "globex"], "\(command) \(range)")
+            #expect(try page.shows("Owners").prefix(2) == ["acme", "globex"], "\(command) \(range)")
+        }
+    }
+}
+
+@MainActor @Test func commandDeleteDeletesOnlyTheTypedText() throws {
+    let page = try Hosted { $0.owners = ["acme"] }
+    defer { page.close() }
+    try page.type("big", in: "Owners")
+    try page.key(#selector(NSResponder.deleteToBeginningOfLine(_:)))
+    #expect(try page.saved.approve.owners == ["acme"] && page.shows("Owners") == ["acme"])
+}
+
+private final class DragBoard: NSPasteboard {
+    override var name: NSPasteboard.Name { .drag }
+}
+
+/// The steps of AppKit for a drag in one field, with no drag and not on the pasteboard of the system.
+@MainActor @Test func aNameDraggedInItsFieldStaysWhereItIs() throws {
+    let page = try Hosted { $0.owners = ["acme"] }
+    defer { page.close() }
+    try page.type("big", in: "Owners")
+    let editor = try page.edit("Owners"), board = NSPasteboard.withUniqueName()
+    defer { board.releaseGlobally() }
+    object_setClass(board, DragBoard.self)
+    editor.setSelectedRange(NSRange(location: 0, length: 2))
+    #expect(editor.writeSelection(to: board, types: editor.writablePasteboardTypes))
+    editor.setSelectedRange(NSRange(location: 4, length: 0))
+    _ = editor.readSelection(from: board)
+    let source = NSRange(location: 0, length: 2)
+    #expect(editor.shouldChangeText(in: source, replacementString: ""))
+    editor.textStorage?.replaceCharacters(in: source, with: "")
+    editor.didChangeText()
+    page.settle()
+    #expect(try page.saved.approve.owners == ["acme"] && page.shows("Owners") == ["acme", "text:big"])
+}
+
+@MainActor @Test func theFirstUndoTakesBackTheTypedText() throws {
+    let page = try Hosted { _ in }
+    defer { page.close() }
+    try page.type("acme", in: "Owners")
+    try page.key(newline)
+    try page.type("glo", in: "Owners")
+    page.undo()
+    #expect(try page.saved.approve.owners == ["acme"] && page.shows("Owners") == ["acme"])
+    page.undo()
+    #expect(try page.saved.approve.owners.isEmpty && page.shows("Owners").isEmpty)
+}
+
+@MainActor @Test func aCancelledInputMethodKeepsTheName() throws {
+    let page = try Hosted { $0.owners = ["acme"] }
+    defer { page.close() }
+    let editor = try page.edit("Owners")
+    editor.setSelectedRange(NSRange(location: 0, length: 1))
+    editor.setMarkedText("n", selectedRange: NSRange(location: 1, length: 0), replacementRange: here)
+    page.settle()
+    editor.setMarkedText("", selectedRange: NSRange(), replacementRange: here)
+    page.settle()
+    #expect(try page.shows("Owners") == ["acme"])
+    try page.type("a", in: "Owners")
+    #expect(try page.saved.approve.owners == ["acme"] && page.shows("Owners") == ["acme", "text:a"])
+}
+
+@MainActor @Test func aSelectedNameStaysSelectedAfterAChangeFromOutside() throws {
+    let page = try Hosted { $0.authors = ["ana", "ben"] }
+    defer { page.close() }
+    let editor = try page.edit("Authors")
+    editor.setSelectedRange(NSRange(location: 1, length: 1))
+    page.store { $0.authors = ["ana", "ben", "out"] }
+    page.model.load()
+    page.settle()
+    try page.key(delete)
+    #expect(page.saved.approve.authors == ["ana", "out"])
+    editor.setSelectedRange(NSRange(location: 0, length: 1))
+    page.store { $0.authors = ["out", "cleo"] }
+    page.model.load()
+    page.settle()
+    try page.key(delete)
+    #expect(page.saved.approve.authors == ["out", "cleo"])
+}
+
+@MainActor @Test func aLetterOverEachNameKeepsTheList() throws {
+    let page = try Hosted { $0.owners = ["acme", "globex"] }
+    defer { page.close() }
+    try page.edit("Owners").selectAll(nil)
+    try #require(page.window.firstResponder as? NSTextView).insertText("z", replacementRange: here)
+    page.settle()
+    #expect(try page.saved.approve.owners == ["acme", "globex"] && page.shows("Owners") == ["acme", "globex", "text:z"])
+}
+
+@MainActor @Test func textOnTheTwoSidesOfANameIsNotOneWord() throws {
+    let page = try Hosted { $0.owners = ["acme"] }
+    defer { page.close() }
+    try page.type("corp", in: "Owners")
+    let editor = try page.edit("Owners")
+    editor.setSelectedRange(NSRange())
+    editor.insertText("big", replacementRange: here)
+    page.settle()
+    try page.key(newline)
+    #expect(try page.saved.approve.owners == ["acme"] && page.shows("Owners") == ["acme", "text:big corp"])
+}
+
+@MainActor @Test func cutRemovesTheSelectedNames() throws {
+    let page = try Hosted { $0.authors = ["ana", "ben", "cleo"] }
+    defer { page.close() }
+    try page.type("zo", in: "Authors")
+    let editor = try page.edit("Authors"), board = NSPasteboard.withUniqueName()
+    defer { board.releaseGlobally() }
+    func copy() {
+        editor.setSelectedRange(NSRange(location: 1, length: 1))
+        #expect(editor.writeSelection(to: board, types: editor.writablePasteboardTypes))
+    }
+    // Cut is a copy and a delete in one event. A copy alone leaves nothing behind for a later edit.
+    copy()
+    page.settle()
+    editor.delete(nil)
+    page.settle()
+    #expect(page.saved.approve.authors == ["ana", "ben", "cleo"])
+    copy()
+    editor.delete(nil)
+    page.settle()
+    #expect(try page.saved.approve.authors == ["ana", "cleo"] && page.shows("Authors") == ["ana", "cleo", "text:zo"])
+    #expect(board.string(forType: .string) == "ben")
+    page.undo()
+    #expect(try page.saved.approve.authors == ["ana", "cleo"] && page.shows("Authors") == ["ana", "cleo"])
+    page.undo()
+    #expect(page.saved.approve.authors == ["ana", "ben", "cleo"])
+}
+
+@MainActor @Test func refusedTextInAnEmptyListStaysAfterAPageChange() throws {
+    let page = try Hosted { _ in }
+    defer { page.close() }
+    try page.type("bad_name", in: "Owners")
+    try page.key(newline)
+    page.show(.autoMerge)
+    page.show(.autoApprove)
+    #expect(try page.shows("Owners") == ["text:bad_name"])
+    #expect(page.model.owners.error != nil && page.saved.approve.owners.isEmpty)
 }
 
 /// Settings written by another program can hold such entries (SET-5).
@@ -295,7 +452,7 @@ func aNameThatIsRefusedStaysAsText(_ name: String, _ reason: String) throws {
     #expect(field.frame.height == wrapped)
 }
 
-@MainActor @Test(arguments: [("Owners", "Empty: all. PRs in repos of every organization count."), ("Repositories", "Empty: all. Every repository of the owners counts.")])
+@MainActor @Test(arguments: [("Owners", "Empty: all. Repositories of every owner count, personal accounts too."), ("Repositories", "Empty: all. Every repository of the owners counts.")])
 func theLastNameRemovedSaysThatAllCount(_ label: String, _ text: String) throws {
     Element.turnOn()
     let page = try Hosted { ($0.authors, $0.owners, $0.repos) = (["ana"], ["acme"], ["acme/api"]) }
@@ -354,6 +511,32 @@ func theLastNameRemovedSaysThatAllCount(_ label: String, _ text: String) throws 
     page.workflow.setReviewer("bot:Checker", settings: page.model)
     page.settle()
     #expect(shows("Edit Risk paths", noBot) == [true, false])
+}
+
+/// The menu of the picker would open on the screen, so the test sets its binding and reads the title.
+@MainActor @Test func thePickerOfTheActionSavesWhatItSays() throws {
+    Element.turnOn()
+    let page = try Hosted { $0.authors = ["ana"] }
+    defer { page.close() }
+    let picker = ReviewerAction(model: page.workflow, settings: page.model).asksBot
+    for (asksBot, title, reviewer) in [(true, "Ask a Bot to Review It", ApproveSettings.noBot), (false, "Approve It", "")] {
+        picker.wrappedValue = asksBot
+        page.settle()
+        #expect(page.saved.approve.reviewer == reviewer)
+        #expect(page.elements.first { $0.role == "AXPopUpButton" && $0.label == "Action" }?.text == title)
+    }
+}
+
+@MainActor @Test func anEmptyEventCommandSaysThatTheReviewsWait() throws {
+    Element.turnOn()
+    let page = try Hosted { ($0.authors, $0.reviewer) = (["ana"], "bot:Checker") }
+    defer { page.close() }
+    let warning = "The event command is empty, so each review waits."
+    for command in [Orca.command, []] {
+        try page.model.save { $0.events.command = command }
+        page.settle()
+        #expect(page.texts.contains(warning) == command.isEmpty)
+    }
 }
 
 @MainActor @Test func tabGoesDownThePageAndEachControlHasItsName() throws {

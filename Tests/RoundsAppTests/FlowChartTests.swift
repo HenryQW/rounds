@@ -274,6 +274,8 @@ private func theirs(_ s: ApproveSettings) -> (passing: [Theirs], changes: [(inou
     return (passing, changes)
 }
 
+private let onRequestOnly = ["you approved it already", "has enough approvals", "you asked for changes", "you have a review in progress", "request time not known"]
+
 private func shown(_ reason: String, _ s: ApproveSettings) -> (step: AutoReviewRule.Step, words: String)? {
     let reason = reason.hasPrefix("review requested; ") ? String(reason.dropFirst(18)) : reason
     return switch reason {
@@ -310,7 +312,9 @@ func theAutoReviewStepsTellWhatThePassDoes(_ c: ConfigFields) throws {
         switch plan[0] {
         case .skip(_, _, let reason, _):
             let (step, words) = try #require(shown(reason, c.approve), "no step for: \(reason)")
-            given[step, default: []].insert("\(step == .when ? "Waits" : "Skipped"): \(words)")
+            let only = onRequestOnly.contains(words) ? AutoReviewRule.requestOnly : ""
+            #expect(only.isEmpty || !pr.byAuthors)
+            given[step, default: []].insert("\(step == .when ? "Waits" : "Skipped"): \(only)\(words)")
         case .approve: approves.insert(true)
         case .review: approves.insert(false)
         case .merge, .close: Issue.record("\(plan)")
@@ -330,7 +334,9 @@ func theAutoReviewStepsTellWhatThePassDoes(_ c: ConfigFields) throws {
     for step in AutoReviewRule.Step.allCases {
         for outcome in rule[step].outcomes where outcome.part.title != "Not looked at" {
             #expect(Set(outcome.reasons).count == outcome.reasons.count && outcome.reasons.allSatisfy { outcome.phrase.contains($0) })
-            told[step, default: []].formUnion(outcome.reasons.map { "\(outcome.part.title): \($0)" })
+            let only = AutoReviewRule.requestOnly
+            let each = outcome.reasons.flatMap { $0.hasPrefix(only) ? $0.dropFirst(only.count).components(separatedBy: ", ").map { only + $0 } : [$0] }
+            told[step, default: []].formUnion(each.map { "\(outcome.part.title): \($0)" })
         }
     }
     #expect(told == given)

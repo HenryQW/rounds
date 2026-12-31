@@ -24,10 +24,32 @@ struct TokenList: View {
         guard !model.input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         let input = model.input
         save { try add(input, $0) }
-        if model.error == nil { model.input = "" }
+        if model.error == nil { type("") }
     }
 
-    func remove(_ names: Set<String>) { save { $0.filter { !names.contains($0) } } }
+    func remove(_ names: Set<String>) {
+        save { $0.filter { !names.contains($0) } }
+        // One Undo takes back all of an event, so the typed text gets a group of its own.
+        if !model.input.isEmpty, let undo = settings.undoManager, undo.groupingLevel > 0 {
+            undo.endUndoGrouping()
+            undo.beginUndoGrouping()
+        }
+        undoClearsText()
+    }
+
+    func type(_ text: String) {
+        guard text != model.input else { return }
+        (model.input, model.error) = (text, nil)
+        undoClearsText()
+    }
+
+    /// Registered again on each change, so that Undo takes back typed text before an earlier saved name.
+    private func undoClearsText() {
+        guard let undo = settings.undoManager else { return }
+        undo.removeAllActions(withTarget: model)
+        guard !model.input.isEmpty else { return }
+        undo.registerUndo(withTarget: model) { ($0.input, $0.error) = ("", nil) }
+    }
 
     private func save(_ change: ([String]) throws -> [String]) {
         do {
@@ -43,6 +65,62 @@ struct TokenList: View {
 private final class Token: NSObject {
     @objc let name: String
     init(_ name: String) { self.name = name }
+}
+
+/// What the editor shows. A token is one U+FFFC character of its string.
+@MainActor private struct Content {
+    let names: [String]
+    private(set) var letters: [UInt16] = []
+    /// What is before each place of the caret: this name, or this many letters.
+    private var before: [(name: String?, letters: Int)] = [(nil, 0)]
+    private let string: String
+    private static let mark = "\u{FFFC}"
+
+    init(_ field: NSTokenField, _ editor: NSTextView) {
+        names = (field.objectValue as? [Any] ?? []).compactMap { ($0 as? Token)?.name }
+        string = editor.string
+        var name = 0, splits = false
+        for unit in string.utf16 {
+            if unit == Self.mark.utf16.first {
+                // Pasted text can hold the character of a token.
+                before.append((name < names.count ? names[name] : nil, 0))
+                (name, splits) = (name + 1, !letters.isEmpty)
+            } else {
+                if splits { letters += " ".utf16 }
+                splits = false
+                letters.append(unit)
+                before.append((nil, letters.count))
+            }
+        }
+    }
+
+    var text: String { String(decoding: letters, as: UTF16.self) }
+
+    func shows(_ items: [String], _ input: String) -> Bool {
+        names == items && string == String(repeating: Self.mark, count: items.count) + input
+    }
+
+    /// The names in `range`, and the text that is not in it.
+    func cut(_ range: NSRange) -> (names: Set<String>, text: String) {
+        let places = before[range.lowerBound + 1..<range.upperBound + 1]
+        let gone = Set(places.map(\.letters))
+        let left = letters.indices.filter { !gone.contains($0 + 1) }.map { letters[$0] }
+        return (Set(places.compactMap(\.name)), String(decoding: left, as: UTF16.self))
+    }
+
+    /// The same selection when the field shows `items`. If another name would be selected or before the caret, the caret
+    /// goes to the start, so that Delete cannot remove it.
+    func selection(_ range: NSRange, in items: [String], _ input: String) -> NSRange {
+        func place(_ i: Int) -> Int {
+            if let name = before[i].name { return items.firstIndex(of: name).map { $0 + 1 } ?? 0 }
+            return before[i].letters == 0 ? 0 : items.count + min(before[i].letters, input.utf16.count)
+        }
+        let start = place(range.lowerBound), end = place(range.upperBound)
+        let old = before[range.lowerBound + 1..<range.upperBound + 1].compactMap(\.name)
+        guard range.length > 0 else { return NSRange(location: end, length: 0) }
+        guard start < end, Array(items[min(start, items.count)..<min(end, items.count)]) == old else { return NSRange() }
+        return NSRange(location: start, length: end - start)
+    }
 }
 
 private struct TokenField: NSViewRepresentable {
@@ -78,16 +156,35 @@ private struct TokenField: NSViewRepresentable {
         /// Undo of the editor would bring back a token on the screen and not in the settings.
         override func becomeFirstResponder() -> Bool {
             let became = super.becomeFirstResponder()
-            (currentEditor() as? NSTextView)?.allowsUndo = false
+            if let editor = currentEditor() as? NSTextView, let coordinator = delegate as? Coordinator {
+                editor.allowsUndo = false
+                // An input method that is cancelled tells only this.
+                let center = NotificationCenter.default, name = NSTextView.didChangeSelectionNotification
+                center.removeObserver(coordinator, name: name, object: nil)
+                center.addObserver(coordinator, selector: #selector(Coordinator.editorChanged), name: name, object: editor)
+            }
             return became
+        }
+
+        override func textDidEndEditing(_ notification: Notification) {
+            super.textDidEndEditing(notification)
+            (delegate as? Coordinator)?.editingEnded()
         }
     }
 
+    /// AppKit takes a token out of the field for many reasons. Only a delete or a Cut of a name removes the saved one; after
+    /// any other change `show` puts the saved names back.
     @MainActor final class Coordinator: NSObject, NSTokenFieldDelegate {
         var list: TokenList
         weak var field: NSTokenField?
-        private var tokens: [Token] = []
-        private var text = ""
+        /// What the field shows when it does not edit.
+        private var shown: (names: [String], text: String)?
+        /// AppKit cuts with a copy and then a delete. This is what the delete leaves; a copy alone ends with its event.
+        private var cut: (names: Set<String>, text: String, left: [String])?
+        /// The change count of the drag pasteboard with a name of this field.
+        private var dragged: Int?
+        /// AppKit deletes what was dragged also when the field refuses the drop.
+        private var isRefusing = false
 
         init(_ list: TokenList) { self.list = list }
 
@@ -95,30 +192,60 @@ private struct TokenField: NSViewRepresentable {
 
         func show() {
             let items = list.settings.fields[keyPath: list.path], input = list.model.input
-            guard let field, editor?.hasMarkedText() != true, tokens.map(\.name) != items || text != input else { return }
-            let fromEnd = editor.map { min($0.string.utf16.count - $0.selectedRange().upperBound, input.utf16.count) }
-            (tokens, text) = (items.map(Token.init), input)
-            field.objectValue = tokens as [Any] + (input.isEmpty ? [] : [input])
+            guard let field, editor?.hasMarkedText() != true else { return }
+            let content = editor.map { Content(field, $0) }
+            guard content.map({ !$0.shows(items, input) }) ?? (shown.map { $0 != (items, input) } ?? true) else { return }
+            let selection = editor.flatMap { editor in content?.selection(editor.selectedRange(), in: items, input) }
+            field.objectValue = items.map(Token.init) as [Any] + (input.isEmpty ? [] : [input])
+            shown = (items, input)
             field.invalidateIntrinsicContentSize()
-            if let editor, let fromEnd { editor.setSelectedRange(NSRange(location: editor.string.utf16.count - fromEnd, length: 0)) }
+            if let selection { editor?.setSelectedRange(selection) }
+        }
+
+        func editingEnded() {
+            shown = nil
+            show()
         }
 
         func controlTextDidChange(_ notification: Notification) {
-            guard let field, let editor else { return }
-            let left = (field.objectValue as? [Any] ?? []).compactMap { $0 as? Token }
-            let gone = tokens.filter { token in !left.contains { $0 === token } }
-            tokens = left
-            text = editor.string.replacingOccurrences(of: "\u{FFFC}", with: "")
-            if text != list.model.input { (list.model.input, list.model.error) = (text, nil) }
-            if !gone.isEmpty { list.remove(Set(gone.map(\.name))) }
+            guard let field, let editor, !isRefusing else { return }
+            let now = Content(field, editor)
+            if let cut, cut.left == now.names, cut.text == now.text { list.remove(cut.names) }
+            cut = nil
+            list.type(now.text)
             field.invalidateIntrinsicContentSize()
-            show()
+            editorChanged()
         }
+
+        /// One edit of AppKit can have more than one change, so this waits for the end of the event.
+        @objc func editorChanged() {
+            afterThisEvent { [self] in
+                guard let field, let editor, !editor.hasMarkedText(), !isRefusing else { return }
+                list.type(Content(field, editor).text)
+                show()
+            }
+        }
+
+        private func afterThisEvent(_ run: @escaping @MainActor () -> Void) { RunLoop.main.perform { MainActor.assumeIsolated(run) } }
 
         func control(_ control: NSControl, textView: NSTextView, doCommandBy command: Selector) -> Bool {
             switch command {
             case #selector(NSResponder.insertNewline), #selector(NSResponder.insertNewlineIgnoringFieldEditor), #selector(NSResponder.insertLineBreak):
                 list.commit()
+                show()
+                return true
+            case #selector(NSResponder.deleteBackward), #selector(NSResponder.deleteForward):
+                var range = textView.selectedRange()
+                if range.length == 0, range.location > 0, command == #selector(NSResponder.deleteBackward) {
+                    range = NSRange(location: range.location - 1, length: 1)
+                }
+                guard let field, !textView.hasMarkedText() else { return false }
+                let (names, text) = Content(field, textView).cut(range)
+                guard !names.isEmpty else { return false }
+                // With its name gone, `show` would send the caret to the start.
+                textView.setSelectedRange(NSRange(location: range.location, length: 0))
+                list.remove(names)
+                list.type(text)
                 show()
                 return true
             default: return false
@@ -133,9 +260,29 @@ private struct TokenField: NSViewRepresentable {
 
         func tokenField(_ field: NSTokenField, writeRepresentedObjects objects: [Any], to pasteboard: NSPasteboard) -> Bool {
             pasteboard.clearContents()
+            if let editor {
+                let content = Content(field, editor), (names, text) = content.cut(editor.selectedRange())
+                if pasteboard.name == .drag {
+                    dragged = names.isEmpty ? nil : pasteboard.changeCount
+                } else if !names.isEmpty {
+                    cut = (names, text, content.names.filter { !names.contains($0) })
+                    afterThisEvent { self.cut = nil }
+                }
+            }
             return pasteboard.setString(objects.compactMap { ($0 as? Token)?.name ?? $0 as? String }.joined(separator: ", "), forType: .string)
         }
 
-        func tokenField(_ field: NSTokenField, readFrom pasteboard: NSPasteboard) -> [Any]? { pasteboard.string(forType: .string).map { [$0] } }
+        func tokenField(_ field: NSTokenField, readFrom pasteboard: NSPasteboard) -> [Any]? {
+            // A name that is dropped in its own field would become typed text.
+            if pasteboard.name == .drag, pasteboard.changeCount == dragged {
+                isRefusing = true
+                afterThisEvent { [self] in
+                    isRefusing = false
+                    show()
+                }
+                return nil
+            }
+            return pasteboard.string(forType: .string).map { [$0] }
+        }
     }
 }

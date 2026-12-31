@@ -468,7 +468,7 @@ struct SettingsView: View {
         switch step {
         case .who:
             names("Authors", "None. Type a GitHub login.", \.approve.authors, model.authors, Validation.add(login:to:)) {
-                help(asksBot ? "One review for each commit. After a review, only when the bot asked for changes." : "Each open PR, until you review it.")
+                help(asksBot ? "One review per commit and base. After it, only when the bot asked for changes." : "Each open PR, until you review it.")
             }
             names("On request", "None. Type a GitHub login.", \.approve.requestAuthors, model.requestAuthors, Validation.add(login:to:), isDimmed: !asksBot) {
                 if asksBot {
@@ -479,7 +479,7 @@ struct SettingsView: View {
             }
         case .place:
             names("Owners", "All. Type an organization.", \.approve.owners, model.owners, Validation.add(login:to:)) {
-                if s.owners.isEmpty { note("Empty: all. PRs in repos of every organization count.") } else { help("Only PRs in repos of these organizations. Empty: all.") }
+                if s.owners.isEmpty { note("Empty: all. Repositories of every owner count, personal accounts too.") } else { help("Only PRs in repos of these organizations. Empty: all.") }
             }
             names("Repositories", "All. Type owner/name or owner/*.", \.approve.repos, model.repos, Validation.add(repo:to:)) {
                 if s.repos.isEmpty { note("Empty: all. Every repository of the owners counts.") } else { help("Only PRs in these. Empty: all. Owners applies too.") }

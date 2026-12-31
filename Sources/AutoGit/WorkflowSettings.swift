@@ -336,12 +336,16 @@ struct ReviewerAction: View {
     let model: WorkflowModel
     let settings: SettingsModel
 
+    var asksBot: Binding<Bool> {
+        Binding(get: { !settings.fields.approve.reviewer.isEmpty }, set: { model.setAsksBot($0, settings: settings) })
+    }
+
     var body: some View {
         let reviewer = settings.fields.approve.reviewer
         let status = Events.status(of: model.notices.filter { $0.payload.kind == .review },
                                    orcaWaits: model.orca == .notRunning || model.orca == .notInstalled)
         Flow(spacing: Space.xs) {
-            Picker("Action", selection: Binding(get: { !reviewer.isEmpty }, set: { model.setAsksBot($0, settings: settings) })) {
+            Picker("Action", selection: asksBot) {
                 Text("Approve It").tag(false)
                 Text("Ask a Bot to Review It").tag(true)
             }

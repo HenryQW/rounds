@@ -6,6 +6,9 @@ import RoundsUI
 struct AutoReviewRule: Equatable {
     enum Step: Int, CaseIterable { case who, place, skip, when, then }
 
+    /// The next reasons do not stop a PR of `authors`: the rule for each commit then decides.
+    static let requestOnly = "for a person only in On request: "
+
     let state: String
     let steps: [RuleStep]
 
@@ -29,7 +32,8 @@ struct AutoReviewRule: Equatable {
         if asksBot {
             let needsNoReview = ["you approved it already", "has enough approvals", "you asked for changes", "you have a review in progress", "request time not known"]
             skipped = .init(.skipped, (stops + ["a review that was sent or is queued"]).joined(separator: ", "),
-                            reasons: stops + (s.readsRequests ? needsNoReview : []) + ["already sent", "queued", "\(Events.maxTries) tries failed"])
+                            reasons: stops + ["already sent", "queued", "\(Events.maxTries) tries failed"]
+                                + (s.readsRequests ? ["\(Self.requestOnly)\(needsNoReview.joined(separator: ", "))"] : []))
         } else {
             // A pattern with "!" takes files out, so it is no path of its own.
             let hit = s.skipPaths.contains { !$0.hasPrefix("!") } ? ["changes a skip path"] : []
