@@ -45,6 +45,9 @@ extension View {
             .overlay(RoundedRectangle(cornerRadius: radius).strokeBorder(.separator, lineWidth: 0.5))
     }
 
+    /// A group of rows on a page: a small step of fill, with no hairline round it and no shadow.
+    public func card() -> some View { background(Color.primary.opacity(Fill.lifted), in: .rect(cornerRadius: Radius.card)) }
+
     /// A section label: small and tracked, because it is taxonomy and not a title.
     public func sectionLabel(_ color: some ShapeStyle = .secondary) -> some View {
         font(.caption.weight(.semibold)).tracking(0.4).foregroundStyle(color) // style-ok: the one tracked text

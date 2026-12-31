@@ -14,6 +14,8 @@ and changes only to code, tests, docs or the build.
 - The Workflow page shows its rule in the same way, as two steps: which events give a notice, and which bot gets it. You change the bot and the events of an owner on its line.
 - Team keys on the Tickets page are names in the same kind of field.
 - The Notifications page is one rule in three steps: when, at once and away. Each session state shows one time, with its sound and its message.
+- The AI Quota page has a card for each service, green bars, and an icon at each limit that is low, empty or not read.
+- You can hide an account from the AI Quota page on this Mac, and show it again. magpie does not change.
 
 ## 0.2.0
 

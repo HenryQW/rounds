@@ -24,6 +24,10 @@ import Testing
     var isButton: Bool { role == "AXButton" }
     var label: String { (value("accessibilityLabel") as? String ?? "") + (value("accessibilityTitle") as? String ?? "") }
     var text: String { value("accessibilityValue") as? String ?? "" }
+    /// The value of an element with no role.
+    var valueWords: String { value("accessibilityValueDescription") as? String ?? "" }
+    var help: String { value("accessibilityHelp") as? String ?? "" }
+    var actions: [String] { (value("accessibilityCustomActions") as? [NSAccessibilityCustomAction] ?? []).map(\.name) }
     var frame: NSRect { (value("accessibilityFrame") as? NSValue)?.rectValue ?? .zero }
     var isEnabled: Bool { value("isAccessibilityEnabled") as? Bool ?? true }
     func press() { _ = object.perform(Selector(("accessibilityPerformPress"))) }
