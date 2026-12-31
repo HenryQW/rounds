@@ -15,6 +15,8 @@ and changes only to code, tests, docs or the build.
 - Team keys on the Tickets page are names in the same kind of field.
 - The AI Quota page has a card for each service, green bars, and an icon at each limit that is low, empty or not read.
 - You can hide an account from the AI Quota page on this Mac, and show it again. magpie does not change.
+- Keep Awake and Dark Screens say their state at the top of the page, with the button that changes it. Keep Awake also says which of your apps run.
+- Each card on the Organizations page says which services its projects may send to.
 - Each settings page and AI Quota start at the left edge of a large window. Auto Review, Auto Merge, Workflow, Tickets and History use up to 960 points of the width.
 
 ## 0.2.0

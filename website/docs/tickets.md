@@ -11,6 +11,6 @@ Rounds finds a ticket on the Mac, from three places: the session's branch, the p
 - Keychain approval. After the first update that adds the Linear helper, macOS can ask for your login password. Choose **Always Allow** to keep the approval across ordinary updates. Use **Try Again** in Tickets if you denied access.
 - GitHub: Rounds uses the [gh](https://cli.github.com) command line tool and its sign-in. Install it with Homebrew and run `gh auth login`.
 
-In Settings > Organizations, add an organization and move each project to it. Click Review Permissions… and allow Linear or GitHub for that organization. Rounds keeps unknown and conflicting projects local. A new or changed destination needs permission again.
+In Settings > Organizations, add an organization and move each project to it. Click Permissions… and allow Linear or GitHub for that organization. Rounds keeps unknown and conflicting projects local. A new or changed destination needs permission again.
 
 Privacy: after these checks, only branch names, pull request links, repository names and ticket IDs leave the Mac, to Linear and to GitHub. Rounds never sends prompt text.

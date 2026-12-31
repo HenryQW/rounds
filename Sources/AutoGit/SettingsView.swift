@@ -557,12 +557,7 @@ struct SettingsView: View {
     }
 
     func note(_ text: String, isRisk: Bool = false) -> some View {
-        Label {
-            Text(text).foregroundStyle(isRisk ? AnyShapeStyle(RowMark.Tone.needsUser.textColor) : AnyShapeStyle(.secondary))
-        } icon: {
-            Image(systemName: isRisk ? "exclamationmark.triangle" : "info.circle").foregroundStyle(isRisk ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
-        }
-        .font(.callout).fixedSize(horizontal: false, vertical: true).explanationWidth()
+        NoteLine(text, needsUser: isRisk, symbol: isRisk ? "exclamationmark.triangle" : nil)
     }
 
     /// The name of a row is hidden from VoiceOver, so a fixed text says it.

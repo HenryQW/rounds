@@ -145,6 +145,62 @@ public struct CardHeading<Icon: View, Note: View, Columns: View, Control: View>:
     }
 }
 
+/// The first row of a card in a settings form: what the card is, or its state now in words, and at the right the control for it.
+public struct CardHeadingRow<Control: View>: View {
+    private let title: String
+    private let line: String
+    private let mark: FilledMark?
+    private let control: Control
+
+    public init(_ title: String, _ line: String, mark: FilledMark? = nil, @ViewBuilder control: () -> Control) {
+        (self.title, self.line, self.mark, self.control) = (title, line, mark, control())
+    }
+
+    public var body: some View {
+        HStack(spacing: Space.sm) {
+            mark.accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).fontWeight(.semibold)
+                Text(line).font(.callout).foregroundStyle(.secondary).explanationWidth()
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            // The text takes the width that the control leaves.
+            .layoutPriority(1)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
+            control.fixedSize()
+        }
+        .padding(.vertical, mark == nil ? 0 : Space.xxs)
+    }
+}
+
+extension View {
+    /// The name of a menu for VoiceOver. A menu with a text label drops each name of its own (macOS 27), so a group has it.
+    public func menuName(_ name: String) -> some View { accessibilityElement(children: .contain).accessibilityLabel(name) }
+}
+
+/// A note under or in a card: a grey info mark, or the orange mark of what needs the user.
+public struct NoteLine: View {
+    private let text: String
+    private let needsUser: Bool
+    private let symbol: String
+
+    public init(_ text: String, needsUser: Bool = false, symbol: String? = nil) {
+        (self.text, self.needsUser) = (text, needsUser)
+        self.symbol = symbol ?? (needsUser ? "exclamationmark.circle.fill" : "info.circle")
+    }
+
+    public var body: some View {
+        Label {
+            Text(text).foregroundStyle(needsUser ? AnyShapeStyle(Color.stateText(.systemOrange)) : AnyShapeStyle(.secondary))
+        } icon: {
+            Image(systemName: symbol).foregroundStyle(needsUser ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+        }
+        .font(.callout).fixedSize(horizontal: false, vertical: true).explanationWidth()
+    }
+}
+
 /// An error over a list: a red mark and selectable text (GEN-3).
 public struct ErrorLine: View {
     private let text: String

@@ -4,18 +4,27 @@ import UniformTypeIdentifiers
 
 /// The sections of the Keep Awake page of Settings (spec 5.9).
 struct KeepAwakeSettings: View {
-    @Bindable private var awake = KeepAwake.shared
+    @Bindable var awake = KeepAwake.shared
+    var dark = DarkScreens.shared
     let state: SettingsState
 
     var body: some View {
         Section {
-            ForEach(awake.apps, id: \.self, content: app)
-            LabeledContent {
-                Button("Add App…", action: addApps)
-            } label: {
-                described("While an app runs", "Any of these apps keeps the Mac awake.")
+            if let status = awake.status {
+                CardHeadingRow(status, awakeLine, mark: FilledMark(symbol: "cup.and.saucer.fill", base: .systemGreen, size: FilledMark.large)) {
+                    Button("Stop", action: awake.stop).accessibilityLabel("Stop Keeping Awake")
+                }
+            } else if dark.isDark {
+                CardHeadingRow("Awake while the screens are dark", "Dark Screens does not let the Mac sleep.",
+                               mark: FilledMark(symbol: "cup.and.saucer.fill", base: .systemGreen, size: FilledMark.large)) { KeepAwakeTimes(awake: awake).menuName("Keep Mac Awake") }
+            } else {
+                CardHeadingRow("The Mac can sleep", awake.running.isEmpty ? "Nothing keeps it awake now." : "You stopped it, so the running apps do not keep it awake.",
+                               mark: FilledMark(symbol: "cup.and.saucer", base: nil, size: FilledMark.large)) { KeepAwakeTimes(awake: awake).menuName("Keep Mac Awake") }
             }
-        } footer: {
+        }
+        Section {
+            CardHeadingRow("While an app runs", "Any of these apps keeps the Mac awake.") { Button("Add App…", action: addApps) }
+            ForEach(awake.apps, id: \.self, content: app)
             if let error = awake.addError {
                 Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
             }
@@ -38,11 +47,14 @@ struct KeepAwakeSettings: View {
                 LabeledContent {
                     Button("Allow…", action: awake.askForAccess)
                 } label: {
-                    Text("The mouse move is off: macOS needs the Accessibility permission for Rounds.").foregroundStyle(.orange)
+                    NoteLine("The mouse move is off: macOS needs the Accessibility permission for Rounds.", needsUser: true)
                 }
             }
         } footer: {
-            Text("Right-click the pill to start or stop. A closed lid still puts the Mac to sleep.").foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: Space.xxs) {
+                NoteLine("A closed lid still puts the Mac to sleep.")
+                NoteLine("Right-click the pill to start or stop from any app.")
+            }
         }
         // The user can change the permission in System Settings and come back.
         .onAppear {
@@ -52,23 +64,32 @@ struct KeepAwakeSettings: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in awake.tick() }
     }
 
+    /// An app that runs, or dark screens, can keep the Mac awake after the end of a timed session.
+    private var awakeLine: String {
+        if case .until = awake.session.hold, awake.running.isEmpty, !dark.isDark { return "Then the Mac and its displays can sleep again." }
+        return "The Mac and its displays do not sleep."
+    }
+
     private func app(_ id: String) -> some View {
-        let name = KeepAwake.name(of: id), button = "remove-\(id)"
-        return LabeledContent {
-            Button { awake.apps.removeAll { $0 == id } } label: { Image(systemName: "minus").frame(width: 12, height: 12).contentShape(.rect) }
-                .buttonStyle(.borderless)
-                .padding(4)
-                .hoverFill(state.hoveredButton == button)
-                .onHover { if $0 { state.hoveredButton = button } else if state.hoveredButton == button { state.hoveredButton = nil } }
-                .help("Remove")
-                .accessibilityLabel("Remove \(name)")
-        } label: {
-            HStack(spacing: 8) {
-                Image(nsImage: KeepAwake.url(of: id).map { NSWorkspace.shared.icon(forFile: $0.path) } ?? NSWorkspace.shared.icon(for: .applicationBundle))
-                    .resizable().frame(width: 20, height: 20)
-                Text(name)
+        let name = KeepAwake.name(of: id), button = "remove-\(id)", runs = awake.running.contains(id)
+        return HStack(spacing: Space.sm) {
+            Image(nsImage: KeepAwake.url(of: id).map { NSWorkspace.shared.icon(forFile: $0.path) } ?? NSWorkspace.shared.icon(for: .applicationBundle))
+                .resizable().frame(width: 20, height: 20).frame(width: FilledMark.large)
+                .accessibilityHidden(true)
+            Text(name)
+            Spacer(minLength: 0)
+            DotText(runs ? "Running" : "Not running", runs ? .green : .gray).foregroundStyle(runs ? .primary : .secondary).fixedSize()
+            Button { awake.apps.removeAll { $0 == id } } label: {
+                Image(systemName: "xmark").font(.caption.weight(.semibold)).foregroundStyle(.secondary).frame(width: 12, height: 12).contentShape(.rect)
             }
+            .buttonStyle(.borderless)
+            .padding(4)
+            .hoverFill(state.hoveredButton == button)
+            .onHover { if $0 { state.hoveredButton = button } else if state.hoveredButton == button { state.hoveredButton = nil } }
+            .help("Remove")
+            .accessibilityLabel("Remove \(name)")
         }
+        .accessibilityElement(children: .contain)
     }
 
     private func addApps() {
@@ -83,13 +104,22 @@ struct KeepAwakeSettings: View {
 
 /// The part of the pill's right-click menu that starts and stops a session.
 struct KeepAwakeMenu: View {
-    private static let times = [("For 15 Minutes", 15), ("For 30 Minutes", 30), ("For 1 Hour", 60), ("For 2 Hours", 120), ("For 5 Hours", 300)]
     private let awake = KeepAwake.shared
 
     var body: some View {
         if let status = awake.status {
             Section(status) { Button("Stop Keeping Awake", action: awake.stop) }
         }
+        KeepAwakeTimes(awake: awake)
+    }
+}
+
+/// The menu that starts a session, in the pill's menu and on the page.
+struct KeepAwakeTimes: View {
+    private static let times = [("For 15 Minutes", 15), ("For 30 Minutes", 30), ("For 1 Hour", 60), ("For 2 Hours", 120), ("For 5 Hours", 300)]
+    let awake: KeepAwake
+
+    var body: some View {
         Menu("Keep Mac Awake") {
             Button("Indefinitely") { awake.start(minutes: nil) }
             ForEach(Self.times, id: \.1) { title, minutes in Button(title) { awake.start(minutes: minutes) } }
