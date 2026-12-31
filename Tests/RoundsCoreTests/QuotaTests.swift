@@ -165,12 +165,24 @@ func aNotReadSinceThatIsNotADateStillCounts(since: String, isUnread: Bool) throw
     #expect(!String(reflecting: a).contains("@example.com"))
 }
 
-@Test(arguments: [("$0.00", QuotaState.empty), ("-$3.20", .empty), ("$-3", .empty), ("$0.50", .available), ("¥1,234.50 left", .available), ("Unknown", .available)])
+@Test(arguments: [("$0.00", QuotaState.empty), ("-$3.20", .empty), ("$0.50", .available), ("¥1,234.50 left", .available), ("Unknown", .available)])
 func aBalanceStopsTheAccountAtZero(balance: String, expected: QuotaState) throws {
     let a = try #require(try reply(#"{"provider":"deepseek","name":"DeepSeek","kind":"balance","windows":[],"balance":"\#(balance)"}"#).accounts.first)
     #expect(a.state(now) == expected)
     #expect(a.limits.map(\.name) == ["Balance"])
     guard case .text(balance, _) = a.limits[0].value(now) else { Issue.record("The words of magpie are lost."); return }
+}
+
+@Test(arguments: [
+    ("$-2.76", "-$2.76", QuotaState.empty), ("-$2.76", "-$2.76", .empty), ("$12.40", "$12.40", .available), ("5-10 left", "5-10 left", .available),
+    ("€-3", "-€3", .empty), ("HK$-3.50", "-HK$3.50", .empty), ("USD-2.76", "-USD2.76", .empty), ("GPT-5 left", "GPT-5 left", .empty),
+]) func theMinusComesBeforeTheCurrency(words: String, shown: String, state expected: QuotaState) throws {
+    let balance = try #require(try reply(#"{"provider":"deepseek","kind":"balance","windows":[],"balance":"\#(words)"}"#).accounts.first)
+    let limit = try account(#"{"name":"Wallet","remaining":100,"balance":-2.76,"balanceText":"\#(words)"}"#)
+    for value in [balance, limit].map({ $0.limits[0].value(now) }) {
+        guard case .text(shown, _) = value else { Issue.record("\(String(describing: value))"); continue }
+    }
+    #expect(balance.state(now) == expected && limit.state(now) == .empty)
 }
 
 @Test func extraCreditsOfASubscriptionDoNotEmptyIt() throws {
@@ -208,15 +220,94 @@ func magpieAddressRules(text: String, url: String?) {
     }
 }
 
+@Test func magpieTellsWhichKeyCanOnlyRead() throws {
+    let kind = try MagpieConnection(address: MagpieAddress("https://magpie.example"), key: "test-key").kind
+    #expect(kind.httpMethod == "GET" && kind.url?.absoluteString == "https://magpie.example/v1/magpie/quotas/refresh")
+    for (status, body, isReadOnly) in [
+        (403, #"{"error":{"code":"gateway_key_read_only"}}"#, true), (404, "{}", false), (405, "", false),
+        (403, #"{"error":{"code":"gateway_key_browser_only"}}"#, nil), (403, "", nil), (200, "{}", nil), (500, "", nil),
+    ] as [(Int, String, Bool?)] {
+        #expect(MagpieConnection.isReadOnly(status: status, body: Data(body.utf8)) == isReadOnly, "\(status) \(body)")
+    }
+}
+
 @Test func magpieRequests() throws {
     let connection = try MagpieConnection(address: MagpieAddress("100.64.0.1:3000/"), key: " test-key\n")
     #expect(connection.quotas.url?.absoluteString == "http://100.64.0.1:3000/v1/magpie/quotas?kept=1&holds=0")
     #expect(connection.accounts.url?.absoluteString == "http://100.64.0.1:3000/v1/magpie/accounts")
-    for request in [connection.quotas, connection.accounts] {
-        #expect(request.httpMethod == "GET" && request.timeoutInterval == 15)
+    #expect(connection.plainQuotas.url?.absoluteString == "http://100.64.0.1:3000/v1/magpie/quotas")
+    let refresh = connection.refresh()
+    #expect(refresh.url?.absoluteString == "http://100.64.0.1:3000/v1/magpie/quotas/refresh")
+    for (request, method, timeout) in [(connection.quotas, "GET", 15.0), (connection.accounts, "GET", 15), (connection.plainQuotas, "GET", 20), (refresh, "POST", 35)] {
+        #expect(request.httpMethod == method && request.timeoutInterval == timeout)
         #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer test-key")
     }
     for key in ["", " ", "test key", "test\r\nkey", "test\u{0}key", "test\u{7F}key"] {
         #expect(throws: MagpieInputError.self) { try MagpieConnection(address: connection.address, key: key) }
     }
+}
+
+@Test func eachReservedCharacterOfARefreshIsEncoded() throws {
+    let connection = try MagpieConnection(address: MagpieAddress("https://magpie.example"), key: "test-key")
+    func query(_ provider: String, _ user: String?) -> String? { connection.refresh(provider: provider, user: user).url?.query() }
+    #expect(query("claude", "a+b&c d@example.com") == "provider=claude&user=a%2Bb%26c%20d%40example.com")
+    #expect(query("a/b", " é=?#%-._~") == "provider=a%2Fb&user=%20%C3%A9%3D%3F%23%25-._~")
+    #expect(query("claude", nil) == "provider=claude")
+}
+
+/// The click is at `now`, 10:00.
+@Test(arguments: [
+    (#""readAt":"2026-12-30T09:00:00Z""#, #""readAt":"2026-12-30T10:00:05Z""#, true, QuotaResult.updated),
+    (#""readAt":"2026-12-30T09:59:30Z""#, #""readAt":"2026-12-30T09:59:30Z""#, true, .justUpdated),
+    (#""readAt":"2026-12-30T09:59:00Z""#, #""readAt":"2026-12-30T09:59:00Z""#, true, .notUpdated),
+    (#""readAt":"2026-12-30T09:00:00Z""#, #""readAt":"2026-12-30T10:00:05Z","error":"timeout""#, true, .notUpdated),
+    (#""readAt":"2026-12-30T09:00:00Z""#, #""readAt":"2026-12-30T09:00:00Z""#, false, .notAsked),
+    (#""readAt":"2026-12-30T09:00:00Z""#, #""readAt":"2026-12-30T09:00:00Z","readError":"timeout""#, false, .notUpdated),
+    (#""readAt":"2026-12-30T09:00:00Z""#, #""readAt":"2026-12-30T10:00:05Z""#, false, .updated),
+    // An `asOf` is not a read.
+    (#""asOf":"2026-12-30T09:00:00Z""#, #""asOf":"2026-12-30T10:00:05Z""#, true, .notUpdated),
+    (#""asOf":"2026-12-30T09:00:00Z""#, #""readAt":"2026-12-30T10:00:05Z""#, true, .updated),
+    (#""asOf":"2026-12-30T09:00:00Z""#, #""readAt":"2026-12-30T08:00:00Z""#, true, .notUpdated),
+]) func aRefreshIsKnownByTheTimeOfTheLastGoodRead(before: String, after: String, isOn: Bool, result: QuotaResult) throws {
+    let listed = #"{"provider":"claude","pin":"claude/1","kind":"account","on":\#(isOn)}"#
+    let old = try reply(#"{"provider":"claude","pin":"claude/1",\#(before)}"#, accounts: listed), new = try reply(#"{"provider":"claude","pin":"claude/1",\#(after)}"#, accounts: listed)
+    #expect(new.results(of: old.accounts, since: old, clicked: now).map(\.result) == [result])
+}
+
+@Test func aRefreshMatchesAccountsByWhoTheyAreAndTakesTheWorst() throws {
+    func card(_ user: String, _ time: String, pin: String? = nil) -> String {
+        #"{"provider":"claude","user":"\#(user)","alias":"Alias","readAt":"2026-12-30T\#(time)Z"\#(pin.map { #","pin":"\#($0)""# } ?? "")}"#
+    }
+    func results(_ before: [String], _ after: [String]) throws -> [QuotaResult] {
+        let old = try reply(before.joined(separator: ","))
+        return try reply(after.joined(separator: ",")).results(of: old.accounts, since: old, clicked: now).map(\.result)
+    }
+    let (a, b) = (card("a", "09:00:00"), card("b", "09:10:00"))
+    // The ids are "claude" and "claude#1" by position, so they change here.
+    #expect(try results([a, b], [b, card("a", "10:00:05")]) == [.updated, .notUpdated])
+    #expect(try results([a, a], [card("a", "10:00:05"), a]) == [.notUpdated, .notUpdated])
+    #expect(try results([a, a], [card("a", "10:00:05")]) == [.notUpdated, .notUpdated])
+    #expect(try results([a], [card("a", "10:00:05", pin: "claude/1")]) == [.notUpdated])
+    #expect(try results([a], [b]) == [.notUpdated])
+}
+
+@Test func theUserIsOfTheCardItselfAndInNoPrint() throws {
+    let listed = #"{"provider":"claude","pin":"claude/1","kind":"account","user":"a@example.com"},{"provider":"claude","pin":"claude/2","kind":"account","user":" b@example.com "}"#
+    let r = try reply(#"{"provider":"claude","pin":"claude/1"},{"provider":"codex","user":" c@example.com","alias":"C"}"#, accounts: listed)
+    #expect(r.accounts.map(\.user) == [nil, " c@example.com", " b@example.com "])
+    var dumped = ""
+    dump(r, to: &dumped)
+    #expect(!dumped.contains("example.com") && !String(reflecting: r).contains("example.com"))
+}
+
+@Test func aRefreshNamesAnAccountOnlyWhenNoOtherHasItsUser() throws {
+    let r = try reply(#"{"provider":"claude","user":"a"},{"provider":"claude","user":"A","pin":"claude/2"},{"provider":"claude","user":"b"},{"provider":"claude"},{"provider":"codex"},{"provider":"grok","user":"b"}"#)
+    #expect(r.accounts.map(r.canName) == [false, false, true, false, true, true])
+}
+
+@Test func theRefreshKeySeesAnAccountByItsPinElseByItsUser() throws {
+    let r = try reply(#"{"provider":"claude","user":"a@example.com","pin":"claude/1"},{"provider":"claude","user":"a@example.com","pin":"claude/2"},{"provider":"claude","user":"A@Example.com"},{"provider":"codex","user":"a@example.com"},{"provider":"claude"}"#)
+    let scope = try QuotaScope(accounts: Data(#"{"data":[{"provider":"claude","pin":"claude/1","user":"a@example.com"}]}"#.utf8))
+    #expect(r.accounts.map(scope.contains) == [true, false, true, false, false])
+    #expect(throws: (any Error).self) { try QuotaScope(accounts: Data("{}".utf8)) }
 }

@@ -5,6 +5,7 @@ import Foundation
 public final class MemoryDefaults: UserDefaults {
     /// Property lists, so a value keeps its type, is a copy, and stops the test when the real one cannot store it.
     private var values: [String: Data] = [:]
+    public var count: Int { values.count }
 
     override public func object(forKey key: String) -> Any? {
         values[key].map { try! PropertyListSerialization.propertyList(from: $0, format: nil) }

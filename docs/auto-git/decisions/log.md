@@ -745,3 +745,11 @@ Append only. One entry per decision: `D<n>`, date, the question, the options, th
 - Choice (the owner picked it from pictures, 2027-01-01): the purple that means "merged" on the other pages (P4). A part week stays pale. The "N more" row and the repos that a filter leaves out stay grey.
 - Cost: the bars do not follow the accent colour of the Mac.
 - Check: `Tests/RoundsAppTests/MergedPageTests.swift`.
+
+## D84: Keep Awake, Dark Screens and Organizations say their state first
+
+- Question (2027-01-01): these pages started with settings, so the user did not see if the Mac stays awake, if the screens are dark or what a project can send. What comes first?
+- Choice (the owner picked it from pictures, 2027-01-01): a card that says the state in words, with the button that changes it at the right. On Organizations, each card says which services are allowed, from the check that each send makes. "Local only" is now "Not allowed".
+- The card is the form row of `CardHeading` with a mark and one grey line. No saved setting and no sending rule changes.
+- Cost: the pages Keep Awake and Dark Screens are longer by one card. They fit in the default window.
+- Check: `Tests/RoundsAppTests/StateFirstPagesTests.swift`. Not checked: the Tab order, and VoiceOver by ear.
