@@ -4,15 +4,14 @@ import Observation
 import RoundsUI
 import SwiftUI
 
-/// The Workflow page (SET-10): the routes of the event notices as rows, with the status of each from the record, Send
-/// Test, and Orca's state. The routes save through `SettingsModel`, so Undo and a change made outside the app work as on
-/// the other pages.
+/// The Workflow page (SET-10). The routes save through `SettingsModel`, so Undo and a change made outside the app work as
+/// on the other pages.
 @MainActor @Observable
 final class WorkflowModel {
     /// Orca's state, from the last check of this page or the last sweep; nil when the command is not Orca's program.
     var orca: Orca.State?
     var notices: [EventNotice] = []
-    /// The result of Send Test of each route in this session, by `key`.
+    /// The result of Send Test of each route and bot in this session, by `key`.
     private(set) var tests: [String: RouteStatus] = [:]
     private(set) var testing: Set<String> = []
     var draft: RouteDraft?
@@ -20,14 +19,14 @@ final class WorkflowModel {
     private(set) var dismissed = Set(Demo.isOn ? [] : UserDefaults.standard.stringArray(forKey: WorkflowModel.dismissedKey) ?? [])
     private static let dismissedKey = "houseRulesDismissedNotices"
     private(set) var bots: [Orca.Bot]?
-    let chart = FlowChartState()
     @ObservationIgnored private let store: SharedStore
+    @ObservationIgnored private let programs: EventPrograms
     /// `AutoGitModel` sets it: starts a sweep of the notices that are not sent.
     @ObservationIgnored var sendEvents: () -> Void = {}
 
-    init(store: SharedStore) { self.store = store }
+    init(store: SharedStore, programs: EventPrograms = EventPrograms()) { (self.store, self.programs) = (store, programs) }
 
-    static func key(_ r: EventRoute) -> String { r.repo.lowercased() + " " + (r.base ?? "") }
+    nonisolated static func key(_ r: EventRoute) -> String { [r.repo.lowercased(), r.base ?? "", r.recipient].joined(separator: " ") }
 
     /// Orca's program for this command: the program itself, Orca's when there is no command yet (Add Owner writes
     /// Orca's), and nil for another program.
@@ -47,7 +46,7 @@ final class WorkflowModel {
     func check() async {
         reload()
         if Demo.isOn { orca = Demo.orca; return }
-        orca = if let p = Self.orcaProgram(loadConfig().0.events.command) { await Orca.state(program: p, env: GitHub.environment) } else { nil }
+        orca = if let p = Self.orcaProgram(programs.command()) { await programs.state(p) } else { nil }
     }
 
     /// A change in the record can add or remove a failed notice of Last Call.
@@ -77,9 +76,8 @@ final class WorkflowModel {
         testing.insert(key)
         Task {
             let at = Date()
-            let command = loadConfig().0.events.command
-            let error = Demo.isOn ? nil
-                : await Events.send(.test(route, at: at), command: command.isEmpty ? Orca.command : command, env: GitHub.environment)
+            let command = programs.command()
+            let error = Demo.isOn ? nil : await programs.send(.test(route, at: at), command.isEmpty ? Orca.command : command)
             tests[key] = .test(at: at, error: error)
             testing.remove(key)
         }
@@ -109,8 +107,8 @@ final class WorkflowModel {
     }
 
     func loadBots() async {
-        let program = Self.orcaProgram(loadConfig().0.events.command) ?? Orca.program
-        bots = Demo.isOn ? Demo.bots : await Orca.bots(program: program, env: GitHub.environment)
+        let program = Self.orcaProgram(programs.command()) ?? Orca.program
+        bots = Demo.isOn ? Demo.bots : await programs.bots(program)
     }
 
     /// Saves the reviewer of Auto Review; empty: approve (SET-11). With no bot picked there is nobody to send to.
@@ -140,7 +138,7 @@ final class WorkflowModel {
     /// outside the app stays. A new bot sends the notices of the route that are not sent.
     func save(_ d: RouteDraft, settings: SettingsModel) {
         do {
-            let old = d.index.map { settings.fields.events.routes[$0] }
+            let old = d.route
             var route = old ?? EventRoute(repo: "", recipient: "")
             if route.isOwner || old == nil {
                 let owner = d.owner.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -152,7 +150,7 @@ final class WorkflowModel {
             route.events = EventKind.routable.filter(d.kinds.contains)
             var taken = false, gone = false
             try settings.save { f in
-                let j = old.flatMap { f.events.routes.firstIndex(of: $0) }
+                let j = old.flatMap { f.events.routes.place(of: $0, near: d.index) }
                 gone = old != nil && j == nil
                 guard !gone else { return }
                 taken = f.events.routes.indices.contains {
@@ -174,13 +172,71 @@ final class WorkflowModel {
     }
 }
 
+/// What the model asks of the event command and of Orca. A test gives its own, so it never runs the real ones.
+struct EventPrograms {
+    var command: @MainActor () -> [String] = { loadConfig().0.events.command }
+    var state: @MainActor (_ program: String) async -> Orca.State = { await Orca.state(program: $0, env: GitHub.environment) }
+    var bots: @MainActor (_ program: String) async -> [Orca.Bot] = { await Orca.bots(program: $0, env: GitHub.environment) }
+    var send: @MainActor (EventPayload, _ command: [String]) async -> String? = { await Events.send($0, command: $1, env: GitHub.environment) }
+}
+
+extension [EventRoute] {
+    /// Where the route is now, by its value: a change made outside the app can move, change or remove it. Of two equal
+    /// routes, the one at `index`.
+    fileprivate func place(of route: EventRoute, near index: Int?) -> Int? {
+        if let index, indices.contains(index), self[index] == route { return index }
+        return firstIndex(of: route)
+    }
+}
+
+/// The changes on the line of a route. Each writes nothing when the route is not in the settings as stored now.
+extension WorkflowModel {
+    @discardableResult
+    private func update(_ route: EventRoute, at index: Int, settings: SettingsModel, _ change: (inout [EventRoute], Int) -> Void) -> Int? {
+        var place: Int?
+        do {
+            try settings.save { f in
+                place = f.events.routes.place(of: route, near: index)
+                if let place { change(&f.events.routes, place) }
+            }
+        } catch {
+            showAlert("Could Not Save Settings", error.localizedDescription)
+            return nil
+        }
+        return place
+    }
+
+    func setOn(_ on: Bool, _ route: EventRoute, at index: Int, settings: SettingsModel) {
+        update(route, at: index, settings: settings) { $0[$1].enabled = on }
+    }
+
+    /// The last event stays: a route with none looks on and sends nothing.
+    func setEvent(_ kind: EventKind, _ on: Bool, _ route: EventRoute, at index: Int, settings: SettingsModel) {
+        let events = EventKind.routable.filter { $0 == kind ? on : route.events.contains($0) }
+        guard !events.isEmpty else { return }
+        update(route, at: index, settings: settings) { $0[$1].events = events }
+    }
+
+    /// As a new bot in Edit: it gets the notices of the route that are not sent.
+    func setBot(_ recipient: String, _ route: EventRoute, at index: Int, settings: SettingsModel) {
+        guard recipient != route.recipient, let place = update(route, at: index, settings: settings, { $0[$1].recipient = recipient }) else { return }
+        sendAgain(place, routes: settings.fields.events.routes)
+    }
+
+    func remove(_ route: EventRoute, at index: Int, settings: SettingsModel) {
+        update(route, at: index, settings: settings) { $0.remove(at: $1) }
+    }
+}
+
 /// The values of the Add Owner or Edit sheet.
 @MainActor @Observable
 final class RouteDraft: Identifiable {
     /// nil: a new owner.
     let index: Int?
-    /// The route as it is, for Edit of a route with a full repo or a base: its name shows and its keys stay.
-    let fixed: EventRoute?
+    /// The route as it was when the sheet opened.
+    let route: EventRoute?
+    /// A route with a full repo or a base: its name shows and its keys stay.
+    var fixed: EventRoute? { route?.isOwner == false ? route : nil }
     var owner: String
     var recipient: String
     var kinds: Set<EventKind>
@@ -188,7 +244,7 @@ final class RouteDraft: Identifiable {
 
     init(index: Int?, route: EventRoute?) {
         self.index = index
-        fixed = route?.isOwner == false ? route : nil
+        self.route = route
         owner = route.map { String($0.repo.split(separator: "/").first ?? "") } ?? ""
         recipient = route?.recipient ?? ""
         kinds = Set(route?.events ?? EventKind.routable)
@@ -215,6 +271,8 @@ extension View {
     /// On the page, not on its section: a Form lays a section's modifiers on each row.
     func workflowPage(_ model: WorkflowModel, settings: SettingsModel) -> some View {
         sheet(item: Bindable(model).draft) { RouteSheet(draft: $0, model: model, settings: settings) }
+            // Also when Orca opens: it gives no bots while it is closed.
+            .task(id: model.orca == .running) { await model.loadBots() }
             .task { await model.watch() }
             .onAppear {
                 if Demo.editsRoute, model.draft == nil {
@@ -227,107 +285,123 @@ extension View {
     }
 }
 
-/// The section Orca bots of the Workflow page.
-struct WorkflowSection: View {
-    @Bindable var model: WorkflowModel
-    @Bindable var settings: SettingsModel
-    let focus: FlowFocus
-
-    var body: some View {
-        let routes = settings.fields.events.routes
-        let orcaWaits = model.orca == .notRunning || model.orca == .notInstalled
-        Section {
-            if let orca = model.orca, orca != .running { banner(orca) }
-            if routes.isEmpty {
-                // An empty list says so (DESIGN.md P7).
-                Text("No owners").foregroundStyle(.secondary).frame(maxWidth: .infinity)
+extension SettingsView {
+    var notices: some View {
+        let routes = model.fields.events.routes
+        let rule = WorkflowRule(model.fields, orca: workflow.orca, notices: workflow.notices, tests: workflow.tests)
+        return Section {
+            VStack(alignment: .leading, spacing: 0) {
+                RuleStepView(rule.when, next: rule.tell) {
+                    ForEach(rule.events, id: \.kind) { event($0) }
+                }
+                RuleStepView(rule.tell, next: nil) {
+                    RuleRow("Owners") {
+                        Button("Add Owner…") { workflow.edit(nil, routes: routes) }
+                        if let nothing = rule.nothing { note(nothing) } else { help(rule.order) }
+                        if let orca = workflow.orca, orca != .running { orcaWarning(orca) }
+                    }
+                    ForEach(routes.indices, id: \.self) { i in line(rule.lines[i], routes[i], at: i, routes: routes) }
+                }
             }
-            ForEach(routes.indices, id: \.self) { i in row(i, routes: routes, orcaWaits: orcaWaits) }
-            HStack {
-                Spacer()
-                Button("Add Owner…") { model.edit(nil, routes: routes) }
-            }
-        } header: {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Orca bots")
-                Text("Tells a bot when House Rules merges a PR of the owner or cannot merge it, and when your PR has a merge conflict or failing CI. One notice for each change of state.")
-                    .font(.callout).foregroundStyle(.secondary)
-            }
-            .flowSetting(.routes, focus)
         }
     }
 
-    private func banner(_ orca: Orca.State) -> some View {
+    private func event(_ event: WorkflowRule.Event) -> some View {
+        RuleRow(event.kind.title, dot: event.kind.tone.color) {
+            ForEach(event.texts.indices, id: \.self) { i in
+                let text = event.texts[i], words = text.head.isEmpty ? text.text : "\(text.head) \(text.text)"
+                Text("\(Text(text.head).fontWeight(.semibold))\(text.head.isEmpty ? "" : " ")\(text.text)")
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel(i == 0 ? "\(event.kind.title): \(words)" : words)
+            }
+            // The height of a control, so the first line is beside the name.
+            .padding(.top, 4).padding(.bottom, event.texts.count == 1 ? 4 : 0)
+            if !event.help.isEmpty { help(event.help) }
+        }
+    }
+
+    private func orcaWarning(_ orca: Orca.State) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
-            Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
-            described(orca == .notInstalled ? "Orca not found" : "Orca is not running",
-                      orca == .notInstalled ? "House Rules keeps each notice. Install Orca to send them."
-                          : "House Rules keeps each notice and sends it when Orca opens.", column: false)
-                .foregroundStyle(RowMark.Tone.needsUser.textColor)
+            // With no command, House Rules keeps no notice.
+            let keeps = !model.fields.events.command.isEmpty
+            note(orca == .notInstalled ? "Orca not found. " + (keeps ? "House Rules keeps each notice. Install Orca to send them." : "Install it to pick a bot or to send a test.")
+                    : "Orca is not running. " + (keeps ? "House Rules keeps each notice and sends it when Orca opens." : "Open it to pick a bot or to send a test."), isRisk: true)
             if orca == .notRunning {
                 Button("Open Orca") { NSWorkspace.shared.open(URL(filePath: Orca.app)) }
             }
         }
     }
 
-    private func row(_ i: Int, routes: [EventRoute], orcaWaits: Bool) -> some View {
-        let route = routes[i], key = WorkflowModel.key(route)
-        let status = Events.status(of: i, routes: routes, notices: model.notices, orcaWaits: orcaWaits, test: model.tests[key])
-        let failed = Events.notices(of: i, routes: routes, model.notices).contains { $0.sentAt == nil && $0.tries > 0 }
-        // The buttons share the title line, so the chips and the status line get the full width of the row.
-        return VStack(alignment: .leading, spacing: Space.xxs) {
-            HStack(alignment: .firstTextBaseline, spacing: Space.sm) {
-                Text("\(route.name) → \(route.recipient)")
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Button(failed ? "Send Again" : "Send Test") {
-                    if failed { model.sendAgain(i, routes: routes) } else { model.sendTest(route) }
+    private func line(_ line: WorkflowRule.Line, _ route: EventRoute, at i: Int, routes: [EventRoute]) -> some View {
+        RuleRow(route.name, way: line.way) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Space.xs) {
+                    bot(line, route, at: i)
+                    Spacer(minLength: Space.xs)
+                    commands(route, at: i, routes: routes)
                 }
-                .disabled(orcaWaits || model.testing.contains(key))
-                Toggle("Send notices for \(route.name)", isOn: Binding(get: { route.enabled }, set: { on in update(route) { $0.enabled = on } }))
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-                Menu {
-                    Button("Edit…") { model.edit(i, routes: routes) }
-                    Button("Send Test") { model.sendTest(route) }.disabled(orcaWaits || model.testing.contains(key))
-                    Divider()
-                    Button("Remove") { update(route, remove: true) }
-                } label: {
-                    Image(systemName: "ellipsis")
+                VStack(alignment: .leading, spacing: Space.xxs) {
+                    HStack(spacing: Space.xs) { bot(line, route, at: i) }
+                    HStack(spacing: Space.xs) { commands(route, at: i, routes: routes) }
                 }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .help("More commands for \(route.name)")
-                .accessibilityLabel("More commands for \(route.name)")
             }
-            HStack(spacing: Space.xxs) {
-                Text("Sends:").font(.callout).foregroundStyle(.secondary)
-                ForEach(route.events, id: \.self) { ChipView(chip: Chip($0.title, tone: $0.tone)).fixedSize() }
+            Flow(spacing: Space.md, lineSpacing: Space.xxs) {
+                ForEach(EventKind.routable, id: \.self) { kind in
+                    let isOn = route.sends.contains(kind)
+                    Toggle(isOn: Binding(get: { isOn }, set: { workflow.setEvent(kind, $0, route, at: i, settings: model) })) {
+                        DotText(kind.title, kind.tone.color)
+                    }
+                    .toggleStyle(.checkbox)
+                    .disabled(route.sends == [kind])
+                    .accessibilityLabel("\(kind.title) for \(route.name)")
+                }
             }
-            if let line = status.text(when: Self.when) { StatusText(status: status, text: line) }
+            if line.isHidden { help("An earlier line takes each PR of this one.") }
+            if let text = line.status.text(when: StatusText.when) { StatusText(status: line.status, text: text) }
         }
-        .dimmed(!route.enabled)
+        .dimmed(line.way.isOff)
     }
 
-    /// Changes or removes the route by its value, not its index: a view of a removed row can still run with an old index.
-    private func update(_ route: EventRoute, remove: Bool = false, _ change: (inout EventRoute) -> Void = { _ in }) {
-        do {
-            try settings.save { f in
-                guard let j = f.events.routes.firstIndex(of: route) else { return }
-                if remove { f.events.routes.remove(at: j) } else { change(&f.events.routes[j]) }
-            }
-        } catch {
-            showAlert("Could Not Save Settings", error.localizedDescription)
-        }
+    @ViewBuilder private func bot(_ line: WorkflowRule.Line, _ route: EventRoute, at i: Int) -> some View {
+        Toggle("Send notices for \(route.name)", isOn: Binding(get: { route.enabled }, set: { workflow.setOn($0, route, at: i, settings: model) }))
+            .labelsHidden().toggleStyle(.switch).controlSize(.small)
+        RuleArrow([CGPoint(x: 0, y: 6), CGPoint(x: 28, y: 6)], line.way.isOff ? AnyShapeStyle(.secondary) : AnyShapeStyle(line.way.role.fill), dashed: line.way.isOff)
+            .frame(width: 28, height: 12).accessibilityHidden(true)
+        RuleTile(part: line.way, size: 20).accessibilityHidden(true)
+        BotPicker(title: "Bot for \(route.name)", recipient: recipient(route, at: i), bots: workflow.bots).menu
     }
 
-    /// "today 13:20", "yesterday 18:02", else the date and the time.
-    static func when(_ date: Date) -> String {
-        let time = date.formatted(date: .omitted, time: .shortened)
-        let calendar = Calendar.current
-        if calendar.isDateInToday(date) { return "today \(time)" }
-        if calendar.isDateInYesterday(date) { return "yesterday \(time)" }
-        return date.formatted(.dateTime.month(.abbreviated).day()) + " \(time)"
+    func recipient(_ route: EventRoute, at i: Int) -> Binding<String> {
+        Binding(get: { route.recipient }, set: { workflow.setBot($0, route, at: i, settings: model) })
+    }
+
+    private func isBusy(_ route: EventRoute) -> Bool {
+        workflow.orca == .notRunning || workflow.orca == .notInstalled || workflow.testing.contains(WorkflowModel.key(route))
+    }
+
+    @ViewBuilder func menuItems(_ route: EventRoute, at i: Int, routes: [EventRoute]) -> some View {
+        Button("Edit…") { workflow.edit(i, routes: routes) }
+        Button("Send Test") { workflow.sendTest(route) }.disabled(isBusy(route))
+        Divider()
+        Button("Remove") { workflow.remove(route, at: i, settings: model) }
+    }
+
+    @ViewBuilder private func commands(_ route: EventRoute, at i: Int, routes: [EventRoute]) -> some View {
+        let failed = Events.notices(of: i, routes: routes, workflow.notices).contains { $0.sentAt == nil && $0.tries > 0 }
+        let title = failed ? "Send Again" : "Send Test"
+        Button(title) { if failed { workflow.sendAgain(i, routes: routes) } else { workflow.sendTest(route) } }
+            .disabled(isBusy(route))
+            .accessibilityLabel("\(title) for \(route.name)")
+        Menu {
+            menuItems(route, at: i, routes: routes)
+        } label: {
+            // A borderless menu takes its name from its image only.
+            Image(systemName: "ellipsis").accessibilityLabel("More commands for \(route.name)")
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("More commands for \(route.name)")
     }
 }
 
@@ -370,7 +444,7 @@ struct ReviewerAction: View {
                     Button("Use Orca") { model.setReviewer(reviewer, settings: settings) }
                 }
                 .font(.callout)
-            } else if let line = status.text(when: WorkflowSection.when) {
+            } else if let line = status.text(when: StatusText.when) {
                 StatusText(status: status, text: line)
             }
         }
@@ -389,6 +463,15 @@ struct ReviewerAction: View {
 private struct StatusText: View {
     let status: RouteStatus
     let text: String
+
+    /// "today 13:20", "yesterday 18:02", else the date and the time.
+    static func when(_ date: Date) -> String {
+        let time = date.formatted(date: .omitted, time: .shortened)
+        let calendar = Calendar.current
+        if calendar.isDateInToday(date) { return "today \(time)" }
+        if calendar.isDateInYesterday(date) { return "yesterday \(time)" }
+        return date.formatted(.dateTime.month(.abbreviated).day()) + " \(time)"
+    }
 
     var body: some View {
         let (symbol, tone): (String, RowMark.Tone) = switch status {
@@ -474,13 +557,17 @@ struct BotPicker: View {
         }
     }
 
+    /// As wide as its name; a name that is too long for the line is cut in the middle.
     var menu: some View {
-        Picker(title, selection: $recipient) {
+        let picker = Picker(title, selection: $recipient) {
             ForEach(choices, id: \.recipient) { Text($0.text).tag($0.recipient) }
         }
         .labelsHidden()
-        .fixedSize()
         .disabled(choices.isEmpty)
+        return ViewThatFits(in: .horizontal) {
+            picker.fixedSize()
+            picker.lineLimit(1).truncationMode(.middle).help(choices.first { $0.recipient == recipient }?.text ?? "")
+        }
     }
 
     @ViewBuilder var purpose: some View {
@@ -493,6 +580,6 @@ struct BotPicker: View {
     var choices: [(recipient: String, text: String)] {
         let listed = (bots ?? []).map { ($0.recipient, $0.name) }
         guard !recipient.isEmpty, !listed.contains(where: { $0.0 == recipient }) else { return listed }
-        return [(recipient, recipient == ApproveSettings.noBot ? "Choose a Bot" : recipient)] + listed
+        return [(recipient, recipient == ApproveSettings.noBot ? "Choose a Bot" : Orca.name(of: recipient))] + listed
     }
 }

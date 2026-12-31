@@ -20,7 +20,7 @@ Rounds: a native macOS 27 background app that shows the live state of AI coding 
 
 - Design change: show up to three mockups, mark one as recommended, and build only after the user picks one.
 - Native SwiftUI and AppKit components with default styling first. Colour is information: orange means needs input, blue means running; hover is grey, selection is the accent.
-- UI copy: Title Case for buttons, menu items, picker options, tabs and window titles; sentence case for setting names, toggles, explanations and status text. Each setting row has a one-line explanation (`described`) and the shared label width (`labelColumn()`); the steps of Auto Review and Auto Merge have their own columns (`RuleRow`).
+- UI copy: Title Case for buttons, menu items, picker options, tabs and window titles; sentence case for setting names, toggles, explanations and status text. Each setting row has a one-line explanation (`described`) and the shared label width (`labelColumn()`); the steps of Auto Review, Auto Merge and Workflow have their own columns (`RuleRow`).
 - Say each fact once in the UI. A state the user must act on shows in the pill; a seen state does not alert again.
 - Docs and UI copy use ASD-STE100 Simplified Technical English. A change that makes a doc wrong fixes it in the same commit, or moves the doc to an `archive/` folder. Record each owner decision on Bouncer mode in `docs/bouncer-mode/decisions.md`.
 - Commit each change; never push without the user's go-ahead.

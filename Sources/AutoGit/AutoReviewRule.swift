@@ -19,10 +19,10 @@ struct AutoReviewRule: Equatable {
             : s.needsBot ? "Auto Review has no bot, so it approves nothing and asks nobody."
             : Self.passes(c)
 
-        func step(_ symbol: String, _ role: FlowChart.Role, _ name: String, _ outcomes: [RuleStep.Outcome] = []) -> RuleStep {
-            RuleStep(FlowChart.Part(symbol, role, name, phrase: "", isOff: !runs), runs ? outcomes.filter { !$0.reasons.isEmpty } : [])
+        func step(_ symbol: String, _ role: RuleStep.Role, _ name: String, _ outcomes: [RuleStep.Outcome] = []) -> RuleStep {
+            RuleStep(RuleStep.Part(symbol, role, name, isOff: !runs), runs ? outcomes.filter { !$0.reasons.isEmpty } : [])
         }
-        func outcome(_ part: FlowChart.Part, _ reasons: [String]) -> RuleStep.Outcome { .init(part, reasons.joined(separator: ", "), reasons: reasons) }
+        func outcome(_ part: RuleStep.Part, _ reasons: [String]) -> RuleStep.Outcome { .init(part, reasons.joined(separator: ", "), reasons: reasons) }
 
         let others = asksBot ? "people in neither list" : "people not in Authors"
         let stops = (s.skipDrafts ? ["draft"] : []) + ["your own PR"]

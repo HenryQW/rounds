@@ -379,7 +379,7 @@ extension FakeOrca {
     // The bot list then leaves out its bots.
     orca.reply("bot list", #"{"ok":true,"result":{"bots":[{"name":"Scout"}],"unreachable":[{"name":"mini"}]}}"#)
     monitor.refresh()
-    #expect(await reports.reaches { orca.calls("bot list") == 2 && reports.all.last?.away == ["mini cannot be reached."] })
+    #expect(await reports.reaches { orca.calls("bot list") == 2 && orca.calls("bot item on mini") == 2 && reports.all.last?.away == ["mini cannot be reached."] })
     #expect(reports.rows.count == 4 && reports.status == .connected(4))
     let before = reports.all.count
     reports.now += 61

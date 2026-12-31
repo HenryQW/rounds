@@ -638,7 +638,7 @@ Append only. One entry per decision: `D<n>`, date, the question, the options, th
 - Choice: the owner picked one of the mockups: "i like direction 2, but we need clear arrows for directions, if not subtle animations". Direction 2 is a line of coloured tiles, one for each check, with the outcomes under it. The arrows are static. Each connection has one arrowhead, at the part that it leads to. There is no animation, because the arrows show the direction and principle 3 of the design language keeps the page quiet.
 - `MergeCheck.blocks(for:)` lists what each check of Auto Merge can give, and `FlowChart.workflow` lists the checks of a notice. Both are written by hand beside the rules, so tests compare them with the rules. `MergeBlock.check` is a switch with no default, so a new block without a check does not compile. The tone of a reason gives the outcome, as in My PRs.
 - A reader of the mockup took "Paused" for the condition to pass, so the staging check says "Not staging".
-- Check: `Tests/RoundsAppTests/FlowChartTests.swift` compares the chart with the rules of the pass over many settings and PRs. It failed when a rule was changed and the chart was not.
+- Check: `Tests/RoundsAppTests/FlowChartTests.swift` compares the chart with the rules of the pass over many settings and PRs. It failed when a rule was changed and the chart was not. (The charts and this file are gone, see D78 to D80.)
 
 ## D74: The list Authors on request and the chart of Auto Review
 
@@ -697,7 +697,7 @@ Append only. One entry per decision: `D<n>`, date, the question, the options, th
 - The paths stay a list, in a sheet, because 25 patterns do not fit the page.
 - With "Approve It", the outcome of Who says "people not in Authors", because On request then has no effect.
 - The order of the checks is not on the page: a reason is in the step of its setting.
-- Check: `Tests/RoundsAppTests/FlowChartTests.swift` compares the steps with `Pass.plan` and the search over many settings and PRs. `Tests/RoundsAppTests/AutoReviewPageTests.swift` uses the page in a window that never shows. Not checked: VoiceOver by ear.
+- Check: `Tests/RoundsAppTests/AutoReviewPageTests.swift` compares the steps with `Pass.plan` and the search over many settings and PRs, and uses the page in a window that never shows. Not checked: VoiceOver by ear.
 
 ## D79: The Auto Merge page is the rule in four steps
 
@@ -708,7 +708,17 @@ Append only. One entry per decision: `D<n>`, date, the question, the options, th
 - "Command-Z brings back both" shows only while it is true. After another change, or while a field has typed text, Command-Z takes that back first.
 - Undo and Redo take the focus out of a text field. With the focus there, the undo of the field ran after the undo of the saved change, and the field showed a label that was not saved. This holds on each House Rules page.
 - The conditions with no setting ("Green CI: Always", "Also needed") are on the page, because the chart that showed them went.
-- Check: `Tests/RoundsAppTests/FlowChartTests.swift` compares the steps with `MergeRules.blocks` over many settings and PRs. `Tests/RoundsAppTests/AutoMergePageTests.swift` uses the page in a window that never shows: remove, Undo, Redo, paste, a change from outside, typed text and a page change. Not checked: VoiceOver by ear.
+- Check: `Tests/RoundsAppTests/AutoMergePageTests.swift` compares the steps with `MergeRules.blocks` over many settings and PRs, and uses the page in a window that never shows: remove, Undo, Redo, paste, a change from outside, typed text and a page change. Not checked: VoiceOver by ear.
+
+## D80: The Workflow page is the rule in two steps
+
+- Question (2026-12-31): the Workflow page showed its rule two times, as a chart and as a list of owners. Does it get the design of Auto Review (D78) and Auto Merge (D79)?
+- Choice (the owner picked it from mockups, 2026-12-31): yes. The steps are When (the three events) and Tell (the owners, each with its bot). An arrow goes from Tell to each owner and its bot, in the colour of its state. This replaces the last chart of D73, so the code of the charts is gone, with Show Setting.
+- The bot and the events of an owner are on its line. Edit… stays in the menu, also to rename the owner. The owners are not a token field, because each owner has a bot.
+- The page says which PRs give a "Blocked" notice. `Events.tells` decides it for a pass and for the page, so the two cannot differ.
+- A line changes its route by value, in the settings as stored now. When a change from outside changed that route, the click does nothing, so no route moves to another bot by its place in the list.
+- A save keeps the keys of a route that House Rules does not know. Before, each save removed them.
+- Check: `Tests/RoundsAppTests/WorkflowPageTests.swift` uses the page in a window that never shows, and compares the text on Blocked with `Events.changes`. Not checked: VoiceOver by ear.
 
 ## D81: Each name in a field has a cross
 
@@ -719,3 +729,4 @@ Append only. One entry per decision: `D<n>`, date, the question, the options, th
 - After a click, the first Command-Z brings back the name and not the typed text, because the click is the last thing that the user did. After Delete with typed text, the typed text still goes first (D78).
 - The second click of a double click does nothing, because the next name is then under the pointer.
 - The cross removes one of two equal names, and Delete removes both. An Undo of that is refused with an alert, as before, because a save takes no name two times.
+- Check: `Tests/RoundsAppTests/NameCrossTests.swift` clicks each cross in a window that never shows. Not checked: a real pointer, VoiceOver by ear and a real input method.
