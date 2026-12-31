@@ -191,7 +191,7 @@ final class QuotaStore {
         if new == nil, connection == nil { return Problem.keychain.words.what }
         for (name, typed) in [("Read-only key", new), ("Refresh key", newRefresh)] {
             guard let typed, !Task.isCancelled else { continue }
-            do { _ = try await answer(typed.accounts, refresh: typed == newRefresh) } catch { return "\(name): \(error.words.what)" }
+            do { _ = try await answer(typed.accounts, withRefreshKey: typed == newRefresh) } catch { return "\(name): \(error.words.what)" }
         }
         return nil
     }
@@ -290,7 +290,7 @@ final class QuotaStore {
             guard let reply = try await lastReading(revision) else { return nil }
             before = reply
             show(before)
-            scope = try await answer(refresher.accounts, refresh: true)
+            scope = try await answer(refresher.accounts, withRefreshKey: true)
         } catch { return failed([error.sentence]) }
         guard revision == self.revision else { return nil }
         let asked = target.accounts(in: before)
@@ -310,7 +310,7 @@ final class QuotaStore {
         var failures: [String] = []
         let outside = asked.filter { !scope.contains($0) }
         if outside.count < asked.count {
-            do { _ = try await answer(request, refresh: true) } catch { failures.append(error.sentence) }
+            do { _ = try await answer(request, withRefreshKey: true) } catch { failures.append(error.sentence) }
             guard revision == self.revision else { return nil }
         }
         // magpie asks the AI providers only for a value older than one minute.
@@ -319,8 +319,8 @@ final class QuotaStore {
         if !old.isEmpty, let connection {
             // After the refresh, never together: magpie then does not ask again for what it just read.
             do {
-                _ = try await answer(connection.plainQuotas, refresh: false)
-                pauses = 7
+                _ = try await answer(connection.plainQuotas, withRefreshKey: false)
+                pauses = 7 // 15 s with fast reads; `end` stops slow ones.
             } catch { failures.append(error.sentence) }
             guard revision == self.revision else { return nil }
         }
@@ -383,21 +383,21 @@ final class QuotaStore {
         if connection == nil { await readKeys() }
         guard revision == self.revision else { return nil }
         guard let connection else { throw .keychain }
-        async let quotas = body(connection.quotas, refresh: false)
-        async let accounts = body(connection.accounts, refresh: false)
+        async let quotas = body(connection.quotas, withRefreshKey: false)
+        async let accounts = body(connection.accounts, withRefreshKey: false)
         let reply: QuotaReply
         do { reply = try await QuotaReply(quotas: quotas, accounts: accounts) } catch { throw error as? Problem ?? .badReply }
         return revision == self.revision ? reply : nil
     }
 
     /// `refresh`: the request has the refresh key.
-    private func answer(_ request: URLRequest, refresh: Bool) async throws(Problem) -> QuotaScope {
-        let body = try await body(request, refresh: refresh)
+    private func answer(_ request: URLRequest, withRefreshKey: Bool) async throws(Problem) -> QuotaScope {
+        let body = try await body(request, withRefreshKey: withRefreshKey)
         do { return try QuotaScope(accounts: body) } catch { throw .badReply }
     }
 
     /// A redirect is not followed, so it is an answer with a status other than 200.
-    private func body(_ request: URLRequest, refresh: Bool) async throws(Problem) -> Data {
+    private func body(_ request: URLRequest, withRefreshKey: Bool) async throws(Problem) -> Data {
         let data: Data, response: URLResponse
         do { (data, response) = try await fetch(request) } catch {
             throw switch (error as? URLError)?.code {
@@ -410,8 +410,8 @@ final class QuotaStore {
         if status == 200 { return data }
         log.info("magpie: status \(status)")
         throw switch status {
-        case 401: refresh ? .refreshKeyRefused : .keyRefused
-        case 403: refresh ? .refreshKeyLimited : .keyRefused
+        case 401: withRefreshKey ? .refreshKeyRefused : .keyRefused
+        case 403: withRefreshKey ? .refreshKeyLimited : .keyRefused
         default: .badReply
         }
     }

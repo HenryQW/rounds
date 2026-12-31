@@ -101,7 +101,7 @@ enum QuotaLayout {
     static let margin: CGFloat = 20, menu: CGFloat = 20
     static let name: CGFloat = 132, limit: CGFloat = 99, age: CGFloat = 64
     /// The height of a name with one line under it.
-    static let name2: CGFloat = 31
+    static let nameWithLine: CGFloat = 31
 
     /// The widest that the system draws a grouped form (macOS 27, measured): cards of 704 pt, in the centre of the page.
     static let form: CGFloat = 704 + 2 * margin
@@ -247,7 +247,9 @@ extension QuotaOutcome {
         if !results.isEmpty, results.allSatisfy({ $0.result == .justUpdated }) {
             parts.append("Just updated. magpie reads again \(isPlain ? "one minute after the last read" : "30 seconds after the last refresh").")
         }
-        for result in [QuotaResult.notUpdated, .notAsked] {
+        let noneUpdated = results.count > 1 && results.allSatisfy { $0.result == .notUpdated }
+        if noneUpdated { parts.append("No account updated.") }
+        for result in noneUpdated ? [] : [QuotaResult.notUpdated, .notAsked] {
             let accounts = results.filter { $0.result == result }.map(\.account)
             if accounts.isEmpty { continue }
             if case .account = target { parts.append(result.mark + "."); continue }
@@ -618,7 +620,7 @@ struct QuotaView: View {
                     ageView(account)
                 }
                 // Without columns, a name with no line under it leaves no room for the note under the age.
-                .frame(minHeight: inColumns ? nil : scale * QuotaLayout.name2, alignment: .top)
+                .frame(minHeight: inColumns ? nil : scale * QuotaLayout.nameWithLine, alignment: .top)
                 if !inColumns, !account.limits.isEmpty {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: scale * QuotaLayout.limit), spacing: 0, alignment: .topLeading)],
                               alignment: .leading, spacing: Space.xs) {
