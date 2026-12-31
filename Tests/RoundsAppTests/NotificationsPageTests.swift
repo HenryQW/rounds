@@ -89,3 +89,15 @@ private let keys = ["pushStates", "pushSounds", "pushSoundNames", "pushAwayMinut
         }
     }
 }
+
+@MainActor @Test(arguments: [370.0, 730]) func eachNotificationControlHasItsNameInReadingOrderAndIsInTheWindow(_ width: Double) throws {
+    try notifications(["pushChannels": ["telegram"], "pushSounds": true]) { page, _, _ in
+        page.window.setContentSize(NSSize(width: width, height: 900))
+        page.settle()
+        let controls = page.elements.filter { ["AXCheckBox", "AXPopUpButton", "AXButton", "AXMenuButton", "AXTextField", "AXIncrementor"].contains($0.role) && !$0.label.isEmpty }
+        let states = ["Needs input", "Failed", "Ready"].flatMap { ["Sound for \($0)", "Play the sound for \($0)", "Send a message for \($0)"] }
+        #expect(Array(controls.map(\.label).prefix(14)) == states + ["Play sounds", "Minutes away", "Minutes away", "Telegram: Connected", "Connect Bark…"])
+        let frame = page.window.convertToScreen(page.window.contentView!.frame)
+        for control in controls { #expect(control.frame.minX >= frame.minX && control.frame.maxX <= frame.maxX, "\(control.label)") }
+    }
+}
