@@ -682,3 +682,15 @@ Append only. One entry per decision: `D<n>`, date, the question, the options, th
 - This replaces the two looks of D75, the grey "waits" and the chips of My PRs (D26, D30, D41, D66), and the buttons over the text (D27).
 - The two design files disagreed. The root file won on the headings, the time and the gaps, and it now has the yellow and the darker grey of `docs/auto-git/design.md`.
 - Rejected: larger headings (title 3) on both pages. They are easier to find, but the root file asks for the small label and Merged has it. Rejected: three lines of text in each row, because about a third fewer rows of Activity fit.
+
+## D78: The Auto Review page is the rule in five steps
+
+- Question (2026-12-31): the Auto Review page was 2.7 times as high as its window: a chart, and then seven lists. How can the page be short, and still show what the rule does?
+- Choice (the owner picked it from mockups, 2026-12-31): no chart on this page. The rule is five steps (Who, Where, Skip if, When, Then), and each step holds its own settings and its outcomes. This replaces the chart of Auto Review in D74. Auto Merge and Workflow keep their charts.
+- The lists of names are token fields (`NSTokenField`), because SwiftUI has none for a form. The saved list is the one source. A saved name and typed text have different types in the field, and a remove takes the name from the list as it is saved now, so a page that is not up to date never writes an old list.
+- The editor of a token field has its own undo turned off. With it on, the first Command-Z brings back the token on the screen and not the saved name. Cost: Command-Z does not step through the text that the user types in such a field.
+- A duplicate shows its reason, and the caret stays in the typed text. Rejected: to select the name that is there (as in the mockup), because the next key would delete it.
+- The paths stay a list, in a sheet, because 25 patterns do not fit the page.
+- With "Approve It", the outcome of Who says "people not in Authors", because On request then has no effect.
+- The order of the checks is not on the page: a reason is in the step of its setting.
+- Check: `Tests/RoundsAppTests/FlowChartTests.swift` compares the steps with `Pass.plan` and the search over many settings and PRs. `Tests/RoundsAppTests/AutoReviewPageTests.swift` uses the page in a window that never shows. Not checked: VoiceOver by ear.

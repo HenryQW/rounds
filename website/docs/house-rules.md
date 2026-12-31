@@ -82,7 +82,7 @@ In the rules, the list is `repos` in the `approve` section:
 
 ## Let a bot review in place of the approval
 
-On the Auto Review page, set When a PR passes the rules. With Approve It, House Rules approves the pull requests that pass your rules. With Ask a Bot to Review It, pick one of your Orca bots in the row Bot. House Rules then approves nothing: it asks the bot to review each of these pull requests, one time for each head commit and base branch. For the authors in the list Authors on request, it asks the bot only when someone asks you by name for a review on GitHub, one time for each request. An author in both lists counts in both ways.
+On the Auto Review page, set Action. With Approve It, House Rules approves the pull requests that pass your rules. With Ask a Bot to Review It, pick one of your Orca bots beside it. House Rules then approves nothing: it asks the bot to review each of these pull requests, one time for each head commit and base branch. For the authors in the field On request, it asks the bot only when someone asks you by name for a review on GitHub, one time for each request. An author in both lists counts in both ways.
 
 - Until you pick a bot, House Rules approves nothing and asks nobody.
 - The list Skip paths becomes Risk paths. A match does not stop the pull request. The bot gets the matching files as reasons, 20 at most.

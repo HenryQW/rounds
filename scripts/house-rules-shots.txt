@@ -22,6 +22,7 @@ settings-house-rules-light --demo-scene settings-house-rules --demo-appearance l
 settings-house-rules-dark --demo-scene settings-house-rules --demo-appearance dark
 settings-auto-approve-light --demo-scene settings-auto-approve --demo-appearance light
 settings-auto-approve-dark --demo-scene settings-auto-approve --demo-appearance dark
+settings-auto-approve-min --demo-scene settings-auto-approve --demo-review bot --demo-appearance light --demo-size 600x456
 settings-auto-approve-on --demo-scene settings-auto-approve --demo-review approve --demo-appearance light
 settings-auto-approve-bot --demo-scene settings-auto-approve --demo-review bot --demo-appearance light
 settings-auto-approve-bot-dark --demo-scene settings-auto-approve --demo-review bot --demo-appearance dark
