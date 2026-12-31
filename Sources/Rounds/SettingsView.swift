@@ -266,7 +266,7 @@ struct SettingsView: View {
 
     private func row(_ page: SettingsPage) -> some View { Label(page.title, systemImage: page.symbol).tag(page) }
 
-    @ViewBuilder private func settings(_ shown: SettingsPage) -> some View {
+    @ViewBuilder func settings(_ shown: SettingsPage) -> some View {
         switch shown {
         case .myPRs, .activity, .merged, .quota: EmptyView()
         case .general: page(.general) { general }
@@ -334,7 +334,7 @@ struct SettingsView: View {
     }
 
     private func page(_ page: SettingsPage, @ViewBuilder _ content: () -> some View) -> some View {
-        SettingsPageForm(page.title, page.summary, isWide: page == .tickets || page == .history, content: content)
+        SettingsPageForm(page.title, page.summary, isWide: [.tickets, .notifications, .history].contains(page), content: content)
     }
 
     @ViewBuilder private var general: some View {
@@ -593,7 +593,7 @@ struct SettingsView: View {
     private static let soundStates: [(SessionState, Color)] = [(.needsInput, .orange), (.failed, .red), (.ready, .green)]
 
     /// One rule in three steps (spec 5.4): which states count, the sound at once, and the message when the user is away.
-    @ViewBuilder var notifications: some View {
+    @ViewBuilder private var notifications: some View {
         let connected = PushChannel.allCases.contains { push.status(of: $0) != .notSet }
         let atOnce = RuleStep(.init("speaker.wave.2.fill", .done, "At once", isOff: !push.sounds), [])
         let away = RuleStep(.init("paperplane.fill", .done, "Away", isOff: !connected), connected ? [] : [
@@ -622,6 +622,7 @@ struct SettingsView: View {
                         HStack(alignment: .firstTextBaseline, spacing: 4) {
                             TextField("Minutes away", value: Binding(get: { push.awayMinutes }, set: { push.awayMinutes = min(max($0, 0), 60) }), format: .number)
                                 .textFieldStyle(.roundedBorder).labelsHidden().multilineTextAlignment(.trailing).monospacedDigit().frame(width: 40)
+                                .accessibilityLabel("Minutes away")
                             Text("min")
                             Stepper("Minutes away", value: $push.awayMinutes, in: 0...60).labelsHidden()
                             explanation("with no key or pointer input.").padding(.leading, 4)
@@ -649,8 +650,6 @@ struct SettingsView: View {
                         ForEach(PushStore.soundList, id: \.self) { Text($0).tag($0) }
                     }
                     .labelsHidden().fixedSize()
-                    // The menu draws its text 12 pt from its edge, so the names start under "Sound at once".
-                    .padding(.leading, -12)
                     .frame(width: 124, alignment: .leading)
                     Button { push.play(name) } label: { Image(systemName: "play.fill") }
                         .buttonStyle(.borderless)
@@ -708,7 +707,7 @@ struct SettingsView: View {
     }
 
     private func explanation(_ text: String) -> some View {
-        Text(text).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        Text(text).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).explanationWidth()
     }
 
     /// An agent row with hooks or an extension: Install… opens the preview sheet; a problem shows its repair action

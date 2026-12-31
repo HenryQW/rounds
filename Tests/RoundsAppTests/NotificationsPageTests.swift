@@ -1,7 +1,7 @@
 import AppKit
+import AutoGit
 @testable import Rounds
 import RoundsCore
-import RoundsUI
 import SwiftUI
 import TestDefaults
 import Testing
@@ -11,7 +11,7 @@ private struct NotificationsForm: View {
     let state: SettingsState
     let push: PushStore
 
-    var body: some View { SettingsPageForm("Notifications", "") { SettingsView(model: model, state: state, push: push).notifications } }
+    var body: some View { SettingsView(model: model, state: state, push: push).settings(.notifications) }
 }
 
 private let keys = ["pushStates", "pushSounds", "pushSoundNames", "pushAwayMinutes", "pushChannels"]
@@ -99,5 +99,17 @@ private let keys = ["pushStates", "pushSounds", "pushSoundNames", "pushAwayMinut
         #expect(Array(controls.map(\.label).prefix(14)) == states + ["Play sounds", "Minutes away", "Minutes away", "Telegram: Connected", "Connect Bark…"])
         let frame = page.window.convertToScreen(page.window.contentView!.frame)
         for control in controls { #expect(control.frame.minX >= frame.minX && control.frame.maxX <= frame.maxX, "\(control.label)") }
+    }
+}
+
+/// The page has a rule, so its card grows to 960 pt (`PageWidthTests` has the pages of House Rules).
+@MainActor @Test func theCardOfTheNotificationsPageGrowsWithTheWindow() throws {
+    UserDefaults.standard.set(true, forKey: AutoGitFeature.enabledKey)
+    defer { UserDefaults.standard.removeObject(forKey: AutoGitFeature.enabledKey) }
+    try notifications { page, _, _ in
+        page.window.setContentSize(NSSize(width: 1470, height: 480))
+        page.settle()
+        let right = try #require(page.views.filter { $0 is NSSwitch }.map { $0.convert($0.bounds, to: nil).maxX }.max())
+        #expect(abs(right - (20 + 960 - 10)) < 1.5, "\(right)")
     }
 }
