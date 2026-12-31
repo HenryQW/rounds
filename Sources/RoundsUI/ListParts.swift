@@ -83,7 +83,8 @@ public enum CardLayout {
 }
 
 /// The heading of a card: an icon, the title and its count, with `note` under them and `columns` after them. `control` is
-/// at the right side, outside the button that folds the card, so both work by themselves.
+/// at the right side, outside the button that folds the card, so both work by themselves. In a settings form, a heading is
+/// a row of its card with a title and a control only.
 public struct CardHeading<Icon: View, Note: View, Columns: View, Control: View>: View {
     private let title: String
     private let count: Int?
@@ -97,6 +98,9 @@ public struct CardHeading<Icon: View, Note: View, Columns: View, Control: View>:
     private let note: Note
     private let columns: Columns
     private let control: Control
+    private let isFormRow: Bool
+    private let line: String?
+    private let mark: FilledMark?
     /// From the hover fill to the icon.
     private static var inset: CGFloat { Space.lg }
 
@@ -107,9 +111,58 @@ public struct CardHeading<Icon: View, Note: View, Columns: View, Control: View>:
         (self.title, self.count, self.label, self.titleWidth) = (title, count, label, titleWidth)
         (self.folded, self.hovered, self.onHover, self.toggle) = (folded, hovered, onHover, toggle)
         (self.icon, self.note, self.columns, self.control) = (icon(), note(), columns(), control())
+        (isFormRow, line, mark) = (false, nil, nil)
+    }
+
+    /// The first row of a card in a settings form, which gives the insets. `line`: one grey line under the title, for a card that says its state.
+    public init(_ title: String, line: String? = nil, mark: FilledMark? = nil, @ViewBuilder control: () -> Control = { EmptyView() }) where Icon == EmptyView, Note == EmptyView, Columns == EmptyView {
+        (self.title, self.count, self.label, self.titleWidth) = (title, nil, title, nil)
+        (self.folded, self.hovered, self.onHover, self.toggle) = (nil, false, { _ in }, {})
+        (self.icon, self.note, self.columns, self.control) = (EmptyView(), EmptyView(), EmptyView(), control())
+        (self.isFormRow, self.line, self.mark) = (true, line, mark)
     }
 
     public var body: some View {
+        if let line {
+            HStack(spacing: Space.sm) {
+                mark.accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    name
+                    Text(line).font(.callout).foregroundStyle(.secondary).explanationWidth()
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                // The text takes the width that the control leaves.
+                .layoutPriority(1)
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
+                control.fixedSize()
+            }
+            .padding(.vertical, mark == nil ? 0 : Space.xxs)
+        } else if isFormRow {
+            // In a narrow window the control goes under the title.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Space.xs) {
+                    name.fixedSize().accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 0)
+                    control
+                }
+                VStack(alignment: .leading, spacing: Space.xs) {
+                    name.accessibilityAddTraits(.isHeader)
+                    control
+                }
+            }
+            .frame(minHeight: 20)
+        } else {
+            heading
+        }
+    }
+
+    private var name: some View {
+        Text(title).font(.body.weight(.semibold)).tracking(0).foregroundStyle(Color.primary) // style-ok: ends the tracking of the label
+    }
+
+    private var heading: some View {
         HStack(spacing: 0) {
             if let folded {
                 FoldHeading(label: label, folded: folded, hovered: hovered, inset: Self.inset, alignment: .center, toggle: toggle) { content }
@@ -133,7 +186,7 @@ public struct CardHeading<Icon: View, Note: View, Columns: View, Control: View>:
             icon.frame(width: CardLayout.leading + CardLayout.gutter - CardLayout.fillInset - Self.inset, alignment: .leading)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(title).font(.body.weight(.semibold)).tracking(0).foregroundStyle(Color.primary) // style-ok: ends the tracking of the label
+                    name
                     if let count { Text("\(count)").monospacedDigit() }
                 }
                 note
@@ -142,36 +195,6 @@ public struct CardHeading<Icon: View, Note: View, Columns: View, Control: View>:
             columns
         }
         .frame(minHeight: 22)
-    }
-}
-
-/// The first row of a card in a settings form: what the card is, or its state now in words, and at the right the control for it.
-public struct CardHeadingRow<Control: View>: View {
-    private let title: String
-    private let line: String
-    private let mark: FilledMark?
-    private let control: Control
-
-    public init(_ title: String, _ line: String, mark: FilledMark? = nil, @ViewBuilder control: () -> Control) {
-        (self.title, self.line, self.mark, self.control) = (title, line, mark, control())
-    }
-
-    public var body: some View {
-        HStack(spacing: Space.sm) {
-            mark.accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).fontWeight(.semibold)
-                Text(line).font(.callout).foregroundStyle(.secondary).explanationWidth()
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            // The text takes the width that the control leaves.
-            .layoutPriority(1)
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 0)
-            control.fixedSize()
-        }
-        .padding(.vertical, mark == nil ? 0 : Space.xxs)
     }
 }
 
@@ -198,6 +221,25 @@ public struct NoteLine: View {
             Image(systemName: symbol).foregroundStyle(needsUser ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
         }
         .font(.callout).fixedSize(horizontal: false, vertical: true).explanationWidth()
+    }
+}
+
+/// A large number of a page with its name under it. `help`: what it counts, as a tooltip and for VoiceOver.
+public struct PageNumber: View {
+    private let value: String
+    private let name: String
+    private let help: String
+
+    public init(_ value: String, _ name: String, help: String = "") { (self.value, self.name, self.help) = (value, name, help) }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(value).font(.title.weight(.semibold)).monospacedDigit()
+            Text(name).font(.caption).foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(name): \(value)")
+        .help(help)
     }
 }
 

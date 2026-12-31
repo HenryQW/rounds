@@ -11,19 +11,19 @@ struct KeepAwakeSettings: View {
     var body: some View {
         Section {
             if let status = awake.status {
-                CardHeadingRow(status, awakeLine, mark: FilledMark(symbol: "cup.and.saucer.fill", base: .systemGreen, size: FilledMark.large)) {
+                CardHeading(status, line: awakeLine, mark: FilledMark(symbol: "cup.and.saucer.fill", base: .systemGreen, size: FilledMark.large)) {
                     Button("Stop", action: awake.stop).accessibilityLabel("Stop Keeping Awake")
                 }
             } else if dark.isDark {
-                CardHeadingRow("Awake while the screens are dark", "Dark Screens does not let the Mac sleep.",
+                CardHeading("Awake while the screens are dark", line: "Dark Screens does not let the Mac sleep.",
                                mark: FilledMark(symbol: "cup.and.saucer.fill", base: .systemGreen, size: FilledMark.large)) { KeepAwakeTimes(awake: awake).menuName("Keep Mac Awake") }
             } else {
-                CardHeadingRow("The Mac can sleep", awake.running.isEmpty ? "Nothing keeps it awake now." : "You stopped it, so the running apps do not keep it awake.",
+                CardHeading("The Mac can sleep", line: awake.running.isEmpty ? "Nothing keeps it awake now." : "You stopped it, so the running apps do not keep it awake.",
                                mark: FilledMark(symbol: "cup.and.saucer", base: nil, size: FilledMark.large)) { KeepAwakeTimes(awake: awake).menuName("Keep Mac Awake") }
             }
         }
         Section {
-            CardHeadingRow("While an app runs", "Any of these apps keeps the Mac awake.") { Button("Add App…", action: addApps) }
+            CardHeading("While an app runs", line: "Any of these apps keeps the Mac awake.") { Button("Add App…", action: addApps) }
             ForEach(awake.apps, id: \.self, content: app)
             if let error = awake.addError {
                 Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)

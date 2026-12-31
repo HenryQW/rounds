@@ -10,10 +10,10 @@ struct DarkScreensSettings: View {
     var body: some View {
         Section {
             if dark.isDark {
-                CardHeadingRow("Screens are dark", "The Mac stays unlocked: its keyboard and mouse still work.",
+                CardHeading("Screens are dark", line: "The Mac stays unlocked: its keyboard and mouse still work.",
                                mark: FilledMark(symbol: "eye.slash.fill", base: .systemGreen, size: FilledMark.large)) { DarkScreensButton(dark: dark) }
             } else {
-                CardHeadingRow("Screens are normal", "When they are dark, the Mac stays unlocked: its keyboard and mouse still work.",
+                CardHeading("Screens are normal", line: "When they are dark, the Mac stays unlocked: its keyboard and mouse still work.",
                                mark: FilledMark(symbol: "display", base: nil, size: FilledMark.large)) { DarkScreensButton(dark: dark) }
             }
         }

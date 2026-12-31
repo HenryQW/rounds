@@ -170,7 +170,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .organizations: "Which projects may send session information, and to which service."
         case .tickets: "Shows the Linear and GitHub issues of each session."
         case .notifications: "Sounds on this Mac, and remote messages when you are away."
-        case .history: "When agents waited for you, in the last 90 days."
+        case .history: "When agents waited for you, today or in the last 7 or 30 days."
         case .keys: "Keyboard shortcuts in the session window."
         case .autoGit, .autoApprove, .autoMerge, .workflow: autoGitPage?.summary ?? ""
         }

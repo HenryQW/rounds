@@ -19,6 +19,8 @@ and changes only to code, tests, docs or the build.
 - Keep Awake and Dark Screens say their state at the top of the page, with the button that changes it. Keep Awake also says which of your apps run.
 - Each card on the Organizations page says which services its projects may send to.
 - Each settings page and AI Quota start at the left edge of a large window. Auto Review, Auto Merge, Workflow, Tickets, Notifications and History use up to 960 points of the width.
+- The History page shows its three numbers in one line with the period, the time of each state above the chart, and the state of each long wait with its colour.
+- The bars of the Merged page are purple, the colour that means merged on the other pages.
 
 ## 0.2.0
 

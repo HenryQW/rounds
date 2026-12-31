@@ -317,14 +317,14 @@ struct OrganizationsPage: View {
                 ForEach(state.policy.organizations) { item in
                     let sends = allSends[item.id]!
                     card(item.id, groups[item.id] ?? []) {
-                        CardHeadingRow(item.name, sends.line, mark: mark(sends: sends.sends)) {
+                        CardHeading(item.name, line: sends.line, mark: mark(sends: sends.sends)) {
                             Button("Permissions…") { state.permissionOrganization = item }.accessibilityLabel("Permissions for \(item.name)…")
                         }
                         if sends.sends { part(services(sends.services)) }
                     }
                 }
                 card(nil, groups[nil] ?? []) {
-                    CardHeadingRow("Keep local", "Nothing leaves this Mac: no ticket lookup, no remote alert.", mark: mark(sends: false)) {
+                    CardHeading("Keep local", line: "Nothing leaves this Mac: no ticket lookup, no remote alert.", mark: mark(sends: false)) {
                         Button("Add Project…") { state.addProject() }
                     }
                 } notes: {
