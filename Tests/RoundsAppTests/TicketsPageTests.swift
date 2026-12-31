@@ -51,3 +51,33 @@ private let newline = #selector(NSResponder.insertNewline(_:))
         #expect(edges.count == 2 && edges.first == edges.last, "\(width): \(edges)")
     }
 }
+
+@MainActor @Test func aConnectedLinearSavesTheTypedWorkspace() throws {
+    Element.turnOn()
+    let page = try tickets(connected: nil)
+    defer { page.close() }
+    let undo = UndoManager()
+    page.model.undoManager = undo
+    let field = try page.plainField("Workspace")
+    page.window.makeFirstResponder(field)
+    try #require(field.currentEditor() as? NSTextView).insertText("acme", replacementRange: NSRange(location: NSNotFound, length: 0))
+    page.settle()
+    #expect(page.saved.linearWorkspace.isEmpty && page.model.drafts[.workspace] == "acme")
+    page.show(Form { SettingsView(model: page.model, workflow: page.workflow, content: .linear(connected: "other")) }.formStyle(.grouped))
+    #expect(page.saved.linearWorkspace == "acme" && page.model.drafts.isEmpty)
+    // The field is gone, so Undo must not change it.
+    if undo.canUndo { undo.undo() }
+    #expect(page.saved.linearWorkspace == "acme")
+}
+
+@MainActor @Test func withNoWorkspaceThePageDoesNotSayThatKeysLink() throws {
+    Element.turnOn()
+    let page = try tickets(connected: nil)
+    defer { page.close() }
+    #expect(!page.texts.contains { $0.contains("The keys of every team link.") })
+    #expect(try page.field("Team keys").textColor == .secondaryLabelColor)
+    page.model.change(\.linearWorkspace, "acme")
+    page.settle()
+    #expect(page.texts.contains("Empty: all. The keys of every team link."))
+    #expect(try page.field("Team keys").textColor == .labelColor)
+}

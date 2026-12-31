@@ -713,12 +713,17 @@ struct SettingsView: View {
                 linearRow("Team keys", "Only keys of these teams link. Empty: all teams.") {
                     TokenList(title: "Team keys", placeholder: "All. Type a team key.", path: \.linearTeamKeys, add: Validation.add(teamKey:to:),
                               settings: model, model: model.teams, isDimmed: isDimmed)
-                    if model.fields.linearTeamKeys.isEmpty { note("Empty: all. The keys of every team link.") }
+                    if !isDimmed, model.fields.linearTeamKeys.isEmpty { note("Empty: all. The keys of every team link.") }
                 }
                 .dimmed(isDimmed)
             }
         } header: {
             lifecycle(Text("Linear keys in My PRs"))
+                // The Workspace field comes or goes: its draft saves, and Undo cannot change it out of sight.
+                .onChange(of: connected == nil) {
+                    model.commitDrafts()
+                    model.pageGoes()
+                }
         }
     }
 

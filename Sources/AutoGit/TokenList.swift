@@ -193,12 +193,19 @@ private struct TokenField: NSViewRepresentable {
             if let editor { shownSelection = editor.selectedRange() }
         }
 
-        /// Gone names put the caret at the start, so that Backspace cannot remove another name.
+        /// Where the user was, in the rebuilt field. When that place is gone it is the end, never the start, because
+        /// Forward Delete there removes the first name.
         private func selection(_ content: Content, _ now: NSRange, _ items: [String], _ input: String) -> NSRange {
             let letters = content.before[now.upperBound].letters, old = shown?.names ?? []
-            if letters > 0 { return NSRange(location: items.count + min(letters, input.utf16.count), length: 0) }
             let isCaret = shownSelection.length == 0, first = isCaret ? shownSelection.location - 1 : shownSelection.location
-            guard old.indices.contains(first), let at = items.firstRange(of: old[first..<min(shownSelection.upperBound, old.count)]) else { return NSRange() }
+            // In the typed text. The start of an empty list is also its end.
+            if letters > 0 || first >= old.count || old.isEmpty { return NSRange(location: items.count + min(letters, input.utf16.count), length: 0) }
+            guard first >= 0 else { return NSRange() }
+            let names = old[first..<min(shownSelection.upperBound, old.count)]
+            // A list from outside can have a name two times.
+            guard let at = items.ranges(of: names).min(by: { abs($0.lowerBound - first) < abs($1.lowerBound - first) }) else {
+                return NSRange(location: items.count + input.utf16.count, length: 0)
+            }
             return NSRange(location: isCaret ? at.upperBound : at.lowerBound, length: isCaret ? 0 : at.count)
         }
 
@@ -260,7 +267,7 @@ private struct TokenField: NSViewRepresentable {
             guard let field, let editor, !editor.hasMarkedText(), range.location >= 0, range.upperBound <= editor.string.utf16.count else { return false }
             let (names, text) = Content(field, editor).cut(range)
             guard !names.isEmpty else { return false }
-            // With its name gone, `show` would send the caret to the start.
+            // With its name gone, `show` would send the caret to the end.
             editor.setSelectedRange(NSRange(location: range.location, length: 0))
             // The text first, so that one Undo brings back the names.
             list.type(text)
