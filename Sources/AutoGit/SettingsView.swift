@@ -359,7 +359,7 @@ struct SettingsView: View {
             lifecycle(VStack(spacing: 0) {
                 if let error = model.loadError {
                     // The switch stays: a file that cannot be read must not keep the user from turning House Rules off.
-                    SettingsPageForm(page.title, page.summary) {
+                    SettingsPageForm(page.title, page.summary, isWide: page != .autoGit) {
                         if page == .autoGit { EnableSection() }
                         Section {
                             Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
@@ -396,7 +396,7 @@ struct SettingsView: View {
     }
 
     @ViewBuilder private func form(_ page: AutoGitSettingsPage) -> some View {
-        let form = SettingsPageForm(page.title, page.summary) {
+        let form = SettingsPageForm(page.title, page.summary, isWide: page != .autoGit) {
             switch page {
             case .autoGit:
                 EnableSection()
@@ -463,7 +463,7 @@ struct SettingsView: View {
         let rule = AutoReviewRule(model.fields), steps = AutoReviewRule.Step.allCases
         Section {
             Toggle(isOn: model.binding(\.approve.enabled)) { described("Review teammates' PRs", rule.state, column: false) }
-                .accessibilityLabel("Review teammates' PRs")
+                .accessibilityLabel("Review teammates' PRs").accessibilityHint(rule.state)
         }
         Section {
             VStack(alignment: .leading, spacing: 0) {
@@ -513,7 +513,7 @@ struct SettingsView: View {
             } else {
                 RuleRow("Review body") {
                     committing(TextField("Review body", text: model.text(.reviewBody), prompt: Text("None"), axis: .vertical)
-                        .lineLimit(1...3).textFieldStyle(.roundedBorder).labelsHidden(), .reviewBody)
+                        .lineLimit(1...3).textFieldStyle(.roundedBorder).labelsHidden().accessibilityLabel("Review body"), .reviewBody)
                     fieldError(.reviewBody)
                     help("A comment on each approval.")
                 }
@@ -553,7 +553,7 @@ struct SettingsView: View {
     }
 
     func help(_ text: String) -> some View {
-        Text(text).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        Text(text).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true).explanationWidth()
     }
 
     func note(_ text: String, isRisk: Bool = false) -> some View {
@@ -562,7 +562,7 @@ struct SettingsView: View {
         } icon: {
             Image(systemName: isRisk ? "exclamationmark.triangle" : "info.circle").foregroundStyle(isRisk ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
         }
-        .font(.callout).fixedSize(horizontal: false, vertical: true)
+        .font(.callout).fixedSize(horizontal: false, vertical: true).explanationWidth()
     }
 
     /// The name of a row is hidden from VoiceOver, so a fixed text says it.
@@ -577,7 +577,7 @@ struct SettingsView: View {
         let rule = AutoMergeRule(model.fields), steps = AutoMergeRule.Step.allCases
         Section {
             Toggle(isOn: model.binding(\.merge.enabled)) { described("Merge my PRs", rule.state, column: false) }
-                .accessibilityLabel("Merge my PRs")
+                .accessibilityLabel("Merge my PRs").accessibilityHint(rule.state)
         }
         Section {
             VStack(alignment: .leading, spacing: 0) {
@@ -627,7 +627,7 @@ struct SettingsView: View {
                 help("A thread on outdated code does not count. A repo that needs no review gives no approval, so its PRs stay open.")
             }
             RuleRow("Required label") {
-                committing(TextField("Required label", text: model.text(.requireLabel), prompt: Text("None")).settingField(), .requireLabel)
+                committing(TextField("Required label", text: model.text(.requireLabel), prompt: Text("None")).settingField().accessibilityLabel("Required label"), .requireLabel)
                 fieldError(.requireLabel)
                 help("Only PRs with this label, into each base branch.")
             }
@@ -665,7 +665,7 @@ struct SettingsView: View {
                         .fixedSize(horizontal: false, vertical: true)
                     BaseLabelCell(label: model.text(.baseLabel(base)).wrappedValue, editing: focus == .baseLabel(base)) {
                         committing(TextField("Label for \(base)", text: model.text(.baseLabel(base)), prompt: Text("No label"))
-                            .labelsHidden().textFieldStyle(.roundedBorder), .baseLabel(base))
+                            .labelsHidden().textFieldStyle(.roundedBorder).accessibilityLabel("Label for \(base)"), .baseLabel(base))
                     }
                     .frame(width: 160)
                 }
@@ -685,7 +685,7 @@ struct SettingsView: View {
             } else {
                 if connected == nil {
                     linearRow("Workspace", "Keys open linear.app/<name>. Empty: off.") {
-                        committing(TextField("Workspace", text: model.text(.workspace), prompt: Text("None")).settingField(), .workspace)
+                        committing(TextField("Workspace", text: model.text(.workspace), prompt: Text("None")).settingField().accessibilityLabel("Workspace"), .workspace)
                         fieldError(.workspace)
                     }
                 }

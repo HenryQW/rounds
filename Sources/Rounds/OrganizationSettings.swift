@@ -30,7 +30,7 @@ final class OrganizationSettingsState {
 
     /// Tests give a folder of their own.
     init(directory: URL = Demo.isOn
-        ? FileManager.default.temporaryDirectory.appending(path: "rounds-demo-\(ProcessInfo.processInfo.processIdentifier)")
+        ? FileManager.default.temporaryDirectory.appending(path: "rounds-demo-\(UUID())")
         : URL.applicationSupportDirectory.appending(path: "Rounds")) {
         self.directory = directory
         reload()

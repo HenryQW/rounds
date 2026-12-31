@@ -16,6 +16,7 @@ and changes only to code, tests, docs or the build.
 - The Notifications page is one rule in three steps: when, at once and away. Each session state shows one time, with its sound and its message.
 - The AI Quota page has a card for each service, green bars, and an icon at each limit that is low, empty or not read.
 - You can hide an account from the AI Quota page on this Mac, and show it again. magpie does not change.
+- Each settings page and AI Quota start at the left edge of a large window. Auto Review, Auto Merge, Workflow, Tickets and History use up to 960 points of the width.
 
 ## 0.2.0
 
