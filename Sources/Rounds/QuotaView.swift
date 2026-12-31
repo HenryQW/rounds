@@ -80,11 +80,18 @@ enum QuotaLayout {
     static let margin: CGFloat = 20, menu: CGFloat = 20
     static let name: CGFloat = 132, limit: CGFloat = 99, age: CGFloat = 64
 
-    /// `scale`: the text size of the user, 1 at the default.
-    static func hasColumns(_ count: Int, width: CGFloat, scale: CGFloat = 1) -> Bool {
-        let fixed = 2 * margin + CardLayout.leading + CardLayout.gutter + menu + CardLayout.trailing
-        return fixed + scale * (name + CGFloat(count) * limit + age) <= width
+    /// The widest that the system draws a grouped form (macOS 27, measured): cards of 704 pt, in the centre of the page.
+    static let form: CGFloat = 704 + 2 * margin
+
+    /// The page width that a service with `count` limits needs for its columns. `scale`: the text size of the user, 1 at the default.
+    private static func width(_ count: Int, _ scale: CGFloat) -> CGFloat {
+        2 * margin + CardLayout.leading + CardLayout.gutter + menu + CardLayout.trailing + scale * (name + CGFloat(count) * limit + age)
     }
+
+    static func hasColumns(_ count: Int, width: CGFloat, scale: CGFloat = 1) -> Bool { self.width(count, scale) <= width }
+
+    /// As wide as a settings page, so the ages stay near the limits, and wider only for columns. `widest`: the most limits of a service.
+    static func maxWidth(widest: Int, scale: CGFloat = 1) -> CGFloat { max(form, width(widest, scale)) }
 }
 
 /// What a limit shows: its value, and a grey line on its reset.
@@ -191,7 +198,6 @@ struct QuotaView: View {
     @FocusState private var listFocused: Bool
     @Environment(\.controlActiveState) private var windowState
 
-
     var body: some View {
         content
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -245,13 +251,13 @@ struct QuotaView: View {
                 list(sections, hiddenCount: hidden.count)
             } else {
                 VStack(spacing: 0) {
-                    heading
+                    heading.modifier(PageWidth(limit: QuotaLayout.form))
                     allHidden(sections, count: hidden.count).frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
         } else {
             VStack(spacing: 0) {
-                heading
+                heading.modifier(PageWidth(limit: QuotaLayout.form))
                 noList.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
@@ -325,10 +331,7 @@ struct QuotaView: View {
                         .padding(.horizontal, QuotaLayout.margin)
                         .padding(.bottom, QuotaLayout.margin)
                 }
-                // Without a minimum, the page cannot get narrower than its columns.
-                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-                // Not on the scroll view: its width includes a scroll bar that always shows.
-                .onGeometryChange(for: CGFloat.self, of: \.size.width) { state.width = $0 }
+                .modifier(PageWidth(limit: QuotaLayout.maxWidth(widest: sections.map(\.columns.count).max() ?? 0, scale: scale)) { state.width = $0 })
             }
             .onChange(of: state.selection) { _, id in if let id { proxy.scrollTo(id) } }
         }
@@ -507,6 +510,21 @@ struct QuotaView: View {
 
     private func cell(_ content: some View) -> some View {
         content.padding(.trailing, Space.xxs).frame(width: scale * QuotaLayout.limit, alignment: .leading)
+    }
+}
+
+/// The content of the page, in the centre of a wide window. The scroll view keeps the full width.
+private struct PageWidth: ViewModifier {
+    let limit: CGFloat
+    var changed: (CGFloat) -> Void = { _ in }
+
+    func body(content: Content) -> some View {
+        content
+            // Without a minimum, the page cannot get narrower than its columns.
+            .frame(minWidth: 0, maxWidth: limit, alignment: .leading)
+            // Not on the scroll view: its width includes a scroll bar that always shows.
+            .onGeometryChange(for: CGFloat.self, of: \.size.width, action: changed)
+            .frame(maxWidth: .infinity)
     }
 }
 

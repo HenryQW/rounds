@@ -39,12 +39,20 @@ func thePercentNeverSaysMoreThanThereIs(left: Double, text: String) throws {
     #expect(!QuotaLayout.hasColumns(1, width: 600 - 230))
 }
 
+/// 704 pt and two margins: a grouped form of the system in a wide window.
+@Test func aWideWindowMakesThePageWiderOnlyForColumns() {
+    #expect(QuotaLayout.maxWidth(widest: 4) == 744)
+    for (count, scale) in [(5, 1), (4, 1.3), (6, 1.3)] as [(Int, CGFloat)] {
+        #expect(QuotaLayout.hasColumns(count, width: QuotaLayout.maxWidth(widest: count, scale: scale), scale: scale))
+    }
+}
+
 /// The page in a window off the screen, with one account for each item of `accounts`: its pin, and its limits with their percent left.
 @MainActor private final class QuotaPage {
     let store: QuotaStore, state = QuotaPageState()
     private let window: PageWindow, host: NSHostingView<AnyView>
 
-    init(_ accounts: [(pin: String?, limits: [(name: String, left: Double)])], hidden: Set<String> = []) throws {
+    init(_ accounts: [(pin: String?, limits: [(name: String, left: Double)])], hidden: Set<String> = [], width: CGFloat = 730) throws {
         let items = accounts.enumerated().map { i, account -> [String: Any] in
             var item: [String: Any] = ["provider": "codex", "alias": "Account \(i)", "windows": account.limits.map { ["name": $0.name, "remaining": $0.left] }]
             item["pin"] = account.pin
@@ -58,8 +66,8 @@ func thePercentNeverSaysMoreThanThereIs(left: Double, text: String) throws {
         let reply = try QuotaReply(quotas: JSONSerialization.data(withJSONObject: ["data": items]), accounts: Data(#"{"data":[]}"#.utf8))
         store.setDemo(address: try MagpieAddress("https://magpie.example"), reply: reply, readAt: nil, problem: nil)
         for account in reply.accounts where hidden.contains(account.id) { store.setHidden(account, true) }
-        // The first width of the page.
-        let frame = NSRect(x: -20_000, y: 0, width: 730, height: 400)
+        // The first width of the page is 730 pt.
+        let frame = NSRect(x: -20_000, y: 0, width: width, height: 400)
         window = PageWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         host = NSHostingView(rootView: AnyView(QuotaView(store: store, state: state).frame(width: frame.width, height: frame.height)))
@@ -136,6 +144,13 @@ private func leftEdge(_ a: NSBitmapImageRep, _ b: NSBitmapImageRep) throws -> CG
         #expect(abs(heading - value) < 4, "\(name): heading at \(heading), value at \(value)")
         #expect(abs(value - place) < 10, "\(name): value at \(value), not at \(place)")
     }
+}
+
+@Test @MainActor func theRowsStayInTheCentreOfAWideWindow() throws {
+    let page = try QuotaPage([("codex/1", [("7 days", 70)])], width: 1470)
+    defer { page.close() }
+    let row = try page.row("Account 0, Has quota").frame
+    #expect(abs(row.midX - (-20_000 + 1470 / 2)) < 1 && (690...704).contains(row.width), "\(row)")
 }
 
 @Test @MainActor func aHiddenLastAccountHasAWayBack() throws {
