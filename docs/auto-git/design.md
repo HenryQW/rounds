@@ -49,6 +49,7 @@ The Auto Review, Auto Merge and Workflow pages are each the rule itself: its set
 - A list of short names is a token field with the system tokens, also on a page with no steps (Team keys on Tickets), where the label stays in the 240 pt column. When each name has a value of its own (the label of a base branch), the values are under the field, one line for each name. When each name has a target and more controls (the owners of Workflow), each name has its own line, with an arrow from the step in the colour of its state: green goes, yellow waits, red failed, dashed is off. The line of the step goes to the last name that is on in the colour of the step (yellow while that name waits), and then grey.
 - A dot before a name is the colour of its event (Workflow). The name is always there.
 - A condition that has no setting is a row of its step with plain text in place of a control, so the page hides nothing of the rule. A long list of patterns is a count and Edit…, which opens the list in a sheet.
+- Each name in a token field has a cross (`xmark`, secondary colour) in the empty end of its token, always in view, so the token is not wider for it. Its click area is larger than the symbol. A disabled field has none.
 - VoiceOver reads the rows in order. Each control says its name with the name of its line, and each outcome says all its reasons.
 
 ## Type, symbols and numbers
