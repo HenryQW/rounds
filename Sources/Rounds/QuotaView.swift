@@ -245,13 +245,13 @@ struct QuotaView: View {
                 list(sections, hiddenCount: hidden.count)
             } else {
                 VStack(spacing: 0) {
-                    heading.modifier(PageWidth(limit: QuotaLayout.form))
+                    heading.modifier(PageWidth(limit: PageLayout.form))
                     allHidden(sections, count: hidden.count).frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
         } else {
             VStack(spacing: 0) {
-                heading.modifier(PageWidth(limit: QuotaLayout.form))
+                heading.modifier(PageWidth(limit: PageLayout.form))
                 noList.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
