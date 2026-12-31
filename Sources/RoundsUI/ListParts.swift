@@ -5,19 +5,24 @@ import SwiftUI
 /// A state mark: a white glyph (black on yellow) on the colour of its role. A quiet mark has no fill.
 public struct FilledMark: View {
     public static let size: CGFloat = 22
+    /// The size on a card, as a step of Auto Review.
+    public nonisolated static let large: CGFloat = 28
     private let symbol: String
     private let base: NSColor?
+    private let size: CGFloat
+    @Environment(\.backgroundProminence) private var prominence
 
     /// `base`: a system colour; nil makes a quiet mark.
-    public init(symbol: String, base: NSColor?) {
-        (self.symbol, self.base) = (symbol, base)
+    public init(symbol: String, base: NSColor?, size: CGFloat = Self.size) {
+        (self.symbol, self.base, self.size) = (symbol, base, size)
     }
 
     public var body: some View {
-        Image(systemName: symbol).frame(width: Self.size, height: Self.size)
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(base.map(Color.glyph) ?? .quiet)
-            .background(base.map(Color.tile) ?? .clear, in: .rect(cornerRadius: Radius.row))
+        let isLarge = size >= Self.large
+        Image(systemName: symbol).frame(width: size, height: size)
+            .font((isLarge ? Font.body : .caption).weight(.semibold))
+            .foregroundStyle(base.map(Color.glyph) ?? (prominence == .increased ? .white : .quiet))
+            .background(base.map(Color.tile) ?? .clear, in: .rect(cornerRadius: isLarge ? Radius.box : Radius.row))
     }
 }
 
@@ -27,22 +32,24 @@ public struct FoldHeading<Content: View>: View {
     private let folded: Bool
     private let hovered: Bool
     private let inset: CGFloat
+    private let alignment: VerticalAlignment
     private let toggle: () -> Void
     private let content: Content
 
-    /// `label`: what VoiceOver says. `inset`: from the edge of the hover fill to `content`.
-    public init(label: String, folded: Bool, hovered: Bool, inset: CGFloat, toggle: @escaping () -> Void, @ViewBuilder content: () -> Content) {
+    /// `label`: what VoiceOver says. `inset`: from the edge of the hover fill to `content`. `alignment`: of the chevron.
+    public init(label: String, folded: Bool, hovered: Bool, inset: CGFloat, alignment: VerticalAlignment = .firstTextBaseline, toggle: @escaping () -> Void, @ViewBuilder content: () -> Content) {
         self.label = label
         self.folded = folded
         self.hovered = hovered
         self.inset = inset
+        self.alignment = alignment
         self.toggle = toggle
         self.content = content()
     }
 
     public var body: some View {
         Button(action: toggle) {
-            HStack(alignment: .firstTextBaseline, spacing: 0) {
+            HStack(alignment: alignment, spacing: 0) {
                 Image(systemName: "chevron.right").rotationEffect(.degrees(folded ? 0 : 90))
                     .frame(width: inset - Space.xs, alignment: .leading)
                 content
