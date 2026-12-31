@@ -174,6 +174,7 @@ final class SettingsModel {
     /// change made outside the app it writes nothing.
     private func restore(_ old: ConfigFields) {
         restores += 1
+        undoRestores = []
         drafts = [:]
         fieldErrors = [:]
         guard !changedOutside() else { return }
