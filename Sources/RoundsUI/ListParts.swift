@@ -2,7 +2,7 @@ import SwiftUI
 
 // The parts of a list page that Rounds and House Rules share (docs/auto-git/design.md).
 
-/// A state mark: a white glyph (black on yellow) on the colour of its role. A quiet mark has no fill.
+/// A state mark: a white glyph (black on yellow) on the colour of its role. A quiet mark, for something that is off, has no fill and no border.
 public struct FilledMark: View {
     public static let size: CGFloat = 22
     /// The size on a card, as a step of Auto Review.
@@ -69,6 +69,79 @@ public struct FoldHeading<Content: View>: View {
         .accessibilityAddTraits(.isHeader)
         .accessibilityRemoveTraits(.isButton)
         .accessibilityAction { toggle() }
+    }
+}
+
+/// The places in a card (`card()`), so that its heading and its rows are on the same edges.
+public enum CardLayout {
+    /// From the edge of the card to the hover fill of a heading or a row.
+    public static let fillInset = Space.xxs
+    /// From the edges of the card to its content.
+    public static let leading = Space.sm, trailing = Space.xs
+    /// The mark of a row, or the chevron and the icon of the heading, up to the name.
+    public static let gutter = FilledMark.large + Space.sm
+}
+
+/// The heading of a card: an icon, the title and its count, with `note` under them and `columns` after them. `control` is
+/// at the right side, outside the button that folds the card, so both work by themselves.
+public struct CardHeading<Icon: View, Note: View, Columns: View, Control: View>: View {
+    private let title: String
+    private let count: Int?
+    private let label: String
+    private let titleWidth: CGFloat?
+    private let folded: Bool?
+    private let hovered: Bool
+    private let onHover: (Bool) -> Void
+    private let toggle: () -> Void
+    private let icon: Icon
+    private let note: Note
+    private let columns: Columns
+    private let control: Control
+    /// From the hover fill to the icon.
+    private static var inset: CGFloat { Space.lg }
+
+    /// `label`: what VoiceOver says. `folded`: nil for a card that does not fold, which has no chevron.
+    public init(_ title: String, count: Int?, label: String, titleWidth: CGFloat? = nil, folded: Bool?, hovered: Bool,
+                onHover: @escaping (Bool) -> Void, toggle: @escaping () -> Void, @ViewBuilder icon: () -> Icon, @ViewBuilder note: () -> Note,
+                @ViewBuilder columns: () -> Columns, @ViewBuilder control: () -> Control = { EmptyView() }) {
+        (self.title, self.count, self.label, self.titleWidth) = (title, count, label, titleWidth)
+        (self.folded, self.hovered, self.onHover, self.toggle) = (folded, hovered, onHover, toggle)
+        (self.icon, self.note, self.columns, self.control) = (icon(), note(), columns(), control())
+    }
+
+    public var body: some View {
+        HStack(spacing: 0) {
+            if let folded {
+                FoldHeading(label: label, folded: folded, hovered: hovered, inset: Self.inset, alignment: .center, toggle: toggle) { content }
+                    .onHover(perform: onHover)
+            } else {
+                content.sectionLabel(Color.quiet)
+                    .padding(.leading, Self.inset)
+                    .padding(.vertical, Space.xxs)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(label)
+                    .accessibilityAddTraits(.isHeader)
+            }
+            control.padding(.trailing, CardLayout.trailing - CardLayout.fillInset)
+        }
+        .padding(CardLayout.fillInset)
+    }
+
+    private var content: some View {
+        HStack(spacing: 0) {
+            icon.frame(width: CardLayout.leading + CardLayout.gutter - CardLayout.fillInset - Self.inset, alignment: .leading)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(title).font(.body.weight(.semibold)).tracking(0).foregroundStyle(Color.primary) // style-ok: ends the tracking of the label
+                    if let count { Text("\(count)").monospacedDigit() }
+                }
+                note
+            }
+            .frame(width: titleWidth, alignment: .leading)
+            columns
+        }
+        .frame(minHeight: 22)
     }
 }
 

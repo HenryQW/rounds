@@ -76,15 +76,13 @@ final class QuotaPageState {
 
 /// The limits of an account are in columns, or in a grid under its name when they do not fit.
 enum QuotaLayout {
-    /// `margin`: of the page. `leading` and `trailing`: of the rows in a card. `menu`: the slot at the end of a row.
-    static let margin: CGFloat = 20, leading: CGFloat = 12, trailing: CGFloat = 8, menu: CGFloat = 20
-    /// `gutter`: the mark of a row, or the chevron and the logo of a heading, up to the name.
-    static let gutter = FilledMark.large + Space.sm
+    /// `margin`: of the page. `menu`: the slot at the end of a row.
+    static let margin: CGFloat = 20, menu: CGFloat = 20
     static let name: CGFloat = 132, limit: CGFloat = 99, age: CGFloat = 64
 
     /// `scale`: the text size of the user, 1 at the default.
     static func hasColumns(_ count: Int, width: CGFloat, scale: CGFloat = 1) -> Bool {
-        let fixed = 2 * margin + leading + gutter + menu + trailing
+        let fixed = 2 * margin + CardLayout.leading + CardLayout.gutter + menu + CardLayout.trailing
         return fixed + scale * (name + CGFloat(count) * limit + age) <= width
     }
 }
@@ -270,8 +268,8 @@ struct QuotaView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             control()
         }
-        .padding(.leading, QuotaLayout.margin + QuotaLayout.leading)
-        .padding(.trailing, QuotaLayout.margin + QuotaLayout.trailing)
+        .padding(.leading, QuotaLayout.margin + CardLayout.leading)
+        .padding(.trailing, QuotaLayout.margin + CardLayout.trailing)
         .padding(.vertical, QuotaLayout.margin)
     }
 
@@ -359,57 +357,30 @@ struct QuotaView: View {
         state.setHidden(account, !store.hidden.contains(account.id), sections, store)
     }
 
-    /// From the edge of a card to the edge of a hover fill in it.
-    private static let fillInset = Space.xxs
-
     private func card(_ s: QuotaSection, in sections: [QuotaSection]) -> some View {
         let columns = QuotaLayout.hasColumns(s.columns.count, width: state.width, scale: scale)
         let rows = state.showsHidden ? s.accounts : s.shown, folded = state.folded.contains(s.id), hoverID = "section " + s.id
         let label = [s.title, s.shown.isEmpty ? nil : "\(s.shown.count)", s.hidden.isEmpty ? nil : "\(s.hidden.count) hidden"]
             .compactMap { $0 }.joined(separator: ", ")
-        let service = service(s, columns: columns ? folded ? [] : s.columns : nil)
         return VStack(alignment: .leading, spacing: 0) {
-            Group {
-                if rows.isEmpty {
-                    service.sectionLabel(Color.quiet)
-                        .padding(.leading, Self.headingInset).padding(.vertical, Space.xxs)
-                        .accessibilityElement(children: .ignore).accessibilityLabel(label).accessibilityAddTraits(.isHeader)
-                } else {
-                    FoldHeading(label: label, folded: folded, hovered: state.hovered == hoverID, inset: Self.headingInset, alignment: .center,
-                                toggle: { state.folded.formSymmetricDifference([s.id]) }) { service }
-                        .onHover { state.hover(hoverID, $0) }
-                }
+            CardHeading(s.title, count: s.shown.isEmpty ? nil : s.shown.count, label: label, titleWidth: columns ? scale * QuotaLayout.name : nil,
+                        folded: rows.isEmpty ? nil : folded, hovered: state.hovered == hoverID, onHover: { state.hover(hoverID, $0) },
+                        toggle: { state.folded.formSymmetricDifference([s.id]) }) {
+                logo(s.id)
+            } note: {
+                if !s.hidden.isEmpty { Label("\(s.hidden.count) hidden", systemImage: Self.hiddenSymbol).labelIconToTitleSpacing(Space.xxs) }
+            } columns: {
+                if columns, !folded { ForEach(s.columns, id: \.self) { cell(Text($0).tracking(0)) } }
             }
-            .padding(Self.fillInset)
             if !folded {
                 ForEach(rows) { account in
-                    Divider().padding(.leading, QuotaLayout.leading).padding(.trailing, QuotaLayout.trailing)
+                    Divider().padding(.leading, CardLayout.leading).padding(.trailing, CardLayout.trailing)
                     row(account, s, inColumns: columns, sections)
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .card()
-    }
-
-    /// From the hover fill of a heading to its logo.
-    private static let headingInset = Space.lg
-
-    /// `columns`: nil when the limits are under the names.
-    private func service(_ s: QuotaSection, columns: [String]?) -> some View {
-        HStack(spacing: 0) {
-            logo(s.id).frame(width: QuotaLayout.gutter - (Self.headingInset + Self.fillInset - QuotaLayout.leading), alignment: .leading)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(s.title).font(.body.weight(.semibold)).tracking(0).foregroundStyle(Color.primary)
-                    if !s.shown.isEmpty { Text("\(s.shown.count)").monospacedDigit() }
-                }
-                if !s.hidden.isEmpty { Label("\(s.hidden.count) hidden", systemImage: Self.hiddenSymbol).labelIconToTitleSpacing(Space.xxs) }
-            }
-            .frame(width: columns == nil ? nil : scale * QuotaLayout.name, alignment: .leading)
-            ForEach(columns ?? [], id: \.self) { cell(Text($0).tracking(0)) }
-        }
-        .frame(minHeight: 22)
     }
 
     @ViewBuilder private func logo(_ service: String) -> some View {
@@ -431,8 +402,8 @@ struct QuotaView: View {
                 shownRow(account, s.columns, inColumns: inColumns, selected: selected, sections)
             }
         }
-        .padding(.leading, QuotaLayout.leading - Self.fillInset)
-        .padding(.trailing, QuotaLayout.trailing - Self.fillInset)
+        .padding(.leading, CardLayout.leading - CardLayout.fillInset)
+        .padding(.trailing, CardLayout.trailing - CardLayout.fillInset)
         .foregroundStyle(accented ? .white : .primary)
         .environment(\.backgroundProminence, accented ? .increased : .standard)
         .background(accented ? AnyShapeStyle(Color(nsColor: .selectedContentBackgroundColor))
@@ -445,7 +416,7 @@ struct QuotaView: View {
             state.selection = account.id
             listFocused = true
         }
-        .padding(.horizontal, Self.fillInset)
+        .padding(.horizontal, CardLayout.fillInset)
         .padding(.vertical, 2)
         .onHover { state.hover(account.id, $0) }
         .contextMenu { menu(account, isHidden, sections) }
@@ -480,7 +451,7 @@ struct QuotaView: View {
 
     private func hiddenRow(_ account: QuotaAccount, _ sections: [QuotaSection]) -> some View {
         HStack(spacing: 0) {
-            FilledMark(symbol: Self.hiddenSymbol, base: nil, size: FilledMark.large).frame(width: QuotaLayout.gutter, alignment: .leading)
+            FilledMark(symbol: Self.hiddenSymbol, base: nil, size: FilledMark.large).frame(width: CardLayout.gutter, alignment: .leading)
             QuotaName(name: account.name, line: [account.plan, "Hidden"].compactMap { $0 }.joined(separator: " · "), isQuiet: true)
             Spacer(minLength: Space.xs)
             Button("Unhide") { toggleHidden(account, sections) }.controlSize(.small).fixedSize()
@@ -492,7 +463,7 @@ struct QuotaView: View {
         let accountState = account.state(store.now)
         return HStack(alignment: .top, spacing: 0) {
             FilledMark(symbol: accountState.symbol, base: accountState.base, size: FilledMark.large)
-                .frame(width: QuotaLayout.gutter, alignment: .leading)
+                .frame(width: CardLayout.gutter, alignment: .leading)
             VStack(alignment: .leading, spacing: Space.xs) {
                 HStack(alignment: .top, spacing: 0) {
                     QuotaName(name: account.name, line: [account.plan, accountState.note].compactMap { $0 }.joined(separator: " · "),
