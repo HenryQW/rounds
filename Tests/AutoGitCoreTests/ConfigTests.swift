@@ -1,4 +1,5 @@
 import Foundation
+import TestDefaults
 import Testing
 @testable import AutoGitCore
 
@@ -23,17 +24,15 @@ private let sectioned = """
  "interval_minutes": 5, "future_key": true}
 """
 
-/// A defaults suite and a config.json path in a temp folder of its own, so a test never touches the app's settings, the
-/// user's file or ~/Library/Preferences. The suite name is the path of its plist, which the system writes late.
-private func testSettings() throws -> (defaults: UserDefaults, file: URL, name: String) {
+/// Settings in memory and a config.json path in a temp folder of its own, so a test never touches the app's settings or the
+/// user's file.
+private func testSettings() throws -> (defaults: UserDefaults, file: URL) {
     let folder = FileManager.default.temporaryDirectory.appending(path: "rounds-test-\(UUID())")
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    let name = folder.appending(path: "settings").path
-    return (try #require(UserDefaults(suiteName: name)), folder.appending(path: "config.json"), name)
+    return (MemoryDefaults(), folder.appending(path: "config.json"))
 }
 
-private func remove(_ s: (defaults: UserDefaults, file: URL, name: String)) {
-    s.defaults.removePersistentDomain(forName: s.name)
+private func remove(_ s: (defaults: UserDefaults, file: URL)) {
     try? FileManager.default.removeItem(at: s.file.deletingLastPathComponent())
 }
 
@@ -345,19 +344,21 @@ func aFileThatCannotBeReadImportsNothing(text: String) throws { try withSettings
     #expect(stored(defaults)?["authors"] == nil)
 } }
 
-@Test func aDefaultsWriteFromOutsideTakesEffect() throws {
-    let s = try testSettings()
-    defer { remove(s) }
-    try ConfigDocument(dictionary: [:]).save(ConfigFields(), to: s.defaults)
-    #expect(try ConfigDocument.load(from: s.defaults, importing: s.file).fields.intervalMinutes == 10)
+/// SET-2: `defaults write` needs a real suite, so this test can still read an old value (see `MemoryDefaults`).
+@Test func aDefaultsWriteFromOutsideTakesEffect() throws { try withSettings { _, file in
+    let name = file.deletingLastPathComponent().appending(path: "settings").path
+    let defaults = try #require(UserDefaults(suiteName: name))
+    defer { defaults.removePersistentDomain(forName: name) }
+    try ConfigDocument(dictionary: [:]).save(ConfigFields(), to: defaults)
+    #expect(try ConfigDocument.load(from: defaults, importing: file).fields.intervalMinutes == 10)
     let write = Process()
     write.executableURL = URL(filePath: "/usr/bin/defaults")
-    write.arguments = ["write", s.name, "houseRules", "<dict><key>interval_minutes</key><integer>7</integer></dict>"]
+    write.arguments = ["write", name, "houseRules", "<dict><key>interval_minutes</key><integer>7</integer></dict>"]
     try write.run()
     write.waitUntilExit()
     try #require(write.terminationStatus == 0)
-    #expect(try ConfigDocument.load(from: s.defaults, importing: s.file).fields.intervalMinutes == 7)
-}
+    #expect(try ConfigDocument.load(from: defaults, importing: file).fields.intervalMinutes == 7)
+} }
 
 @Test func theReviewerIsReadTrimmedAndSaved() throws {
     let old = try ConfigDocument(dictionary: ["approve": ["authors": ["alice"]]])

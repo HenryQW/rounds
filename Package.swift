@@ -17,8 +17,9 @@ let package = Package(
             name: "Rounds", dependencies: ["RoundsCore", "RoundsUI", "AutoGit", "AutoGitCore", .product(name: "Sparkle", package: "Sparkle")],
             // scripts/bundle.sh puts Sparkle.framework in Contents/Frameworks.
             linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]),
+        .target(name: "TestDefaults", path: "Tests/TestDefaults"),
         .testTarget(name: "RoundsCoreTests", dependencies: ["RoundsCore"], resources: [.copy("Fixtures")]),
-        .testTarget(name: "RoundsAppTests", dependencies: ["Rounds", "RoundsCore", "RoundsUI", "AutoGit", "AutoGitCore"]),
-        .testTarget(name: "AutoGitCoreTests", dependencies: ["AutoGitCore"]),
+        .testTarget(name: "RoundsAppTests", dependencies: ["Rounds", "RoundsCore", "RoundsUI", "AutoGit", "AutoGitCore", "TestDefaults"]),
+        .testTarget(name: "AutoGitCoreTests", dependencies: ["AutoGitCore", "TestDefaults"]),
     ]
 )

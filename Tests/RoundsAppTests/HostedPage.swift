@@ -3,6 +3,7 @@ import AppKit
 @testable import AutoGitCore
 import Foundation
 import SwiftUI
+import TestDefaults
 import Testing
 
 @MainActor private final class KeyWindow: NSWindow {
@@ -17,14 +18,12 @@ import Testing
     let workflow: WorkflowModel
     let window: NSWindow
     private let host: NSHostingView<SettingsView>
-    private let name: String, folder: URL
+    private let folder: URL
 
     init(_ page: AutoGitSettingsPage, _ change: (inout ConfigFields) -> Void) throws {
         folder = FileManager.default.temporaryDirectory.appending(path: "rounds-test-\(UUID())")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        name = folder.appending(path: "settings").path
-        let defaults = try #require(UserDefaults(suiteName: name))
-        model = SettingsModel(defaults: defaults, importing: folder.appending(path: "config.json"))
+        model = SettingsModel(defaults: MemoryDefaults(), importing: folder.appending(path: "config.json"))
         workflow = WorkflowModel(store: SharedStore(path: folder.appending(path: "auto-git.sqlite")))
         window = KeyWindow(contentRect: NSRect(x: -20_000, y: 0, width: 640, height: 480), styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -49,7 +48,6 @@ import Testing
 
     func close() {
         window.contentView = nil
-        model.defaults.removePersistentDomain(forName: name)
         try? FileManager.default.removeItem(at: folder)
     }
 

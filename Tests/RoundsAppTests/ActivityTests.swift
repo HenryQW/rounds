@@ -1,13 +1,14 @@
 import AppKit
 import SwiftUI
+import TestDefaults
 import Testing
 @testable import AutoGit
 @testable import AutoGitCore
 
-/// The Activity page over a record and a defaults suite in a temp folder, never the app's. The clock starts at noon.
+/// The Activity page over a record in a temp folder and settings in memory, never the app's. The clock starts at noon.
 @MainActor private final class Page {
     let folder = FileManager.default.temporaryDirectory.appending(path: "rounds-test-\(UUID())")
-    let defaults: UserDefaults
+    let defaults = MemoryDefaults()
     let store: SharedStore
     let start = Calendar.current.date(bySettingHour: 12, minute: 0, second: 0, of: Date())!
     var now: Date
@@ -15,7 +16,6 @@ import Testing
 
     init(visit: ActivityVisit? = nil) throws {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defaults = try #require(UserDefaults(suiteName: folder.appending(path: "settings").path))
         store = SharedStore(path: folder.appending(path: "auto-git.sqlite"))
         now = start
         launch(visit: visit)

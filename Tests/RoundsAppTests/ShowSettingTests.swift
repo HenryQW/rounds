@@ -4,6 +4,7 @@ import AppKit
 import Foundation
 @testable import RoundsUI
 import SwiftUI
+import TestDefaults
 import Testing
 
 /// Show Setting of the flow charts (SET-13), pressed in a window with the real settings page. SwiftUI puts its views in the
@@ -88,8 +89,7 @@ func showSettingShowsItsSetting(_ size: NSSize, _ index: Int) async throws {
     let fields = pages[index]
     let folder = FileManager.default.temporaryDirectory.appending(path: "rounds-test-\(UUID())")
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    let name = folder.appending(path: "settings").path
-    let model = SettingsModel(defaults: try #require(UserDefaults(suiteName: name)), importing: folder.appending(path: "config.json"))
+    let model = SettingsModel(defaults: MemoryDefaults(), importing: folder.appending(path: "config.json"))
     let workflow = WorkflowModel(store: SharedStore(path: folder.appending(path: "auto-git.sqlite")))
     let host = NSHostingView(rootView: SettingsView(model: model, workflow: workflow, content: .page(.workflow)).transaction { $0.disablesAnimations = true })
     let window = KeyWindow(contentRect: NSRect(origin: .zero, size: large), styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
@@ -103,7 +103,6 @@ func showSettingShowsItsSetting(_ size: NSSize, _ index: Int) async throws {
     defer {
         window.contentView = nil
         window.orderOut(nil)
-        model.defaults.removePersistentDomain(forName: name)
         try? FileManager.default.removeItem(at: folder)
     }
     Element.turnOn()
