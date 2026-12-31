@@ -24,6 +24,15 @@ The address is a server and a port, for example `https://magpie.example`. An `ht
 
 Rounds reads the page when you open it, then each minute while it shows. It asks magpie for its last reading, so a read by Rounds makes no request to an AI provider.
 
+## Hide an account
+
+1. Move the pointer to the account and click "…", or right-click the account.
+2. Choose Hide Account. You can also select the account and press ⌘⌫.
+
+This changes only the page on this Mac. magpie still uses the account. The heading of each service says how many of its accounts are hidden. To get an account back, click Show Hidden at the top of the page (it has the number of hidden accounts), then Unhide in its row.
+
+If magpie gives an account no fixed ID, for example an account of a remote magpie, you cannot hide it.
+
 ## Privacy
 
-Rounds sends the key to the address that you typed, and no session data. The key stays in your Keychain. The values stay in memory only.
+Rounds sends the key to the address that you typed, and no session data. The key stays in your Keychain. The values stay in memory only. For a hidden account, Rounds keeps only a hash on this Mac, with no name or email.

@@ -159,7 +159,8 @@ enum SettingsPage: String, CaseIterable, Identifiable {
 
     var summary: String {
         switch self {
-        case .myPRs, .activity, .merged, .quota: ""
+        case .myPRs, .activity, .merged: ""
+        case .quota: "What each AI account has left."
         case .general: "How Rounds starts, opens sessions and opens its window."
         case .pill: "The pill at the screen edge and the window it opens."
         case .awake: "Stops the sleep of the Mac and its displays."

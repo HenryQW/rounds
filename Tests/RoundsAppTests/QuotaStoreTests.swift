@@ -1,6 +1,7 @@
 import Foundation
 import Network
 import Synchronization
+import TestDefaults
 import Testing
 @testable import Rounds
 @testable import RoundsCore
@@ -217,4 +218,57 @@ private struct KeychainRefused: Error {}
     #expect(await store.connect(address: "http://magpie.example", key: "new-key") != nil)
     #expect(await store.connect(address: "https://magpie.example", key: "new key") != nil)
     #expect(magpie.key == "test-key" && magpie.address == "http://localhost:3000" && magpie.requests.isEmpty)
+}
+
+/// A store with an answer of the magpie at `address`: an account for each pin, by its name.
+@MainActor private func store(_ defaults: MemoryDefaults, _ accounts: KeyValuePairs<String, String>, at address: String = "https://magpie.example") throws -> QuotaStore {
+    let store = QuotaStore(keys: .init(read: { nil }, save: { _ in }, delete: {}), defaults: defaults) { _ in throw URLError(.notConnectedToInternet) }
+    try show(accounts, in: store, at: address)
+    return store
+}
+
+@MainActor private func show(_ accounts: KeyValuePairs<String, String>, in store: QuotaStore, at address: String = "https://magpie.example") throws {
+    let items = accounts.map { ["provider": "claude", "pin": $0.key, "alias": $0.value] }
+    let reply = try QuotaReply(quotas: JSONSerialization.data(withJSONObject: ["data": items]), accounts: Data(#"{"data":[]}"#.utf8))
+    store.setDemo(address: try MagpieAddress(address), reply: reply, readAt: nil, problem: nil)
+}
+
+@MainActor private func setHidden(_ pin: String, _ hidden: Bool, in store: QuotaStore) throws {
+    store.setHidden(try #require(store.reply?.accounts.first { $0.pin == pin }), hidden)
+}
+
+@Test @MainActor func aHiddenAccountStaysHiddenWithANewNameAndPlace() throws {
+    let defaults = MemoryDefaults()
+    try setHidden("claude/2", true, in: store(defaults, ["claude/1": "A", "claude/2": "B", "claude/3": "C"]))
+    #expect(try store(defaults, ["claude/3": "B", "claude/2": "Z", "claude/1": "A"]).hidden == ["claude/2"])
+}
+
+@Test(arguments: [
+    ("https://magpie.example", "HTTPS://Magpie.Example:443/", true), ("http://localhost:80", "LOCALHOST", true),
+    ("https://magpie.example", "https://other.example", false), ("https://magpie.example", "https://magpie.example:8443", false), ("http://localhost:443", "http://localhost", false),
+])
+@MainActor func anAccountIsHiddenOnlyForItsServer(first: String, second: String, isHidden: Bool) throws {
+    let defaults = MemoryDefaults()
+    try setHidden("claude/1", true, in: store(defaults, ["claude/1": "A"], at: first))
+    #expect(try store(defaults, ["claude/1": "A"], at: second).hidden == (isHidden ? ["claude/1"] : []))
+}
+
+@Test @MainActor func anotherChangeKeepsAHiddenAccountThatMagpieDoesNotSend() async throws {
+    let store = try store(MemoryDefaults(), ["claude/1": "A", "claude/2": "B"])
+    try setHidden("claude/2", true, in: store)
+    try show(["claude/1": "A"], in: store)
+    #expect(store.hidden.isEmpty)
+    try setHidden("claude/1", true, in: store)
+    try setHidden("claude/1", false, in: store)
+    #expect(await store.disconnect() == nil)
+    try show(["claude/1": "A", "claude/2": "B"], in: store)
+    #expect(store.hidden == ["claude/2"])
+}
+
+@Test @MainActor func theSettingsHoldOnlyAHashOfAHiddenAccount() throws {
+    let defaults = MemoryDefaults()
+    let store = try store(defaults, ["claude/1": "a@example.com", "": "b@example.com"])
+    for account in try #require(store.reply).accounts { store.setHidden(account, true) }
+    let keys = try #require(defaults.stringArray(forKey: "magpieHidden"))
+    #expect(keys.count == 1 && keys[0].wholeMatch(of: /[0-9a-f]{64}/) != nil)
 }
