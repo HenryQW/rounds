@@ -138,9 +138,12 @@ public struct EventSettings: Equatable, Sendable {
         routes.first { $0.matches(repo: repo, base: base) }
     }
 
-    /// The routes that a PR can get to, without each one that an earlier route hides. The repo and base of a route stand
-    /// for a PR that only it names; no branch has the name "*".
-    public var reachedRoutes: [EventRoute] { routes.filter { route(repo: $0.repo, base: $0.base ?? "*") == $0 } }
+    /// Whether a PR can get to route `index`: no earlier route takes each PR of it. The repo and base of a route stand for
+    /// a PR that only it names; no branch has the name "*".
+    public func isReached(_ index: Int) -> Bool {
+        let r = routes[index]
+        return routes.firstIndex { $0.matches(repo: r.repo, base: r.base ?? "*") } == index
+    }
 
     /// The recipient of a notice of `kind`: that of the first route that matches the PR, when the route is on and sends
     /// `kind`. An off route takes the PR too, so no later route gets it.

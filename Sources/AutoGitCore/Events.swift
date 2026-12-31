@@ -120,22 +120,30 @@ public enum Events {
 
     enum Decision: Equatable, Sendable { case notify([MergeBlock]), wait, clear }
 
+    /// The PRs that a block tells about. `waits`: it keeps the stored state, also beside another block.
+    package enum Tells: Sendable { case anyPR, autoMergePR, never, waits }
+
+    /// Which block tells: the one owner, also for the texts of the Workflow page. A pause of staging and a missing label of
+    /// the base never tell, so to end the pause or to add the label is not a new state.
+    package static func tells(_ b: MergeBlock) -> Tells {
+        switch b {
+        case .ciFailing, .mergeState("DIRTY"): .anyPR
+        case .ciRunning, .mergeState("UNKNOWN"): .waits
+        case .draft, .base, .stagingPaused, .notApproved, .missingLabel, .missingBaseLabel: .never
+        case .noChecks, .mergeState, .unresolvedThreads, .unknownMethod: .autoMergePR
+        }
+    }
+
     /// What an open PR tells. A draft clears. Running CI or a merge state not known yet waits and keeps the stored state,
     /// also next to a reason that notifies, so a rerun of CI is not a new state. Failing CI and a merge conflict notify
-    /// for each PR. Each other reason notifies only for a PR for Auto Merge (rule on, approved, merge base, required
-    /// label). A missing label of the base never notifies, so adding it is not a new state.
+    /// for each PR. Each other reason that tells notifies only for a PR for Auto Merge (rule on, approved, merge base,
+    /// required label).
     static func decision(_ pr: PullRequest, blocks: [MergeBlock], settings s: MergeSettings) -> Decision {
         if pr.isDraft { return .clear }
-        if blocks.contains(where: { $0 == .ciRunning || $0 == .mergeState("UNKNOWN") }) { return .wait }
+        if blocks.contains(where: { tells($0) == .waits }) { return .wait }
         let forAutoMerge = s.enabled && pr.reviewDecision == "APPROVED" && s.bases.contains(pr.base)
             && (s.requireLabel.isEmpty || pr.labels.contains(s.requireLabel))
-        let notifying = blocks.filter {
-            switch $0 {
-            case .ciFailing, .mergeState("DIRTY"): true
-            case .draft, .base, .notApproved, .missingLabel, .missingBaseLabel: false
-            default: forAutoMerge
-            }
-        }
+        let notifying = blocks.filter { tells($0) == .anyPR || (forAutoMerge && tells($0) == .autoMergePR) }
         return notifying.isEmpty ? .clear : .notify(notifying)
     }
 
@@ -169,8 +177,7 @@ public enum Events {
         }
         let merged = Set(merges.map(\.0.url))
         for pr in prs where !merged.contains(pr.url) {
-            let blocks = MergeRules.blocks(pr, settings: c.merge).filter { $0 != .stagingPaused }
-            switch decision(pr, blocks: blocks, settings: c.merge) {
+            switch decision(pr, blocks: MergeRules.blocks(pr, settings: c.merge), settings: c.merge) {
             case .notify(let reasons):
                 guard let p = payload(.blocked, pr, config: c, reasons: reasons.map(\.text), error: nil, at: at) else { continue }
                 out.append(.queue(p, state: "blocked \(pr.headOid) " + reasons.map(key).joined(separator: ",")))
