@@ -284,7 +284,9 @@ func magpieAddressRules(text: String, url: String?) {
     let listed = #"{"provider":"claude","pin":"claude/1","kind":"account","user":"a@example.com"},{"provider":"claude","pin":"claude/2","kind":"account","user":" b@example.com "}"#
     let r = try reply(#"{"provider":"claude","pin":"claude/1"},{"provider":"codex","user":" c@example.com","alias":"C"}"#, accounts: listed)
     #expect(r.accounts.map(\.user) == [nil, " c@example.com", " b@example.com "])
-    #expect(!String(reflecting: r).contains("example.com") && !"\(r.accounts)".contains("example.com"))
+    var dumped = ""
+    dump(r, to: &dumped)
+    #expect(!dumped.contains("example.com") && !String(reflecting: r).contains("example.com"))
 }
 
 @Test func aRefreshNamesAnAccountOnlyWhenNoOtherHasItsUser() throws {

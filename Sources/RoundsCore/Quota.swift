@@ -364,9 +364,6 @@ public struct QuotaReply: Sendable, Equatable {
         }
     }
 
-    /// Throws when the body of an answer is not a list.
-    public static func check(_ body: Data) throws { _ = try items(body) }
-
     fileprivate static func items(_ body: Data) throws -> [[String: Any]] {
         guard let object = try JSONSerialization.jsonObject(with: body) as? [String: Any], let data = object["data"] as? [Any] else {
             throw InvalidBody()
