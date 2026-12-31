@@ -17,6 +17,7 @@ and changes only to code, tests, docs or the build.
 - You can hide an account from the AI Quota page on this Mac, and show it again. magpie does not change.
 
 ## 0.2.0
+- Each settings page and AI Quota start at the left edge of a large window. Auto Review, Auto Merge, Workflow, Tickets and History use up to 960 points of the width.
 
 ### Breaking changes
 

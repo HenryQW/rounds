@@ -40,7 +40,7 @@ A quiet switch. One line at the foot of the session window of Rounds says if Hou
 - These distances are the insets of the native form, so they are the exception to the 4 pt scale. A settings page keeps the 10 pt between cards that the native form gives, and the native form has 1 pt more above and below a row.
 - Air never hides a fact and never makes a page scroll that fits in the default window. When it does, take the air from between the cards first.
 - An icon or a colour is on a line only when it says a state, a kind or an action, and a word is beside it. No boxes for decoration. Content comes first, and the toolbar and the sidebar stay quiet.
-- A page starts at the left edge of its area, in each window size. A page of simple settings is the native form, 684 pt wide at most. A page with a rule, a chart or name fields has a card that grows to 960 pt. Only a list or an overview (My PRs, Activity, Merged, AI Quota) uses the full width.
+- A page starts at the left edge of its area, in each window size. A page of simple settings is the native form, with rows of 684 pt in cards of 704 pt at most. A page with a rule, a chart or name fields has a card that grows to 960 pt. AI Quota has the width of the native form, and gets wider only for more columns, so an age stays near its account. Only a list or an overview (My PRs, Activity, Merged) uses the full width.
 - An explanation is 560 pt wide at most. In a card that is wider than 684 pt, the control of a row is next to its name, except the on/off switch of the rule, and the state or the number of a row on Tickets and History. These stay at the right edge.
 
 ## Rule steps

@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 extension View {
@@ -16,6 +17,14 @@ extension View {
         Text(explanation).font(.callout).foregroundStyle(.secondary).explanationWidth()
     }
     .frame(maxWidth: column ? 240 : .infinity, alignment: .leading)
+}
+
+/// The width of a page in a large window, where each page starts at the left edge.
+public enum PageLayout {
+    /// The widest that the system draws a grouped form (macOS 27, measured): cards of 704 pt and the margins of the page.
+    public static let form: CGFloat = 744
+    /// The card of a page with a rule, a chart or name fields.
+    static let wideCard: CGFloat = 960
 }
 
 /// The title of a page and one line on what the page is for (spec 5.4).
@@ -57,7 +66,7 @@ public struct SettingsPageForm<Content: View>: View {
             // the left, with the scroll bar at the edge of the window.
             GeometryReader { page in
                 form.formStyle(.grouped)
-                    .contentMargins(.trailing, max(0, page.size.width - WideFormStyle.nativeWidth), for: .scrollContent)
+                    .contentMargins(.trailing, max(0, page.size.width - PageLayout.form), for: .scrollContent)
             }
         }
     }
@@ -76,10 +85,6 @@ public struct SettingsPageForm<Content: View>: View {
 /// The look of the native grouped form with a card that grows to 960 pt: the native one cannot get wider. The distances are
 /// the insets of the native form.
 struct WideFormStyle: FormStyle {
-    /// The width of a page where the native form is at its widest: a card of 684 pt and its margins.
-    static let nativeWidth: CGFloat = 744
-    private static let card: CGFloat = 960
-
     func makeBody(configuration: Configuration) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
@@ -97,7 +102,8 @@ struct WideFormStyle: FormStyle {
                     }
                 }
             }
-            .frame(maxWidth: Self.card, alignment: .leading)
+            .background(FocusScroll())
+            .frame(maxWidth: PageLayout.wideCard, alignment: .leading)
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -113,7 +119,7 @@ struct WideFormStyle: FormStyle {
             }
         }
         .padding(.horizontal, 10)
-        .background(.primary.opacity(Fill.lifted), in: .rect(cornerRadius: Radius.card))
+        .card()
     }
 }
 
@@ -137,5 +143,29 @@ private struct WideRowToggle: ToggleStyle {
             Spacer(minLength: 8)
             Toggle(isOn: configuration.$isOn) { configuration.label }.toggleStyle(.switch).labelsHidden().controlSize(.mini)
         }
+    }
+}
+
+/// Scrolls its page to the control that gets the keyboard focus. The native form does this, and a scroll view does not.
+private struct FocusScroll: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { FocusScrollView() }
+    func updateNSView(_ view: NSView, context: Context) {}
+}
+
+private final class FocusScrollView: NSView {
+    private var focus: NSKeyValueObservation?
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        // After the change, because a text field gives its editor a place only then.
+        focus = window?.observe(\.firstResponder) { [weak self] _, _ in Task { @MainActor in self?.showFocus() } }
+    }
+
+    private func showFocus() {
+        guard let page = enclosingScrollView?.documentView, let editor = window?.firstResponder as? NSView else { return }
+        let control = (editor as? NSTextView).flatMap { $0.isFieldEditor ? $0.delegate as? NSView : nil } ?? editor
+        // The page itself can have the focus, and it must not scroll then.
+        guard control !== page, control.isDescendant(of: page) else { return }
+        control.scrollToVisible(control.bounds.insetBy(dx: 0, dy: -Space.lg))
     }
 }
