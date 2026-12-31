@@ -428,7 +428,8 @@ private extension FakeMagpie {
     #expect(store.refreshing != nil)
     magpie.isLate = true
     #expect(await waitUntil { store.refreshing == nil })
-    magpie.routes["kept"] = [old]
+    // Ends a refresh that goes on.
+    magpie.routes["kept"] = [cards(-1, -1, -1)]
     await refresh?.value
     #expect(results(store) == (why == "no answer at all" ? [:] : ["claude/2": .notUpdated]))
     #expect(store.outcome?.failures == (why == "no answer at all" ? [timeout] : []) && store.reply != nil)
