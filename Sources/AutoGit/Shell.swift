@@ -70,18 +70,19 @@ enum GitHub {
     /// A gh call that failed, with the state that the page shows (GH-2).
     struct Problem: LocalizedError {
         let state: GitHubState
-        var errorDescription: String? {
-            if case .failed(let text) = state { return text }
-            return state.statusWarning
-        }
+        var errorDescription: String? { state.reason }
     }
 
-    /// Runs one gh read and returns its output. A failed call runs `gh auth status`, to tell "not signed in" from other
-    /// errors, and throws the `Problem`.
-    static func read(_ gh: String, _ args: [String]) async throws -> Data {
+    /// Runs one gh read and returns its output, or throws the `Problem`. Only a read is retried here, never a write. A
+    /// short failure skips `gh auth status`: with no network that command fails too, and would say "not signed in".
+    static func read(_ gh: String, _ args: [String], waits: [Duration] = [.seconds(2), .seconds(5)]) async throws -> Data {
         let env = environment
-        let r = try await Shell.run(gh, args, env: env)
-        let auth = r.status == 0 ? nil : try await Shell.run(gh, ["auth", "status"], env: env)
+        var r = try await Shell.run(gh, args, env: env)
+        for wait in waits where r.isShortFailure {
+            try await Task.sleep(for: wait)
+            r = try await Shell.run(gh, args, env: env)
+        }
+        let auth = r.status == 0 || r.isShortFailure ? nil : try await Shell.run(gh, ["auth", "status"], env: env)
         if let problem = GitHubState.problem(ghPath: gh, query: r, authStatus: auth) { throw Problem(state: problem) }
         return Data(r.out.utf8)
     }
@@ -91,6 +92,9 @@ enum GitHub {
         var snapshot: GitHubData.Snapshot?
         var error: String?
         var gh: String?
+
+        /// Why there is no snapshot.
+        var failure: String { error ?? state?.reason ?? "unknown error" }
     }
 
     /// One GraphQL call, and one more for new or edited PR bodies that `bodies` lacks (GH-4). `gh auth status` runs

@@ -291,7 +291,7 @@ final class AutoGitModel {
         // The same error as the pass before (offline, after a wake) is not news again, and no error is after Stop.
         let news = off == nil ? error : nil
         Notifier.post(Notice.summary(before: change.before, after: change.after, done: change.done,
-                                     error: news == lastPassError ? nil : news))
+                                     error: GitHubState.isSameError(news, lastPassError) ? nil : news))
         lastPassError = news
         refreshSummary()
     }
@@ -311,7 +311,7 @@ final class AutoGitModel {
         prs.apply(f, config: config, notify: false)
         change.after = f.snapshot?.prs ?? change.before
         guard let snap = f.snapshot, let gh = f.gh else {
-            let text = f.error ?? f.state?.statusWarning ?? "unknown error"
+            let text = f.failure
             log(started, "error \(text)")
             return text
         }
