@@ -9,8 +9,9 @@ and changes only to code, tests, docs or the build.
 
 ### Breaking changes
 
-- Ticket states and Telegram or Bark alerts stop until you add an organization in Settings, on the Organizations page, put each project in it and allow each destination.
+- Ticket and pull request states and Telegram or Bark alerts stop until you add an organization in Settings, on the Organizations page, put each project in it and allow each destination.
 - The Quit button is gone from the session window. Right-click the pill to quit.
+- A build from source without the release certificate can no longer read or save the Linear key or the Telegram and Bark values.
 
 ### Features
 
@@ -27,6 +28,8 @@ and changes only to code, tests, docs or the build.
 
 - A Telegram or Bark alert no longer sends the first prompt of an unnamed pi session as its title.
 - A failed save to Keychain is shown, and the values of a Telegram or Bark channel stay.
+- A question stays in Needs input when the tools that run with it write a lot.
+- Pointing at the pill no longer takes the keyboard focus.
 - Removing the hooks keeps the other hooks in the same group.
 - A settings file that is a symbolic link stays a link when Rounds writes the hooks.
 - The Codex hooks install finds a `[features]` header that has spaces or a comment.
