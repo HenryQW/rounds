@@ -720,7 +720,18 @@ Append only. One entry per decision: `D<n>`, date, the question, the options, th
 - A save keeps the keys of a route that House Rules does not know. Before, each save removed them.
 - Check: `Tests/RoundsAppTests/WorkflowPageTests.swift` uses the page in a window that never shows, and compares the text on Blocked with `Events.changes`. Not checked: VoiceOver by ear.
 
-## D81: Each settings page starts at the left, and a rule page grows to 960 pt
+## D81: Each name in a field has a cross
+
+- Question (the owner, 2027-01-01): "the values entered should have a cross button to remove them easily". Delete alone is not easy to find. How does a token of `NSTokenField` get a cross?
+- Choice: a button over the field at the end of each token. The token of the system has 16 pt of empty room there, so no field gets higher or wider. All that D78 says about the field stays. The place comes from the editor while the field edits, and else from the same text laid out in the same width.
+- Rejected: another cell for the token, because the public API has none, and the field reads its names from its own cells. Rejected: an own control, because it must build the caret, the selection, drag, Cut, input methods and VoiceOver again.
+- A cross holds its name and never its place. When the names change, each cross is a new one, so an old cross removes its own name or nothing.
+- After a click, the first Command-Z brings back the name and not the typed text, because the click is the last thing that the user did. After Delete with typed text, the typed text still goes first (D78).
+- The second click of a double click does nothing, because the next name is then under the pointer.
+- The cross removes one of two equal names, and Delete removes both. An Undo of that is refused with an alert, as before, because a save takes no name two times.
+- Check: `Tests/RoundsAppTests/NameCrossTests.swift` clicks each cross in a window that never shows. Not checked: a real pointer, VoiceOver by ear and a real input method.
+
+## D82: Each settings page starts at the left, and a rule page grows to 960 pt
 
 - Question (2027-01-01): in a large window, each settings page was a form with rows of 684 pt in the middle, and its title moved when the page changed. How does a settings page use the width?
 - Choice (the owner picked it from pictures, 2027-01-01): each page starts at the left. A page with a rule, name fields or a chart (Auto Review, Auto Merge, Workflow, Tickets, History) has a card that grows to 960 pt. The other pages stay the native form of 684 pt. AI Quota keeps its width, and also starts at the left. Rejected: the card in the middle, and 1120 pt, which only moves the empty space into the card.
