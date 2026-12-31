@@ -38,27 +38,18 @@ A quiet switch. One line at the foot of the session window of Rounds says if Hou
 - A row of My PRs and of Activity is the same view: a state mark, up to two lines of title, the state in words, one grey line, and the time at the trailing edge. Chips are only in the session window, which is dense. The sizes are in LST-2.
 - Density is compact and aligned. No boxes for decoration. Content comes first, and the toolbar and the sidebar stay quiet.
 
-## Flow charts
-
-The Workflow page starts with a chart of what it does (SET-13, D73). A chart and the steps of a rule (Rule steps, below) are the one place where colour fills a line. It fills a tile here and on the mark of a state that holds now in My PRs and Activity. Its background stays that of a settings row.
-
-- One colour has one meaning. Blue is a start and the clock, indigo is a check, green is done, purple is merged. The outcomes of a check are yellow (waits), grey (skipped), orange (needs the user) and red (failed). Indigo exists only in a chart and in the steps of a rule. Yellow means "waits" in a chart, in My PRs and in Activity (D77). A chart and a step have one tile for all that waits, so "no checks", a draft and another base are yellow there, and in the steps of Auto Review also "CI failing". The two pages show these in their own colour (LST-4).
-- A part is a white SF Symbol on a tile with the colour of its meaning. The glyph on yellow is black. A tile whose white glyph would have too little contrast is a darker step of the system colour. A name or a value goes with each tile, so colour is never the only cue.
-- A line has the colour of the part that it goes to, and an arrowhead at its end. The arrows do not move.
-- The checks are on one line, in their order. Under them are the outcome tiles, each with its reasons. An outcome comes again as a second tile where one tile would make lines cross.
-- Dashed and grey is off: a check that the settings turn off, or a step that does not run. A start that is off has its own dashed line; the lines of the other starts stay blue. A rule that is off makes the whole chart dashed and shows no outcomes. The line of the clock says why, one time.
-- The check tiles get a little smaller when there are many, so that each arrow keeps its head.
-- When the checks do not fit across, the chart is one column, with the outcomes of each check under it.
-- A click on a part opens a popover with one sentence, and Show Setting when the page has the setting. The setting that it shows has the focus ring of macOS, and no other mark. VoiceOver reads the parts in order, each check with its outcomes and their reasons.
-
 ## Rule steps
 
-The Auto Review and Auto Merge pages have no chart: the rule is its settings, in steps (SET-14, D78; SET-15, D79). A step uses the tiles and the arrows of a chart (`FlowTile`, `FlowArrow`), with the same colours and names, so a tile means the same on each page.
+The Auto Review, Auto Merge and Workflow pages are each the rule itself: its settings, in steps (SET-14, D78; SET-15, D79; SET-10, D80). The steps are the one place where colour fills a line. It fills a tile here and on the mark of a state that holds now in My PRs and Activity. The background stays that of a settings row.
 
-- A line goes down from each tile to the next one, in the colour of the next step. The outcomes of a step are beside it, under its settings, with one side arrow for each line of them. Dashed and grey is a rule that does not run.
+- One colour has one meaning. Blue is a start, indigo is a check, green is done, purple is merged. The outcomes are yellow (waits), grey (skipped, no notice), orange (needs the user) and red (failed). Indigo exists only in the steps. Yellow means "waits" in the steps, in My PRs and in Activity (D77). A step has one tile for all that waits, so "no checks", a draft and another base are yellow there, and in the steps of Auto Review also "CI failing". The two pages show these in their own colour (LST-4).
+- A tile is a white SF Symbol on the colour of its meaning (`RuleTile`). The glyph on yellow is black. A tile whose white glyph would have too little contrast is a darker step of the system colour. A name or a value goes with each tile, so colour is never the only cue.
+- A line goes down from each tile to the next one, in the colour of the next step (`RuleArrow`). The outcomes of a step are beside it, under its settings, with one side arrow for each line of them. Dashed and grey is a rule that does not run. The arrows do not move.
 - Three columns: the step, the name of the setting, and the field with its explanation under it. A switch is beside its name, not at the right edge, so all controls start on one line. These pages do not use the 240 pt label column. In a narrow window the names go above the fields.
-- A list of short names is a token field with the system tokens, also on a page with no steps (Team keys on Tickets), where the label stays in the 240 pt column. When each name has a value of its own (the label of a base branch), the values are under the field, one line for each name.
+- A list of short names is a token field with the system tokens, also on a page with no steps (Team keys on Tickets), where the label stays in the 240 pt column. When each name has a value of its own (the label of a base branch), the values are under the field, one line for each name. When each name has a target and more controls (the owners of Workflow), each name has its own line, with an arrow from the step in the colour of its state: green goes, yellow waits, red failed, dashed is off. The line of the step goes to the last name that is on in the colour of the step (yellow while that name waits), and then grey.
+- A dot before a name is the colour of its event (Workflow). The name is always there.
 - A condition that has no setting is a row of its step with plain text in place of a control, so the page hides nothing of the rule. A long list of patterns is a count and Edit…, which opens the list in a sheet.
+- VoiceOver reads the rows in order. Each control says its name with the name of its line, and each outcome says all its reasons.
 
 ## Type, symbols and numbers
 

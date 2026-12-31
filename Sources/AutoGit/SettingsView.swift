@@ -44,8 +44,6 @@ final class SettingsModel {
     let paths = ListEditorModel()
     let teams = ListEditorModel()
     let mergeBases = ListEditorModel()
-    /// The setting that Show Setting of a flow chart marks, until it loses the keyboard focus.
-    var shown: FlowSetting?
     var editsPaths = false
 
     init(defaults: UserDefaults = .standard, importing importURL: URL = Paths.oldConfigFileToImport) {
@@ -122,7 +120,8 @@ final class SettingsModel {
         fields = valid
         let removed = old.merge.branches.filter { !$0.label.isEmpty && !valid.merge.bases.contains($0.base) }
         for branch in removed { lostLabels[branch.base] = branch.label }
-        undoRestores = Set(removed.map(\.base))
+        // Another entry that is not valid can refuse the Undo.
+        undoRestores = (try? Validation.validate(old, stored: valid)) == nil ? [] : Set(removed.map(\.base))
         // An undo saves the fields before the change; the undo of that undo is the redo.
         undoManager?.registerUndo(withTarget: self) { $0.restore(old) }
         if old.merge.stagingPaused != valid.merge.stagingPaused { onStagingPauseChange(valid.merge) }
@@ -324,9 +323,12 @@ struct SettingsView: View {
         guard !m.bases.isEmpty else { return "Empty: none. Auto Merge merges nothing until you add a base branch." }
         let active = activeMergeBranches(m)
         guard !active.isEmpty else { return nil }
-        let open = active.filter(\.label.isEmpty).map(\.base)
-        let labelled = active.filter { !$0.label.isEmpty }.map { "\($0.base) needs the label \($0.label)." }
-        let head = open.isEmpty ? [] : ["Auto Merge merges PRs into \(ListFormatter.localizedString(byJoining: open)) without you."]
+        let open = active.filter(\.label.isEmpty).map(\.base), required = m.requireLabel
+        let labelled = active.filter { !$0.label.isEmpty }.map {
+            required.isEmpty || $0.label == required ? "\($0.base) needs the label \($0.label)." : "\($0.base) needs the labels \(required) and \($0.label)."
+        }
+        let head = open.isEmpty ? [] : ["\(m.enabled ? "" : "When it is on, ")Auto Merge merges PRs into \(ListFormatter.localizedString(byJoining: open)) "
+                                        + (required.isEmpty ? "without you." : "with the label \(required).")]
         return (head + labelled).joined(separator: " ")
     }
 
@@ -342,9 +344,6 @@ struct SettingsView: View {
     @Environment(\.undoManager) private var undoManager
     /// The text field that has focus; when it loses focus, its draft saves.
     @FocusState private var focus: TextSetting?
-    @FocusState private var shownFocus: FlowSetting?
-    @AccessibilityFocusState private var spoken: FlowSetting?
-    private var place: FlowFocus { FlowFocus(shown: model.shown, keyboard: $shownFocus, spoken: $spoken) }
 
     init(model: SettingsModel, workflow: WorkflowModel, content: Content) {
         _model = Bindable(model)
@@ -390,7 +389,6 @@ struct SettingsView: View {
             // A field that keeps the focus has an Undo of its own, which would then show a text that is not saved.
             .onChange(of: model.restores) { focus = nil }
             .onDisappear {
-                model.shown = nil
                 model.commitDrafts()
                 // Undo belongs to this page: on another page, Command-Z would change a setting that the user cannot see.
                 model.pageGoes()
@@ -398,48 +396,28 @@ struct SettingsView: View {
     }
 
     @ViewBuilder private func form(_ page: AutoGitSettingsPage) -> some View {
-        let form = ScrollViewReader { scroll in
-            SettingsPageForm(page.title, page.summary) {
-                switch page {
-                case .autoGit:
-                    EnableSection()
-                    general
-                case .autoApprove:
-                    approve
-                case .autoMerge:
-                    merge
-                case .workflow:
-                    Section { FlowChartView(.workflow(model.fields), state: workflow.chart) { show($0, scroll) } }
-                    WorkflowSection(model: workflow, settings: model, focus: place)
-                }
+        let form = SettingsPageForm(page.title, page.summary) {
+            switch page {
+            case .autoGit:
+                EnableSection()
+                general
+            case .autoApprove:
+                approve
+            case .autoMerge:
+                merge
+            case .workflow:
+                notices
             }
-            .onChange(of: shownFocus) { _, new in if let new { scrollAndSpeak(new, scroll) } else { model.shown = nil } }
         }
         switch page {
         case .workflow: form.workflowPage(workflow, settings: model)
         case .autoApprove:
-            form.task { await workflow.loadBots() }
+            form.task(id: workflow.orca == .running) { await workflow.loadBots() }
                 .task { await workflow.watch() }
                 .sheet(isPresented: $model.editsPaths) { PathsSheet(settings: model) }
                 // The model outlives the page, so an open sheet would come back with it.
                 .onDisappear { model.editsPaths = false }
         case .autoGit, .autoMerge: form
-        }
-    }
-
-    /// Show Setting of a flow chart (SET-13).
-    private func show(_ name: String, _ scroll: ScrollViewProxy) {
-        guard let setting = FlowSetting(rawValue: name) else { return }
-        scroll.scrollTo(setting, anchor: .center)
-        model.shown = setting
-        scrollAndSpeak(setting, scroll)
-    }
-
-    /// After the keyboard focus, which moves VoiceOver and can scroll the setting under the top bar.
-    private func scrollAndSpeak(_ place: FlowSetting, _ scroll: ScrollViewProxy) {
-        DispatchQueue.main.async {
-            spoken = place
-            scroll.scrollTo(place, anchor: .center)
         }
     }
 
@@ -526,7 +504,7 @@ struct SettingsView: View {
             }
             if !asksBot { paths("Skip paths", "PRs that change a matching file are never approved.") }
         case .when:
-            toggle("Green CI", \.approve.requireCIGreen, "\(asksBot ? "Review" : "Approve") only when every check passed.")
+            toggle("Green CI", \.approve.requireCIGreen, "\(asksBot ? "Review" : "Approve") only when CI is green.")
             toggle("No checks", \.approve.approveWithoutChecks, "A PR with no checks counts as green.").disabled(!s.requireCIGreen)
         case .then:
             RuleRow("Action") { ReviewerAction(model: workflow, settings: model) }
@@ -574,11 +552,11 @@ struct SettingsView: View {
         }
     }
 
-    private func help(_ text: String) -> some View {
+    func help(_ text: String) -> some View {
         Text(text).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
 
-    private func note(_ text: String, isRisk: Bool = false) -> some View {
+    func note(_ text: String, isRisk: Bool = false) -> some View {
         Label {
             Text(text).foregroundStyle(isRisk ? AnyShapeStyle(RowMark.Tone.needsUser.textColor) : AnyShapeStyle(.secondary))
         } icon: {
@@ -588,7 +566,7 @@ struct SettingsView: View {
     }
 
     /// The name of a row is hidden from VoiceOver, so a fixed text says it.
-    private func fixed(_ row: String, _ text: String) -> some View {
+    func fixed(_ row: String, _ text: String) -> some View {
         Text(text).fixedSize(horizontal: false, vertical: true).accessibilityLabel("\(row): \(text)")
     }
 
@@ -622,7 +600,7 @@ struct SettingsView: View {
         case .place:
             names("Base branches", "None. Type a branch name.", \.merge.bases, model.mergeBases, Self.addBase, rule: \.merge.enabled) {
                 if let text = Self.mergeBasesNote(s) {
-                    note(text, isRisk: Self.activeMergeBranches(s).contains { MergeSettings.protectedBases.contains($0.base) && $0.label.isEmpty })
+                    note(text, isRisk: s.requireLabel.isEmpty && Self.activeMergeBranches(s).contains { MergeSettings.protectedBases.contains($0.base) && $0.label.isEmpty })
                 }
                 lostLabels
             }
@@ -640,7 +618,7 @@ struct SettingsView: View {
             RuleRow("Green CI") {
                 HStack(spacing: Space.xs) {
                     fixed("Green CI", "Always")
-                    help("Merge only when every check passed.")
+                    help("Merge only when CI is green.")
                 }
             }
             toggle("No checks", \.merge.allowWithoutChecks, s.allowWithoutChecks ? "A PR with no checks counts as green." : "Off: a PR without checks is not green.")
@@ -670,8 +648,10 @@ struct SettingsView: View {
                 let undoes = model.undoRestores.contains(base) && model.mergeBases.input.isEmpty && model.drafts.isEmpty && focus == nil
                 note("You removed \(base) and its label \(label)." + (undoes ? " Command-Z brings back both." : ""))
             } else if s.label(for: base) == nil {
-                let merges = !(s.isStagingPaused && base == MergeSettings.stagingBase)
-                note("\(base) had the label \(label) and has no label now." + (merges ? " Auto Merge merges into it without you." : ""), isRisk: true)
+                let merges = s.isStagingPaused && base == MergeSettings.stagingBase ? ""
+                    : !s.requireLabel.isEmpty ? " A PR into it needs only the label \(s.requireLabel)."
+                    : "\(s.enabled ? "" : " When it is on,") Auto Merge merges into it without you."
+                note("\(base) had the label \(label) and has no label now.\(merges)", isRisk: true)
             }
         }
     }
@@ -759,18 +739,6 @@ struct ListEditor: View {
                 described(title, help, column: false)
                 editor(list)
             }
-        }
-    }
-
-    func section() -> some View {
-        Section {
-            EmptyView()
-        } footer: {
-            // A grouped Form turns off the scrolling of a list in its rows, and no modifier turns it on. The footer is not
-            // a row, so the list is there, in a box that looks like one.
-            GroupBox { padding(Space.xxs) }.font(.body)
-            // A footer is inset by 10 pt and has 20 pt under it; the rows of a Form are not and have not.
-            .padding(EdgeInsets(top: 0, leading: -10, bottom: -20, trailing: -10))
         }
     }
 

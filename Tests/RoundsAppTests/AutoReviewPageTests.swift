@@ -651,12 +651,17 @@ func theLastNameRemovedSaysThatAllCount(_ label: String, _ text: String) throws 
         #expect(sheet.firstResponder?.tryToPerform(Selector(("undo:")), with: nil) == true)
         page.settle()
     }
+    let list = try #require(all(sheet.contentView!).compactMap { $0 as? NSTableView }.first)
+    func shows(_ row: Int) -> Bool { list.visibleRect.insetBy(dx: 0, dy: -1).contains(list.rect(ofRow: row)) }
+    #expect(!shows(24))
     try add("infra/**")
     #expect(page.saved.approve.skipPaths.count == 26)
+    #expect(list.numberOfRows == 26 && shows(25), "an added path scrolls into view")
     undo()
     #expect(page.saved.approve.skipPaths.count == 25)
     try add("folder-1/**")
     #expect(page.model.paths.error != nil && page.saved.approve.skipPaths.count == 25)
+    #expect(shows(0) && page.model.paths.selection == ["folder-1/**"])
     #expect(sheet.frame.height <= 456, "\(sheet.frame.height)")
     try add("infra/**")
     page.model.editsPaths = false
@@ -664,4 +669,170 @@ func theLastNameRemovedSaysThatAllCount(_ label: String, _ text: String) throws 
     #expect(page.window.attachedSheet == nil && page.saved.approve.skipPaths.count == 26)
     page.undo()
     #expect(page.saved.approve.skipPaths.count == 25)
+}
+
+// MARK: The steps against the pass
+
+private func reviewConfig(_ change: (inout ApproveSettings) -> Void = { _ in }) -> ConfigFields {
+    var c = ConfigFields()
+    c.approve.authors = ["octocat", "monalisa"]
+    c.approve.requestAuthors = ["hubot", "monalisa"]
+    c.approve.reviewer = "bot:Checker"
+    c.events.command = Orca.command
+    change(&c.approve)
+    return c
+}
+
+private func everyRule(_ s: inout ApproveSettings) {
+    (s.owners, s.repos, s.excludeBases, s.skipKeywords, s.skipPaths) = (["acme"], ["acme/api"], ["main"], ["WIP"], ["db/**"])
+}
+
+private let reviewConfigs = [
+    reviewConfig(everyRule),
+    reviewConfig { everyRule(&$0); $0.reviewer = "" },
+    reviewConfig { everyRule(&$0); $0.excludeBases.append("release"); $0.skipKeywords.append("hold"); $0.owners.append("acme-labs") },
+    reviewConfig { ($0.skipDrafts, $0.requireCIGreen) = (false, false) },
+    reviewConfig { ($0.skipDrafts, $0.requireCIGreen, $0.reviewer) = (false, false, "") },
+    reviewConfig { $0.approveWithoutChecks = true },
+    reviewConfig { $0.authors = [] },
+    reviewConfig { $0.requestAuthors = [] },
+    reviewConfig { ($0.reviewer, $0.requestAuthors) = ("", []) },
+    reviewConfig { ($0.reviewer, $0.skipPaths) = ("", ["!docs/**"]) },
+    reviewConfig { $0.enabled = false },
+    reviewConfig { ($0.authors, $0.requestAuthors) = ([], []) },
+    reviewConfig { ($0.authors, $0.reviewer) = ([], "") },
+    reviewConfig { $0.reviewer = ApproveSettings.noBot },
+]
+
+/// A teammate's PR that passes every rule, and what the record has about it.
+private struct Theirs {
+    enum Notice: CaseIterable { case none, sent, queued, failed }
+    var byAuthors = true, author = "monalisa", repo = "acme/api", base = "dev", title = "Add a widget", body = "", draft = false
+    var rollup: String? = "SUCCESS", files: [String]? = ["src/a.swift"], count = 1, request: ReviewRequest?, notice = Notice.none
+
+    func plan(_ c: ConfigFields) -> [Pass.Action] {
+        let url = URL(string: "https://github.com/\(repo)/pull/7")!
+        let pr = ApproveCandidate(number: 7, url: url, repo: repo, author: author, isDraft: draft, base: base, headOid: "a1", rollupState: rollup,
+                                  title: title, body: body, files: files, changedFiles: files == nil ? nil : count, byAuthors: byAuthors, request: request)
+        var asked: [String: EventNotice] = [:]
+        if notice != .none, case .queue(let payload, let state) = Events.review(pr, reviewer: "bot:Checker", reasons: [], requestedAt: request?.at, config: c, at: .distantPast) {
+            asked[EventNotice.pr(repo: repo, number: 7)] = EventNotice(repo: repo, number: 7, state: state, payload: payload, tries: notice == .failed ? Events.maxTries : 0,
+                                                                       at: .distantPast, sentAt: notice == .sent ? .distantPast : nil)
+        }
+        return Pass.plan(.init(user: GitHubUser(login: "me", avatarURL: nil), prs: [], approveCandidates: [pr]), config: c, asked: asked)
+    }
+}
+
+private func theirs(_ s: ApproveSettings) -> (passing: [Theirs], changes: [(inout Theirs) -> Void]) {
+    let asked = ReviewRequest(at: Date(timeIntervalSince1970: 1_798_622_142))
+    var passing = s.authors.isEmpty ? [] : [Theirs()]
+    if s.readsRequests {
+        passing.append(Theirs(byAuthors: false, request: asked))
+        if !s.authors.isEmpty { passing.append(Theirs(request: ReviewRequest(at: asked.at, reviewedBefore: true))) }
+    }
+    let long = (1...100).map { "src/\($0).swift" }
+    var changes: [(inout Theirs) -> Void] = [{ $0.author = "Me" }, { $0.repo = "acme/web" }, { $0.draft = true }, { $0.title = "wip" }, { $0.body = "On HOLD" }, { $0.body = "WIP" }]
+    changes += ["main", "release"].map { v in { $0.base = v } }
+    changes += [nil, "PENDING", "FAILURE"].map { v in { $0.rollup = v } }
+    changes += [{ ($0.files, $0.count) = (["db/1.sql"], 1) }, { $0.files = nil }, { ($0.files, $0.count) = (long, 101) }]
+    changes += [{ $0.request?.approvedByUser = true }, { $0.request?.enoughApprovals = true }, { $0.request?.changesAskedByUser = true },
+                { $0.request?.reviewInProgress = true }, { $0.request?.at = nil }]
+    changes += Theirs.Notice.allCases.map { v in { $0.notice = v } }
+    return (passing, changes)
+}
+
+private let onRequestOnly = ["you approved it already", "has enough approvals", "you asked for changes", "you have a review in progress", "request time not known"]
+
+private func shown(_ reason: String, _ s: ApproveSettings) -> (step: AutoReviewRule.Step, words: String)? {
+    let reason = reason.hasPrefix("review requested; ") ? String(reason.dropFirst(18)) : reason
+    return switch reason {
+    case "your own PR", "draft", "you approved it already", "has enough approvals", "you asked for changes", "you have a review in progress",
+         "request time not known": (.skip, reason)
+    case "repository not in the list": (.place, reason)
+    case let r where r.hasPrefix("base ") && r.hasSuffix(" excluded"): (.skip, s.excludeBases.count == 1 ? reason : "base excluded")
+    case let r where r.hasPrefix("title has ") || r.hasPrefix("body has "): (.skip, "keyword in the title or body")
+    case "CI running", "CI failing", "no checks": (.when, reason)
+    case "changed files not known": (.skip, "files not known")
+    case "more than 100 changed files": (.skip, "over 100 files")
+    case let r where r.hasPrefix("changes "): (.skip, "changes a skip path")
+    case "review sent for this commit and base", "review sent for this request": (.skip, "already sent")
+    case "review queued, not sent yet": (.skip, "queued")
+    case "review not sent after 5 tries": (.skip, "5 tries failed")
+    default: nil
+    }
+}
+
+@Test(arguments: reviewConfigs)
+func theAutoReviewStepsTellWhatThePassDoes(_ c: ConfigFields) throws {
+    let rule = AutoReviewRule(c), (passing, changes) = theirs(c.approve)
+    guard Pass.approveRuns(c.approve, includeOff: false) else {
+        #expect((passing.isEmpty ? [Theirs()] : passing).allSatisfy { $0.plan(c).isEmpty })
+        #expect(rule.state.hasPrefix(c.approve.enabled ? String(StartPlan.text(c).prefix { $0 != "," }) : "Off: "))
+        #expect(rule.steps.allSatisfy { $0.part.isOff && $0.outcomes.isEmpty })
+        return
+    }
+    #expect(rule.state == "A pass runs every \(c.intervalMinutes) min while House Rules is started." && rule.steps.allSatisfy { !$0.part.isOff })
+    var given: [AutoReviewRule.Step: Set<String>] = [:], approves: Set<Bool> = []
+    func run(_ pr: Theirs) throws {
+        let plan = pr.plan(c)
+        try #require(plan.count == 1)
+        switch plan[0] {
+        case .skip(_, _, let reason, _):
+            let (step, words) = try #require(shown(reason, c.approve), "no step for: \(reason)")
+            let only = onRequestOnly.contains(words) ? AutoReviewRule.requestOnly : ""
+            #expect(only.isEmpty || !pr.byAuthors)
+            given[step, default: []].insert("\(step == .when ? "Waits" : "Skipped"): \(only)\(words)")
+        case .approve: approves.insert(true)
+        case .review: approves.insert(false)
+        case .merge, .close: Issue.record("\(plan)")
+        }
+    }
+    for start in passing {
+        try run(start)
+        for a in changes {
+            for b in changes {
+                var pr = start
+                a(&pr); b(&pr)
+                try run(pr)
+            }
+        }
+    }
+    var told: [AutoReviewRule.Step: Set<String>] = [:]
+    for step in AutoReviewRule.Step.allCases {
+        for outcome in rule[step].outcomes where outcome.part.title != "Not looked at" {
+            #expect(Set(outcome.reasons).count == outcome.reasons.count && outcome.reasons.allSatisfy { outcome.phrase.contains($0) })
+            let only = AutoReviewRule.requestOnly
+            let each = outcome.reasons.flatMap { $0.hasPrefix(only) ? $0.dropFirst(only.count).components(separatedBy: ", ").map { only + $0 } : [$0] }
+            told[step, default: []].formUnion(each.map { "\(outcome.part.title): \($0)" })
+        }
+    }
+    #expect(told == given)
+    #expect(approves == [rule[.then].part.symbol == "checkmark"])
+}
+
+@Test(arguments: reviewConfigs)
+func theAutoReviewStepsTellWhatTheSearchFinds(_ c: ConfigFields) throws {
+    let rule = AutoReviewRule(c), now = Date(timeIntervalSince1970: 1_800_000_000)
+    guard Pass.approveRuns(c.approve, includeOff: false) else { return }
+    let fields = GitHubData.searchFields(c.approve, now: now)
+    func values(_ key: String, in name: String = "") -> Set<String> {
+        Set(fields.filter { $0.hasPrefix(name) }.flatMap { $0.split(separator: " ") }.filter { $0.hasPrefix(key) }.map { String($0.dropFirst(key.count)) })
+    }
+    func unseen(_ step: AutoReviewRule.Step) -> [String] { rule[step].outcomes.filter { $0.part.title == "Not looked at" }.flatMap(\.reasons) }
+    let hours = try values("created:>=").map { try Int(now.timeIntervalSince(Date($0, strategy: .iso8601)) / 3600) }
+    let asks = !values("author:", in: "asks=").isEmpty
+    #expect(asks == c.approve.readsRequests)
+    #expect(unseen(.who) == [c.approve.reviewer.isEmpty ? "people not in Authors" : "people in neither list"] + Set(hours).map { "older than \($0)\u{a0}h" })
+    #expect(unseen(.place) == (values("org:").isEmpty ? [] : ["other owner"]))
+    #expect([.skip, .when, .then].allSatisfy { unseen($0).isEmpty })
+}
+
+@Test func theShortTextOfAStepFollowsTheSettings() {
+    func text(_ step: AutoReviewRule.Step, _ change: (inout ApproveSettings) -> Void) -> [String] { AutoReviewRule(reviewConfig(change))[step].outcomes.map(\.text) }
+    #expect(text(.skip) { _ in } == ["draft, your own PR, a review that was sent or is queued"])
+    #expect(text(.skip) { $0.skipDrafts = false } == ["your own PR, a review that was sent or is queued"])
+    #expect(text(.skip) { everyRule(&$0); $0.reviewer = "" }
+        == ["draft, your own PR, base main excluded, keyword in the title or body, changes a skip path, files not known, over 100 files"])
+    #expect(text(.when) { _ in } == ["CI running, CI failing, no checks. The next pass checks again."])
+    #expect(text(.when) { $0.requireCIGreen = false }.isEmpty && text(.place) { _ in }.isEmpty)
 }

@@ -138,9 +138,12 @@ public struct EventSettings: Equatable, Sendable {
         routes.first { $0.matches(repo: repo, base: base) }
     }
 
-    /// The routes that a PR can get to, without each one that an earlier route hides. The repo and base of a route stand
-    /// for a PR that only it names; no branch has the name "*".
-    public var reachedRoutes: [EventRoute] { routes.filter { route(repo: $0.repo, base: $0.base ?? "*") == $0 } }
+    /// Whether a PR can get to route `index`: no earlier route takes each PR of it. The repo and base of a route stand for
+    /// a PR that only it names; no branch has the name "*".
+    public func isReached(_ index: Int) -> Bool {
+        let r = routes[index]
+        return routes.firstIndex { $0.matches(repo: r.repo, base: r.base ?? "*") } == index
+    }
 
     /// The recipient of a notice of `kind`: that of the first route that matches the PR, when the route is on and sends
     /// `kind`. An off route takes the PR too, so no later route gets it.
@@ -159,6 +162,7 @@ public struct EventRoute: Equatable, Sendable {
     /// Off: no notice for the PRs that the route matches.
     public var enabled = true
     public var events = EventKind.routable
+    var other = OtherKeys()
 
     public init(repo: String, base: String? = nil, recipient: String, enabled: Bool = true,
                 events: [EventKind] = EventKind.routable) {
@@ -178,6 +182,19 @@ public struct EventRoute: Equatable, Sendable {
         pattern.hasSuffix("/*") ? r.lowercased().hasPrefix(pattern.dropLast(2).lowercased() + "/")
             : pattern.caseInsensitiveCompare(r) == .orderedSame
     }
+}
+
+/// The keys of a stored entry that the app does not know. They go with the entry through each edit, Undo and Redo, so a
+/// save does not remove them.
+struct OtherKeys: Equatable, @unchecked Sendable {
+    /// Never changed after `init`.
+    private let stored: NSDictionary
+
+    init(_ keys: [String: Any] = [:]) { stored = keys as NSDictionary }
+
+    var keys: [String: Any] { stored as? [String: Any] ?? [:] }
+
+    static func == (a: OtherKeys, b: OtherKeys) -> Bool { a.stored.isEqual(b.stored) }
 }
 
 public enum ConfigError: LocalizedError, Equatable {
@@ -384,6 +401,8 @@ public struct ConfigDocument {
         b.label.isEmpty ? ["base": b.base] : ["base": b.base, "label": b.label]
     }
 
+    private static let routeKeys: Set = ["repo", "base", "recipient", "enabled", "events"]
+
     /// The `events` section, checked.
     static func events(_ d: [String: Any]) throws -> EventSettings {
         let r = Reader(dict: d, prefix: "events.")
@@ -414,6 +433,7 @@ public struct ConfigDocument {
             guard !route.recipient.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 throw ConfigError.invalidEvents("events.routes[\(i)].recipient is empty.")
             }
+            route.other = OtherKeys(dict.filter { !routeKeys.contains($0.key) })
             e.routes.append(route)
         }
         if let program = e.command.first, !program.hasPrefix("/") {
@@ -464,7 +484,8 @@ public struct ConfigDocument {
     }
 
     static func dictionary(_ r: EventRoute) -> [String: Any] {
-        var d: [String: Any] = ["repo": r.repo, "recipient": r.recipient, "enabled": r.enabled, "events": r.events.map(\.rawValue)]
+        var d = r.other.keys
+        (d["repo"], d["recipient"], d["enabled"], d["events"]) = (r.repo, r.recipient, r.enabled, r.events.map(\.rawValue))
         d["base"] = r.base
         return d
     }
