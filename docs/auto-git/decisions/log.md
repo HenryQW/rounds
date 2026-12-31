@@ -738,3 +738,10 @@ Append only. One entry per decision: `D<n>`, date, the question, the options, th
 - The native grouped form stops at 684 pt and centres itself, and no public setting changes that. So the simple pages give the free width to the trailing margin, and the wide pages have a custom `FormStyle` (`WideFormStyle` in `RoundsUI`) with the look of the native form. Rejected: a maximum width on the form, because the scroll bar then moves into the page.
 - Cost: outside the native form, a menu (the bot of an owner, the sound of a state) has the look of a button.
 - Check: `Tests/RoundsAppTests/PageWidthTests.swift`. Not checked: VoiceOver by ear.
+
+## D83: The bars of Merged are purple
+
+- Question (2027-01-01): the bars of Merged had the accent colour, which means selection, and looks like the blue of "running". Which colour do they have?
+- Choice (the owner picked it from pictures, 2027-01-01): the purple that means "merged" on the other pages (P4). A part week stays pale. The "N more" row and the repos that a filter leaves out stay grey.
+- Cost: the bars do not follow the accent colour of the Mac.
+- Check: `Tests/RoundsAppTests/MergedPageTests.swift`.

@@ -26,7 +26,7 @@ final class HistoryState {
         didSet { appDefaults.set(split.rawValue, forKey: "historySplit") }
     }
     /// nil while the page is closed, and during its first load.
-    private(set) var summary: HistorySummary?
+    var summary: HistorySummary?
     /// The page shows, so a period change loads again, also during the first load.
     @ObservationIgnored private var isOpen = false
     /// The hour or day under the pointer in Minutes Waited.
@@ -71,57 +71,85 @@ struct HistorySections: View {
     var body: some View {
         let s = state.summary ?? HistorySummary()
         Section {
-            Picker(selection: $state.period) {
-                Text("Today").tag(HistoryPeriod.today)
-                Text("7 Days").tag(HistoryPeriod.week)
-                Text("30 Days").tag(HistoryPeriod.month)
-            } label: {
-                described("Period", "The days to count.")
-            }
-            .pickerStyle(.segmented)
-        }
-        Section {
-            LabeledContent { Text(Self.duration(s.total)).monospacedDigit() } label: { described("Time waited", "Needs input, Failed or Ready.") }
-            LabeledContent { Text("\(s.count)").monospacedDigit() } label: { described("Waits", "Times a session waited.") }
-            LabeledContent { Text(Self.duration(s.median)).monospacedDigit() } label: { described("Median wait", "Half the waits were shorter.") }
-        } header: {
-            Text("Waits")
-        }
-        Section {
-            Picker("", selection: Binding(get: { state.shownChart }, set: { state.chart = $0 })) {
-                Text("Minutes Waited").tag(HistoryState.ChartTab.minutes)
-                Text("Slow Hours").tag(HistoryState.ChartTab.slowHours).selectionDisabled(state.period == .today)
-            }
-            .pickerStyle(.segmented).labelsHidden().buttonSizing(.flexible)
-            VStack(alignment: .leading, spacing: 8) {
-                if state.period == .today { Text("Slow Hours needs 7 days or more.").font(.callout).foregroundStyle(.secondary) }
-                switch state.shownChart {
-                case .minutes: minutesChart(s)
-                case .slowHours: slowHours(s)
+            // In a narrow window the period goes under the numbers.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: Space.xl) {
+                    numbers(s, spacing: Space.xl)
+                    Spacer(minLength: 0)
+                    period
+                }
+                VStack(alignment: .leading, spacing: Space.sm) {
+                    // Long times do not fit side by side there, and a number is never cut.
+                    ViewThatFits(in: .horizontal) {
+                        numbers(s, spacing: Space.md)
+                        VStack(alignment: .leading, spacing: Space.xs) { numberList(s) }
+                    }
+                    period
                 }
             }
-        } header: {
-            Text("Chart")
+            .padding(.vertical, Space.xxs)
         }
         Section {
-            if s.longest.isEmpty { Text("No waits in this period.").foregroundStyle(.secondary) }
-            ForEach(Array(s.longest.enumerated()), id: \.offset) { i, wait in longestRow(i, wait) }
-            if let notice = model.openNotice { Label(notice, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.secondary) }
-        } header: {
-            Text("Longest waits")
-        }
-        Section {
-            Picker("", selection: $state.split) {
-                Text("Project").tag(HistoryState.Split.project)
-                Text("Agent").tag(HistoryState.Split.agent)
+            VStack(alignment: .leading, spacing: Space.xs) {
+                CardHeading(state.shownChart == .slowHours ? "By hour and weekday" : state.period == .today ? "By hour" : "By day") {
+                    Picker("Chart", selection: Binding(get: { state.shownChart }, set: { state.chart = $0 })) {
+                        Text("Minutes Waited").tag(HistoryState.ChartTab.minutes)
+                        Text("Slow Hours").tag(HistoryState.ChartTab.slowHours).selectionDisabled(state.period == .today)
+                    }
+                    .pickerStyle(.segmented).labelsHidden().fixedSize()
+                }
+                if state.period == .today { Text("Slow Hours needs 7 days or more.").font(.callout).foregroundStyle(.secondary) }
+                if s.count > 0 {
+                    switch state.shownChart {
+                    case .minutes:
+                        legend(s)
+                        minutesChart(s)
+                    case .slowHours: slowHours(s)
+                    }
+                } else if state.summary != nil {
+                    Text("No waits in this period.").foregroundStyle(.secondary)
+                }
             }
-            .pickerStyle(.segmented).labelsHidden().buttonSizing(.flexible)
-            let shares = Array((state.split == .project ? s.byProject : s.byAgent).prefix(8))
-            if shares.isEmpty { Text("No waits in this period.").foregroundStyle(.secondary) }
-            ForEach(shares, id: \.name) { share in shareRow(share, top: shares[0].seconds) }
-        } header: {
-            Text("Time waited by")
         }
+        if s.count > 0 {
+            Section {
+                CardHeading("Longest waits")
+                ForEach(Array(s.longest.enumerated()), id: \.offset) { i, wait in longestRow(i, wait) }
+                if let notice = model.openNotice { Label(notice, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.secondary) }
+            }
+            Section {
+                CardHeading("Time waited by") {
+                    Picker("Time waited by", selection: $state.split) {
+                        Text("Project").tag(HistoryState.Split.project)
+                        Text("Agent").tag(HistoryState.Split.agent)
+                    }
+                    .pickerStyle(.segmented).labelsHidden().fixedSize()
+                }
+                let shares = Array((state.split == .project ? s.byProject : s.byAgent).prefix(8))
+                ForEach(shares, id: \.name) { share in shareRow(share, top: shares[0].seconds) }
+            }
+        }
+    }
+
+    // MARK: - Numbers
+
+    private func numbers(_ s: HistorySummary, spacing: CGFloat) -> some View {
+        HStack(alignment: .top, spacing: spacing) { numberList(s) }.lineLimit(1)
+    }
+
+    @ViewBuilder private func numberList(_ s: HistorySummary) -> some View {
+        PageNumber(Self.duration(s.total), "time waited", help: "Needs input, Failed or Ready.")
+        PageNumber(s.count.formatted(), s.count == 1 ? "wait" : "waits", help: "Times a session waited.")
+        PageNumber(Self.duration(s.median), "median wait", help: "Half the waits were shorter.")
+    }
+
+    private var period: some View {
+        Picker("Period", selection: $state.period) {
+            Text("Today").tag(HistoryPeriod.today)
+            Text("7 Days").tag(HistoryPeriod.week)
+            Text("30 Days").tag(HistoryPeriod.month)
+        }
+        .pickerStyle(.segmented).labelsHidden().fixedSize()
     }
 
     // MARK: - Minutes Waited
@@ -137,42 +165,60 @@ struct HistorySections: View {
             : state.period.start(now: now, calendar: calendar)
         let last = calendar.dateInterval(of: unit, for: now)!.end
         let selected = state.selectedBar.flatMap { calendar.dateInterval(of: unit, for: $0)?.start }
-        return VStack(alignment: .leading, spacing: 8) {
-            Text(state.period == .today ? "Each hour of today, split by state." : "Each day, split by state.")
-                .font(.callout).foregroundStyle(.secondary)
-            Chart {
-                ForEach(Array(s.bars.enumerated()), id: \.offset) { _, bar in
-                    BarMark(x: .value("Time", bar.start, unit: unit), y: .value("Minutes", bar.seconds / 60))
-                        .foregroundStyle(by: .value("State", bar.state.title))
-                }
-                if let selected, s.bars.contains(where: { $0.start == selected }) {
-                    RuleMark(x: .value("Time", selected, unit: unit))
-                        .foregroundStyle(Color.primary.opacity(0.08))
-                        .annotation(position: .top, spacing: 4, overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
-                            barTip(s.bars.filter { $0.start == selected }, at: selected)
-                        }
-                }
+        return Chart {
+            ForEach(Array(s.bars.enumerated()), id: \.offset) { _, bar in
+                BarMark(x: .value("Time", bar.start, unit: unit), y: .value("Minutes", bar.seconds / 60))
+                    .foregroundStyle(by: .value("State", bar.state.title))
             }
-            .chartForegroundStyleScale(domain: WaitInterval.states.map(\.title), range: Self.colors)
-            .chartLegend(position: .top, alignment: .leading)
-            .chartXScale(domain: first...last)
-            .chartXAxis {
-                switch state.period {
-                case .today:
-                    AxisMarks(values: .stride(by: .hour, count: 2)) { _ in AxisValueLabel(format: .dateTime.hour(), centered: true) }
-                case .week:
-                    AxisMarks(values: .stride(by: .day)) { value in
-                        AxisValueLabel(centered: true) {
-                            if let day = value.as(Date.self) { Text(calendar.isDateInToday(day) ? "Today" : day.formatted(.dateTime.weekday(.abbreviated))) }
-                        }
+            if let selected, s.bars.contains(where: { $0.start == selected }) {
+                RuleMark(x: .value("Time", selected, unit: unit))
+                    .foregroundStyle(Color.primary.opacity(0.08))
+                    .annotation(position: .top, spacing: 4, overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
+                        barTip(s.bars.filter { $0.start == selected }, at: selected)
                     }
-                case .month:
-                    AxisMarks(values: .stride(by: .day, count: 7)) { _ in AxisValueLabel(format: .dateTime.day().month(.abbreviated)) }
-                }
             }
-            .chartXSelection(value: $state.selectedBar)
-            .frame(height: 150)
         }
+        .chartForegroundStyleScale(domain: WaitInterval.states.map(\.title), range: Self.colors)
+        .chartLegend(.hidden)
+        .chartXScale(domain: first...last)
+        .chartXAxis {
+            switch state.period {
+            case .today:
+                AxisMarks(values: .stride(by: .hour, count: 2)) { _ in AxisValueLabel(format: .dateTime.hour(), centered: true) }
+            case .week:
+                AxisMarks(values: .stride(by: .day)) { value in
+                    AxisValueLabel(centered: true) {
+                        if let day = value.as(Date.self) { Text(calendar.isDateInToday(day) ? "Today" : day.formatted(.dateTime.weekday(.abbreviated))) }
+                    }
+                }
+            case .month:
+                AxisMarks(values: .stride(by: .day, count: 7)) { _ in AxisValueLabel(format: .dateTime.day().month(.abbreviated)) }
+            }
+        }
+        .chartXSelection(value: $state.selectedBar)
+        .frame(height: 150)
+    }
+
+    /// Each state with its time in the period.
+    private func legend(_ s: HistorySummary) -> some View {
+        let items = ForEach(WaitInterval.states, id: \.self) { state in
+            HStack(spacing: 6) {
+                dot(state)
+                Text(state.title)
+                Text(Self.duration(s.bars.filter { $0.state == state }.map(\.seconds).reduce(0, +))).foregroundStyle(.secondary).monospacedDigit()
+            }
+            .fixedSize()
+            .accessibilityElement(children: .combine)
+        }
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: Space.md) { items }
+            VStack(alignment: .leading, spacing: Space.xxs) { items }
+        }
+        .font(.callout)
+    }
+
+    private func dot(_ state: SessionState) -> some View {
+        Circle().fill(Self.colors[WaitInterval.states.firstIndex(of: state)!]).frame(width: 7, height: 7)
     }
 
     /// The minutes of each state in the bar under the pointer.
@@ -183,7 +229,7 @@ struct HistorySections: View {
                 .font(.caption).foregroundStyle(.secondary)
             ForEach(bars, id: \.state) { bar in
                 HStack(spacing: 6) {
-                    Circle().fill(Self.colors[WaitInterval.states.firstIndex(of: bar.state)!]).frame(width: 7, height: 7)
+                    dot(bar.state)
                     Text(Self.minutes(bar.seconds)).monospacedDigit()
                     Text(bar.state.title).foregroundStyle(.secondary)
                 }
@@ -257,13 +303,21 @@ struct HistorySections: View {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(wait.title).lineLimit(1)
-                    Text("\(wait.project) · \(Self.agent(wait.source)) · \(wait.state.title)").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    HStack(spacing: 6) {
+                        dot(wait.state)
+                        Text(wait.state.title).fixedSize()
+                        Text("\(wait.project) · \(Self.agent(wait.source))").foregroundStyle(.secondary)
+                    }
+                    .font(.caption).lineLimit(1)
                 }
+                // Else the stack offers this part an equal share only, and cuts the title beside free space.
+                .layoutPriority(1)
                 Spacer(minLength: 8)
                 VStack(alignment: .trailing, spacing: 2) {
                     Text(Self.minutes(wait.duration)).monospacedDigit()
                     Text(Self.when(wait.start)).font(.caption.monospaced()).foregroundStyle(.secondary)
                 }
+                .fixedSize()
             }
             .padding(4)
             .hoverFill(row != nil && state.hoveredWait == i)

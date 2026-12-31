@@ -17,6 +17,8 @@ and changes only to code, tests, docs or the build.
 - The AI Quota page has a card for each service, green bars, and an icon at each limit that is low, empty or not read.
 - You can hide an account from the AI Quota page on this Mac, and show it again. magpie does not change.
 - Each settings page and AI Quota start at the left edge of a large window. Auto Review, Auto Merge, Workflow, Tickets, Notifications and History use up to 960 points of the width.
+- The History page shows its three numbers in one line with the period, the time of each state above the chart, and the state of each long wait with its colour.
+- The bars of the Merged page are purple, the colour that means merged on the other pages.
 
 ## 0.2.0
 
