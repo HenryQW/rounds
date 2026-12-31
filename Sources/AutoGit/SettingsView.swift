@@ -634,7 +634,6 @@ struct SettingsView: View {
         }
     }
 
-    /// The field takes the rest of the row, so that the fields of all rows start on one edge.
     private func linearRow(_ title: String, _ explanation: String, @ViewBuilder field: () -> some View) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.md) {
             described(title, explanation)

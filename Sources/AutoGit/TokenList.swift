@@ -124,7 +124,7 @@ private struct TokenField: NSViewRepresentable {
         // VoiceOver reads the cell, not the field.
         field.cell?.setAccessibilityLabel(list.title)
         context.coordinator.field = field
-        // This comes before the action, and Delete of the Edit menu tells the field nothing that differs from other edits.
+        // To the field, Edit > Delete looks like any other edit. This notification comes before its action.
         NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.menuWillSend), name: NSMenu.willSendActionNotification, object: nil)
         return field
     }
@@ -166,10 +166,8 @@ private struct TokenField: NSViewRepresentable {
     @MainActor final class Coordinator: NSObject, NSTokenFieldDelegate {
         var list: TokenList
         weak var field: NSTokenField?
-        /// What `show` left in the field.
         private var shown: (names: [String], text: String)?
-        /// The last selection while the editor showed exactly `shown`. A refused edit goes back to it.
-        private var kept = NSRange()
+        private var shownSelection = NSRange()
         /// AppKit cuts with a copy and then a delete. This is the text that the delete leaves; a copy alone ends with its event.
         private var cut: (names: Set<String>, text: String)?
         /// The change count of the drag pasteboard with a name of this field.
@@ -192,20 +190,16 @@ private struct TokenField: NSViewRepresentable {
                 if let selection { editor?.setSelectedRange(selection) }
             }
             shown = (items, input)
-            if let editor { kept = editor.selectedRange() }
+            if let editor { shownSelection = editor.selectedRange() }
         }
 
-        /// The selection when the field shows `items` again: behind the same typed letters, else as it was. When its names are
-        /// gone, the caret goes to the start, so that Backspace cannot remove another name.
+        /// Gone names put the caret at the start, so that Backspace cannot remove another name.
         private func selection(_ content: Content, _ now: NSRange, _ items: [String], _ input: String) -> NSRange {
             let letters = content.before[now.upperBound].letters, old = shown?.names ?? []
             if letters > 0 { return NSRange(location: items.count + min(letters, input.utf16.count), length: 0) }
-            // A caret keeps its place behind one name.
-            let isCaret = kept.length == 0, first = isCaret ? kept.location - 1 : kept.location
-            guard old.indices.contains(first) else { return NSRange() }
-            let names = old[first..<min(kept.upperBound, old.count)]
-            guard let start = items.indices.first(where: { items[$0...].starts(with: names) }) else { return NSRange() }
-            return isCaret ? NSRange(location: start + 1, length: 0) : NSRange(location: start, length: names.count)
+            let isCaret = shownSelection.length == 0, first = isCaret ? shownSelection.location - 1 : shownSelection.location
+            guard old.indices.contains(first), let at = items.firstRange(of: old[first..<min(shownSelection.upperBound, old.count)]) else { return NSRange() }
+            return NSRange(location: isCaret ? at.upperBound : at.lowerBound, length: isCaret ? 0 : at.count)
         }
 
         func editingEnded() {
@@ -218,7 +212,7 @@ private struct TokenField: NSViewRepresentable {
             let now = Content(field, editor)
             list.type(now.text)
             if let cut, cut.text == now.text {
-                kept.length = 0
+                shownSelection.length = 0
                 list.remove(cut.names)
             }
             cut = nil
@@ -228,7 +222,7 @@ private struct TokenField: NSViewRepresentable {
 
         /// One edit of AppKit can have more than one change, so this waits for the end of the event.
         @objc func editorChanged() {
-            if let field, let editor, let shown, Content(field, editor).shows(shown.names, shown.text) { kept = editor.selectedRange() }
+            if let field, let editor, let shown, Content(field, editor).shows(shown.names, shown.text) { shownSelection = editor.selectedRange() }
             afterThisEvent { [self] in
                 guard let field, let editor, !editor.hasMarkedText(), !isRefusing else { return }
                 list.type(Content(field, editor).text)
@@ -262,7 +256,6 @@ private struct TokenField: NSViewRepresentable {
             _ = delete(editor.selectedRange())
         }
 
-        /// False when `range` has no name: AppKit then does the edit.
         private func delete(_ range: NSRange) -> Bool {
             guard let field, let editor, !editor.hasMarkedText(), range.location >= 0, range.upperBound <= editor.string.utf16.count else { return false }
             let (names, text) = Content(field, editor).cut(range)
