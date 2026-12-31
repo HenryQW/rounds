@@ -179,6 +179,18 @@ private func leftEdge(_ a: NSBitmapImageRep, _ b: NSBitmapImageRep) throws -> CG
     #expect(page.store.hidden == ["codex/1", "codex/2"] && page.state.selection == "codex/0")
 }
 
+@Test @MainActor func commandDeleteDoesNotHideASelectedRowInAFoldedCard() throws {
+    let page = try QuotaPage((0..<2).map { ("codex/\($0)", [("7 days", 70)]) })
+    defer { page.close() }
+    page.state.selection = "codex/1"
+    page.state.folded = ["codex"]
+    try page.commandDelete()
+    #expect(page.store.hidden.isEmpty)
+    page.state.folded = []
+    try page.commandDelete()
+    #expect(page.store.hidden == ["codex/1"])
+}
+
 @Test @MainActor func anAccountWithNoFixedIDHasNoHide() throws {
     let page = try QuotaPage([("codex/1", [("7 days", 70)]), (nil, [("7 days", 70)])])
     defer { page.close() }
