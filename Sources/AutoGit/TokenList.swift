@@ -72,7 +72,7 @@ private final class Token: NSObject {
     let names: [String]
     private(set) var letters: [UInt16] = []
     /// What is before each place of the caret: this name, or this many letters.
-    private var before: [(name: String?, letters: Int)] = [(nil, 0)]
+    private(set) var before: [(name: String?, letters: Int)] = [(nil, 0)]
     private let string: String
     private static let mark = "\u{FFFC}"
 
@@ -107,20 +107,6 @@ private final class Token: NSObject {
         let left = letters.indices.filter { !gone.contains($0 + 1) }.map { letters[$0] }
         return (Set(places.compactMap(\.name)), String(decoding: left, as: UTF16.self))
     }
-
-    /// The same selection when the field shows `items`. If another name would be selected or before the caret, the caret
-    /// goes to the start, so that Delete cannot remove it.
-    func selection(_ range: NSRange, in items: [String], _ input: String) -> NSRange {
-        func place(_ i: Int) -> Int {
-            if let name = before[i].name { return items.firstIndex(of: name).map { $0 + 1 } ?? 0 }
-            return before[i].letters == 0 ? 0 : items.count + min(before[i].letters, input.utf16.count)
-        }
-        let start = place(range.lowerBound), end = place(range.upperBound)
-        let old = before[range.lowerBound + 1..<range.upperBound + 1].compactMap(\.name)
-        guard range.length > 0 else { return NSRange(location: end, length: 0) }
-        guard start < end, Array(items[min(start, items.count)..<min(end, items.count)]) == old else { return NSRange() }
-        return NSRange(location: start, length: end - start)
-    }
 }
 
 private struct TokenField: NSViewRepresentable {
@@ -138,6 +124,8 @@ private struct TokenField: NSViewRepresentable {
         // VoiceOver reads the cell, not the field.
         field.cell?.setAccessibilityLabel(list.title)
         context.coordinator.field = field
+        // This comes before the action, and Delete of the Edit menu tells the field nothing that differs from other edits.
+        NotificationCenter.default.addObserver(context.coordinator, selector: #selector(Coordinator.menuWillSend), name: NSMenu.willSendActionNotification, object: nil)
         return field
     }
 
@@ -162,6 +150,7 @@ private struct TokenField: NSViewRepresentable {
                 let center = NotificationCenter.default, name = NSTextView.didChangeSelectionNotification
                 center.removeObserver(coordinator, name: name, object: nil)
                 center.addObserver(coordinator, selector: #selector(Coordinator.editorChanged), name: name, object: editor)
+                coordinator.editorChanged()
             }
             return became
         }
@@ -177,10 +166,12 @@ private struct TokenField: NSViewRepresentable {
     @MainActor final class Coordinator: NSObject, NSTokenFieldDelegate {
         var list: TokenList
         weak var field: NSTokenField?
-        /// What the field shows when it does not edit.
+        /// What `show` left in the field.
         private var shown: (names: [String], text: String)?
-        /// AppKit cuts with a copy and then a delete. This is what the delete leaves; a copy alone ends with its event.
-        private var cut: (names: Set<String>, text: String, left: [String])?
+        /// The last selection while the editor showed exactly `shown`. A refused edit goes back to it.
+        private var kept = NSRange()
+        /// AppKit cuts with a copy and then a delete. This is the text that the delete leaves; a copy alone ends with its event.
+        private var cut: (names: Set<String>, text: String)?
         /// The change count of the drag pasteboard with a name of this field.
         private var dragged: Int?
         /// AppKit deletes what was dragged also when the field refuses the drop.
@@ -194,12 +185,27 @@ private struct TokenField: NSViewRepresentable {
             let items = list.settings.fields[keyPath: list.path], input = list.model.input
             guard let field, editor?.hasMarkedText() != true else { return }
             let content = editor.map { Content(field, $0) }
-            guard content.map({ !$0.shows(items, input) }) ?? (shown.map { $0 != (items, input) } ?? true) else { return }
-            let selection = editor.flatMap { editor in content?.selection(editor.selectedRange(), in: items, input) }
-            field.objectValue = items.map(Token.init) as [Any] + (input.isEmpty ? [] : [input])
+            if !(content?.shows(items, input) ?? shown.map { $0 == (items, input) } ?? false) {
+                let selection = editor.flatMap { editor in content.map { self.selection($0, editor.selectedRange(), items, input) } }
+                field.objectValue = items.map(Token.init) as [Any] + (input.isEmpty ? [] : [input])
+                field.invalidateIntrinsicContentSize()
+                if let selection { editor?.setSelectedRange(selection) }
+            }
             shown = (items, input)
-            field.invalidateIntrinsicContentSize()
-            if let selection { editor?.setSelectedRange(selection) }
+            if let editor { kept = editor.selectedRange() }
+        }
+
+        /// The selection when the field shows `items` again: behind the same typed letters, else as it was. When its names are
+        /// gone, the caret goes to the start, so that Backspace cannot remove another name.
+        private func selection(_ content: Content, _ now: NSRange, _ items: [String], _ input: String) -> NSRange {
+            let letters = content.before[now.upperBound].letters, old = shown?.names ?? []
+            if letters > 0 { return NSRange(location: items.count + min(letters, input.utf16.count), length: 0) }
+            // A caret keeps its place behind one name.
+            let isCaret = kept.length == 0, first = isCaret ? kept.location - 1 : kept.location
+            guard old.indices.contains(first) else { return NSRange() }
+            let names = old[first..<min(kept.upperBound, old.count)]
+            guard let start = items.indices.first(where: { items[$0...].starts(with: names) }) else { return NSRange() }
+            return isCaret ? NSRange(location: start + 1, length: 0) : NSRange(location: start, length: names.count)
         }
 
         func editingEnded() {
@@ -210,15 +216,19 @@ private struct TokenField: NSViewRepresentable {
         func controlTextDidChange(_ notification: Notification) {
             guard let field, let editor, !isRefusing else { return }
             let now = Content(field, editor)
-            if let cut, cut.left == now.names, cut.text == now.text { list.remove(cut.names) }
-            cut = nil
             list.type(now.text)
+            if let cut, cut.text == now.text {
+                kept.length = 0
+                list.remove(cut.names)
+            }
+            cut = nil
             field.invalidateIntrinsicContentSize()
             editorChanged()
         }
 
         /// One edit of AppKit can have more than one change, so this waits for the end of the event.
         @objc func editorChanged() {
+            if let field, let editor, let shown, Content(field, editor).shows(shown.names, shown.text) { kept = editor.selectedRange() }
             afterThisEvent { [self] in
                 guard let field, let editor, !editor.hasMarkedText(), !isRefusing else { return }
                 list.type(Content(field, editor).text)
@@ -236,20 +246,34 @@ private struct TokenField: NSViewRepresentable {
                 return true
             case #selector(NSResponder.deleteBackward), #selector(NSResponder.deleteForward):
                 var range = textView.selectedRange()
-                if range.length == 0, range.location > 0, command == #selector(NSResponder.deleteBackward) {
-                    range = NSRange(location: range.location - 1, length: 1)
+                if range.length == 0 {
+                    if command == #selector(NSResponder.deleteBackward) { range.location -= 1 }
+                    range.length = 1
                 }
-                guard let field, !textView.hasMarkedText() else { return false }
-                let (names, text) = Content(field, textView).cut(range)
-                guard !names.isEmpty else { return false }
-                // With its name gone, `show` would send the caret to the start.
-                textView.setSelectedRange(NSRange(location: range.location, length: 0))
-                list.remove(names)
-                list.type(text)
-                show()
-                return true
+                return delete(range)
             default: return false
             }
+        }
+
+        @objc func menuWillSend(_ notification: Notification) {
+            guard (notification.userInfo?["MenuItem"] as? NSMenuItem)?.action == #selector(NSText.delete(_:)),
+                  let editor, editor.window?.isKeyWindow == true else { return }
+            // With the names gone, the action of AppKit finds a caret and does nothing.
+            _ = delete(editor.selectedRange())
+        }
+
+        /// False when `range` has no name: AppKit then does the edit.
+        private func delete(_ range: NSRange) -> Bool {
+            guard let field, let editor, !editor.hasMarkedText(), range.location >= 0, range.upperBound <= editor.string.utf16.count else { return false }
+            let (names, text) = Content(field, editor).cut(range)
+            guard !names.isEmpty else { return false }
+            // With its name gone, `show` would send the caret to the start.
+            editor.setSelectedRange(NSRange(location: range.location, length: 0))
+            // The text first, so that one Undo brings back the names.
+            list.type(text)
+            list.remove(names)
+            show()
+            return true
         }
 
         func tokenField(_ field: NSTokenField, styleForRepresentedObject object: Any) -> NSTokenField.TokenStyle { object is Token ? .rounded : .none }
@@ -261,11 +285,11 @@ private struct TokenField: NSViewRepresentable {
         func tokenField(_ field: NSTokenField, writeRepresentedObjects objects: [Any], to pasteboard: NSPasteboard) -> Bool {
             pasteboard.clearContents()
             if let editor {
-                let content = Content(field, editor), (names, text) = content.cut(editor.selectedRange())
+                let (names, text) = Content(field, editor).cut(editor.selectedRange())
                 if pasteboard.name == .drag {
                     dragged = names.isEmpty ? nil : pasteboard.changeCount
                 } else if !names.isEmpty {
-                    cut = (names, text, content.names.filter { !names.contains($0) })
+                    cut = (names, text)
                     afterThisEvent { self.cut = nil }
                 }
             }

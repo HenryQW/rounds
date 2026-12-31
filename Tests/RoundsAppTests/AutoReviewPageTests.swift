@@ -8,17 +8,18 @@ import Testing
 
 @MainActor private final class KeyWindow: NSWindow {
     // A test run is not the active app, so its window never gets the keyboard focus.
-    override var isKeyWindow: Bool { true }
+    var isKey = true
+    override var isKeyWindow: Bool { isKey }
     // A sheet orders its window to the front, so the window is outside the screen.
     override func constrainFrameRect(_ frame: NSRect, to screen: NSScreen?) -> NSRect { frame }
 }
 
 /// The real page in a window that never shows, with the settings in memory.
-@MainActor private final class Hosted {
+@MainActor final class Hosted {
     let model: SettingsModel
     let workflow: WorkflowModel
     let window: NSWindow
-    private let host: NSHostingView<SettingsView>
+    private let host: NSHostingView<AnyView>
     private let folder: URL
 
     init(_ change: (inout ApproveSettings) -> Void) throws {
@@ -28,14 +29,16 @@ import Testing
         workflow = WorkflowModel(store: SharedStore(path: folder.appending(path: "auto-git.sqlite")))
         window = KeyWindow(contentRect: NSRect(x: -20_000, y: 0, width: 640, height: 480), styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        host = NSHostingView(rootView: SettingsView(model: model, workflow: workflow, content: .page(.autoGit)))
+        host = NSHostingView(rootView: AnyView(EmptyView()))
         store(change)
         window.contentView = host
         show(.autoApprove)
     }
 
-    func show(_ page: AutoGitSettingsPage) {
-        host.rootView = SettingsView(model: model, workflow: workflow, content: .page(page))
+    func show(_ page: AutoGitSettingsPage) { show(SettingsView(model: model, workflow: workflow, content: .page(page))) }
+
+    func show(_ view: some View) {
+        host.rootView = AnyView(view)
         settle()
     }
 
@@ -395,6 +398,109 @@ private final class DragBoard: NSPasteboard {
     #expect(try page.saved.approve.authors == ["ana", "cleo"] && page.shows("Authors") == ["ana", "cleo"])
     page.undo()
     #expect(page.saved.approve.authors == ["ana", "ben", "cleo"])
+}
+
+@MainActor @Test(arguments: [false, true]) func oneUndoBringsBackANameThatWentWithTheTypedText(byCut: Bool) throws {
+    let page = try Hosted { $0.authors = ["ana", "ben"] }
+    defer { page.close() }
+    try page.type("zo", in: "Authors")
+    let editor = try page.edit("Authors"), board = NSPasteboard.withUniqueName()
+    defer { board.releaseGlobally() }
+    editor.setSelectedRange(NSRange(location: 1, length: 3))
+    page.settle()
+    if byCut {
+        #expect(editor.writeSelection(to: board, types: editor.writablePasteboardTypes))
+        editor.delete(nil)
+        page.settle()
+    } else {
+        try page.key(delete)
+    }
+    #expect(try page.saved.approve.authors == ["ana"] && page.shows("Authors") == ["ana"])
+    page.undo()
+    #expect(try page.saved.approve.authors == ["ana", "ben"] && page.shows("Authors") == ["ana", "ben"])
+}
+
+@MainActor @Test(arguments: ["deleteToBeginningOfLine:", "deleteWordBackward:", "insertText", "input method"])
+func aRefusedDeleteLeavesTheSelectionWhereItWas(_ edit: String) throws {
+    let page = try Hosted { $0.authors = ["ana", "ben", "cleo"] }
+    defer { page.close() }
+    let editor = try page.edit("Authors")
+    let range = edit == "deleteWordBackward:" ? NSRange(location: 2, length: 0) : NSRange(location: 1, length: 1)
+    editor.setSelectedRange(range)
+    page.settle()
+    switch edit {
+    case "insertText": editor.insertText("", replacementRange: here)
+    case "input method":
+        editor.setMarkedText("n", selectedRange: NSRange(location: 1, length: 0), replacementRange: here)
+        page.settle()
+        editor.setMarkedText("", selectedRange: NSRange(), replacementRange: here)
+    default: editor.doCommand(by: Selector((edit)))
+    }
+    page.settle()
+    #expect(try page.saved.approve.authors == ["ana", "ben", "cleo"] && page.shows("Authors") == ["ana", "ben", "cleo"])
+    #expect(editor.selectedRange() == range)
+    try page.key(delete)
+    #expect(try page.saved.approve.authors == ["ana", "cleo"] && page.shows("Authors") == ["ana", "cleo"])
+}
+
+@MainActor @Test func aWordTypedOverASelectedNameIsText() throws {
+    let page = try Hosted { $0.owners = ["acme", "globex"] }
+    defer { page.close() }
+    let editor = try page.edit("Owners")
+    editor.setSelectedRange(NSRange(location: 0, length: 1))
+    page.settle()
+    for c in "word" {
+        editor.insertText(String(c), replacementRange: here)
+        page.settle(0.03)
+    }
+    #expect(try page.saved.approve.owners == ["acme", "globex"] && page.shows("Owners") == ["acme", "globex", "text:word"])
+}
+
+@MainActor @Test func forwardDeleteRemovesTheNameAfterTheCaret() throws {
+    let page = try Hosted { $0.authors = ["ana", "ben"] }
+    defer { page.close() }
+    try page.type("zo", in: "Authors")
+    let forward = #selector(NSResponder.deleteForward(_:))
+    try page.key(forward)
+    #expect(try page.shows("Authors") == ["ana", "ben", "text:zo"])
+    let editor = try page.edit("Authors")
+    editor.setSelectedRange(NSRange(location: 2, length: 0))
+    try page.key(forward)
+    #expect(try page.shows("Authors") == ["ana", "ben", "text:o"])
+    editor.setSelectedRange(NSRange(location: 1, length: 0))
+    try page.key(forward)
+    #expect(try page.saved.approve.authors == ["ana"] && page.shows("Authors") == ["ana", "text:o"])
+}
+
+@MainActor @Test(arguments: [true, false]) func deleteOfTheEditMenuRemovesTheSelectedNameInTheKeyWindow(isKey: Bool) throws {
+    let page = try Hosted { $0.authors = ["ana", "ben", "cleo"] }
+    defer { page.close() }
+    let editor = try page.edit("Authors"), menu = NSMenu()
+    menu.addItem(withTitle: "Delete", action: #selector(NSText.delete(_:)), keyEquivalent: "").target = editor
+    editor.setSelectedRange(NSRange(location: 1, length: 1))
+    page.settle()
+    (page.window as! KeyWindow).isKey = isKey
+    menu.performActionForItem(at: 0)
+    page.settle()
+    let left = isKey ? ["ana", "cleo"] : ["ana", "ben", "cleo"]
+    #expect(try page.saved.approve.authors == left && page.shows("Authors") == left)
+}
+
+@MainActor @Test func cutOfOneOfTwoEqualNamesRemovesTheTwo() throws {
+    let page = try Hosted { _ in }
+    defer { page.close() }
+    page.model.defaults.set(["approve": ["authors": ["ana", "ana", "ben"]]], forKey: "houseRules")
+    page.model.load()
+    page.settle()
+    #expect(try page.shows("Authors") == ["ana", "ana", "ben"])
+    let editor = try page.edit("Authors"), board = NSPasteboard.withUniqueName()
+    defer { board.releaseGlobally() }
+    editor.setSelectedRange(NSRange(location: 1, length: 1))
+    page.settle()
+    #expect(editor.writeSelection(to: board, types: editor.writablePasteboardTypes))
+    editor.delete(nil)
+    page.settle()
+    #expect(try page.saved.approve.authors == ["ben"] && page.shows("Authors") == ["ben"])
 }
 
 @MainActor @Test func refusedTextInAnEmptyListStaysAfterAPageChange() throws {
