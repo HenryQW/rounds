@@ -1,13 +1,14 @@
 import AppKit
 @testable import AutoGit
 @testable import AutoGitCore
+import RoundsUI
 import SwiftUI
 import Testing
 
-/// The House Rules group of the Tickets page in a form, as Settings shows it (SET-9).
+/// The House Rules group of the Tickets page in a wide card, as Settings shows it (SET-9).
 @MainActor private func tickets(connected: String?, _ change: (inout ConfigFields) -> Void = { _ in }) throws -> Hosted {
     let page = try Hosted(.autoGit, change)
-    page.show(Form { SettingsView(model: page.model, workflow: page.workflow, content: .linear(connected: connected)) }.formStyle(.grouped))
+    page.show(SettingsPageForm("Tickets", "", isWide: true) { SettingsView(model: page.model, workflow: page.workflow, content: .linear(connected: connected)) })
     return page
 }
 
@@ -43,7 +44,7 @@ private let newline = #selector(NSResponder.insertNewline(_:))
     let page = try tickets(connected: "acme") { $0.linearTeamKeys = ["ABC"] }
     defer { page.close() }
     #expect(page.fields.count == 1)
-    page.show(Form { SettingsView(model: page.model, workflow: page.workflow, content: .linear(connected: nil)) }.formStyle(.grouped))
+    page.show(SettingsPageForm("Tickets", "", isWide: true) { SettingsView(model: page.model, workflow: page.workflow, content: .linear(connected: nil)) })
     for width in [640.0, 420] {
         page.window.setContentSize(NSSize(width: width, height: 480))
         page.settle()
@@ -63,7 +64,7 @@ private let newline = #selector(NSResponder.insertNewline(_:))
     try #require(field.currentEditor() as? NSTextView).insertText("acme", replacementRange: NSRange(location: NSNotFound, length: 0))
     page.settle()
     #expect(page.saved.linearWorkspace.isEmpty && page.model.drafts[.workspace] == "acme")
-    page.show(Form { SettingsView(model: page.model, workflow: page.workflow, content: .linear(connected: "other")) }.formStyle(.grouped))
+    page.show(SettingsPageForm("Tickets", "", isWide: true) { SettingsView(model: page.model, workflow: page.workflow, content: .linear(connected: "other")) })
     #expect(page.saved.linearWorkspace == "acme" && page.model.drafts.isEmpty)
     // The field is gone, so Undo must not change it.
     if undo.canUndo { undo.undo() }

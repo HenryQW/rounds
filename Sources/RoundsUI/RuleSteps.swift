@@ -59,6 +59,8 @@ public struct RuleStepView<Rows: View>: View {
                 .layoutValue(key: RuleSlot.self, value: .outcomes)
             }
         }
+        // A form draws a checkbox as a labelled row, so the row style of a wide card would put its box after its name.
+        .labeledContentStyle(.automatic)
         .padding(.bottom, next == nil ? 0 : Space.sm)
         .background(alignment: .topLeading) {
             if let next {
