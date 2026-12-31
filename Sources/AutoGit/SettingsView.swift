@@ -610,32 +610,35 @@ struct SettingsView: View {
     /// The Linear group of the Tickets page (SET-9). The workspace of a connected Linear key is the workspace of the
     /// links, so the field shows only with no connected key. The header shows in each state of the group, so it has the
     /// lifecycle of the settings.
-    @ViewBuilder private func linear(_ connected: String?) -> some View {
-        let header = AnyView(lifecycle(Text("Linear keys in My PRs")))
-        if let error = model.loadError {
-            Section {
+    private func linear(_ connected: String?) -> some View {
+        Section {
+            if let error = model.loadError {
                 Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
-            } header: {
-                header
-            }
-        } else {
-            if connected == nil {
-                Section {
-                    LabeledContent {
+            } else {
+                if connected == nil {
+                    linearRow("Workspace", "Keys open linear.app/<name>. Empty: off.") {
                         committing(TextField("Workspace", text: model.text(.workspace), prompt: Text("None")).settingField(), .workspace)
-                    } label: {
-                        described("Workspace", "Keys open linear.app/<name>. Empty: off.")
+                        fieldError(.workspace)
                     }
-                    fieldError(.workspace)
-                } header: {
-                    header
                 }
+                let isDimmed = LinearKeys.workspace(connected: connected, saved: model.fields.linearWorkspace).isEmpty
+                linearRow("Team keys", "Only keys of these teams link. Empty: all teams.") {
+                    TokenList(title: "Team keys", placeholder: "All. Type a team key.", path: \.linearTeamKeys, add: Validation.add(teamKey:to:),
+                              settings: model, model: model.teams, isDimmed: isDimmed)
+                    if model.fields.linearTeamKeys.isEmpty { note("Empty: all. The keys of every team link.") }
+                }
+                .dimmed(isDimmed)
             }
-            ListEditor(title: "Team keys", help: "Only keys of these teams link. Empty: all teams.",
-                       placeholder: "Team key", items: model.fields.linearTeamKeys, model: model.teams,
-                       add: Validation.add(teamKey:to:), save: { try model.save(\.linearTeamKeys, $0) })
-                .section(header: connected == nil ? nil : header)
-                .dimmed(LinearKeys.workspace(connected: connected, saved: model.fields.linearWorkspace).isEmpty)
+        } header: {
+            lifecycle(Text("Linear keys in My PRs"))
+        }
+    }
+
+    /// The field takes the rest of the row, so that the fields of all rows start on one edge.
+    private func linearRow(_ title: String, _ explanation: String, @ViewBuilder field: () -> some View) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Space.md) {
+            described(title, explanation)
+            VStack(alignment: .leading, spacing: Space.xxs) { field() }.frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }
@@ -684,14 +687,10 @@ struct ListEditor: View {
         }
     }
 
-    /// - Parameters:
-    ///   - header: the header of the group, for a list that is the first section of its group.
-    ///   - place: where Show Setting of a flow chart leads. On the box: a scroll does not find the id of a section with no rows.
-    func section(header: AnyView? = nil, place: (setting: FlowSetting, focus: FlowFocus)? = nil) -> some View {
+    /// - Parameter place: where Show Setting of a flow chart leads. On the box: a scroll does not find the id of a section with no rows.
+    func section(place: (setting: FlowSetting, focus: FlowFocus)? = nil) -> some View {
         Section {
             EmptyView()
-        } header: {
-            if let header { header }
         } footer: {
             // A grouped Form turns off the scrolling of a list in its rows, and no modifier turns it on. The footer is not
             // a row, so the list is there, in a box that looks like one.

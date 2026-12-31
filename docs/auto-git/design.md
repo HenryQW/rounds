@@ -57,7 +57,7 @@ The Auto Review page has no chart: the rule is its settings, in five steps (SET-
 
 - A line goes down from each tile to the next one, in the colour of the next step. The outcomes of a step are beside it, under its settings, with one side arrow for each line of them. Dashed and grey is a rule that does not run.
 - Three columns: the step, the name of the setting, and the field with its explanation under it. A switch is beside its name, not at the right edge, so all controls start on one line. This page does not use the 240 pt label column. In a narrow window the names go above the fields.
-- A list of short names is a token field with the system tokens. A long list of patterns is a count and Edit…, which opens the list in a sheet.
+- A list of short names is a token field with the system tokens, also on a page with no steps (Team keys on Tickets), where the label stays in the 240 pt column. A long list of patterns is a count and Edit…, which opens the list in a sheet.
 
 ## Type, symbols and numbers
 

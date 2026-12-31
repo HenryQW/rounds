@@ -10,6 +10,7 @@ and changes only to code, tests, docs or the build.
 ### Features
 
 - The Auto Review page shows its rule as five steps, from who to what happens then, and each step has its settings. You add a name when you type it in a field, and you remove it with Delete.
+- Team keys on the Tickets page are names in the same kind of field.
 
 ## 0.2.0
 
