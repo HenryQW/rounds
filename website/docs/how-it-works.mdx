@@ -57,7 +57,7 @@ The pill rings only for a wait that you have not opened: it peeks out of the edg
 
 <PillStates />
 
-Hover over the pill to preview the session window without changing focus. Click the pill or use the global shortcut to activate the window and focus search. The preview closes when the pointer leaves. When the pill has a colour, the window opens on Last Call. Right-click the pill for Keep Mac Awake, Darken Screens, Settings…, Check for Updates… and Quit Rounds. Hold ⌘ and drag the pill to move it along the edge.
+Hover over the pill to preview the session window without changing focus. Click the pill or use the global shortcut to activate the window and focus search. The preview closes when the pointer leaves. When the pill is orange, red or green, the window opens on Last Call. Right-click the pill for Keep Mac Awake, Darken Screens, Settings…, Check for Updates… and Quit Rounds. Hold ⌘ and drag the pill to move it along the edge.
 
 ### Keep the Mac awake
 
@@ -79,7 +79,7 @@ Rounds does not lock the Mac for this, so your agents go on, but its own keyboar
 Rounds has no account and no analytics. It reads local files and herdr's local socket, and it does not change your sessions. Rounds never sends prompt text. This is what leaves your Mac:
 
 - **Updates:** Rounds checks for a new version.
-- **Tickets and remote alerts:** nothing, until you add an organization in Settings and allow each destination. Unknown or conflicting projects stay local. Linear and GitHub lookups send branch names, repository names, pull request links and issue IDs. Telegram and Bark alerts send the session state, title, detail and folder name.
+- **Tickets and remote alerts:** no session data, until you add an organization in Settings and allow each destination. Before that, Rounds only checks your `gh` sign-in, your Linear key and your Telegram or Bark values with their services, and Send Test sends a test message. Unknown or conflicting projects stay local. Linear and GitHub lookups send branch names, repository names, pull request links and issue IDs. Telegram and Bark alerts send the session state, title, detail and folder name.
 - **House Rules**, when it is on, calls GitHub with your own `gh` login. The organization rules do not apply to it. Its notices go to the Orca bot or the command that you set.
 - **Orca**, when it is on: Rounds reads the chats with Orca's own command, also from the Macs that you paired. It sends no data of these chats to another service.
 - **AI Quota**, when you connect it: Rounds sends the read-only key to the magpie address that you typed, and no session data.

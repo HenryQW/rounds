@@ -120,4 +120,4 @@ Bouncer mode runs as the `bouncer` Claude Code plugin in Claude desktop and in t
 - **Background task:** A shell, subagent or workflow that a session runs after its turn. It shows as one grey line under the session, with no dot.
 - **Subagent:** A session that a Codex or herdr agent started for its own work, a running worker of an Orca bot chat, a pi `acp_delegate` run, or a Bartender that the Bouncer started in Claude desktop (Bouncer mode). It does not count in Last Call, because the agent that started it asks you itself; Settings > Filters can count it.
 - **Star, Done, Hide:** Your marks on a session (right-click a row). Star (⌘S) keeps it at the top of its tile and under All. Mark as Done (⌘D) takes it out of the list until it has newer activity. Hide (⌘⌫) shows it only in a search. ⌘Z undoes Done and Hide.
-- **Another round?:** What Last Call shows when nothing needs you: one button for each agent that is On, to start a new session there.
+- **Another round?:** What Last Call shows when nothing needs you: one button for each of Claude Code, Codex and herdr that is On, to start a new session there.

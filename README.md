@@ -26,7 +26,7 @@ The name is a round of drinks, one for each session. When nothing needs you, Rou
 - **Notifications (off by default):** sounds on your Mac, and Telegram or Bark when you are away. See [Notifications](https://rounds.henry.wang/notifications).
 - **AI Quota:** how much each of your AI accounts has left and when it resets. It needs a magpie gateway and a read-only key. See [AI Quota](https://rounds.henry.wang/ai-quota).
 - **Keep Awake:** keeps the Mac and its displays awake for a time, or while an app runs.
-- **Dark Screens (off by default):** black screens for people near this Mac while you control it with Screen Sharing. It does not lock the Mac.
+- **Dark Screens (off by default):** black screens for people near this Mac while you control it with Screen Sharing. It does not lock the Mac, unless a display cannot be made black.
 - **Bouncer mode:** a plugin for Claude Code and Pi. You talk to one session, and it gives each ticket to a session of its own. See [Bouncer mode](https://rounds.henry.wang/bouncer).
 - **Keyboard first:** a global shortcut, ↑ ↓ and Return, and ⌘1 to ⌘5 for the tiles.
 

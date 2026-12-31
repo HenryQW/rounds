@@ -11,7 +11,7 @@ private final class EmptyDefaults: UserDefaults {
     override func set(_ value: Any?, forKey defaultName: String) {}
 }
 
-/// Demo mode, for the README picture (`scripts/screenshots.sh`) and the frame checks (`scripts/check-frames.sh`). `--demo` shows fixed placeholder
+/// Demo mode, for the README and website pictures (`scripts/screenshots.sh`) and the frame checks (`scripts/check-frames.sh`). `--demo` shows fixed placeholder
 /// sessions and reads no source, hook file or setting; every source is on. `--demo-scene <name>` opens one window after
 /// launch, with no key or pointer events (window-why: with the Why This State… popover; window-bouncer: with a Bouncer pool;
 /// window-workers: with two workers under an Orca chat, folded; window-workers-open: the same, unfolded; window-last-call: on

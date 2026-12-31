@@ -1014,8 +1014,8 @@ const desk = pool.map(([name, src]) => {
   const backup: Row = ["input", "orca", "Check the nightly backup", "Question", "scout", "6 min ago"];
   const parcel: Row = ["background", "orca", "Watch the parcel status", "", "maple", "2 min ago"];
   const scenes: Record<string, Row[]> = {
-    running: [parser, upload, tests, parcel, guide, flags],
-    input: [search, backup, parser, upload, tests, guide],
+    running: [parser, upload, tests, parcel, flags],
+    input: [search, backup, parser, upload, tests],
     failed: [login, search, parser, tests, notes, guide],
     ready: [tokenizer, api, parser, tests, notes, flags],
   };

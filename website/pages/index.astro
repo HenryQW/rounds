@@ -13,10 +13,10 @@ const features = [
   { title: "AI Quota", text: "What each AI account has left and when it resets. Needs a magpie gateway.", href: "/ai-quota" },
   { title: "Bouncer Mode", text: "A plugin: talk to one session, and it gives each ticket to a session of its own.", href: "/bouncer" },
   { title: "Keep Awake", text: "The Mac stays awake for a time, or while an app runs.", href: "/how-it-works#keep-the-mac-awake" },
-  { title: "Dark Screens", text: "Black screens for people near the Mac while you use Screen Sharing. It does not lock the Mac.", href: "/how-it-works#keep-the-screens-dark" },
+  { title: "Dark Screens", text: "Black screens for people near the Mac while you use Screen Sharing. The Mac locks only if a display cannot go black.", href: "/how-it-works#keep-the-screens-dark" },
   { title: "Tickets and alerts", text: "The Linear or GitHub issue on each row. Sounds, Telegram and Bark.", href: "/notifications" },
 ];
-// Demo data (scripts/screenshots.sh). Each picture opens the page about it.
+// Demo data (scripts/screenshots.sh).
 const shots = [
   { src: "/screenshots/auto-review-light.png", alt: "The Auto Review page: a chart from the pull requests that House Rules looks at, through each check, to the bot that reviews them", title: "See what a rule does before it runs", href: "/house-rules" },
   { src: "/screenshots/activity-light.png", alt: "The Activity page: reviews that wait for CI, merged pull requests and a failed pass, by day", title: "See what each day did", href: "/house-rules#what-you-see" },
@@ -38,7 +38,7 @@ const shots = [
   siteUrl={config.site}
   ogEnabled={config.og.enabled}
   ogImage="/og-home.png"
-  ogImageAlt="The Rounds session window with AI coding agent sessions, and the orange pill at the screen edge"
+  ogImageAlt="The Rounds session window with AI coding agent sessions, and the red pill at the screen edge"
   ogImageSize={{ width: 1200, height: 630 }}
   page={{ title: "Rounds: one list for all your AI coding agents on macOS", description: config.description }}
 >
@@ -65,7 +65,7 @@ const shots = [
   .features {
     display: grid;
     gap: 16px;
-    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
   }
 
   .shots {

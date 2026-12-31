@@ -9,7 +9,7 @@ AI Quota is a page of the Rounds window. It shows each of your AI accounts, how 
 
 ## Connect it
 
-1. In magpie, make a read-only gateway key. It can read the quota, but it cannot use a model.
+1. In magpie, make a read-only gateway key. Rounds uses it only to read the quota.
 2. Right-click the pill, choose Settings…, and open AI Quota in the sidebar.
 3. Click Connect…. Type the address of magpie and paste the key.
 
