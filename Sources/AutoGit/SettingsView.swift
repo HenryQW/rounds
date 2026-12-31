@@ -87,10 +87,10 @@ final class SettingsModel {
 
     /// `change` runs on the fields after a reload, so a change made outside the app since the last load or save stays:
     /// the new value goes on top of it.
-    func save(_ change: (inout ConfigFields) -> Void) throws {
+    func save(_ change: (inout ConfigFields) throws -> Void) throws {
         _ = changedOutside()
         var f = fields
-        change(&f)
+        try change(&f)
         try save(f)
     }
 
