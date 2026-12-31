@@ -178,7 +178,7 @@ A session the user starred in Claude or in Rounds; it shows at the top of the li
 _Avoid_: pinned, flagged, favourite
 
 **Hidden**:
-A session the user took out of the list until they unhide it; it shows only in a search.
+A session the user took out of the list until they unhide it; it shows only in a search. A hidden AI account is a different thing (see AI quota).
 _Avoid_: muted, archived
 
 ## Live state
@@ -252,6 +252,10 @@ _Avoid_: window (that is a window of the app), quota (alone), meter
 **Deciding limit**:
 A limit that stops the account when it is used up. A limit of one model only, or of extra credits, is not one.
 _Avoid_: main limit, blocking limit
+
+**Hidden account**:
+An AI account the user took off the AI Quota page of this Mac until they unhide it. magpie still uses it. An account that magpie does not use is Off in magpie.
+_Avoid_: disabled, removed, off
 
 **Low**:
 The state of an account with a deciding limit under 20% left, or at 0 while the account goes on with credits.

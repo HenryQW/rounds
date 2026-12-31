@@ -335,7 +335,8 @@ enum Demo {
         return intervals
     }
 
-    /// The AI Quota page: `list` (nil), `no-answer` and `refused` (with the last values), `setup`, `sheet` or `none`.
+    /// The AI Quota page: `list` (nil), `hidden` (3 accounts) and `all-hidden`, `no-answer` and `refused` (with the last values),
+    /// `setup`, `sheet` or `none`.
     @MainActor private static func showQuota(_ name: String?, now: Date = Date()) {
         if name == "setup" { return }
         if name == "sheet" { return SettingsState.shared.quota.openSheet(nil) }
@@ -345,8 +346,16 @@ enum Demo {
         default: nil
         }
         let readAt = problem == nil ? now : now.addingTimeInterval(-42 * 60)
-        QuotaStore.shared.setDemo(address: try! MagpieAddress("https://magpie.example"), reply: quota(name == "none" ? [] : quotaAccounts, now: readAt),
-                                  readAt: readAt, problem: problem)
+        let accounts = switch name {
+        case "none": [DemoAccount]()
+        case "all-hidden": quotaAccounts.filter(\.hasPin)
+        default: quotaAccounts
+        }
+        let store = QuotaStore.shared, reply = quota(accounts, now: readAt)
+        store.setDemo(address: try! MagpieAddress("https://magpie.example"), reply: reply, readAt: readAt, problem: problem)
+        for account in reply.accounts where name == "all-hidden" || name == "hidden" && ["Account G", "Account I", "Account N"].contains(account.name) {
+            store.setHidden(account, true)
+        }
     }
 
     private struct DemoAccount {
@@ -357,6 +366,8 @@ enum Demo {
         var limits: [(name: String, left: [String: Any]?, hours: Double?)] = []
         var error: String? = nil
         var isOn = true
+        /// Without a pin, the user cannot hide the account.
+        var hasPin = true
     }
 
     private static func percent(_ left: Double) -> [String: Any] { ["remaining": left] }
@@ -382,7 +393,7 @@ enum Demo {
             DemoAccount(service: "claude", name: "Account J", plan: "Pro", age: 5 * 1440, limits: claude(nil, 0, 77, 46, 100), isOn: false),
             DemoAccount(service: "codex", name: "Account K", plan: "Pro", age: 8, limits: [("7 days", percent(99), 164)]),
             DemoAccount(service: "codex", name: "Account L", plan: "Plus", age: 190, limits: [("5 hours", nil, 0), ("7 days", percent(58), 118)], error: "no answer"),
-            DemoAccount(service: "copilot", name: "Account M", plan: "Pro", age: 8, limits: [("Premium requests", percent(92), 46)]),
+            DemoAccount(service: "copilot", name: "Account M", plan: "Pro", age: 8, limits: [("Premium requests", percent(92), 46)], hasPin: false),
             DemoAccount(service: "grok", name: "Account N", plan: "SuperGrok"),
             // A service and a limit that Rounds does not know, and a long name.
             DemoAccount(service: "example", name: "Account O of the shared design team", plan: nil, age: 8,
@@ -395,7 +406,8 @@ enum Demo {
         func time(_ hours: Double) -> String { now.addingTimeInterval(hours * 3600).formatted(.iso8601) }
         func body(_ items: [[String: Any]]) -> Data { try! JSONSerialization.data(withJSONObject: ["data": items]) }
         let quotas = accounts.filter { !$0.limits.isEmpty }.map { account in
-            var item: [String: Any] = ["provider": account.service, "pin": account.name, "name": "Example AI", "alias": account.name]
+            var item: [String: Any] = ["provider": account.service, "user": account.name, "name": "Example AI", "alias": account.name]
+            item["pin"] = account.hasPin ? account.name : nil
             item["readAt"] = account.age.map { time(-$0 / 60) }
             item["error"] = account.error
             item["windows"] = account.limits.map { limit in
@@ -407,7 +419,7 @@ enum Demo {
             return item
         }
         let listed = accounts.map { account in
-            var item: [String: Any] = ["provider": account.service, "pin": account.name, "kind": "account", "label": account.name, "on": account.isOn]
+            var item: [String: Any] = ["provider": account.service, "user": account.name, "pin": account.name, "kind": "account", "label": account.name, "on": account.isOn]
             item["plan"] = account.plan
             return item
         }

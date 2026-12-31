@@ -15,6 +15,21 @@ extension View {
     .frame(maxWidth: column ? 240 : .infinity, alignment: .leading)
 }
 
+/// The title of a page and one line on what the page is for (spec 5.4).
+public struct PageHeading: View {
+    private let title: String
+    private let summary: String
+
+    public init(_ title: String, _ summary: String) { (self.title, self.summary) = (title, summary) }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(.system(size: 20, weight: .semibold)).tracking(-0.4).foregroundStyle(.primary) // style-ok: the page title (spec 5.4)
+            Text(summary).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
 /// One settings page (spec 5.4): a grouped form under the page title and one line on what the page is for.
 /// Every page uses it, so the pages of Rounds and of House Rules look the same.
 public struct SettingsPageForm<Content: View>: View {
@@ -30,12 +45,7 @@ public struct SettingsPageForm<Content: View>: View {
 
     public var body: some View {
         Form {
-            Section {} header: {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.system(size: 20, weight: .semibold)).tracking(-0.4).foregroundStyle(.primary) // style-ok: the page title (spec 5.4)
-                    Text(summary).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                }
-            }
+            Section {} header: { PageHeading(title, summary) }
             content
         }
         .formStyle(.grouped)

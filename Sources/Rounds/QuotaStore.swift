@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Observation
 import RoundsCore
@@ -17,7 +18,7 @@ final class QuotaStore {
         var delete: @Sendable () throws -> Void = { try KeychainItem.magpieKey.delete() }
     }
 
-    private static let addressKey = "magpieAddress"
+    private static let addressKey = "magpieAddress", hiddenKey = "magpieHidden"
     static let unsaved = "Could not save the magpie key to Keychain."
     static let unremoved = "Could not remove the magpie key from Keychain."
 
@@ -30,6 +31,8 @@ final class QuotaStore {
     /// The time for the states and ages.
     private(set) var now = Date()
     private(set) var isChanging = false
+    /// `MagpieAddress.hiddenKey` of each hidden account, also of another magpie and of an account that magpie does not send now.
+    private var hiddenKeys: [String]
 
     /// nil until the key is read.
     @ObservationIgnored private var connection: MagpieConnection?
@@ -47,6 +50,21 @@ final class QuotaStore {
         self.defaults = defaults
         self.fetch = fetch
         address = defaults.string(forKey: Self.addressKey).flatMap { try? MagpieAddress($0) }
+        hiddenKeys = defaults.stringArray(forKey: Self.hiddenKey) ?? []
+    }
+
+    /// The accounts of the last reply that the user hid on this Mac.
+    var hidden: Set<QuotaAccount.ID> {
+        guard let address, let reply, !hiddenKeys.isEmpty else { return [] }
+        return Set(reply.accounts.filter { $0.pin.map { hiddenKeys.contains(address.hiddenKey(pin: $0)) } ?? false }.map(\.id))
+    }
+
+    /// Does nothing for an account with no pin: its id can go to another account.
+    func setHidden(_ account: QuotaAccount, _ hidden: Bool) {
+        guard let key = account.pin.flatMap({ address?.hiddenKey(pin: $0) }) else { return }
+        hiddenKeys.removeAll { $0 == key }
+        if hidden { hiddenKeys.append(key) }
+        defaults.set(hiddenKeys, forKey: Self.hiddenKey)
     }
 
     /// The caller refreshes. Returns the sentence for the user when the input is not valid or the save fails.
@@ -148,5 +166,15 @@ final class QuotaStore {
     /// Off the main thread, so a Keychain prompt never blocks the app.
     private func onKeychain<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async -> Result<T, any Error> {
         await withCheckedContinuation { done in keychainIO.async { done.resume(returning: Result { try work() }) } }
+    }
+}
+
+extension MagpieAddress {
+    /// A hash, so the settings hold no address and no pin. An address cannot contain the line break. One server gives one
+    /// key, also with its name in another case or with the default port.
+    func hiddenKey(pin: String) -> String {
+        var server = URLComponents(url: url, resolvingAgainstBaseURL: false)!
+        if server.port == (server.scheme == "https" ? 443 : 80) { server.port = nil }
+        return SHA256.hash(data: Data("\(server.string!.lowercased())\n\(pin)".utf8)).map { String(format: "%02x", $0) }.joined()
     }
 }

@@ -13,6 +13,8 @@ and changes only to code, tests, docs or the build.
 - The Auto Merge page shows its rule in the same way, as four steps. When you remove a base branch, the page says that its label goes too, and it warns you when that branch comes back without its label.
 - The Workflow page shows its rule in the same way, as two steps: which events give a notice, and which bot gets it. You change the bot and the events of an owner on its line.
 - Team keys on the Tickets page are names in the same kind of field.
+- The AI Quota page has a card for each service, green bars, and an icon at each limit that is low, empty or not read.
+- You can hide an account from the AI Quota page on this Mac, and show it again. magpie does not change.
 
 ## 0.2.0
 
