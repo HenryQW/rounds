@@ -15,6 +15,7 @@ import Testing
     private func value(_ key: String) -> Any? { object.responds(to: Selector((key))) ? object.value(forKey: key) : nil }
     var role: String { value("accessibilityRole") as? String ?? "" }
     var isButton: Bool { role == "AXButton" }
+    var isEnabled: Bool { value("isAccessibilityEnabled") as? Bool ?? false }
     var label: String { (value("accessibilityLabel") as? String ?? "") + (value("accessibilityTitle") as? String ?? "") }
     var text: String { value("accessibilityValue") as? String ?? "" }
     /// The value of an element with no role.

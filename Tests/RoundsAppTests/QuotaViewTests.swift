@@ -52,19 +52,21 @@ func thePercentNeverSaysMoreThanThereIs(left: Double, text: String) throws {
     let store: QuotaStore, state = QuotaPageState()
     private let window: PageWindow, host: NSHostingView<AnyView>
 
-    init(_ accounts: [(pin: String?, limits: [(name: String, left: Double)])], hidden: Set<String> = [], width: CGFloat = 730) throws {
+    init(_ accounts: [(pin: String?, limits: [(name: String, left: Double)])], hidden: Set<String> = [], width: CGFloat = 730, refreshKey: Bool = true) throws {
         let items = accounts.enumerated().map { i, account -> [String: Any] in
             var item: [String: Any] = ["provider": "codex", "alias": "Account \(i)", "windows": account.limits.map { ["name": $0.name, "remaining": $0.left] }]
             item["pin"] = account.pin
+            item["user"] = account.pin
+            item["readAt"] = now.addingTimeInterval(-600).formatted(.iso8601)
             return item
         }
         // The page starts a read. It gets no answer, so it changes nothing.
-        store = QuotaStore(keys: .init(read: { "test-key" }, save: { _ in }, delete: {}), defaults: MemoryDefaults()) { _ in
+        store = QuotaStore(keys: .init(read: { $0.account == "magpie" ? "test-key" : refreshKey ? "https://magpie.example\ntest-refresh" : nil }, save: { _, _ in }, delete: { _ in }), defaults: MemoryDefaults()) { _ in
             try await Task.sleep(for: .seconds(60))
             throw URLError(.timedOut)
         }
         let reply = try QuotaReply(quotas: JSONSerialization.data(withJSONObject: ["data": items]), accounts: Data(#"{"data":[]}"#.utf8))
-        store.setDemo(address: try MagpieAddress("https://magpie.example"), reply: reply, readAt: nil, problem: nil)
+        store.setDemo(address: try MagpieAddress("https://magpie.example"), reply: reply, readAt: nil, problem: nil, refreshKey: refreshKey ? .set : .none)
         for account in reply.accounts where hidden.contains(account.id) { store.setHidden(account, true) }
         let frame = NSRect(x: -20_000, y: 0, width: width, height: 400)
         window = PageWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
@@ -100,11 +102,25 @@ func thePercentNeverSaysMoreThanThereIs(left: Double, text: String) throws {
         settle()
     }
 
-    func commandDelete() throws {
+    func commandDelete() throws { try key("\u{7F}", .command, code: 51) }
+    func optionCommandR(isRepeat: Bool = false) throws { try key("r", [.command, .option], code: 15, isRepeat: isRepeat) }
+
+    private func key(_ characters: String, _ modifiers: NSEvent.ModifierFlags, code: UInt16, isRepeat: Bool = false) throws {
         settle()
-        let key = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: window.windowNumber, context: nil,
-                                   characters: "\u{7F}", charactersIgnoringModifiers: "\u{7F}", isARepeat: false, keyCode: 51)
-        _ = window.performKeyEquivalent(with: try #require(key))
+        let key = try #require(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                                                characters: characters, charactersIgnoringModifiers: characters, isARepeat: isRepeat, keyCode: code))
+        state.currentEvent = { key }
+        _ = window.performKeyEquivalent(with: key)
+        settle()
+    }
+
+    /// Shows a refresh of `target` that runs, or that ended with `result` for each of its accounts.
+    func show(_ target: RefreshTarget?, _ result: QuotaResult? = nil) throws {
+        let reply = try #require(store.reply)
+        let outcome = target.flatMap { target in
+            result.map { result in QuotaOutcome(target: target, time: now, results: target.accounts(in: reply).map { QuotaRefreshed(account: $0, result: result) }) }
+        }
+        store.setDemo(address: try MagpieAddress("https://magpie.example"), reply: reply, readAt: nil, problem: nil, refreshing: outcome == nil ? target : nil, outcome: outcome)
         settle()
     }
 }
@@ -162,7 +178,7 @@ private func leftEdge(_ a: NSBitmapImageRep, _ b: NSBitmapImageRep) throws -> CG
     page.state.selection = "codex/1"
     try page.commandDelete()
     #expect(page.store.hidden.isEmpty && !page.state.showsHidden)
-    #expect(try page.row("Account 0, Has quota").valueWords == "7 days 70% left")
+    #expect(try page.row("Account 0, Has quota").valueWords.hasPrefix("7 days 70% left,"))
 }
 
 @Test @MainActor func commandDeleteHidesTheSelectedRowAndNotTheRowUnderThePointer() throws {
@@ -182,11 +198,179 @@ private func leftEdge(_ a: NSBitmapImageRep, _ b: NSBitmapImageRep) throws -> CG
 @Test @MainActor func anAccountWithNoFixedIDHasNoHide() throws {
     let page = try QuotaPage([("codex/1", [("7 days", 70)]), (nil, [("7 days", 70)])])
     defer { page.close() }
-    #expect(try page.row("Account 0, Has quota").actions == ["Hide Account"])
+    #expect(try page.row("Account 0, Has quota").actions.sorted() == ["Hide Account", "Refresh Account"])
     let row = try page.row("Account 1, Has quota")
     #expect(row.actions.isEmpty && row.help.contains("no fixed ID"))
     page.state.selection = "codex"
     #expect(page.state.selected(page.store.reply!.sections())?.name == "Account 1")
     try page.commandDelete()
     #expect(page.store.hidden.isEmpty)
+}
+
+/// The box, in points from the top left, of what differs between two drawings.
+private func difference(_ a: NSBitmapImageRep, _ b: NSBitmapImageRep) throws -> NSRect {
+    let (p, q) = (try #require(a.bitmapData), try #require(b.bitmapData)), pixel = a.bitsPerPixel / 8, scale = a.size.width / CGFloat(a.pixelsWide)
+    var box = NSRect.null
+    for y in 0..<min(a.pixelsHigh, b.pixelsHigh) {
+        for x in 0..<a.pixelsWide where (0..<pixel).contains(where: { p[y * a.bytesPerRow + x * pixel + $0] != q[y * b.bytesPerRow + x * pixel + $0] }) {
+            box = box.union(NSRect(x: CGFloat(x) * scale, y: CGFloat(y) * scale, width: scale, height: scale))
+        }
+    }
+    return box
+}
+
+/// At 400 pt the limits are in a grid, and these accounts have no plan, so a name has no line under it.
+@Test(arguments: [730, 400] as [CGFloat]) @MainActor func aRefreshMovesNothing(width: CGFloat) throws {
+    let page = try QuotaPage([("codex/1", [("5 hours", 70), ("7 days", 70)]), ("codex/2", [("5 hours", 70), ("7 days", 70)])], width: width)
+    defer { page.close() }
+    let labels = ["Codex, 2", "Account 0, Has quota", "Account 1, Has quota"]
+    let account = RefreshTarget.account(try #require(page.store.reply?.accounts.first))
+    // From the heading of the card: on a narrow page, a long line under the title wraps and moves the whole list.
+    func frames() throws -> [NSRect] {
+        let frames = try labels.map { try page.row($0).frame }
+        return frames.map { $0.offsetBy(dx: 0, dy: -frames[0].maxY) }
+    }
+    func card() throws -> NSBitmapImageRep { try crop(page.draw(), from: 400 - page.row(labels[0]).frame.maxY) }
+    let places = try frames(), plain = try card()
+    for (target, result) in [(account, nil), (account, .notUpdated), (account, .updated), (account, .justUpdated), (.service("codex"), nil)] as [(RefreshTarget, QuotaResult?)] {
+        try page.show(target, result)
+        #expect(try frames() == places)
+        // Only the right end of the row or of the heading changes.
+        let changed = try difference(plain, card())
+        if result == .updated { #expect(changed.isNull); continue }
+        #expect(!changed.isNull && changed.minX > width - 120, "\(target) \(String(describing: result)): \(changed)")
+    }
+    try page.show(.all)
+    #expect(try frames() == places)
+}
+
+private func crop(_ image: NSBitmapImageRep, from top: CGFloat) throws -> NSBitmapImageRep {
+    let scale = CGFloat(image.pixelsWide) / image.size.width, y = top * scale
+    let cut = try #require(image.cgImage?.cropping(to: CGRect(x: 0, y: y, width: CGFloat(image.pixelsWide), height: CGFloat(image.pixelsHigh) - y)))
+    let part = NSBitmapImageRep(cgImage: cut)
+    part.size = NSSize(width: image.size.width, height: image.size.height - top)
+    return part
+}
+
+@Test @MainActor func aRefreshSaysAtTheAccountHowItEnded() throws {
+    let page = try QuotaPage([("codex/1", [("7 days", 70)]), ("codex/2", [("7 days", 70)])], hidden: ["codex/2"])
+    defer { page.close() }
+    let account = RefreshTarget.account(try #require(page.store.reply?.accounts.first))
+    func words() throws -> String { try #require(page.row("Account 0, Has quota").valueWords.components(separatedBy: ", ").last) }
+    try page.show(account)
+    #expect(try words() == "Reading")
+    for (target, result, mark) in [(account, .notUpdated, "Not updated"), (.all, .notAsked, "Not asked"), (account, .justUpdated, "Just updated")] as [(RefreshTarget, QuotaResult, String)] {
+        try page.show(target, result)
+        #expect(try words() == mark)
+    }
+    for (target, result) in [(.all, .justUpdated), (account, .updated)] as [(RefreshTarget, QuotaResult)] {
+        try page.show(target, result)
+        #expect(try words().hasSuffix("ago"))
+    }
+    page.state.showHidden(true, page.store.reply!.sections(hidden: page.store.hidden))
+    try page.show(.all, .notUpdated)
+    #expect(try page.row("Account 1, Hidden").valueWords == "Not updated")
+    #expect(try page.row("Account 1, Hidden").actions.sorted() == ["Refresh Account", "Unhide Account"])
+}
+
+@Test @MainActor func optionCommandRRefreshesTheSelectedRowOrHeading() throws {
+    func refreshed(_ select: (QuotaPageState, [QuotaSection]) -> Void, isRepeat: Bool = false) throws -> RefreshTarget? {
+        let page = try QuotaPage([("codex/1", [("7 days", 70)]), ("codex/2", [("7 days", 70)])])
+        defer { page.close() }
+        select(page.state, try #require(page.store.reply).sections())
+        try page.optionCommandR(isRepeat: isRepeat)
+        return page.store.refreshing
+    }
+    #expect(try refreshed { _, _ in } == nil)
+    #expect(try refreshed { state, sections in state.move(1, sections) } == .service("codex"))
+    guard case .account(let account) = try refreshed({ state, sections in for _ in 0..<3 { state.move(1, sections) } }) else { Issue.record("The row did not refresh."); return }
+    #expect(account.pin == "codex/2")
+    #expect(try refreshed({ state, sections in state.move(1, sections) }, isRepeat: true) == nil)
+}
+
+@Test @MainActor func commandDeleteDoesNothingOnAHeading() throws {
+    let page = try QuotaPage([("codex/1", [("7 days", 70)])])
+    defer { page.close() }
+    page.state.move(1, page.store.reply!.sections())
+    #expect(page.state.selection == "section codex")
+    try page.commandDelete()
+    #expect(page.store.hidden.isEmpty && page.state.selection == "section codex")
+}
+
+@Test @MainActor func aClickOnTheHeadingButtonRefreshesTheService() throws {
+    let page = try QuotaPage([("codex/1", [("7 days", 70)])])
+    defer { page.close() }
+    #expect(try page.row("Refresh Codex").isEnabled)
+    try page.press("Refresh Codex")
+    #expect(page.store.refreshing == .service("codex") && page.state.folded.isEmpty)
+    #expect(try !page.row("Refresh Codex").isEnabled && !page.store.canRefresh(.all))
+}
+
+@Test @MainActor func withNoRefreshKeyEachRefreshIsOffAndSaysWhy() throws {
+    let page = try QuotaPage([("codex/1", [("7 days", 70)])], refreshKey: false)
+    defer { page.close() }
+    let button = try page.row("Refresh Codex"), row = try page.row("Account 0, Has quota")
+    #expect(!button.isEnabled && button.help.contains("Add a refresh key in Connection."))
+    #expect(row.actions == ["Hide Account"] && row.help.contains("Add a refresh key in Connection."))
+    #expect(!page.store.canRefresh(.all) && page.elements.contains { $0.text.contains("Refresh is off: add a refresh key in Connection.") })
+    page.state.selection = "codex/1"
+    try page.optionCommandR()
+    #expect(page.store.refreshing == nil)
+}
+
+@Test @MainActor func anAccountWithNoUserIsRefreshedOnlyWithItsService() throws {
+    let page = try QuotaPage([("codex/1", [("7 days", 70)]), (nil, [("7 days", 70)])])
+    defer { page.close() }
+    let row = try page.row("Account 1, Has quota")
+    #expect(row.actions.isEmpty && row.help.contains("magpie cannot tell it from the others. Refresh the service."))
+    page.state.selection = "codex"
+    try page.optionCommandR()
+    #expect(page.store.refreshing == nil && page.store.canRefresh(.service("codex")))
+}
+
+private let time = now.formatted(date: .omitted, time: .shortened)
+
+@Test(arguments: [
+    (RefreshTarget.all, "uuu", [], false, "Updated \(time)."),
+    (.all, "uxa", [], false, "Updated \(time). Not updated: N1. Not asked: N2."),
+    (.all, "ujx", ["It failed."], false, "It failed. Updated \(time). Not updated: N2."),
+    (.all, "jjj", [], false, "Just updated. magpie reads again 30 seconds after the last refresh."),
+    (.service("codex"), "jj", [], true, "Codex: Just updated. magpie reads again one minute after the last read."),
+    (.service("codex"), "jx", [], false, "Codex: Not updated: N1."),
+    (.all, "xxxxx", [], false, "Not updated: N0, N1, N2 and 2 more."),
+    // The accounts after the fifth are hidden.
+    (.all, "uuuuuxx", [], false, "Updated \(time). Not updated: 2 hidden."),
+    (.all, "uuuuaaa", [], false, "Updated \(time). Not asked: N4, 2 hidden."),
+    (.all, "", ["It failed."], false, "It failed."),
+] as [(RefreshTarget, String, [String], Bool, String)])
+func theLineSaysHowARefreshEnded(target: RefreshTarget, results: String, failures: [String], isPlain: Bool, line: String) throws {
+    let items = results.indices.map { ["provider": "codex", "alias": "N\(results.distance(from: results.startIndex, to: $0))"] }
+    let accounts = try QuotaReply(quotas: JSONSerialization.data(withJSONObject: ["data": items]), accounts: Data(#"{"data":[]}"#.utf8)).accounts
+    let kinds: [Character: QuotaResult] = ["u": .updated, "j": .justUpdated, "a": .notAsked, "x": .notUpdated]
+    let outcome = QuotaOutcome(target: target, time: now, failures: failures, results: zip(accounts, results).map { QuotaRefreshed(account: $0, result: kinds[$1]!) }, isPlain: isPlain)
+    #expect(outcome.line(service: "Codex") { ["N5", "N6"].contains($0.name) } == line)
+}
+
+@Test func theLineOfOneAccountNamesItUnlessItIsHidden() throws {
+    let reply = try QuotaReply(quotas: Data(#"{"data":[{"provider":"codex","alias":"A"}]}"#.utf8), accounts: Data(#"{"data":[]}"#.utf8))
+    let account = try #require(reply.accounts.first)
+    let outcome = QuotaOutcome(target: .account(account), time: now, results: [QuotaRefreshed(account: account, result: .notUpdated)])
+    #expect(outcome.line(service: nil) { _ in false } == "A: Not updated." && outcome.line(service: nil) { _ in true } == "Hidden account: Not updated.")
+}
+
+@Test func theResultStaysUntilItIsOld() throws {
+    func reply(_ age: Double) throws -> QuotaReply {
+        let item: [String: Any] = ["provider": "codex", "alias": "A", "readAt": now.addingTimeInterval(-age).formatted(.iso8601)]
+        return try QuotaReply(quotas: JSONSerialization.data(withJSONObject: ["data": [item]]), accounts: Data(#"{"data":[]}"#.utf8))
+    }
+    let old = try reply(600), new = try reply(-60), account = try #require(old.accounts.first)
+    func outcome(_ result: QuotaResult, _ failures: [String] = []) -> QuotaOutcome {
+        QuotaOutcome(target: .all, time: now, failures: failures, results: [QuotaRefreshed(account: account, result: result)])
+    }
+    #expect(!outcome(.updated).isOver(old, now: now + 59) && outcome(.updated).isOver(old, now: now + 61))
+    #expect(!outcome(.updated, ["It failed."]).isOver(new, now: now + 900))
+    for result in [QuotaResult.notUpdated, .notAsked] {
+        #expect(!outcome(result).isOver(old, now: now + 900) && outcome(result).isOver(new, now: now + 1))
+        #expect(outcome(result).mark(account) == result && outcome(result).mark(new.accounts[0]) == nil)
+    }
 }

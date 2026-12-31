@@ -336,6 +336,7 @@ enum Demo {
     }
 
     /// The AI Quota page: `list` (nil), `hidden` (3 accounts) and `all-hidden`, `no-answer` and `refused` (with the last values),
+    /// `refresh-account`, `refresh-service` and `refresh-all` (while they work), `refreshed` and `just-updated` (after them), `no-refresh-key`,
     /// `setup`, `sheet` or `none`.
     @MainActor private static func showQuota(_ name: String?, now: Date = Date()) {
         if name == "setup" { return }
@@ -352,7 +353,18 @@ enum Demo {
         default: quotaAccounts
         }
         let store = QuotaStore.shared, reply = quota(accounts, now: readAt)
-        store.setDemo(address: try! MagpieAddress("https://magpie.example"), reply: reply, readAt: readAt, problem: problem)
+        let refreshing: RefreshTarget? = switch name {
+        case "refresh-account": reply.accounts.first.map(RefreshTarget.account)
+        case "refresh-service": .service("claude")
+        case "refresh-all": .all
+        default: nil
+        }
+        let outcome: QuotaOutcome? = ["refreshed", "just-updated"].contains(name) ? QuotaOutcome(target: .all, time: now, results: reply.accounts.map { account in
+            let result: QuotaResult = name == "just-updated" ? .justUpdated : account.name == "Account L" ? .notUpdated : account.isOn ? .updated : .notAsked
+            return QuotaRefreshed(account: account, result: result)
+        }) : nil
+        store.setDemo(address: try! MagpieAddress("https://magpie.example"), reply: reply, readAt: readAt, problem: problem,
+                      refreshKey: name == "no-refresh-key" ? .none : .set, refreshing: refreshing, outcome: outcome)
         for account in reply.accounts where name == "all-hidden" || name == "hidden" && ["Account G", "Account I", "Account N"].contains(account.name) {
             store.setHidden(account, true)
         }

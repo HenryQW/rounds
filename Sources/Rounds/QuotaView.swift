@@ -11,25 +11,53 @@ final class QuotaPageState {
     var folded: Set<String> = []
     /// The row or the heading under the pointer.
     var hovered: String?
-    var selection: QuotaAccount.ID?
+    /// A row, or the heading of a service (`headingID`).
+    var selection: String?
     private(set) var showsHidden = false
     /// Not known before the first layout.
     var width = CGFloat.infinity
-    /// A refresh that the user started runs.
-    var refreshing = false
     /// False while the window is minimized or the app is hidden.
     var windowShows = true
     var sheet = false
     var address = ""
-    /// Cleared at any close: the saved key is only in the Keychain.
+    /// Cleared at any close, as `refreshKey`: the saved keys are only in the Keychain.
     var key = ""
+    var refreshKey = ""
     var error: String?
+    @ObservationIgnored private var change: Task<Void, Never>?
+    /// Tests replace it.
+    @ObservationIgnored var currentEvent: () -> NSEvent? = { NSApp.currentEvent }
 
     func openSheet(_ address: MagpieAddress?) {
-        (self.address, key, error, sheet) = (address?.url.absoluteString ?? "", "", nil, true)
+        closeSheet()
+        (self.address, sheet) = (address?.url.absoluteString ?? "", true)
     }
 
-    func closeSheet() { (key, error, sheet) = ("", nil, false) }
+    /// Stops the test of the keys. A save that started goes on.
+    func closeSheet() {
+        change?.cancel()
+        (change, key, refreshKey, error, sheet) = (nil, "", "", nil, false)
+    }
+
+    func connect(_ store: QuotaStore) {
+        run(store) { [address, key, refreshKey] in await store.connect(address: address, key: key, refreshKey: refreshKey) }
+    }
+
+    func disconnect(_ store: QuotaStore) { run(store) { await store.disconnect() } }
+
+    private func run(_ store: QuotaStore, _ work: @escaping () async -> String?) {
+        change = Task {
+            let error = await work()
+            if !Task.isCancelled {
+                self.error = error
+                if error == nil { closeSheet() }
+            }
+            // Also after a failure: the change dropped the read that ran.
+            await store.read()
+        }
+    }
+
+    static func headingID(_ service: String) -> String { "section " + service }
 
     func rows(_ sections: [QuotaSection]) -> [QuotaAccount] {
         sections.flatMap { folded.contains($0.id) ? [] : showsHidden ? $0.accounts : $0.shown }
@@ -37,12 +65,17 @@ final class QuotaPageState {
 
     func selected(_ sections: [QuotaSection]) -> QuotaAccount? { rows(sections).first { $0.id == selection } }
 
-    /// Down from no selection picks the first row; up picks the last.
+    /// What a refresh of the selection asks for.
+    func target(_ sections: [QuotaSection]) -> RefreshTarget? {
+        selected(sections).map(RefreshTarget.account) ?? sections.first { Self.headingID($0.id) == selection }.map { .service($0.id) }
+    }
+
+    /// Goes through the headings and the rows. Down from no selection picks the first one; up picks the last.
     func move(_ step: Int, _ sections: [QuotaSection]) {
-        let rows = rows(sections)
-        guard !rows.isEmpty else { return }
-        let next = rows.firstIndex { $0.id == selection }.map { $0 + step } ?? (step > 0 ? 0 : rows.count - 1)
-        selection = rows[min(max(next, 0), rows.count - 1)].id
+        let ids = sections.flatMap { [Self.headingID($0.id)] + rows([$0]).map(\.id) }
+        guard !ids.isEmpty else { return }
+        let next = ids.firstIndex { $0 == selection }.map { $0 + step } ?? (step > 0 ? 0 : ids.count - 1)
+        selection = ids[min(max(next, 0), ids.count - 1)]
     }
 
     func showHidden(_ shows: Bool, _ sections: [QuotaSection]) {
@@ -62,14 +95,6 @@ final class QuotaPageState {
     func hover(_ id: String, _ inside: Bool) {
         if inside { hovered = id } else if hovered == id { hovered = nil }
     }
-
-    func refresh(_ store: QuotaStore) {
-        refreshing = true
-        Task {
-            await store.refresh()
-            refreshing = false
-        }
-    }
 }
 
 /// The limits of an account are in columns, or in a grid under its name when they do not fit.
@@ -77,6 +102,8 @@ enum QuotaLayout {
     /// `margin`: of the page. `menu`: the slot at the end of a row.
     static let margin: CGFloat = 20, menu: CGFloat = 20
     static let name: CGFloat = 132, limit: CGFloat = 99, age: CGFloat = 64
+    /// The height of a name with one line under it.
+    static let name2: CGFloat = 31
 
     /// The widest that the system draws a grouped form (macOS 27, measured): cards of 704 pt, in the centre of the page.
     static let form: CGFloat = 704 + 2 * margin
@@ -169,9 +196,9 @@ extension QuotaState {
 extension QuotaStore.Problem {
     var title: String {
         switch self {
-        case .noAnswer: "No Answer"
+        case .noAnswer, .timeout: "No Answer"
         case .blocked: "Request Blocked"
-        case .keyRefused: "Key Refused"
+        case .keyRefused, .refreshKeyRefused, .refreshKeyLimited: "Key Refused"
         case .badReply: "Bad Reply"
         case .keychain: "Key Not Available"
         }
@@ -180,11 +207,65 @@ extension QuotaStore.Problem {
     var words: (what: String, fix: String?) {
         switch self {
         case .noAnswer: ("magpie does not answer.", nil)
+        case .timeout: ("magpie did not answer in time.", nil)
         case .blocked: ("macOS blocked the http request to magpie.", "Try again, or use an https address in Connection.")
         case .keyRefused: ("magpie refused the key.", "Set a new key in Connection.")
+        case .refreshKeyRefused: ("magpie refused the refresh key.", "Set a new one in Connection.")
+        case .refreshKeyLimited: ("The refresh key cannot refresh. It needs a spending limit and quotas on, and it cannot be read-only.", nil)
         case .badReply: ("magpie sent a reply that Rounds cannot read.", nil)
         case .keychain: ("Could not read the magpie key from Keychain.", "Try again, or set a new key in Connection.")
         }
+    }
+
+    var sentence: String { [words.what, words.fix].compactMap { $0 }.joined(separator: " ") }
+}
+
+extension RefreshOff {
+    var words: String {
+        switch self {
+        case .noKey: "Add a refresh key in Connection."
+        case .cannotName: "magpie cannot tell it from the others. Refresh the service."
+        }
+    }
+}
+
+extension QuotaResult {
+    /// The words at the account.
+    var mark: String {
+        switch self {
+        case .updated: "Updated"
+        case .justUpdated: "Just updated"
+        case .notAsked: "Not asked"
+        case .notUpdated: "Not updated"
+        }
+    }
+}
+
+extension QuotaOutcome {
+    /// The line under the title. `service`: the title of the service that the user refreshed.
+    func line(service: String?, isHidden: (QuotaAccount) -> Bool) -> String {
+        let updated = results.contains { $0.result == .updated }
+        var parts = failures
+        if updated { parts.append("Updated \(time.formatted(date: .omitted, time: .shortened)).") }
+        if !results.isEmpty, results.allSatisfy({ $0.result == .justUpdated }) {
+            parts.append("Just updated. magpie reads again \(isPlain ? "one minute after the last read" : "30 seconds after the last refresh").")
+        }
+        for result in [QuotaResult.notUpdated, .notAsked] {
+            let accounts = results.filter { $0.result == result }.map(\.account)
+            if accounts.isEmpty { continue }
+            if case .account = target { parts.append(result.mark + "."); continue }
+            let names = accounts.filter { !isHidden($0) }.map(\.name), more = names.count - 3
+            parts.append(result.mark + ": " + [
+                names.isEmpty ? nil : names.prefix(3).joined(separator: ", ") + (more > 0 ? " and \(more) more" : ""),
+                names.count == accounts.count ? nil : "\(accounts.count - names.count) hidden",
+            ].compactMap { $0 }.joined(separator: ", ") + ".")
+        }
+        let name: String? = switch target {
+        case .all: nil
+        case .service: service
+        case .account(let account): isHidden(account) ? "Hidden account" : account.name
+        }
+        return (name.map { $0 + ": " } ?? "") + parts.joined(separator: " ")
     }
 }
 
@@ -209,19 +290,19 @@ struct QuotaView: View {
             }
             .toolbar {
                 if store.address != nil {
-                    if state.refreshing {
-                        ToolbarItem(placement: .primaryAction) { ProgressView().controlSize(.small) }
-                    }
                     ToolbarItem(placement: .primaryAction) {
                         Button("Connection", systemImage: "gearshape") { state.openSheet(store.address) }
                             .disabled(store.isChanging)
                             .help("Change the connection to magpie")
                     }
                     ToolbarItem(placement: .primaryAction) {
-                        Button("Refresh", systemImage: "arrow.clockwise") { state.refresh(store) }
-                            .keyboardShortcut("r")
-                            .disabled(store.isChanging || state.refreshing)
-                            .help("Read the quota again (⌘R)")
+                        Button { refresh(.all) } label: {
+                            Label("Refresh", systemImage: Self.refreshSymbol).opacity(store.refreshing == .all ? 0 : 1)
+                                .overlay { if store.refreshing == .all { ProgressView().controlSize(.small) } }
+                        }
+                        .keyboardShortcut("r")
+                        .disabled(!store.canRefresh(.all))
+                        .help(store.refreshOff(.all)?.words ?? "Refresh all accounts (⌘R)")
                     }
                 }
             }
@@ -233,6 +314,7 @@ struct QuotaView: View {
                 state.windowShows = window?.isMiniaturized == false && !NSApp.isHidden
             }
             .task(id: state.windowShows) { if state.windowShows { await store.poll() } }
+            .onChange(of: store.outcome) { if let line = outcomeLine { AccessibilityNotification.Announcement(line).post() } }
     }
 
     private static let windowChanges = Publishers.MergeMany([
@@ -260,13 +342,36 @@ struct QuotaView: View {
         }
     }
 
+    private static let refreshSymbol = "arrow.clockwise"
+
+    /// Only for an action of the user. A held key does not refresh again.
+    private func refresh(_ target: RefreshTarget?) {
+        if let event = state.currentEvent(), event.type == .keyDown, event.isARepeat { return }
+        if let target { store.refresh(target) }
+    }
+
+    private var outcomeLine: String? {
+        guard let outcome = store.outcome else { return nil }
+        var service: String?
+        if case .service(let id) = outcome.target { service = store.reply?.accounts.first { $0.service == id }?.serviceTitle ?? id }
+        return outcome.line(service: service, isHidden: store.isHidden)
+    }
+
+    /// The line under the title.
+    private var summary: String {
+        if store.refreshing == .all { return "Reading all accounts. This can take a minute." }
+        if let outcomeLine { return outcomeLine }
+        let isOff = hasValues && store.refreshOff(.all) == .noKey
+        return [isOff ? nil : SettingsPage.quota.summary, store.readAt.map { "Updated \($0.formatted(date: .omitted, time: .shortened))." },
+                isOff ? "Refresh is off: add a refresh key in Connection." : nil].compactMap { $0 }.joined(separator: " ")
+    }
+
     private var heading: some View { heading { EmptyView() } }
 
     private func heading(@ViewBuilder _ control: () -> some View) -> some View {
         let layout = state.width < 480 ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.xs)) : AnyLayout(HStackLayout(alignment: .bottom, spacing: Space.sm))
         return layout {
-            PageHeading(SettingsPage.quota.title, [SettingsPage.quota.summary, store.readAt.map { "Updated \($0.formatted(date: .omitted, time: .shortened))." }]
-                .compactMap { $0 }.joined(separator: " "))
+            PageHeading(SettingsPage.quota.title, summary)
                 .frame(maxWidth: .infinity, alignment: .leading)
             control()
         }
@@ -300,9 +405,9 @@ struct QuotaView: View {
             ContentUnavailableView {
                 Label(problem.title, systemImage: "exclamationmark.triangle")
             } description: {
-                Text([problem.words.what, problem.words.fix].compactMap { $0 }.joined(separator: " "))
+                Text(problem.sentence)
             } actions: {
-                Button("Try Again") { state.refresh(store) }.disabled(store.isChanging || state.refreshing)
+                Button("Try Again") { Task { await store.read() } }.disabled(store.isChanging)
             }
         } else if store.reply == nil {
             ProgressView()
@@ -338,11 +443,14 @@ struct QuotaView: View {
         .onKeyPress(.upArrow) { state.move(-1, sections); return .handled }
         // A key equivalent in the window comes before the menus. The menu of a row only names the key.
         .background {
-            Button("Hide or Unhide") {
-                if let account = state.selected(sectionsNow) { toggleHidden(account) }
+            Group {
+                Button("Hide or Unhide") {
+                    if let account = state.selected(sectionsNow) { toggleHidden(account) }
+                }
+                // The character that the Delete key sends. Only a menu takes `.delete` (U+0008) for it.
+                .keyboardShortcut("\u{7F}")
+                Button("Refresh the Selection") { refresh(state.target(sectionsNow)) }.keyboardShortcut("r", modifiers: [.command, .option])
             }
-            // The character that the Delete key sends. Only a menu takes `.delete` (U+0008) for it.
-            .keyboardShortcut("\u{7F}")
             .focusable(false)
             .opacity(0)
             .frame(width: 0, height: 0)
@@ -359,19 +467,23 @@ struct QuotaView: View {
 
     private func card(_ s: QuotaSection) -> some View {
         let columns = QuotaLayout.hasColumns(s.columns.count, width: state.width, scale: scale)
-        let rows = state.showsHidden ? s.accounts : s.shown, folded = state.folded.contains(s.id), hoverID = "section " + s.id
+        let rows = state.showsHidden ? s.accounts : s.shown, folded = state.folded.contains(s.id), headingID = QuotaPageState.headingID(s.id)
         let label = [s.title, s.shown.isEmpty ? nil : "\(s.shown.count)", s.hidden.isEmpty ? nil : "\(s.hidden.count) hidden"]
             .compactMap { $0 }.joined(separator: ", ")
         return VStack(alignment: .leading, spacing: 0) {
             CardHeading(s.title, count: s.shown.isEmpty ? nil : s.shown.count, label: label, titleWidth: columns ? scale * QuotaLayout.name : nil,
-                        folded: rows.isEmpty ? nil : folded, hovered: state.hovered == hoverID, onHover: { state.hover(hoverID, $0) },
+                        folded: rows.isEmpty ? nil : folded, hovered: state.hovered == headingID,
+                        selected: state.selection == headingID, onHover: { state.hover(headingID, $0) },
                         toggle: { state.folded.formSymmetricDifference([s.id]) }) {
                 logo(s.id)
             } note: {
                 if !s.hidden.isEmpty { Label("\(s.hidden.count) hidden", systemImage: Self.hiddenSymbol).labelIconToTitleSpacing(Space.xxs) }
             } columns: {
                 if columns, !folded { ForEach(s.columns, id: \.self) { cell(Text($0).tracking(0)) } }
+            } control: {
+                refreshButton(s)
             }
+            .id(headingID)
             if !folded {
                 ForEach(rows) { account in
                     Divider().padding(.leading, CardLayout.leading).padding(.trailing, CardLayout.trailing)
@@ -383,6 +495,23 @@ struct QuotaView: View {
         .card()
     }
 
+    private func refreshButton(_ s: QuotaSection) -> some View {
+        let target = RefreshTarget.service(s.id), off = store.refreshOff(target)
+        return Button { refresh(target) } label: {
+            // Not on the button: a button with no opacity is not there for VoiceOver.
+            Image(systemName: Self.refreshSymbol).modifier(QuietText()).opacity(store.refreshing == target ? 0 : 1)
+                .frame(width: QuotaLayout.menu, height: 16).contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .focusable(false)
+        .disabled(!store.canRefresh(target))
+        .help(off?.words ?? "Refresh \(s.title)")
+        .accessibilityLabel("Refresh \(s.title)")
+        .accessibilityHint(off?.words ?? "")
+        // Takes no room, so nothing moves.
+        .overlay(alignment: .trailing) { if store.refreshing == target { QuotaReading(isTrailing: true) } }
+    }
+
     @ViewBuilder private func logo(_ service: String) -> some View {
         if ["claude", "codex"].contains(service) {
             Badge.origin(service, size: 18)
@@ -392,8 +521,8 @@ struct QuotaView: View {
     }
 
     private func row(_ account: QuotaAccount, _ s: QuotaSection, inColumns: Bool) -> some View {
-        let selected = state.selection == account.id, hovered = state.hovered == account.id, active = windowState != .inactive
-        let accented = selected && active, isHidden = s.hidden.contains(account.id)
+        let selected = state.selection == account.id, hovered = state.hovered == account.id
+        let isHidden = s.hidden.contains(account.id), off = store.refreshOff(.account(account))
         return Group {
             if isHidden {
                 hiddenRow(account)
@@ -403,13 +532,7 @@ struct QuotaView: View {
         }
         .padding(.leading, CardLayout.leading - CardLayout.fillInset)
         .padding(.trailing, CardLayout.trailing - CardLayout.fillInset)
-        .foregroundStyle(accented ? .white : .primary)
-        .environment(\.backgroundProminence, accented ? .increased : .standard)
-        .background(accented ? AnyShapeStyle(Color(nsColor: .selectedContentBackgroundColor))
-                    : selected ? AnyShapeStyle(Color(nsColor: .unemphasizedSelectedContentBackgroundColor))
-                    // No hover fill in a window that is not active: it would look like the grey selection.
-                    : AnyShapeStyle(Color.primary.opacity(hovered && active ? Fill.hover : 0)),
-                    in: .rect(cornerRadius: Radius.row))
+        .rowFill(selected: selected, hovered: hovered, active: windowState != .inactive)
         .contentShape(.rect)
         .onTapGesture {
             state.selection = account.id
@@ -421,10 +544,14 @@ struct QuotaView: View {
         .contextMenu { menu(account, isHidden) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(account.name), \(isHidden ? "Hidden" : account.state(store.now).name)")
-        .accessibilityValue(isHidden ? "" : spoken(account))
-        .accessibilityHint(account.pin == nil ? "You cannot hide it: " + Self.noPin : "")
+        .accessibilityValue(isHidden ? note(account) ?? "" : spoken(account))
+        .accessibilityHint([off.map { "You cannot refresh it: " + $0.words }, account.pin == nil ? "You cannot hide it: " + Self.noPin : nil]
+            .compactMap { $0 }.joined(separator: " "))
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityActions { if account.pin != nil { hideButton(account, isHidden) } }
+        .accessibilityActions {
+            if off == nil { refreshButton(account) }
+            if account.pin != nil { hideButton(account, isHidden) }
+        }
         .id(account.id)
     }
 
@@ -432,18 +559,31 @@ struct QuotaView: View {
         ([account.plan] + account.limits.map { limit in
             let words = QuotaWords(limit, now: store.now)
             return [limit.name, words.value, words.line].compactMap { $0 }.joined(separator: " ")
-        } + [age(account)]).compactMap { $0 }.joined(separator: ", ")
+        } + [age(account), note(account)]).compactMap { $0 }.joined(separator: ", ")
     }
 
     private func age(_ account: QuotaAccount) -> String? { account.readAt.map { RowAge.text($0, now: store.now) } }
 
+    private func isReading(_ account: QuotaAccount) -> Bool {
+        if case .account(let read) = store.refreshing { read.isSame(as: account) } else { false }
+    }
+
+    /// The refresh of this account: that it runs, or how it ended.
+    private func note(_ account: QuotaAccount) -> String? { isReading(account) ? "Reading" : store.outcome?.mark(account)?.mark }
+
     private static let noPin = "magpie gives this account no fixed ID."
+
+    private func refreshButton(_ account: QuotaAccount) -> some View {
+        Button("Refresh Account", systemImage: Self.refreshSymbol) { refresh(.account(account)) }
+    }
 
     private func hideButton(_ account: QuotaAccount, _ isHidden: Bool) -> some View {
         Button(isHidden ? "Unhide Account" : "Hide Account", systemImage: Self.hiddenSymbol) { toggleHidden(account) }
     }
 
     @ViewBuilder private func menu(_ account: QuotaAccount, _ isHidden: Bool) -> some View {
+        refreshButton(account).keyboardShortcut("r", modifiers: [.command, .option]).disabled(!store.canRefresh(.account(account)))
+        if let off = store.refreshOff(.account(account)) { Text(off.words) }
         hideButton(account, isHidden).keyboardShortcut(.delete).disabled(account.pin == nil)
         if account.pin == nil { Text(Self.noPin) }
     }
@@ -452,7 +592,10 @@ struct QuotaView: View {
         HStack(spacing: 0) {
             FilledMark(symbol: Self.hiddenSymbol, base: nil, size: FilledMark.large).frame(width: CardLayout.gutter, alignment: .leading)
             QuotaName(name: account.name, line: [account.plan, "Hidden"].compactMap { $0 }.joined(separator: " · "), isQuiet: true)
-            Spacer(minLength: Space.xs)
+            // Over the free room, so nothing moves.
+            Spacer(minLength: Space.xs).overlay(alignment: .trailing) {
+                Group { if isReading(account) { QuotaReading() } else if let note = note(account) { QuotaMark(text: note) } }.padding(.trailing, Space.xs)
+            }
             Button("Unhide") { toggleHidden(account) }.controlSize(.small).fixedSize()
         }
         .padding(.vertical, 3)
@@ -478,8 +621,10 @@ struct QuotaView: View {
                         }
                     }
                     Spacer(minLength: 0)
-                    if let age = age(account) { Text(age).font(.caption2.monospaced()).modifier(QuietText()).fixedSize().padding(.top, 2) }
+                    ageView(account)
                 }
+                // Without columns, a name with no line under it leaves no room for the note under the age.
+                .frame(minHeight: inColumns ? nil : scale * QuotaLayout.name2, alignment: .top)
                 if !inColumns, !account.limits.isEmpty {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: scale * QuotaLayout.limit), spacing: 0, alignment: .topLeading)],
                               alignment: .leading, spacing: Space.xs) {
@@ -499,9 +644,19 @@ struct QuotaView: View {
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
                 .focusable(false)
                 .opacity(selected || state.hovered == account.id ? 1 : 0)
-                .help("Hide this account")
+                .help("Refresh or hide this account")
         }
         .padding(.vertical, 7)
+    }
+
+    /// The overlays take no room, so the row and its values do not move.
+    private func ageView(_ account: QuotaAccount) -> some View {
+        let isReading = isReading(account)
+        return Text(age(account) ?? " ").font(.caption2.monospaced()).modifier(QuietText()).fixedSize()
+            .opacity(isReading ? 0 : 1)
+            .overlay(alignment: .trailing) { if isReading { QuotaReading() } }
+            .overlay(alignment: .topTrailing) { if !isReading, let note = note(account) { QuotaMark(text: note).offset(y: scale * 13) } }
+            .padding(.top, 2)
     }
 
     private func cell(_ content: some View) -> some View {
@@ -533,6 +688,29 @@ private struct QuietText: ViewModifier {
     func body(content: Content) -> some View {
         content.foregroundStyle(prominence == .increased ? Color.white.opacity(0.85) : base.map(Color.stateText) ?? .quiet)
     }
+}
+
+/// At the place of an age or a Refresh button while it works.
+private struct QuotaReading: View {
+    /// Whether the spinner is after the word, at the place of the button.
+    var isTrailing = false
+
+    var body: some View {
+        HStack(spacing: Space.xxs) {
+            if !isTrailing { spinner }
+            Text("Reading").font(.caption2.monospaced()).tracking(0).modifier(QuietText())
+            if isTrailing { spinner.frame(width: QuotaLayout.menu) }
+        }
+        .fixedSize()
+    }
+
+    private var spinner: some View { ProgressView().controlSize(.mini) }
+}
+
+/// How the last refresh ended for an account.
+private struct QuotaMark: View {
+    let text: String
+    var body: some View { Text(text).font(.caption.weight(.semibold)).fixedSize() }
 }
 
 /// The name of an account, and the plan and a note under it.
@@ -598,54 +776,80 @@ private struct QuotaBar: View {
     }
 }
 
-/// Asks for the address and the key of magpie (spec 5.4).
+/// Asks for the address and the keys of magpie (spec 5.4).
 struct QuotaConnectionSheet: View {
     let store: QuotaStore
     @Bindable var state: QuotaPageState
 
+    private static let commands = """
+        magpie gateway-key add Rounds --read-only
+        magpie gateway-key add "Rounds Refresh"
+        magpie gateway-key list
+        magpie gateway-key limit <id> total --cost 1
+        magpie gateway-key quotas <id> on
+        """
+
     var body: some View {
+        let typed = (try? MagpieAddress(state.address))?.server, saved = store.address?.server
+        let isSame = typed != nil && typed == saved, hasRefreshKey = isSame && store.refreshKey == .set
         VStack(alignment: .leading, spacing: 10) {
             Text("Connect to magpie").font(.headline)
-            Text("Make a read-only gateway key in magpie. It can read the quota, but it cannot use a model. The key stays in your Keychain.")
+            Text("Rounds reads the quota with the read-only key. It uses the refresh key only when you click Refresh. Both keys stay in your Keychain.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 10, verticalSpacing: 10) {
                 GridRow {
                     Text("Address")
-                    // Verbatim, or the example draws as a link.
-                    TextField("Address", text: $state.address, prompt: Text(verbatim: "https://magpie.example")).labelsHidden().accessibilityLabel("Address")
+                    VStack(alignment: .leading, spacing: Space.xxs) {
+                        // Verbatim, or the example draws as a link.
+                        TextField("Address", text: $state.address, prompt: Text(verbatim: "https://magpie.example")).labelsHidden().accessibilityLabel("Address")
+                        if typed != nil, saved != nil, !isSame { note("The saved keys are for the old address. Paste the keys for this one.") }
+                    }
                 }
-                GridRow {
-                    Text("Key")
-                    SecureField("Key", text: $state.key, prompt: Text("Paste the read-only key")).labelsHidden().accessibilityLabel("Key")
-                }
+                keyRow("Read-only key", $state.key, isSaved: isSame, paste: "Paste the read-only key")
+                keyRow("Refresh key", $state.refreshKey, isSaved: hasRefreshKey, paste: "Paste a refresh key", note: "Optional. Without it, Refresh is off.")
             }
             .textFieldStyle(.roundedBorder)
+            .disabled(store.isChanging)
+            DisclosureGroup("How to make the keys") {
+                VStack(alignment: .leading, spacing: Space.xs) {
+                    note("The first key can only read. Refresh needs a stronger key, which could also use AI models. The limit keeps its possible cost at $1. \"quotas on\" lets a key with a limit see the accounts. Rounds itself never sends a request to a model.")
+                    Text(verbatim: Self.commands).font(.callout.monospaced()).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                    note("\"add\" prints the key one time. \"list\" shows the ID to use for <id>.")
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, Space.xxs)
+            }
             if let error = state.error { Text(error).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
             HStack {
-                if store.address != nil {
-                    Button("Disconnect") { run { await store.disconnect() } }
+                if saved != nil {
+                    Button("Disconnect") { state.disconnect(store) }.disabled(store.isChanging)
                 }
                 Spacer()
-                Button("Cancel") { state.closeSheet() }
-                Button("Connect") {
-                    run { [address = state.address, key = state.key] in await store.connect(address: address, key: key) }
-                }
-                .keyboardShortcut(.defaultAction)
-                .disabled([state.address, state.key].contains { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
+                if store.change == .testing { ProgressView().controlSize(.small).accessibilityLabel("Testing the keys") }
+                Button("Cancel") { state.closeSheet() }.disabled(store.change == .saving)
+                Button("Connect") { state.connect(store) }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(store.isChanging || isBlank(state.address) || isBlank(state.key) && (!isSame || isBlank(state.refreshKey)))
             }
         }
-        .disabled(store.isChanging)
-        .interactiveDismissDisabled(store.isChanging)
+        .interactiveDismissDisabled(store.change == .saving)
         .padding(20)
-        .frame(width: 460)
+        .frame(width: 480)
     }
 
-    private func run(_ change: @escaping () async -> String?) {
-        Task {
-            state.error = await change()
-            if state.error == nil { state.closeSheet() }
-            // Also after a failure: the change dropped the read that ran.
-            await store.refresh()
+    private func isBlank(_ text: String) -> Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
+    private func note(_ text: String) -> some View {
+        Text(text).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func keyRow(_ title: String, _ key: Binding<String>, isSaved: Bool, paste: String, note text: String? = nil) -> some View {
+        GridRow {
+            Text(title)
+            VStack(alignment: .leading, spacing: Space.xxs) {
+                SecureField(title, text: key, prompt: Text(isSaved ? "Saved. Paste a new key to replace it" : paste)).labelsHidden().accessibilityLabel(title)
+                if let text { note(text) }
+            }
         }
     }
 }

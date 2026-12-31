@@ -20,6 +20,8 @@ struct KeychainItem {
     static let linearKey = KeychainItem(service: "com.henryqw.rounds.linear", account: "api-key")
     /// Under the push service, because the pinned helper accepts only that service with a new account name.
     static let magpieKey = KeychainItem(service: "com.henryqw.rounds.push", account: "magpie")
+    /// "<address>\n<key>". Lowercase letters only: the pinned helper refuses each other name.
+    static let magpieRefreshKey = KeychainItem(service: "com.henryqw.rounds.push", account: "magpierefresh")
     static func push(_ channel: PushChannel) -> KeychainItem { KeychainItem(service: "com.henryqw.rounds.push", account: channel.rawValue) }
 
     private static let helper = "com.henryqw.rounds.linear-keychain"

@@ -14,6 +14,7 @@ and changes only to code, tests, docs or the build.
 - Team keys on the Tickets page are names in the same kind of field.
 - The AI Quota page has a card for each service, green bars, and an icon at each limit that is low, empty or not read.
 - You can hide an account from the AI Quota page on this Mac, and show it again. magpie does not change.
+- Refresh on the AI Quota page makes magpie ask the AI providers again, for all accounts, one service or one account, and says which ones have new values. It needs a second magpie key. Without it, the page still reads the last values of magpie, but Refresh is off.
 
 ## 0.2.0
 
