@@ -13,11 +13,12 @@ and changes only to code, tests, docs or the build.
 - The Auto Merge page shows its rule in the same way, as four steps. When you remove a base branch, the page says that its label goes too, and it warns you when that branch comes back without its label.
 - The Workflow page shows its rule in the same way, as two steps: which events give a notice, and which bot gets it. You change the bot and the events of an owner on its line.
 - Team keys on the Tickets page are names in the same kind of field.
+- The Notifications page is one rule in three steps: when, at once and away. Each session state shows one time, with its sound and its message.
 - The AI Quota page has a card for each service, green bars, and an icon at each limit that is low, empty or not read.
 - You can hide an account from the AI Quota page on this Mac, and show it again. magpie does not change.
 - Keep Awake and Dark Screens say their state at the top of the page, with the button that changes it. Keep Awake also says which of your apps run.
 - Each card on the Organizations page says which services its projects may send to.
-- Each settings page and AI Quota start at the left edge of a large window. Auto Review, Auto Merge, Workflow, Tickets and History use up to 960 points of the width.
+- Each settings page and AI Quota start at the left edge of a large window. Auto Review, Auto Merge, Workflow, Tickets, Notifications and History use up to 960 points of the width.
 
 ## 0.2.0
 

@@ -22,7 +22,8 @@ import Testing
     private func value(_ key: String) -> Any? { object.responds(to: Selector((key))) ? object.value(forKey: key) : nil }
     var role: String { value("accessibilityRole") as? String ?? "" }
     var isButton: Bool { role == "AXButton" }
-    var label: String { (value("accessibilityLabel") as? String ?? "") + (value("accessibilityTitle") as? String ?? "") }
+    /// The name of a menu is an attributed string.
+    var label: String { ["accessibilityLabel", "accessibilityTitle"].map { value($0) as? String ?? (value($0) as? NSAttributedString)?.string ?? "" }.joined() }
     var text: String { value("accessibilityValue") as? String ?? "" }
     /// The value of an element with no role.
     var valueWords: String { value("accessibilityValueDescription") as? String ?? "" }
