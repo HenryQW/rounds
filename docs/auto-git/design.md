@@ -33,10 +33,15 @@ A quiet switch. One line at the foot of the session window of Rounds says if Hou
 - Toolbar: items grouped by function and frequency; one primary action is prominent; secondary actions go in a "more" menu. Do not put a text button next to an icon button.
 - Hierarchy by lift, not by shadow. A window has at most three levels: the window background, a lifted box, and a hover fill. A box that groups content is one small step of the primary colour (4 %) with a separator hairline (`lifted()`); hover is the primary colour at 8 % (`hoverFill`). The system draws the shadows of what floats (popovers, menus, sheets); the app draws none.
 - No pure black and no pure white surface. System backgrounds only: they carry the tint of the appearance.
-- One spacing scale on a 4 pt base: 4, 8, 12, 16, 24 (`Space`), with 8 pt for most insets and gaps. 32 is not a gap: it is the inset of a row from the edge of its fill, so its mark is at 40 pt. System default spacing inside controls.
+- One spacing scale on a 4 pt base: 4, 8, 12, 16, 24 (`Space`), with 8 pt for most insets and gaps. The insets of a page and its cards are the exception (below). 32 is not a gap: it is the inset of a row from the edge of its fill, so its mark is at 40 pt. System default spacing inside controls.
 - One radius scale for custom shapes: 4 for a chip, 6 for a row or a hover fill, 8 for a box, 12 for a card (`Radius`). No pill shapes, except the tag of a label (D60), which looks like a Finder tag; a segmented control is the tab.
 - A row of My PRs and of Activity is the same view: a state mark, up to two lines of title, the state in words, one grey line, and the time at the trailing edge. Chips are only in the session window, which is dense. The sizes are in LST-2.
-- Density is compact and aligned. No boxes for decoration. Content comes first, and the toolbar and the sidebar stay quiet.
+- Pages are airy and aligned: 20 pt round the page, 12 pt between cards, 10 pt inside a card, 9 pt above and below each row, and 20 pt under the page heading. A card heading is 38 pt high. A state tile is 28 pt, and the text starts at 40 pt.
+- These distances are the insets of the native form, so they are the exception to the 4 pt scale. A settings page keeps the 10 pt between cards that the native form gives, and the native form has 1 pt more above and below a row.
+- Air never hides a fact and never makes a page scroll that fits in the default window. When it does, take the air from between the cards first.
+- An icon or a colour is on a line only when it says a state, a kind or an action, and a word is beside it. No boxes for decoration. Content comes first, and the toolbar and the sidebar stay quiet.
+- A page starts at the left edge of its area, in each window size. A page of simple settings is the native form, 684 pt wide at most. A page with a rule, a chart or name fields has a card that grows to 960 pt. Only a list or an overview (My PRs, Activity, Merged, AI Quota) uses the full width.
+- An explanation is 560 pt wide at most. In a card that is wider than 684 pt, the control of a row is next to its name, except the on/off switch of the rule, and the state or the number of a row on Tickets and History. These stay at the right edge.
 
 ## Rule steps
 

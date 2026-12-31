@@ -333,7 +333,7 @@ struct SettingsView: View {
     }
 
     private func page(_ page: SettingsPage, @ViewBuilder _ content: () -> some View) -> some View {
-        SettingsPageForm(page.title, page.summary, content: content)
+        SettingsPageForm(page.title, page.summary, isWide: page == .tickets || page == .history, content: content)
     }
 
     @ViewBuilder private var general: some View {
