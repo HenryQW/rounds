@@ -74,6 +74,7 @@ public struct RuleStepView<Rows: View>: View {
             .help(outcome.phrase)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(outcome.phrase)
+            .accessibilityAddTraits(.isStaticText)
         }
     }
 }
@@ -101,7 +102,7 @@ private enum RuleSlot: LayoutValueKey {
 /// in the state and the size cannot loop.
 private struct RuleStepLayout: Layout {
     static let tile: CGFloat = 28, indent: CGFloat = 40
-    private static let name: CGFloat = 52, label: CGFloat = 98, gap: CGFloat = 8, line: CGFloat = 24, narrow: CGFloat = 480
+    private static let name: CGFloat = 52, label: CGFloat = 98, gap: CGFloat = 6, line: CGFloat = 24, narrow: CGFloat = 480
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let width = proposal.replacingUnspecifiedDimensions(by: CGSize(width: Self.narrow, height: 0)).width
@@ -119,8 +120,8 @@ private struct RuleStepLayout: Layout {
     /// Gives each view its place and its width, and returns the height.
     private func arrange(_ width: CGFloat, _ subviews: Subviews, place: (LayoutSubview, CGPoint, CGFloat) -> Void) -> CGFloat {
         let isWide = width >= Self.narrow
-        let labels = isWide ? Self.indent + Self.name + Self.gap : Self.indent
-        let fields = isWide ? labels + Self.label + Self.gap : Self.indent
+        let labels = isWide ? Self.indent + Self.name + 8 : Self.indent
+        let fields = isWide ? labels + Self.label + 8 : Self.indent
         var y: CGFloat = 2, end = Self.tile
         for view in subviews {
             let slot = view[RuleSlot.self]
@@ -148,8 +149,8 @@ private struct RuleStepLayout: Layout {
                 end = y
                 y += Self.gap
             case .outcomes:
-                place(view, CGPoint(x: x, y: end + 6), room)
-                end += 6 + height
+                place(view, CGPoint(x: x, y: end + 4), room)
+                end += 4 + height
             }
         }
         return end

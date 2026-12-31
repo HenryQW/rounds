@@ -453,6 +453,7 @@ struct SettingsView: View {
         let rule = AutoReviewRule(model.fields), steps = AutoReviewRule.Step.allCases
         Section {
             Toggle(isOn: model.binding(\.approve.enabled)) { described("Review teammates' PRs", rule.state, column: false) }
+                .accessibilityLabel("Review teammates' PRs")
         }
         Section {
             VStack(alignment: .leading, spacing: 0) {
@@ -512,12 +513,12 @@ struct SettingsView: View {
 
     private func names(_ title: String, _ placeholder: String, _ path: WritableKeyPath<ConfigFields, [String]>, _ list: ListEditorModel,
                        _ add: @escaping (String, [String]) throws -> [String], isDimmed: Bool = false, @ViewBuilder under: () -> some View) -> some View {
-        RuleRow(title) {
-            TokenList(title: title, placeholder: placeholder, path: path, add: add, settings: model, model: list,
-                      isDimmed: isDimmed || !model.fields.approve.enabled)
+        let isDimmed = isDimmed || !model.fields.approve.enabled
+        return RuleRow(title) {
+            TokenList(title: title, placeholder: placeholder, path: path, add: add, settings: model, model: list, isDimmed: isDimmed)
             under()
         }
-        .foregroundStyle(isDimmed ? AnyShapeStyle(.secondary) : AnyShapeStyle(.foreground))
+        .dimmed(isDimmed)
     }
 
     private func toggle(_ title: String, _ path: WritableKeyPath<ConfigFields, Bool>, _ explanation: String = "") -> some View {

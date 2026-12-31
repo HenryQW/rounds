@@ -8,17 +8,22 @@ import Testing
 
 /// Show Setting of the flow charts (SET-13), pressed in a window with the real settings page. SwiftUI puts its views in the
 /// accessibility tree only for an app that asks for it; the tree of the own process needs no permission.
-@MainActor private struct Element {
+@MainActor struct Element {
     let object: NSObject
 
     private func value(_ key: String) -> Any? { object.responds(to: Selector((key))) ? object.value(forKey: key) : nil }
-    var isButton: Bool { value("accessibilityRole") as? String == "AXButton" }
+    var role: String { value("accessibilityRole") as? String ?? "" }
+    var isButton: Bool { role == "AXButton" }
     var label: String { (value("accessibilityLabel") as? String ?? "") + (value("accessibilityTitle") as? String ?? "") }
+    var text: String { value("accessibilityValue") as? String ?? "" }
     var help: String { value("accessibilityHelp") as? String ?? "" }
     var frame: NSRect { (value("accessibilityFrame") as? NSValue)?.rectValue ?? .zero }
     func press() { _ = object.perform(Selector(("accessibilityPerformPress"))) }
-    var buttons: [Element] {
-        (isButton ? [self] : []) + (value("accessibilityChildren") as? [NSObject] ?? []).flatMap { Element(object: $0).buttons }
+    var all: [Element] { [self] + (value("accessibilityChildren") as? [NSObject] ?? []).flatMap { Element(object: $0).all } }
+    var buttons: [Element] { all.filter(\.isButton) }
+
+    static func turnOn() {
+        _ = (NSApplication.shared as NSObject).perform(Selector(("accessibilitySetValue:forAttribute:")), with: true as NSNumber, with: "AXEnhancedUserInterface" as NSString)
     }
 }
 
@@ -111,7 +116,7 @@ func showSettingShowsItsSetting(_ size: NSSize, _ index: Int) async throws {
         model.defaults.removePersistentDomain(forName: name)
         try? FileManager.default.removeItem(at: folder)
     }
-    _ = (NSApplication.shared as NSObject).perform(Selector(("accessibilitySetValue:forAttribute:")), with: true as NSNumber, with: "AXEnhancedUserInterface" as NSString)
+    Element.turnOn()
 
     // The page reads the stored settings when it appears.
     #expect(await wait { !scrollViews(host).isEmpty })

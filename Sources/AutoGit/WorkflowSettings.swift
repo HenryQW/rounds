@@ -353,6 +353,8 @@ struct ReviewerAction: View {
                 bot.purpose.frame(minHeight: 24)
             }
         }
+        // A picker in a grouped Form has this much empty room before its text.
+        .padding(.leading, -12)
         Text(reviewer.isEmpty ? "House Rules approves it with your GitHub login." : "House Rules approves nothing. The bot reviews with your GitHub login.")
             .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         if settings.fields.approve.needsBot {

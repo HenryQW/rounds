@@ -60,7 +60,8 @@ private struct TokenField: NSViewRepresentable {
         // A comma, a space or a pasted line makes no name: only Return does.
         field.tokenizingCharacterSet = CharacterSet()
         field.placeholderString = list.placeholder
-        field.setAccessibilityLabel(list.title)
+        // VoiceOver reads the cell, not the field.
+        field.cell?.setAccessibilityLabel(list.title)
         context.coordinator.field = field
         return field
     }
