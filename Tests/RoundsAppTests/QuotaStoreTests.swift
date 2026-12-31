@@ -220,8 +220,6 @@ private struct KeychainRefused: Error {}
     #expect(magpie.key == "test-key" && magpie.address == "http://localhost:3000" && magpie.requests.isEmpty)
 }
 
-// MARK: Hidden accounts
-
 /// A store with an answer of the magpie at `address`: an account for each pin, by its name.
 @MainActor private func store(_ defaults: MemoryDefaults, _ accounts: KeyValuePairs<String, String>, at address: String = "https://magpie.example") throws -> QuotaStore {
     let store = QuotaStore(keys: .init(read: { nil }, save: { _ in }, delete: {}), defaults: defaults) { _ in throw URLError(.notConnectedToInternet) }

@@ -2,7 +2,7 @@ import SwiftUI
 
 // The parts of a list page that Rounds and House Rules share (docs/auto-git/design.md).
 
-/// A state mark: a white glyph (black on yellow) on the colour of its role. A quiet mark, for something that is off, has no fill and no border.
+/// A state mark: a white glyph (black on yellow) on the colour of its role. A quiet mark has no fill.
 public struct FilledMark: View {
     public static let size: CGFloat = 22
     /// The size on a card, as a step of Auto Review.

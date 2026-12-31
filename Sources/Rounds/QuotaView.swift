@@ -12,7 +12,6 @@ final class QuotaPageState {
     /// The row or the heading under the pointer.
     var hovered: String?
     var selection: QuotaAccount.ID?
-    /// The hidden accounts are in the list too.
     private(set) var showsHidden = false
     /// Not known before the first layout.
     var width = CGFloat.infinity
@@ -32,7 +31,6 @@ final class QuotaPageState {
 
     func closeSheet() { (key, error, sheet) = ("", nil, false) }
 
-    /// The rows in the list, top to bottom: the arrow keys move through them.
     func rows(_ sections: [QuotaSection]) -> [QuotaAccount] {
         sections.flatMap { folded.contains($0.id) ? [] : showsHidden ? $0.accounts : $0.shown }
     }
@@ -227,7 +225,6 @@ struct QuotaView: View {
                     }
                 }
             }
-            // Else the next Hide would leave its row in the list.
             .onChange(of: store.hidden.isEmpty, initial: true) { if $1 { state.showHidden(false, []) } }
             .onAppear { state.windowShows = true }
             .onReceive(Self.windowChanges) { _ in
@@ -265,7 +262,6 @@ struct QuotaView: View {
 
     private var heading: some View { heading { EmptyView() } }
 
-    /// `control`: at the end of the title, or under it in a narrow page.
     private func heading(@ViewBuilder _ control: () -> some View) -> some View {
         let layout = state.width < 480 ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.xs)) : AnyLayout(HStackLayout(alignment: .bottom, spacing: Space.sm))
         return layout {
@@ -327,7 +323,7 @@ struct QuotaView: View {
                                 .toggleStyle(.button).fixedSize()
                         }
                     }
-                    VStack(alignment: .leading, spacing: Space.sm) { ForEach(sections) { card($0, in: sections) } }
+                    VStack(alignment: .leading, spacing: Space.sm) { ForEach(sections) { card($0) } }
                         .padding(.horizontal, QuotaLayout.margin)
                         .padding(.bottom, QuotaLayout.margin)
                 }
@@ -343,9 +339,7 @@ struct QuotaView: View {
         // A key equivalent in the window comes before the menus. The menu of a row only names the key.
         .background {
             Button("Hide or Unhide") {
-                // The values of now: a second press can come before the page draws the first one.
-                let sections = store.reply?.sections(hidden: store.hidden) ?? []
-                if let account = state.selected(sections) { toggleHidden(account, sections) }
+                if let account = state.selected(sectionsNow) { toggleHidden(account) }
             }
             // The character that the Delete key sends. Only a menu takes `.delete` (U+0008) for it.
             .keyboardShortcut("\u{7F}")
@@ -356,11 +350,14 @@ struct QuotaView: View {
         }
     }
 
-    private func toggleHidden(_ account: QuotaAccount, _ sections: [QuotaSection]) {
-        state.setHidden(account, !store.hidden.contains(account.id), sections, store)
+    /// Not the sections that the page drew: a second key press can come before the next draw.
+    private var sectionsNow: [QuotaSection] { store.reply?.sections(hidden: store.hidden) ?? [] }
+
+    private func toggleHidden(_ account: QuotaAccount) {
+        state.setHidden(account, !store.hidden.contains(account.id), sectionsNow, store)
     }
 
-    private func card(_ s: QuotaSection, in sections: [QuotaSection]) -> some View {
+    private func card(_ s: QuotaSection) -> some View {
         let columns = QuotaLayout.hasColumns(s.columns.count, width: state.width, scale: scale)
         let rows = state.showsHidden ? s.accounts : s.shown, folded = state.folded.contains(s.id), hoverID = "section " + s.id
         let label = [s.title, s.shown.isEmpty ? nil : "\(s.shown.count)", s.hidden.isEmpty ? nil : "\(s.hidden.count) hidden"]
@@ -378,7 +375,7 @@ struct QuotaView: View {
             if !folded {
                 ForEach(rows) { account in
                     Divider().padding(.leading, CardLayout.leading).padding(.trailing, CardLayout.trailing)
-                    row(account, s, inColumns: columns, sections)
+                    row(account, s, inColumns: columns)
                 }
             }
         }
@@ -394,15 +391,14 @@ struct QuotaView: View {
         }
     }
 
-    /// A row: a click selects it. Selection is the accent fill; hover is the grey fill.
-    private func row(_ account: QuotaAccount, _ s: QuotaSection, inColumns: Bool, _ sections: [QuotaSection]) -> some View {
+    private func row(_ account: QuotaAccount, _ s: QuotaSection, inColumns: Bool) -> some View {
         let selected = state.selection == account.id, hovered = state.hovered == account.id, active = windowState != .inactive
         let accented = selected && active, isHidden = s.hidden.contains(account.id)
         return Group {
             if isHidden {
-                hiddenRow(account, sections)
+                hiddenRow(account)
             } else {
-                shownRow(account, s.columns, inColumns: inColumns, selected: selected, sections)
+                shownRow(account, s.columns, inColumns: inColumns, selected: selected)
             }
         }
         .padding(.leading, CardLayout.leading - CardLayout.fillInset)
@@ -422,13 +418,13 @@ struct QuotaView: View {
         .padding(.horizontal, CardLayout.fillInset)
         .padding(.vertical, 2)
         .onHover { state.hover(account.id, $0) }
-        .contextMenu { menu(account, isHidden, sections) }
+        .contextMenu { menu(account, isHidden) }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(account.name), \(isHidden ? "Hidden" : account.state(store.now).name)")
         .accessibilityValue(isHidden ? "" : spoken(account))
         .accessibilityHint(account.pin == nil ? "You cannot hide it: " + Self.noPin : "")
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityActions { if account.pin != nil { hideButton(account, isHidden, sections) } }
+        .accessibilityActions { if account.pin != nil { hideButton(account, isHidden) } }
         .id(account.id)
     }
 
@@ -443,26 +439,26 @@ struct QuotaView: View {
 
     private static let noPin = "magpie gives this account no fixed ID."
 
-    private func hideButton(_ account: QuotaAccount, _ isHidden: Bool, _ sections: [QuotaSection]) -> some View {
-        Button(isHidden ? "Unhide Account" : "Hide Account", systemImage: Self.hiddenSymbol) { toggleHidden(account, sections) }
+    private func hideButton(_ account: QuotaAccount, _ isHidden: Bool) -> some View {
+        Button(isHidden ? "Unhide Account" : "Hide Account", systemImage: Self.hiddenSymbol) { toggleHidden(account) }
     }
 
-    @ViewBuilder private func menu(_ account: QuotaAccount, _ isHidden: Bool, _ sections: [QuotaSection]) -> some View {
-        hideButton(account, isHidden, sections).keyboardShortcut(.delete).disabled(account.pin == nil)
+    @ViewBuilder private func menu(_ account: QuotaAccount, _ isHidden: Bool) -> some View {
+        hideButton(account, isHidden).keyboardShortcut(.delete).disabled(account.pin == nil)
         if account.pin == nil { Text(Self.noPin) }
     }
 
-    private func hiddenRow(_ account: QuotaAccount, _ sections: [QuotaSection]) -> some View {
+    private func hiddenRow(_ account: QuotaAccount) -> some View {
         HStack(spacing: 0) {
             FilledMark(symbol: Self.hiddenSymbol, base: nil, size: FilledMark.large).frame(width: CardLayout.gutter, alignment: .leading)
             QuotaName(name: account.name, line: [account.plan, "Hidden"].compactMap { $0 }.joined(separator: " · "), isQuiet: true)
             Spacer(minLength: Space.xs)
-            Button("Unhide") { toggleHidden(account, sections) }.controlSize(.small).fixedSize()
+            Button("Unhide") { toggleHidden(account) }.controlSize(.small).fixedSize()
         }
         .padding(.vertical, 3)
     }
 
-    private func shownRow(_ account: QuotaAccount, _ columns: [String], inColumns: Bool, selected: Bool, _ sections: [QuotaSection]) -> some View {
+    private func shownRow(_ account: QuotaAccount, _ columns: [String], inColumns: Bool, selected: Bool) -> some View {
         let accountState = account.state(store.now)
         return HStack(alignment: .top, spacing: 0) {
             FilledMark(symbol: accountState.symbol, base: accountState.base, size: FilledMark.large)
@@ -499,7 +495,7 @@ struct QuotaView: View {
             }
             .fixedSize(horizontal: false, vertical: true)
             // Not removed: an open menu closes when its button goes, and the pointer leaves the row for the menu.
-            Menu { menu(account, false, sections) } label: { Image(systemName: "ellipsis").frame(width: QuotaLayout.menu, height: 16).contentShape(.rect) }
+            Menu { menu(account, false) } label: { Image(systemName: "ellipsis").frame(width: QuotaLayout.menu, height: 16).contentShape(.rect) }
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
                 .focusable(false)
                 .opacity(selected || state.hovered == account.id ? 1 : 0)
@@ -580,7 +576,6 @@ private struct QuotaLimitView: View {
         }
     }
 
-    /// `state`: whose glyph is before the words, as on the tile of an account.
     private func value(_ words: QuotaWords, _ state: QuotaState?) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.xxs) {
             if let state { Image(systemName: state.symbol).font(.caption) }

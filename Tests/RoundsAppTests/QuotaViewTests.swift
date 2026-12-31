@@ -66,7 +66,6 @@ func thePercentNeverSaysMoreThanThereIs(left: Double, text: String) throws {
         let reply = try QuotaReply(quotas: JSONSerialization.data(withJSONObject: ["data": items]), accounts: Data(#"{"data":[]}"#.utf8))
         store.setDemo(address: try MagpieAddress("https://magpie.example"), reply: reply, readAt: nil, problem: nil)
         for account in reply.accounts where hidden.contains(account.id) { store.setHidden(account, true) }
-        // The first width of the page is 730 pt.
         let frame = NSRect(x: -20_000, y: 0, width: width, height: 400)
         window = PageWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -101,7 +100,6 @@ func thePercentNeverSaysMoreThanThereIs(left: Double, text: String) throws {
         settle()
     }
 
-    /// Command-Delete, as the window gets it.
     func commandDelete() throws {
         settle()
         let key = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: window.windowNumber, context: nil,
@@ -111,7 +109,6 @@ func thePercentNeverSaysMoreThanThereIs(left: Double, text: String) throws {
     }
 }
 
-/// Draws the page with an account for each item of `accounts`, and with a hidden one that alone has the limit "Images".
 @MainActor private func draw(_ accounts: [[(name: String, left: Double)]], withHidden: Bool) throws -> NSBitmapImageRep {
     let shown = accounts.enumerated().map { (pin: "codex/\($0)" as String?, limits: $1) }
     let page = try QuotaPage(shown + (withHidden ? [("codex/hidden", [("Images", 50), ("5 hours", 50)])] : []), hidden: ["codex/hidden"])
@@ -138,11 +135,10 @@ private func leftEdge(_ a: NSBitmapImageRep, _ b: NSBitmapImageRep) throws -> CG
     }
     let plain = try page()
     for name in has {
-        // A column of the hidden account would move each heading with its values.
         let place = 204.0 + 99 * Double(["5 hours", "7 days", "Balance"].firstIndex(of: name)!)
         let heading = try leftEdge(plain, page(name, as: "Month")), value = try leftEdge(plain, page(name, left: 20))
         #expect(abs(heading - value) < 4, "\(name): heading at \(heading), value at \(value)")
-        #expect(abs(value - place) < 10, "\(name): value at \(value), not at \(place)")
+        #expect(abs(value - place) < 10, "\(name): value at \(value), not at \(place). A column of the hidden account moves it.")
     }
 }
 

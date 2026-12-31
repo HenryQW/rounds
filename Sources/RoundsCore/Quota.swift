@@ -180,7 +180,7 @@ public struct QuotaAccount: Sendable, Equatable, Identifiable {
     }
 }
 
-/// The accounts of one service, as one table. It knows the accounts that the user hid.
+/// The accounts of one service, as one table.
 public struct QuotaSection: Sendable, Equatable, Identifiable {
     public let id: String
     public let title: String
