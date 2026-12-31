@@ -58,27 +58,12 @@ private func config(_ change: (inout ConfigFields) -> Void) -> ConfigFields {
     return c
 }
 
-private func review(_ c: inout ConfigFields) {
-    c.approve.authors = ["alice"]
-    c.approve.requestAuthors = ["bob"]
-    c.approve.owners = ["acme"]
-    c.approve.repos = ["acme/api"]
-    c.approve.excludeBases = ["main"]
-    c.approve.skipKeywords = ["wip"]
-    c.approve.skipPaths = ["infra/**"]
-}
-
 private func merge(_ c: inout ConfigFields) {
     c.merge.branches = [MergeBranch(base: "dev"), MergeBranch(base: "staging", label: "go")]
     (c.merge.stagingPaused, c.merge.requireLabel, c.merge.deleteBranch) = (true, "ready", true)
 }
 
 private let pages: [(AutoGitSettingsPage, ConfigFields)] = [
-    (.autoApprove, config { review(&$0) }),
-    (.autoApprove, config { review(&$0); $0.approve.reviewer = "bot:Checker" }),
-    (.autoApprove, config { $0.approve.enabled = false }),
-    (.autoApprove, config { review(&$0); ($0.approve.authors, $0.approve.requestAuthors) = ([], []) }),
-    (.autoApprove, config { review(&$0); $0.approve.reviewer = ApproveSettings.noBot }),
     (.autoMerge, config { merge(&$0); $0.merge.enabled = true }),
     (.autoMerge, config { merge(&$0) }),
     (.workflow, config { $0.events = EventSettings(command: Orca.command, routes: [EventRoute(repo: "acme/*", recipient: "bot:Builder", events: [.merged, .blocked])]) }),
@@ -88,11 +73,10 @@ private let pages: [(AutoGitSettingsPage, ConfigFields)] = [
 /// The parts of the chart of a page that have Show Setting.
 private func chartParts(_ page: AutoGitSettingsPage, _ fields: ConfigFields) -> [FlowChart.Part] {
     let chart: FlowChart = switch page {
-    case .autoApprove: .autoReview(fields)
     case .autoMerge: .autoMerge(fields)
     default: .workflow(fields)
     }
-    return (chart.starts + [chart.clock] + chart.checks.map(\.part) + [chart.end, chart.next, chart.other].compactMap(\.self)).filter { $0.setting != nil }
+    return (chart.starts + [chart.clock] + chart.checks.map(\.part) + [chart.end, chart.next].compactMap(\.self)).filter { $0.setting != nil }
 }
 
 @Test func pagesPressEachSetting() {
@@ -104,7 +88,7 @@ private let small = NSSize(width: 420, height: 420)
 private let large = NSSize(width: 800, height: 1300)
 
 /// Each button of each chart closes its popover, and its setting then has the focus and its ring, in view and not under the top bar.
-@MainActor @Test(arguments: [(small, 1), (small, 5), (small, 7)] + pages.indices.map { (large, $0) })
+@MainActor @Test(arguments: [(small, 0), (small, 2)] + pages.indices.map { (large, $0) })
 func showSettingShowsItsSetting(_ size: NSSize, _ index: Int) async throws {
     let (page, fields) = pages[index]
     let folder = FileManager.default.temporaryDirectory.appending(path: "rounds-test-\(UUID())")

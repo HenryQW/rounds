@@ -274,126 +274,100 @@ private func theirs(_ s: ApproveSettings) -> (passing: [Theirs], changes: [(inou
     return (passing, changes)
 }
 
-/// The check and the words of the chart for a skip reason of a pass; nil for a reason that no check names.
-private func shown(_ reason: String, _ s: ApproveSettings) -> (check: String, words: String)? {
+/// The step and the words of the page for a skip reason of a pass; nil for a reason that no step names.
+private func shown(_ reason: String, _ s: ApproveSettings) -> (step: AutoReviewRule.Step, words: String)? {
     let reason = reason.hasPrefix("review requested; ") ? String(reason.dropFirst(18)) : reason
     return switch reason {
-    case "your own PR": ("Author", reason)
-    case "you approved it already", "has enough approvals", "you asked for changes", "you have a review in progress", "request time not known": ("Approval", reason)
-    case "repository not in the list": ("Repos", reason)
-    case "draft": ("Draft", reason)
-    case let r where r.hasPrefix("base ") && r.hasSuffix(" excluded"): ("Base", s.excludeBases.count == 1 ? reason : "base excluded")
-    case let r where r.hasPrefix("title has ") || r.hasPrefix("body has "): ("Keyword", "keyword in the title or body")
-    case "CI running", "CI failing", "no checks": ("CI", reason)
-    case "changed files not known": ("Skip paths", "files not known")
-    case "more than 100 changed files": ("Skip paths", "over 100 files")
-    case let r where r.hasPrefix("changes "): ("Skip paths", "changes a skip path")
-    case "review sent for this commit and base", "review sent for this request": ("Review", "already sent")
-    case "review queued, not sent yet": ("Review", "queued")
-    case "review not sent after 5 tries": ("Review", "5 tries failed")
+    case "your own PR", "draft", "you approved it already", "has enough approvals", "you asked for changes", "you have a review in progress",
+         "request time not known": (.skip, reason)
+    case "repository not in the list": (.place, reason)
+    case let r where r.hasPrefix("base ") && r.hasSuffix(" excluded"): (.skip, s.excludeBases.count == 1 ? reason : "base excluded")
+    case let r where r.hasPrefix("title has ") || r.hasPrefix("body has "): (.skip, "keyword in the title or body")
+    case "CI running", "CI failing", "no checks": (.when, reason)
+    case "changed files not known": (.skip, "files not known")
+    case "more than 100 changed files": (.skip, "over 100 files")
+    case let r where r.hasPrefix("changes "): (.skip, "changes a skip path")
+    case "review sent for this commit and base", "review sent for this request": (.skip, "already sent")
+    case "review queued, not sent yet": (.skip, "queued")
+    case "review not sent after 5 tries": (.skip, "5 tries failed")
     default: nil
     }
 }
 
 @Test(arguments: reviewConfigs)
-func theAutoReviewChartTellsWhatThePassDoes(_ c: ConfigFields) throws {
-    let chart = FlowChart.autoReview(c), (passing, changes) = theirs(c.approve)
-    guard !chart.clock.isOff else {
+func theAutoReviewStepsTellWhatThePassDoes(_ c: ConfigFields) throws {
+    let rule = AutoReviewRule(c), (passing, changes) = theirs(c.approve)
+    guard Pass.approveRuns(c.approve, includeOff: false) else {
         #expect((passing.isEmpty ? [Theirs()] : passing).allSatisfy { $0.plan(c).isEmpty })
-        #expect(StartPlan.text(c).hasPrefix(chart.clock.title + ","))
-        #expect((chart.starts + [chart.end] + chart.checks.map(\.part)).allSatisfy { $0.isOff })
+        #expect(rule.state.hasPrefix(c.approve.enabled ? String(StartPlan.text(c).prefix { $0 != "," }) : "Off: "))
+        #expect(rule.steps.allSatisfy { $0.part.isOff && $0.outcomes.isEmpty })
         return
     }
-    var given: [String: Set<String>] = [:], ends: Set<String> = [], risks = false
-    /// The place in the chart of the check that stops the PR; nil when the plan acts on it.
-    func stop(_ pr: Theirs) throws -> Int? {
+    #expect(rule.state == "A pass runs every \(c.intervalMinutes) min while House Rules is started." && rule.steps.allSatisfy { !$0.part.isOff })
+    var given: [AutoReviewRule.Step: Set<String>] = [:], approves: Set<Bool> = []
+    func run(_ pr: Theirs) throws {
         let plan = pr.plan(c)
         try #require(plan.count == 1)
         switch plan[0] {
         case .skip(_, _, let reason, _):
-            let (check, words) = try #require(shown(reason, c.approve), "no check for: \(reason)")
-            given[check, default: []].insert("\(check == "CI" ? "Waits" : "Skipped"): \(words)")
-            let place: Int = try #require(chart.checks.firstIndex { $0.part.title == check && !$0.part.isOff }, "no check that is on for: \(reason)")
-            #expect(chart.checks[place].only == nil || !pr.byAuthors, "a PR of Authors stops at a check of Requests: \(reason)")
-            return place
-        case .approve: ends.insert("Approve It")
-        case .review(_, let reviewer, let reasons, _):
-            ends.insert(String(reviewer.dropFirst(4)))
-            if !reasons.isEmpty { risks = true }
+            let (step, words) = try #require(shown(reason, c.approve), "no step for: \(reason)")
+            given[step, default: []].insert("\(step == .when ? "Waits" : "Skipped"): \(words)")
+        case .approve: approves.insert(true)
+        case .review: approves.insert(false)
         case .merge, .close: Issue.record("\(plan)")
         }
-        return nil
     }
     for start in passing {
-        let stopped = try stop(start)
-        #expect(stopped == nil)
-        let one = try changes.map { change in var pr = start; change(&pr); return try stop(pr) }
-        for (i, a) in changes.enumerated() {
-            for (j, b) in changes.enumerated().dropFirst(i + 1) {
-                var pr = start, turned = start
+        try run(start)
+        // Two changes: a reason can show only on a PR that another setting does not stop.
+        for a in changes {
+            for b in changes {
+                var pr = start
                 a(&pr); b(&pr)
-                b(&turned); a(&turned)
-                let first = try stop(pr), again = try stop(turned)
-                // Two values of one field: only the last one counts.
-                guard first == again else { continue }
-                let places = [one[i], one[j]].compactMap(\.self)
-                // A review that was sent waits for no CI, so its reason comes first (EVT-9).
-                let isSent = pr.notice == .sent && places.min() == chart.checks.firstIndex { $0.part.title == "CI" }
-                #expect(first == (isSent ? places.max() : places.min()), "not the first check of the chart: \(pr)")
+                try run(pr)
             }
         }
     }
-    #expect(exits(chart).filter { !["Owner", "Age"].contains($0.key) && !$0.value.isEmpty } == given)
-    let review = chart.checks.first { $0.part.title == "Review" }?.part.phrase
-    #expect(review?.hasSuffix("A review that was sent does not wait for CI.") != false)
-    #expect(ends == [chart.end.title] && !chart.end.isOff && chart.other?.isOff == true)
-    #expect(chart.checks.contains { $0.part.title == "Risk paths" } == risks)
+    var told: [AutoReviewRule.Step: Set<String>] = [:]
+    for step in AutoReviewRule.Step.allCases {
+        for outcome in rule[step].outcomes where outcome.part.title != "Not looked at" {
+            #expect(Set(outcome.reasons).count == outcome.reasons.count && outcome.reasons.allSatisfy { outcome.phrase.contains($0) })
+            told[step, default: []].formUnion(outcome.reasons.map { "\(outcome.part.title): \($0)" })
+        }
+    }
+    #expect(told == given)
+    #expect(approves == [rule[.then].part.symbol == "checkmark"])
 }
 
 @Test(arguments: reviewConfigs)
-func theAutoReviewChartTellsWhatTheSearchFinds(_ c: ConfigFields) throws {
-    let chart = FlowChart.autoReview(c), now = Date(timeIntervalSince1970: 1_800_000_000)
-    guard !chart.clock.isOff else { return }
+func theAutoReviewStepsTellWhatTheSearchFinds(_ c: ConfigFields) throws {
+    let rule = AutoReviewRule(c), now = Date(timeIntervalSince1970: 1_800_000_000)
+    guard Pass.approveRuns(c.approve, includeOff: false) else { return }
     let fields = GitHubData.searchFields(c.approve, now: now)
-    func values(_ key: String, in name: String) -> [String] {
-        fields.filter { $0.hasPrefix(name + "=") }.flatMap { $0.split(separator: " ") }.filter { $0.hasPrefix(key) }.map { String($0.dropFirst(key.count)) }
+    func values(_ key: String, in name: String = "") -> Set<String> {
+        Set(fields.filter { $0.hasPrefix(name) }.flatMap { $0.split(separator: " ") }.filter { $0.hasPrefix(key) }.map { String($0.dropFirst(key.count)) })
     }
-    for (start, name) in zip(chart.starts, ["q", "asks"]) {
-        #expect(start.isOff == !fields.contains { $0.hasPrefix(name + "=") })
-        if !start.isOff { #expect(values("author:", in: name).allSatisfy { start.phrase.contains($0) }) }
-        let orgs = values("org:", in: name), owner = chart.checks[0].part
-        if !start.isOff { #expect(owner.title == "Owner" && owner.isOff == orgs.isEmpty && orgs.allSatisfy { owner.phrase.contains($0) }) }
-        for created in values("created:>=", in: name) {
-            let hours = try Int(now.timeIntervalSince(Date(created, strategy: .iso8601)) / 3600)
-            #expect(chart.checks[1].part.detail == "Under \(hours) h" && !chart.checks[1].part.isOff)
-        }
-    }
-    #expect(chart.checks[...1].allSatisfy { $0.exits.map(\.outcome.title) == ["Not looked at"] })
+    func unseen(_ step: AutoReviewRule.Step) -> [String] { rule[step].outcomes.filter { $0.part.title == "Not looked at" }.flatMap(\.reasons) }
+    let hours = try values("created:>=").map { try Int(now.timeIntervalSince(Date($0, strategy: .iso8601)) / 3600) }
+    let asks = !values("author:", in: "asks=").isEmpty
+    #expect(asks == c.approve.readsRequests)
+    #expect(unseen(.who) == [c.approve.reviewer.isEmpty ? "people not in Authors" : "people in neither list"] + Set(hours).map { "older than \($0)\u{a0}h" })
+    #expect(unseen(.place) == (values("org:").isEmpty ? [] : ["other owner"]))
+    #expect([.skip, .when, .then].allSatisfy { unseen($0).isEmpty })
 }
 
-@Test func theAutoReviewChartShowsTheNamesThatFit() {
-    let few = FlowChart.autoReview(reviewConfig { everyRule(&$0); $0.requestAuthors = ["hubot"] })
-    #expect(few.starts.map(\.title) == ["Authors: octocat, monalisa", "Requests: hubot"])
-    #expect(few.checks.map(\.part.detail) == ["acme", "Under 72 h", "Not you", "Needed", "acme/api", "No", "Not main", "No WIP", "Green", "New", "Flagged"])
-    let many = FlowChart.autoReview(reviewConfig {
-        ($0.authors, $0.owners) = ((1...9).map { "octocat-\($0)" }, ["an-owner-with-a-long-name"])
-    })
-    #expect(many.starts[0].title == "Authors: 9 users" && many.checks[0].part.detail == "1 owner")
-}
-
-@Test func theAutoReviewChartSaysWhenAReviewWaits() {
-    func end(_ command: [String]) -> FlowChart.Part {
-        var c = reviewConfig { _ in }
-        c.events.command = command
-        return FlowChart.autoReview(c).end
-    }
-    #expect(end([]).detail == "Each review waits" && end([]).phrase.contains("command is empty"))
-    #expect(end(Orca.command).detail == "Once for each commit or request" && end(Orca.command).phrase.contains("Orca is not running"))
-    #expect(!end(["/bin/cat"]).phrase.contains("wait"))
+@Test func theShortTextOfAStepFollowsTheSettings() {
+    func text(_ step: AutoReviewRule.Step, _ change: (inout ApproveSettings) -> Void) -> [String] { AutoReviewRule(reviewConfig(change))[step].outcomes.map(\.text) }
+    #expect(text(.skip) { _ in } == ["draft, your own PR, a review that was sent or is queued"])
+    #expect(text(.skip) { $0.skipDrafts = false } == ["your own PR, a review that was sent or is queued"])
+    #expect(text(.skip) { everyRule(&$0); $0.reviewer = "" }
+        == ["draft, your own PR, base main excluded, keyword in the title or body, changes a skip path, files not known, over 100 files"])
+    #expect(text(.when) { _ in } == ["CI running, CI failing, no checks. The next pass checks again."])
+    #expect(text(.when) { $0.requireCIGreen = false }.isEmpty && text(.place) { _ in }.isEmpty)
 }
 
 @Test func anOutcomeTileHasItsReasonsInTheOrderOfTheChecks() {
-    for chart in mergeConfigs.map(FlowChart.autoMerge) + eventConfigs.map(FlowChart.workflow) + reviewConfigs.map(FlowChart.autoReview) {
+    for chart in mergeConfigs.map(FlowChart.autoMerge) + eventConfigs.map(FlowChart.workflow) {
         for group in chart.groups {
             #expect(group.checks == Set(group.checks).sorted())
             #expect(group.reasons == group.checks.flatMap { i in chart.checks[i].exits.filter { $0.outcome == group.outcome }.map(\.reason) })

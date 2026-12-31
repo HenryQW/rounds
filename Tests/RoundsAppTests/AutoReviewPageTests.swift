@@ -10,11 +10,12 @@ import Testing
     override var isKeyWindow: Bool { true }
 }
 
-/// Real lists in a window that never shows, with the settings in a temp folder.
+/// The real page in a window that never shows, with the settings in a temp folder.
 @MainActor private final class Hosted {
     let model: SettingsModel
+    let workflow: WorkflowModel
     let window: NSWindow
-    private let host: NSHostingView<AnyView>
+    private let host: NSHostingView<SettingsView>
     private let name: String, folder: URL
 
     init(_ change: (inout ApproveSettings) -> Void) throws {
@@ -23,29 +24,17 @@ import Testing
         name = folder.appending(path: "settings").path
         let defaults = try #require(UserDefaults(suiteName: name))
         model = SettingsModel(defaults: defaults, importing: folder.appending(path: "config.json"))
+        workflow = WorkflowModel(store: SharedStore(path: folder.appending(path: "auto-git.sqlite")))
         window = KeyWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 480), styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        host = NSHostingView(rootView: AnyView(EmptyView()))
-        window.contentView = host
+        host = NSHostingView(rootView: SettingsView(model: model, workflow: workflow, content: .page(.autoGit)))
         store(change)
-        model.load()
-        model.undoManager = window.undoManager
-        show()
+        window.contentView = host
+        show(.autoApprove)
     }
 
-    func show() {
-        host.rootView = AnyView(Form {
-            TokenList(title: "Authors", placeholder: "None. Type a GitHub login.", path: \.approve.authors, add: Validation.add(login:to:),
-                      settings: model, model: model.authors)
-            TokenList(title: "Keyword", placeholder: "Off. Type a keyword.", path: \.approve.skipKeywords, add: Validation.add(keyword:to:),
-                      settings: model, model: model.keywords)
-            TextField("Plain", text: model.text(.reviewBody))
-        }.formStyle(.grouped))
-        settle()
-    }
-
-    func hide() {
-        host.rootView = AnyView(Text("Another page"))
+    func show(_ page: AutoGitSettingsPage) {
+        host.rootView = SettingsView(model: model, workflow: workflow, content: .page(page))
         settle()
     }
 
@@ -125,8 +114,8 @@ func aNameThatIsRefusedStaysAsText(_ name: String, _ reason: String) throws {
     page.window.makeFirstResponder(nil)
     page.settle()
     try check()
-    page.hide()
-    page.show()
+    page.show(.autoMerge)
+    page.show(.autoApprove)
     try check()
 }
 

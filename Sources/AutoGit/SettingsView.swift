@@ -36,10 +36,11 @@ final class SettingsModel {
     let paths = ListEditorModel()
     let teams = ListEditorModel()
     let mergeBases = ListEditorModel()
-    let reviewChart = FlowChartState()
     let mergeChart = FlowChartState()
     /// The setting that Show Setting of a flow chart marks, until it loses the keyboard focus.
     var shown: FlowSetting?
+    /// The sheet with the Risk paths or Skip paths of Auto Review.
+    var editsPaths = false
 
     init(defaults: UserDefaults = .standard, importing importURL: URL = Paths.oldConfigFileToImport) {
         self.defaults = defaults
@@ -369,7 +370,6 @@ struct SettingsView: View {
                     EnableSection()
                     general
                 case .autoApprove:
-                    Section { FlowChartView(.autoReview(model.fields), state: model.reviewChart) { show($0, scroll) } }
                     approve
                 case .autoMerge:
                     Section { FlowChartView(.autoMerge(model.fields), state: model.mergeChart) { show($0, scroll) } }
@@ -386,6 +386,9 @@ struct SettingsView: View {
         case .autoApprove:
             form.task { await workflow.loadBots() }
                 .task { await workflow.watch() }
+                .sheet(isPresented: $model.editsPaths) { PathsSheet(settings: model) }
+                // The model outlives the page, so an open sheet would come back with it.
+                .onDisappear { model.editsPaths = false }
         case .autoGit, .autoMerge: form
         }
     }
@@ -445,73 +448,106 @@ struct SettingsView: View {
         }
     }
 
+    /// Auto Review: the switch, then the rule as steps that hold their own settings.
     @ViewBuilder private var approve: some View {
-        let off = !model.fields.approve.enabled, reviewer = model.fields.approve.reviewer
-        let verb = reviewer.isEmpty ? "Approve" : "Review", done = reviewer.isEmpty ? "approved" : "sent to the reviewer"
+        let rule = AutoReviewRule(model.fields), steps = AutoReviewRule.Step.allCases
         Section {
-            Toggle(isOn: model.binding(\.approve.enabled)) {
-                described("Review teammates' PRs", off ? Self.offNote : "Checks open PRs from the authors below against these rules.")
-            }
-            .flowSetting(.autoReview, place)
-            ReviewerRows(model: workflow, settings: model, focus: place).dimmed(off)
+            Toggle(isOn: model.binding(\.approve.enabled)) { described("Review teammates' PRs", rule.state, column: false) }
         }
         Section {
-            Toggle(isOn: model.binding(\.approve.skipDrafts)) {
-                described("Skip drafts", "Draft PRs are never \(done).")
-            }
-            .flowSetting(.skipDrafts, place)
-            Toggle(isOn: model.binding(\.approve.requireCIGreen)) {
-                described("Require green CI", "\(verb) only when every check passed.")
-            }
-            .flowSetting(.requireCI, place)
-            Toggle(isOn: model.binding(\.approve.approveWithoutChecks)) {
-                described("\(verb) PRs with no checks", "A PR with no checks counts as green.")
-            }
-            .disabled(!model.fields.approve.requireCIGreen)
-            if reviewer.isEmpty {
-                LabeledContent {
-                    committing(TextField("Review body", text: model.text(.reviewBody), prompt: Text("None"), axis: .vertical)
-                        .lineLimit(1...3)
-                        .settingField(), .reviewBody)
-                } label: {
-                    described("Review body", "A comment on each approval.")
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(steps, id: \.self) { step in
+                    RuleStepView(rule[step], next: step == steps.last ? nil : rule.steps[step.rawValue + 1]) { rows(of: step) }
                 }
-                fieldError(.reviewBody)
             }
+            .dimmed(!model.fields.approve.enabled)
         }
-        .dimmed(off)
-        Group {
-            ListEditor(title: "Authors", help: "\(verb) open PRs from these GitHub users.",
-                       placeholder: "GitHub login", items: model.fields.approve.authors, model: model.authors,
-                       add: Validation.add(login:to:), save: { try model.save(\.approve.authors, $0) }, place: (.authors, place))
-            ListEditor(title: "Authors on request", help: "Review open PRs from these GitHub users only when you are asked for a review. A request to a team does not count.",
-                       placeholder: "GitHub login", items: model.fields.approve.requestAuthors, model: model.requestAuthors,
-                       add: Validation.add(login:to:), save: { try model.save(\.approve.requestAuthors, $0) },
-                       warning: reviewer.isEmpty ? "No effect while House Rules approves by itself. Pick Ask a Bot to Review It." : nil, warningIsRisk: false,
-                       place: (.requestAuthors, place))
-                .dimmed(off || reviewer.isEmpty)
-            ListEditor(title: "Owners", help: "Only PRs in repos of these organizations. Empty: all.",
-                       placeholder: "Organization", items: model.fields.approve.owners, model: model.owners,
-                       add: Validation.add(login:to:), save: { try model.save(\.approve.owners, $0) }, place: (.owners, place))
-            ListEditor(title: "Repositories", help: "Only PRs in these repositories, owner/name or owner/*. Empty: all. Owners applies too.",
-                       placeholder: "owner/name", items: model.fields.approve.repos, model: model.repos,
-                       add: Validation.add(repo:to:), save: { try model.save(\.approve.repos, $0) }, place: (.repos, place))
-            ListEditor(title: "Excluded base branches", help: "PRs into these branches are never \(done).",
-                       placeholder: "Branch name", items: model.fields.approve.excludeBases, model: model.bases,
-                       add: Validation.add(branch:to:), save: { try model.save(\.approve.excludeBases, $0) }, place: (.excludeBases, place))
-            ListEditor(title: "Skip keywords", help: "PRs with one of these in the title or body are never \(done). Any case.",
-                       placeholder: "Keyword", items: model.fields.approve.skipKeywords, model: model.keywords,
-                       add: Validation.add(keyword:to:), save: { try model.save(\.approve.skipKeywords, $0) }, place: (.skipKeywords, place))
-            ListEditor(title: reviewer.isEmpty ? "Skip paths" : "Risk paths",
-                       help: "\(reviewer.isEmpty ? "PRs that change a matching file are never approved." : "These files do not stop a PR. They tell the reviewer where to look, 20 at most.") **/ is any folder, * any name, ! an exception.",
-                       placeholder: "**/Migrations/**", items: model.fields.approve.skipPaths, model: model.paths,
-                       add: Validation.add(path:to:), save: { try model.save(\.approve.skipPaths, $0) }, place: (.skipPaths, place))
-        }
-        .dimmed(off)
     }
 
+    @ViewBuilder private func rows(of step: AutoReviewRule.Step) -> some View {
+        let s = model.fields.approve, asksBot = !s.reviewer.isEmpty
+        switch step {
+        case .who:
+            names("Authors", "None. Type a GitHub login.", \.approve.authors, model.authors, Validation.add(login:to:)) {
+                help(asksBot ? "One review for each commit. After a review, only when the bot asked for changes." : "Each open PR, until you review it.")
+            }
+            names("On request", "None. Type a GitHub login.", \.approve.requestAuthors, model.requestAuthors, Validation.add(login:to:), isDimmed: !asksBot) {
+                if asksBot {
+                    help("Each time you are asked by name, not by team, if the PR needs your review.")
+                } else {
+                    note("No effect while House Rules approves by itself. Pick Ask a Bot to Review It.")
+                }
+            }
+        case .place:
+            names("Owners", "All. Type an organization.", \.approve.owners, model.owners, Validation.add(login:to:)) {
+                if s.owners.isEmpty { note("Empty: all. PRs in repos of every organization count.") } else { help("Only PRs in repos of these organizations. Empty: all.") }
+            }
+            names("Repositories", "All. Type owner/name or owner/*.", \.approve.repos, model.repos, Validation.add(repo:to:)) {
+                if s.repos.isEmpty { note("Empty: all. Every repository of the owners counts.") } else { help("Only PRs in these. Empty: all. Owners applies too.") }
+            }
+        case .skip:
+            toggle("Draft PR", \.approve.skipDrafts)
+            names("PR into branch", "Off. Type a branch name.", \.approve.excludeBases, model.bases, Validation.add(branch:to:)) {}
+            names("Keyword", "Off. Type a keyword.", \.approve.skipKeywords, model.keywords, Validation.add(keyword:to:)) {
+                help("In the title or body, in any case.")
+            }
+            if !asksBot { paths("Skip paths", "PRs that change a matching file are never approved.") }
+        case .when:
+            toggle("Green CI", \.approve.requireCIGreen, "\(asksBot ? "Review" : "Approve") only when every check passed.")
+            toggle("No checks", \.approve.approveWithoutChecks, "A PR with no checks counts as green.").disabled(!s.requireCIGreen)
+        case .then:
+            RuleRow("Action") { ReviewerAction(model: workflow, settings: model) }
+            if asksBot {
+                paths("Risk paths", "They stop no PR. The bot gets at most 20 matching file names for each PR.")
+            } else {
+                RuleRow("Review body") {
+                    committing(TextField("Review body", text: model.text(.reviewBody), prompt: Text("None"), axis: .vertical)
+                        .lineLimit(1...3).textFieldStyle(.roundedBorder).labelsHidden(), .reviewBody)
+                    fieldError(.reviewBody)
+                    help("A comment on each approval.")
+                }
+            }
+        }
+    }
+
+    private func names(_ title: String, _ placeholder: String, _ path: WritableKeyPath<ConfigFields, [String]>, _ list: ListEditorModel,
+                       _ add: @escaping (String, [String]) throws -> [String], isDimmed: Bool = false, @ViewBuilder under: () -> some View) -> some View {
+        RuleRow(title) {
+            TokenList(title: title, placeholder: placeholder, path: path, add: add, settings: model, model: list,
+                      isDimmed: isDimmed || !model.fields.approve.enabled)
+            under()
+        }
+        .foregroundStyle(isDimmed ? AnyShapeStyle(.secondary) : AnyShapeStyle(.foreground))
+    }
+
+    private func toggle(_ title: String, _ path: WritableKeyPath<ConfigFields, Bool>, _ explanation: String = "") -> some View {
+        RuleRow(title) {
+            HStack(spacing: Space.xs) {
+                Toggle(title, isOn: model.binding(path)).labelsHidden().toggleStyle(.switch).controlSize(.small)
+                if !explanation.isEmpty { help(explanation) }
+            }
+        }
+    }
+
+    private func paths(_ title: String, _ explanation: String) -> some View {
+        let count = model.fields.approve.skipPaths.count
+        return RuleRow(title) {
+            HStack(spacing: Space.xs) {
+                Text(count == 0 ? "None" : "\(count) pattern\(count == 1 ? "" : "s")")
+                Button("Edit…") { model.editsPaths = true }.accessibilityLabel("Edit \(title)")
+            }
+            help(explanation)
+        }
+    }
+
+    private func help(_ text: String) -> some View {
+        Text(text).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func note(_ text: String) -> some View { Label(text, systemImage: "info.circle").font(.callout).foregroundStyle(.secondary) }
+
     /// The explanation of a rule's switch while it is off: the rows under it stay editable (SET-4).
-    private static let offNote = "Off: the settings below have no effect."
+    nonisolated static let offNote = "Off: the settings below have no effect."
 
     @ViewBuilder private var merge: some View {
         let settings = model.fields.merge
@@ -567,8 +603,8 @@ struct SettingsView: View {
                                .labelsHidden().textFieldStyle(.plain), .baseLabel(base))
                        })
                    },
-                   errors: model.fields.merge.bases.compactMap { model.fieldErrors[.baseLabel($0)] },
-                   place: (.mergeBases, place))
+                   errors: model.fields.merge.bases.compactMap { model.fieldErrors[.baseLabel($0)] })
+            .section(place: (.mergeBases, place))
             .dimmed(off)
     }
 
@@ -598,8 +634,8 @@ struct SettingsView: View {
             }
             ListEditor(title: "Team keys", help: "Only keys of these teams link. Empty: all teams.",
                        placeholder: "Team key", items: model.fields.linearTeamKeys, model: model.teams,
-                       add: Validation.add(teamKey:to:), save: { try model.save(\.linearTeamKeys, $0) },
-                       header: connected == nil ? nil : header)
+                       add: Validation.add(teamKey:to:), save: { try model.save(\.linearTeamKeys, $0) })
+                .section(header: connected == nil ? nil : header)
                 .dimmed(LinearKeys.workspace(connected: connected, saved: model.fields.linearWorkspace).isEmpty)
         }
     }
@@ -618,14 +654,12 @@ struct ListEditor: View {
     var warning: String? = nil
     /// Orange triangle when true, a plain info line when false.
     var warningIsRisk = true
-    /// The header of the group, for a list that is the first section of its group.
-    var header: AnyView? = nil
     /// A second column that edits a value of each item, in a table with column headers.
     var columns: Columns? = nil
     /// Why a value of the second column was not saved.
     var errors: [String] = []
-    /// Where Show Setting of a flow chart leads. On the box: a scroll does not find the id of a section with no rows.
-    var place: (setting: FlowSetting, focus: FlowFocus)? = nil
+    /// More rows scroll (SET-4).
+    var maxRows = 6
 
     struct Columns {
         let item: String
@@ -637,11 +671,25 @@ struct ListEditor: View {
         let id: String
     }
 
-    /// The list is as tall as its rows, from 1 (the empty state) to 6; more rows scroll (SET-4).
+    /// The list is as tall as its rows, from 1 (the empty state) to `maxRows`.
     private static let rowHeight: CGFloat = 24
-    private var listHeight: CGFloat { CGFloat(min(max(items.count, 1), 6)) * Self.rowHeight + (columns == nil ? 0 : Self.rowHeight + 6) }
+    private var listHeight: CGFloat { CGFloat(min(max(items.count, 1), maxRows)) * Self.rowHeight + (columns == nil ? 0 : Self.rowHeight + 6) }
 
     var body: some View {
+        ScrollViewReader { list in
+            VStack(alignment: .leading, spacing: Space.sm) {
+                // No control beside it, so the explanation takes the full width.
+                described(title, help, column: false)
+                editor(list)
+            }
+        }
+    }
+
+    /// The list as a section of a settings page.
+    /// - Parameters:
+    ///   - header: the header of the group, for a list that is the first section of its group.
+    ///   - place: where Show Setting of a flow chart leads. On the box: a scroll does not find the id of a section with no rows.
+    func section(header: AnyView? = nil, place: (setting: FlowSetting, focus: FlowFocus)? = nil) -> some View {
         Section {
             EmptyView()
         } header: {
@@ -649,17 +697,7 @@ struct ListEditor: View {
         } footer: {
             // A grouped Form turns off the scrolling of a list in its rows, and no modifier turns it on. The footer is not
             // a row, so the list is there, in a box that looks like one.
-            let box = GroupBox {
-                ScrollViewReader { list in
-                    VStack(alignment: .leading, spacing: Space.sm) {
-                        // No control beside it, so the explanation takes the full width.
-                        described(title, help, column: false)
-                        editor(list)
-                    }
-                }
-                .padding(Space.xxs)
-            }
-            .font(.body)
+            let box = GroupBox { padding(Space.xxs) }.font(.body)
             Group {
                 if let place { box.flowSetting(place.setting, place.focus) } else { box }
             }
@@ -747,6 +785,34 @@ struct ListEditor: View {
             model.error = error.localizedDescription
         }
     }
+}
+
+/// The Risk paths or the Skip paths of Auto Review: too many and too long for a field of the page.
+private struct PathsSheet: View {
+    let settings: SettingsModel
+    @Environment(\.undoManager) private var undoManager
+
+    var body: some View {
+        let asksBot = !settings.fields.approve.reviewer.isEmpty
+        VStack(alignment: .leading, spacing: Space.md) {
+            ListEditor(title: asksBot ? "Risk paths" : "Skip paths",
+                       help: "\(asksBot ? "They stop no PR. The bot gets at most 20 matching file names for each PR." : "PRs that change a matching file are never approved.") **/ is any folder, * any name, ! an exception.",
+                       placeholder: "**/Migrations/**", items: settings.fields.approve.skipPaths, model: settings.paths,
+                       add: Validation.add(path:to:), save: { try settings.save(\.approve.skipPaths, $0) }, maxRows: 8)
+            HStack {
+                Spacer()
+                Button("Done") { settings.editsPaths = false }.keyboardShortcut(.cancelAction)
+            }
+        }
+        .padding(Space.lg)
+        .frame(width: 480)
+        // The sheet is a window with an undo manager of its own, for the text that the user types. The saved changes are in
+        // that of the page.
+        .onCommand(Selector(("undo:"))) { manager?.undo() }
+        .onCommand(Selector(("redo:"))) { manager?.redo() }
+    }
+
+    private var manager: UndoManager? { settings.paths.input.isEmpty ? settings.undoManager : undoManager }
 }
 
 /// Why a value was not saved, under its field. Red mark and red text: a value that is not saved is a failure (SET-5).
