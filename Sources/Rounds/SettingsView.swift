@@ -442,7 +442,7 @@ struct SettingsView: View {
                 .toggleStyle(.checkbox)
             }
         } footer: {
-            footer(nil, help: "Right-click the pill for Keep Mac Awake, Settings and Quit. Hold ⌘ and drag the pill to move it along the edge.")
+            footer(nil, help: "Right-click the pill for Keep Mac Awake, Darken Screens, Settings, Check for Updates and Quit. Hold ⌘ and drag the pill to move it along the edge.")
         }
     }
 
@@ -516,7 +516,7 @@ struct SettingsView: View {
                     Toggle("Orca", isOn: Binding(get: { model.orcaOn }, set: { model.orcaOn = $0 })).labelsHidden().toggleStyle(.switch)
                 }
             }
-                .help("Reads your bot chats and the Items that need you from the Orca app. A chat that a bot starts for a worker shows only while an Item of it needs you. Return opens the chat in Orca.")
+                .help("Reads your bot chats and the Items that need you from the Orca app. A worker that a chat starts shows under it while the worker runs. Return opens the chat in Orca.")
         } footer: {
             footer(model.hookError ?? model.codexError ?? model.codexHookError)
         }
