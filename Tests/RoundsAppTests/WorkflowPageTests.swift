@@ -215,6 +215,8 @@ private var plain: [String: Any] { ["repo": "acme/*", "recipient": "bot:Builder"
     #expect(try Dictionary(uniqueKeysWithValues: record.eventNotices().map { ($0.repo, $0.tries) }) == ["acme/web": 0, "acme-labs/site": Events.maxTries])
     #expect(sweeps == 1)
     _ = try page.control("Send Test for acme")
+    try page.control("Send Again for acme-labs").press()
+    #expect(try record.eventNotices().map(\.tries) == [0, 0] && sweeps == 2)
 }
 
 @MainActor @Test func sendTestGoesToTheBotOfItsLineAndItsResultGoesWithTheBot() async throws {
@@ -232,10 +234,11 @@ private var plain: [String: Any] { ["repo": "acme/*", "recipient": "bot:Builder"
 }
 
 @MainActor @Test func thePageSaysWhyNoBotGetsANotice() throws {
-    for (routes, command, line) in [([], Orca.command, "Empty: none. No bot gets a notice."),
+    for (routes, command, line) in [([], Orca.command, "Empty: none. No bot gets a notice about your PRs."),
                                     ([acme], [], "The event command is empty, so no bot gets a notice about your PRs."),
-                                    ([noa], Orca.command, "Each owner that gets a PR is off, so no bot gets a notice."),
-                                    ([route("acme/*", [])], Orca.command, "No owner that is on has an event, so no bot gets a notice.")] {
+                                    ([noa], Orca.command, "Each owner that gets a PR is off, so no bot gets a notice about your PRs."),
+                                    // The second line is on and has events, but the first one takes each PR.
+                                    ([route("acme/*", []), acme], Orca.command, "No owner that gets a PR and is on has an event, so no bot gets a notice about your PRs.")] {
         let page = try Hosted(routes, command: command)
         defer { page.close() }
         #expect(page.texts.contains(line))
@@ -253,15 +256,35 @@ private var plain: [String: Any] { ["repo": "acme/*", "recipient": "bot:Builder"
     }
 }
 
-@MainActor @Test func withNoCommandNothingWaitsForOrca() throws {
-    let page = try Hosted([acme], command: [], orca: .notRunning)
-    defer { page.close() }
-    #expect(!page.elements.contains { $0.label == "Open Orca" })
+/// The state before the first Add Owner: the sheet has no bot to pick, and the page says why.
+@MainActor @Test func withNoCommandThePageSaysThatOrcaIsClosedAndKeepsNoNotice() throws {
+    for (state, line) in [(Orca.State.notRunning, "Orca is not running. Open it to pick a bot or to send a test."),
+                          (.notInstalled, "Orca not found. Install it to pick a bot or to send a test.")] {
+        let page = try Hosted([], command: [], orca: state)
+        defer { page.close() }
+        #expect(page.texts.contains(line) && page.elements.contains { $0.label == "Open Orca" } == (state == .notRunning))
+        #expect(!page.texts.contains { $0.contains("keeps each notice") })
+    }
 }
 
-@MainActor @Test func theBotsLoadWhenOrcaOpens() async throws {
+@MainActor @Test func eachCommandOfTheMenuActsOnItsLine() async throws {
+    let page = try Hosted([acme, labs])
+    defer { page.close() }
+    // A press on "..." opens a real menu, so the commands show as buttons here.
+    page.show(VStack { SettingsView(model: page.model, workflow: page.workflow, content: .page(.workflow)).menuItems(labs, at: 1, routes: page.routes) })
+    try page.control("Edit…").press()
+    #expect(page.workflow.draft?.index == 1 && page.workflow.draft?.route == labs)
+    try page.control("Send Test").press()
+    for _ in 0..<200 where !page.workflow.testing.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(page.orca.sent.map(\.recipient) == ["bot:Reviewer"])
+    try page.control("Remove").press()
+    #expect(page.routes == [acme])
+}
+
+@MainActor @Test(arguments: [AutoGitSettingsPage.workflow, .autoApprove]) func theBotsLoadWhenOrcaOpens(_ shown: AutoGitSettingsPage) async throws {
     let page = try Hosted([acme], orca: .notRunning)
     defer { page.close() }
+    page.show(shown)
     let bots = page.orca.bots
     page.orca.bots = []
     await page.workflow.loadBots()
@@ -290,6 +313,25 @@ private var plain: [String: Any] { ["repo": "acme/*", "recipient": "bot:Builder"
     let rule = WorkflowRule(page.model.fields)
     for outcome in rule.when.outcomes + rule.tell.outcomes { #expect(page.texts.contains(outcome.phrase)) }
     #expect(page.texts.contains("Merged: House Rules merged your PR, in a pass or from My PRs."))
+}
+
+@MainActor @Test(arguments: [370.0, 560, 700]) func aLongNameStaysInItsLineAndALongBotInTheBox(_ width: Double) throws {
+    let long = route("a-very-long-organization-name-of-acme/a-long-repository", "A bot with a name of 34 letters ok", base: "release-2026")
+    let page = try Hosted([long, labs])
+    defer { page.close() }
+    page.window.appearance = NSAppearance(named: .aqua)
+    page.window.setContentSize(NSSize(width: width, height: 1200))
+    page.settle()
+    let frame = page.window.convertToScreen(page.window.contentView!.frame)
+    let bot = try page.control("Bot for \(long.name)", "AXPopUpButton").frame
+    // The box ends 20 pt before the window.
+    #expect(bot.maxX <= frame.maxX - 20 && bot.width > 60, "\(bot) in \(frame)")
+    guard width > 560 else { return }
+    let top = try page.control("Send notices for \(long.name)", "AXCheckBox").frame, next = try page.control("Send notices for acme-labs", "AXCheckBox").frame
+    // The names are 98 pt wide and end 8 pt before the controls. Under the two lines of the name is nothing.
+    let below = NSRect(x: top.minX - 104, y: next.maxY + 2, width: 96, height: top.midY - 28 - next.maxY - 2)
+    #expect(below.height > 4)
+    #expect(try pixels(page, below) { $0.brightnessComponent < 0.6 } == 0)
 }
 
 // MARK: The rule against the pass
@@ -347,7 +389,7 @@ private let mergeConfigs = [on(), on { $0.enabled = false }, on { $0.branches = 
         + "unknown merge method, or CI is green but GitHub says that a check is not."))
     #expect(plain.events[1].help == "A PR for Auto Merge is approved and goes into a base branch of Auto Merge.")
     #expect(withLabel.events[1].help == "A PR for Auto Merge is approved, goes into a base branch of Auto Merge and has the label ready."
-        + " While it waits for the label of its base, branch protection and a check that is not green give no notice.")
+        + " While it waits for the label of its base, \"blocked by branch protection\" and \"CI is green but GitHub says that a check is not\" give no notice.")
     #expect(plain.when.outcomes.map(\.text) == ["already told, draft, or only another reason: other base, not approved", "blocked while CI runs or the merge state is not known yet"])
 }
 

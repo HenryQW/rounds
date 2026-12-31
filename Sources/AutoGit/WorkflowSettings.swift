@@ -298,7 +298,7 @@ extension SettingsView {
                     RuleRow("Owners") {
                         Button("Add Owner…") { workflow.edit(nil, routes: routes) }
                         if let nothing = rule.nothing { note(nothing) } else { help(rule.order) }
-                        if let orca = workflow.orca, orca != .running, !model.fields.events.command.isEmpty { orcaWarning(orca) }
+                        if let orca = workflow.orca, orca != .running { orcaWarning(orca) }
                     }
                     ForEach(routes.indices, id: \.self) { i in line(rule.lines[i], routes[i], at: i, routes: routes) }
                 }
@@ -322,8 +322,10 @@ extension SettingsView {
 
     private func orcaWarning(_ orca: Orca.State) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
-            note(orca == .notInstalled ? "Orca not found. House Rules keeps each notice. Install Orca to send them."
-                    : "Orca is not running. House Rules keeps each notice and sends it when Orca opens.", isRisk: true)
+            // With no command, House Rules keeps no notice.
+            let keeps = !model.fields.events.command.isEmpty
+            note(orca == .notInstalled ? "Orca not found. " + (keeps ? "House Rules keeps each notice. Install Orca to send them." : "Install it to pick a bot or to send a test.")
+                    : "Orca is not running. " + (keeps ? "House Rules keeps each notice and sends it when Orca opens." : "Open it to pick a bot or to send a test."), isRisk: true)
             if orca == .notRunning {
                 Button("Open Orca") { NSWorkspace.shared.open(URL(filePath: Orca.app)) }
             }
@@ -373,18 +375,25 @@ extension SettingsView {
         Binding(get: { route.recipient }, set: { workflow.setBot($0, route, at: i, settings: model) })
     }
 
+    private func isBusy(_ route: EventRoute) -> Bool {
+        workflow.orca == .notRunning || workflow.orca == .notInstalled || workflow.testing.contains(WorkflowModel.key(route))
+    }
+
+    @ViewBuilder func menuItems(_ route: EventRoute, at i: Int, routes: [EventRoute]) -> some View {
+        Button("Edit…") { workflow.edit(i, routes: routes) }
+        Button("Send Test") { workflow.sendTest(route) }.disabled(isBusy(route))
+        Divider()
+        Button("Remove") { workflow.remove(route, at: i, settings: model) }
+    }
+
     @ViewBuilder private func commands(_ route: EventRoute, at i: Int, routes: [EventRoute]) -> some View {
         let failed = Events.notices(of: i, routes: routes, workflow.notices).contains { $0.sentAt == nil && $0.tries > 0 }
-        let isBusy = workflow.orca == .notRunning || workflow.orca == .notInstalled || workflow.testing.contains(WorkflowModel.key(route))
         let title = failed ? "Send Again" : "Send Test"
         Button(title) { if failed { workflow.sendAgain(i, routes: routes) } else { workflow.sendTest(route) } }
-            .disabled(isBusy)
+            .disabled(isBusy(route))
             .accessibilityLabel("\(title) for \(route.name)")
         Menu {
-            Button("Edit…") { workflow.edit(i, routes: routes) }
-            Button("Send Test") { workflow.sendTest(route) }.disabled(isBusy)
-            Divider()
-            Button("Remove") { workflow.remove(route, at: i, settings: model) }
+            menuItems(route, at: i, routes: routes)
         } label: {
             // A borderless menu takes its name from its image only.
             Image(systemName: "ellipsis").accessibilityLabel("More commands for \(route.name)")
@@ -548,13 +557,17 @@ struct BotPicker: View {
         }
     }
 
+    /// As wide as its name; a name that is too long for the line is cut in the middle.
     var menu: some View {
-        Picker(title, selection: $recipient) {
+        let picker = Picker(title, selection: $recipient) {
             ForEach(choices, id: \.recipient) { Text($0.text).tag($0.recipient) }
         }
         .labelsHidden()
-        .fixedSize()
         .disabled(choices.isEmpty)
+        return ViewThatFits(in: .horizontal) {
+            picker.fixedSize()
+            picker.lineLimit(1).truncationMode(.middle).help(choices.first { $0.recipient == recipient }?.text ?? "")
+        }
     }
 
     @ViewBuilder var purpose: some View {

@@ -133,6 +133,8 @@ public struct RuleRow<Content: View>: View {
     public var body: some View {
         // The control has the name as its label.
         DotText(name, dot)
+            // The name of an owner or a repository can be long, and the height of the row does not count it.
+            .lineLimit(way == nil ? nil : 2).truncationMode(.middle).help(way == nil ? "" : name)
             .anchorPreference(key: RuleWays.self, value: .bounds) { bounds in way.map { [RuleWay(part: $0, bounds: bounds)] } ?? [] }
             .layoutValue(key: RuleSlot.self, value: .label).accessibilityHidden(true)
         VStack(alignment: .leading, spacing: Space.xxs) { content }.layoutValue(key: RuleSlot.self, value: .field)

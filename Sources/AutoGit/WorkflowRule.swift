@@ -37,10 +37,10 @@ struct WorkflowRule: Equatable {
         let reached = routes.indices.filter(c.events.isReached)
         let on = reached.filter { routes[$0].enabled }
         let sending = on.filter { !routes[$0].sends.isEmpty }
-        let nothing: String? = routes.isEmpty ? "Empty: none. No bot gets a notice."
+        let nothing: String? = routes.isEmpty ? "Empty: none. No bot gets a notice about your PRs."
             : c.events.command.isEmpty ? "The event command is empty, so no bot gets a notice about your PRs."
-            : on.isEmpty ? "Each owner that gets a PR is off, so no bot gets a notice."
-            : sending.isEmpty ? "No owner that is on has an event, so no bot gets a notice."
+            : on.isEmpty ? "Each owner that gets a PR is off, so no bot gets a notice about your PRs."
+            : sending.isEmpty ? "No owner that gets a PR and is on has an event, so no bot gets a notice about your PRs."
             : nil
 
         let ownersOnly = routes.allSatisfy(\.isOwner)
@@ -72,7 +72,7 @@ struct WorkflowRule: Equatable {
                             help: "A PR for Auto Merge is approved" + (s.requireLabel.isEmpty ? " and goes into a base branch of Auto Merge."
                                 : ", goes into a base branch of Auto Merge and has the label \(s.requireLabel).")
                                 // `MergeRules.blocks` drops these two beside another block, and a missing base label never tells.
-                                + (s.basesWithOwnLabel.isEmpty ? "" : " While it waits for the label of its base, branch protection and a check that is not green give no notice."))
+                                + (s.basesWithOwnLabel.isEmpty ? "" : " While it waits for the label of its base, \"blocked by branch protection\" and \"\(MergeBlock.notGreen)\" give no notice."))
         }
         events = [Event(kind: .merged, texts: [.init(text: "House Rules merged your PR, in a pass or from My PRs.")]), blocked,
                   Event(kind: .mergeFailed, texts: [.init(text: "House Rules tried to merge your PR, and GitHub gave an error.")])]
