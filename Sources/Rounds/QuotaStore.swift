@@ -33,16 +33,20 @@ struct QuotaOutcome: Equatable {
 
     func mark(_ account: QuotaAccount) -> QuotaResult? {
         guard let done = results.first(where: { $0.account.isSame(as: account) }), !Self.isNewer(account, than: done) else { return nil }
-        if case .account = target, done.result == .justUpdated { return .justUpdated }
+        if case .account = target, done.result == .justUpdated, failures.isEmpty { return .justUpdated }
         return done.result >= .notAsked ? done.result : nil
     }
 
-    func isOver(_ reply: QuotaReply, now: Date) -> Bool {
-        if failures.isEmpty, behind.isEmpty { return now.timeIntervalSince(time) > 60 }
-        return !behind.isEmpty && behind.allSatisfy { done in
-            let accounts = reply.accounts.filter(done.account.isSame)
-            return !accounts.isEmpty && accounts.allSatisfy { Self.isNewer($0, than: done) }
+    /// What is still true after a good read; nil when nothing is left to say.
+    func current(_ reply: QuotaReply, now: Date) -> QuotaOutcome? {
+        let isOld = now.timeIntervalSince(time) > 60
+        var new = self
+        if isOld { new.failures = [] }
+        // Also an account that magpie does not have any more.
+        new.results.removeAll { done in
+            done.result >= .notAsked && reply.accounts.filter(done.account.isSame).allSatisfy { Self.isNewer($0, than: done) }
         }
+        return new.failures.isEmpty && (new.results.isEmpty || isOld && new.behind.isEmpty) ? nil : new
     }
 
     private static func isNewer(_ account: QuotaAccount, than done: QuotaRefreshed) -> Bool {
@@ -153,7 +157,7 @@ final class QuotaStore {
         guard !Demo.isOn, !isChanging, new != nil || newRefresh != nil else { return nil }
         change = .testing
         defer { change = nil }
-        if let problem = await test(new, newRefresh, isSame: isSame) { return problem }
+        if let problem = await test(new, newRefresh) { return problem }
         guard !Task.isCancelled else { return nil }
         change = .saving
         drop()
@@ -180,20 +184,26 @@ final class QuotaStore {
         return await onKeychain { [keys] in try keys.delete(.magpieRefreshKey) } == nil ? Self.unremovedRefresh : nil
     }
 
-    private func test(_ new: MagpieConnection?, _ newRefresh: MagpieConnection?, isSame: Bool) async -> String? {
+    /// magpie says which key can only read. A comparison with a saved key cannot tell which of the two is in the wrong field.
+    private func test(_ new: MagpieConnection?, _ newRefresh: MagpieConnection?) async -> String? {
         if new == nil, connection == nil { await readKeys() }
-        if let newRefresh, newRefresh.key == new?.key || isSame && newRefresh.key == connection?.key {
-            return "This is the read-only key. Paste the key that you made for Refresh."
+        // A refresh needs the read-only key too.
+        if new == nil, connection == nil { return Problem.keychain.words.what }
+        var areReadOnly: [Bool?] = []
+        for (typed, isRefresh) in [(new, false), (newRefresh, true)] {
+            guard let typed, !Task.isCancelled else { areReadOnly.append(nil); continue }
+            do {
+                _ = try await answer(typed.accounts, withRefreshKey: isRefresh)
+                areReadOnly.append(try await isReadOnly(typed, withRefreshKey: isRefresh))
+            } catch { return "\(isRefresh ? "Refresh key" : "Read-only key"): \(error.words.what)" }
         }
         // Else a refresh key could go out with each read.
-        if isSame, let new, new.key == refresher?.key { return "This is the refresh key. Paste the read-only key." }
-        // Without the saved key, nobody can say that the new one is another key.
-        if new == nil, connection == nil { return Problem.keychain.words.what }
-        for (name, typed) in [("Read-only key", new), ("Refresh key", newRefresh)] {
-            guard let typed, !Task.isCancelled else { continue }
-            do { _ = try await answer(typed.accounts, withRefreshKey: typed == newRefresh) } catch { return "\(name): \(error.words.what)" }
+        return switch (areReadOnly[0], areReadOnly[1]) {
+        case (false?, true?): "The keys are in the wrong fields. Paste each key in the other field."
+        case (false?, _): "The read-only key can do more than read. Paste a key that can only read."
+        case (_, true?): "The refresh key can only read. Paste a key with full access."
+        default: nil
         }
-        return nil
     }
 
     private func saveRefresh(_ new: MagpieConnection) async -> String? {
@@ -244,7 +254,7 @@ final class QuotaStore {
                 if let new = try await lastReading(revision) {
                     show(new)
                     readAt = now
-                    if outcome?.isOver(new, now: now) == true { outcome = nil }
+                    outcome = outcome?.current(new, now: now)
                 }
             } catch { if revision == self.revision { (problem, now) = (error, Date()) } }
             if reading?.revision == revision { reading = nil }
@@ -308,39 +318,56 @@ final class QuotaStore {
 
         // magpie can have read some accounts also when a request fails, so a failure does not stop the next steps.
         var failures: [String] = []
+        func add(_ problem: Problem) { if !failures.contains(problem.sentence) { failures.append(problem.sentence) } }
         let outside = asked.filter { !scope.contains($0) }
         if outside.count < asked.count {
-            do { _ = try await answer(request, withRefreshKey: true) } catch { failures.append(error.sentence) }
+            do { _ = try await answer(request, withRefreshKey: true) } catch { add(error) }
             guard revision == self.revision else { return nil }
         }
         // magpie asks the AI providers only for a value older than one minute.
         let old = outside.filter { $0.lastRead.map { Date().timeIntervalSince($0) >= 60 } ?? true }
-        var pauses = 0
+        var isWaiting = false
         if !old.isEmpty, let connection {
             // After the refresh, never together: magpie then does not ask again for what it just read.
             do {
                 _ = try await answer(connection.plainQuotas, withRefreshKey: false)
-                pauses = 7 // 15 s with fast reads; `end` stops slow ones.
-            } catch { failures.append(error.sentence) }
+                isWaiting = true
+            } catch { add(error) }
             guard revision == self.revision else { return nil }
         }
-        let end = ContinuousClock.now + .seconds(15)
-        while true {
-            let after: QuotaReply
-            do {
-                guard let reply = try await lastReading(revision) else { return nil }
-                after = reply
-            } catch { return revision == self.revision ? failed(failures + (failures.contains(error.sentence) ? [] : [error.sentence])) : nil }
-            show(after)
-            let isDone = after.results(of: old, since: before, clicked: clicked).allSatisfy { $0.result == .updated }
-            guard !isDone, pauses > 0, ContinuousClock.now < end else {
-                return QuotaOutcome(target: target, time: Date(), failures: failures, results: after.results(of: asked, since: before, clicked: clicked),
-                                    isPlain: outside.count == asked.count)
+        let reads = Task { [isWaiting] in
+            var last = Result<QuotaReply, Problem>.failure(.timeout)
+            while !Task.isCancelled {
+                do throws(Problem) {
+                    guard let reply = try await lastReading(revision) else { break }
+                    show(reply)
+                    last = .success(reply)
+                    if !isWaiting || reply.results(of: old, since: before, clicked: clicked).allSatisfy({ $0.result == .updated }) { break }
+                } catch {
+                    // A read that the limit stopped does not undo the good one before it.
+                    if !Task.isCancelled { last = .failure(error) }
+                    break
+                }
+                // The plain read does not wait for the AI providers.
+                await pause(.seconds(2))
             }
-            // The plain read does not wait for the AI providers.
-            pauses -= 1
-            await pause(.seconds(2))
-            guard revision == self.revision else { return nil }
+            return last
+        }
+        // For all reads together, also when each answer is slow.
+        let limit = Task {
+            await pause(.seconds(15))
+            reads.cancel()
+        }
+        let last = await reads.value
+        limit.cancel()
+        guard revision == self.revision else { return nil }
+        switch last {
+        case .success(let after):
+            return QuotaOutcome(target: target, time: Date(), failures: failures, results: after.results(of: asked, since: before, clicked: clicked),
+                                isPlain: outside.count == asked.count)
+        case .failure(let problem):
+            add(problem)
+            return failed(failures)
         }
     }
 
@@ -396,20 +423,35 @@ final class QuotaStore {
         do { return try QuotaScope(accounts: body) } catch { throw .badReply }
     }
 
-    /// A redirect is not followed, so it is an answer with a status other than 200.
+    private func isReadOnly(_ connection: MagpieConnection, withRefreshKey: Bool) async throws(Problem) -> Bool {
+        let (body, status) = try await send(connection.kind)
+        guard let isReadOnly = MagpieConnection.isReadOnly(status: status, body: body) else { throw problem(status, withRefreshKey: withRefreshKey) }
+        return isReadOnly
+    }
+
     private func body(_ request: URLRequest, withRefreshKey: Bool) async throws(Problem) -> Data {
-        let data: Data, response: URLResponse
-        do { (data, response) = try await fetch(request) } catch {
+        let (body, status) = try await send(request)
+        guard status == 200 else { throw problem(status, withRefreshKey: withRefreshKey) }
+        return body
+    }
+
+    /// A redirect is not followed, so it is an answer with a status other than 200.
+    private func send(_ request: URLRequest) async throws(Problem) -> (Data, status: Int) {
+        do {
+            let (data, response) = try await fetch(request)
+            return (data, (response as? HTTPURLResponse)?.statusCode ?? 0)
+        } catch {
             throw switch (error as? URLError)?.code {
             case .appTransportSecurityRequiresSecureConnection: .blocked
             case .timedOut: .timeout
             default: .noAnswer
             }
         }
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        if status == 200 { return data }
+    }
+
+    private func problem(_ status: Int, withRefreshKey: Bool) -> Problem {
         log.info("magpie: status \(status)")
-        throw switch status {
+        return switch status {
         case 401: withRefreshKey ? .refreshKeyRefused : .keyRefused
         case 403: withRefreshKey ? .refreshKeyLimited : .keyRefused
         default: .badReply

@@ -206,7 +206,7 @@ extension QuotaStore.Problem {
         case .blocked: ("macOS blocked the http request to magpie.", "Try again, or use an https address in Connection.")
         case .keyRefused: ("magpie refused the key.", "Set a new key in Connection.")
         case .refreshKeyRefused: ("magpie refused the refresh key.", "Set a new one in Connection.")
-        case .refreshKeyLimited: ("The refresh key cannot refresh. It needs a spending limit and quotas on, and it cannot be read-only.", nil)
+        case .refreshKeyLimited: ("The refresh key cannot refresh. It needs full access, and quotas on if it has a limit.", nil)
         case .badReply: ("magpie sent a reply that Rounds cannot read.", nil)
         case .keychain: ("Could not read the magpie key from Keychain.", "Try again, or set a new key in Connection.")
         }
@@ -236,12 +236,12 @@ extension QuotaResult {
 }
 
 extension QuotaOutcome {
-    /// `service`: the title of the service that the user refreshed.
-    func line(service: String?, isHidden: (QuotaAccount) -> Bool) -> String {
+    /// `service`: the title of the service that the user refreshed. `isFull`: with the name of each account.
+    func line(service: String?, isFull: Bool = false, isHidden: (QuotaAccount) -> Bool) -> String {
         let updated = results.contains { $0.result == .updated }
         var parts = failures
         if updated { parts.append("Updated \(time.formatted(date: .omitted, time: .shortened)).") }
-        if !results.isEmpty, results.allSatisfy({ $0.result == .justUpdated }) {
+        if failures.isEmpty, !results.isEmpty, results.allSatisfy({ $0.result == .justUpdated }) {
             parts.append("Just updated. magpie reads again \(isPlain ? "one minute after the last read" : "30 seconds after the last refresh").")
         }
         let noneUpdated = results.count > 1 && results.allSatisfy { $0.result == .notUpdated }
@@ -250,9 +250,9 @@ extension QuotaOutcome {
             let accounts = results.filter { $0.result == result }.map(\.account)
             if accounts.isEmpty { continue }
             if case .account = target { parts.append(result.mark + "."); continue }
-            let names = accounts.filter { !isHidden($0) }.map(\.name), more = names.count - 3
+            let names = accounts.filter { !isHidden($0) }.map(\.name), most = isFull ? names.count : 3, more = names.count - most
             parts.append(result.mark + ": " + [
-                names.isEmpty ? nil : names.prefix(3).joined(separator: ", ") + (more > 0 ? " and \(more) more" : ""),
+                names.isEmpty ? nil : names.prefix(most).joined(separator: ", ") + (more > 0 ? " and \(more) more" : ""),
                 names.count == accounts.count ? nil : "\(accounts.count - names.count) hidden",
             ].compactMap { $0 }.joined(separator: ", ") + ".")
         }
@@ -310,7 +310,8 @@ struct QuotaView: View {
                 state.windowShows = window?.isMiniaturized == false && !NSApp.isHidden
             }
             .task(id: state.windowShows) { if state.windowShows { await store.poll() } }
-            .onChange(of: store.outcome) { if let line = outcomeLine { AccessibilityNotification.Announcement(line).post() } }
+            // Not the outcome: a later read can make it shorter.
+            .onChange(of: store.outcome?.time) { if let line = outcomeLine(isFull: true) { AccessibilityNotification.Announcement(line).post() } }
     }
 
     private static let windowChanges = Publishers.MergeMany([
@@ -346,16 +347,16 @@ struct QuotaView: View {
         if let target { store.refresh(target) }
     }
 
-    private var outcomeLine: String? {
+    private func outcomeLine(isFull: Bool) -> String? {
         guard let outcome = store.outcome else { return nil }
         var service: String?
         if case .service(let id) = outcome.target { service = store.reply?.accounts.first { $0.service == id }?.serviceTitle ?? id }
-        return outcome.line(service: service, isHidden: store.isHidden)
+        return outcome.line(service: service, isFull: isFull, isHidden: store.isHidden)
     }
 
-    private var summary: String {
+    private func summary(isFull: Bool) -> String {
         if store.refreshing == .all { return "Reading all accounts. This can take a minute." }
-        if let outcomeLine { return outcomeLine }
+        if let line = outcomeLine(isFull: isFull) { return line }
         let isOff = hasValues && store.refreshOff(.all) == .noKey
         return [isOff ? nil : SettingsPage.quota.summary, store.readAt.map { "Updated \($0.formatted(date: .omitted, time: .shortened))." },
                 isOff ? "Refresh is off: add a refresh key in Connection." : nil].compactMap { $0 }.joined(separator: " ")
@@ -364,10 +365,13 @@ struct QuotaView: View {
     private var heading: some View { heading { EmptyView() } }
 
     private func heading(@ViewBuilder _ control: () -> some View) -> some View {
-        let layout = state.width < 480 ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.xs)) : AnyLayout(HStackLayout(alignment: .bottom, spacing: Space.sm))
+        let isNarrow = state.width < 480, title = SettingsPage.quota.title
+        let layout = isNarrow ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.xs)) : AnyLayout(HStackLayout(alignment: .bottom, spacing: Space.sm))
         return layout {
-            PageHeading(SettingsPage.quota.title, summary)
+            // Always the same room, so a long result moves nothing. In a wide page its second line goes into the margin over the list.
+            PageHeading(title, isNarrow ? " \n " : " ").hidden()
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .overlay(alignment: .topLeading) { PageHeading(title, summary(isFull: false), full: summary(isFull: true)).lineLimit(2) }
             control()
         }
         .padding(.leading, QuotaLayout.margin + CardLayout.leading)
@@ -544,7 +548,7 @@ struct QuotaView: View {
             .compactMap { $0 }.joined(separator: " "))
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityActions {
-            if off == nil { refreshButton(account) }
+            if store.canRefresh(.account(account)) { refreshButton(account) }
             if account.pin != nil { hideButton(account, isHidden) }
         }
         .id(account.id)
@@ -683,9 +687,10 @@ private struct QuietText: ViewModifier {
     }
 }
 
-private struct QuotaReading: View {
+struct QuotaReading: View {
     /// If true, the spinner takes the place of the Refresh button.
     var isTrailing = false
+    @Environment(\.backgroundProminence) private var prominence
 
     var body: some View {
         HStack(spacing: Space.xxs) {
@@ -696,7 +701,14 @@ private struct QuotaReading: View {
         .fixedSize()
     }
 
-    private var spinner: some View { ProgressView().controlSize(.mini) }
+    /// The spinner of the system takes no colour, and it almost disappears on the accent fill of a selected row.
+    private var spinner: some View {
+        ProgressView().controlSize(.mini).opacity(prominence == .increased ? 0 : 1).overlay {
+            if prominence == .increased {
+                Image(systemName: "progress.indicator").font(.caption.weight(.semibold)).symbolEffect(.variableColor.iterative).modifier(QuietText())
+            }
+        }
+    }
 }
 
 private struct QuotaMark: View {
@@ -775,10 +787,11 @@ struct QuotaConnectionSheet: View {
 
     private static let commands = """
         magpie gateway-key add Rounds --read-only
-        magpie gateway-key add "Rounds Refresh"
+        magpie gateway-key add "Rounds Refresh" --read-only
         magpie gateway-key list
         magpie gateway-key limit <id> total --cost 1
         magpie gateway-key quotas <id> on
+        magpie gateway-key access <id> full
         """
 
     var body: some View {
@@ -786,7 +799,7 @@ struct QuotaConnectionSheet: View {
         let isSame = typed != nil && typed == saved, hasRefreshKey = isSame && store.refreshKey == .set
         VStack(alignment: .leading, spacing: 10) {
             Text("Connect to magpie").font(.headline)
-            Text("Rounds reads the quota with the read-only key. It uses the refresh key only when you click Refresh. Both keys stay in your Keychain.")
+            Text("Rounds reads the quota with the read-only key. It uses the refresh key only to refresh, and to test it when you connect. Both keys stay in your Keychain.")
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 10, verticalSpacing: 10) {
                 GridRow {
@@ -804,9 +817,9 @@ struct QuotaConnectionSheet: View {
             .disabled(store.isChanging)
             DisclosureGroup("How to make the keys") {
                 VStack(alignment: .leading, spacing: Space.xs) {
-                    note("The first key can only read. Refresh needs a stronger key, which could also use AI models. The limit keeps its possible cost at $1. \"quotas on\" lets a key with a limit see the accounts. Rounds itself never sends a request to a model.")
+                    note("The first key can only read. Refresh needs a key with full access, which could also use AI models. Rounds never does that, but give the key a small spending limit first. A key with a limit sees the accounts only with quotas on.")
                     Text(verbatim: Self.commands).font(.callout.monospaced()).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                    note("\"add\" prints the key one time. \"list\" shows the ID to use for <id>.")
+                    note("\"add\" prints each key one time. For <id>, use the ID that \"list\" shows for Rounds Refresh.")
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, Space.xxs)

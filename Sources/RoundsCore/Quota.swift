@@ -77,6 +77,21 @@ public struct MagpieConnection: Sendable, Equatable {
         return request
     }
 
+    /// Tells a read-only key from another key, and does no work in magpie: magpie refuses a read-only key each path that is
+    /// not on its list, and for another key it has nothing at this path for a GET.
+    public var kind: URLRequest { request("quotas/refresh") }
+
+    /// nil: another answer, which does not tell the kind of the key.
+    public static func isReadOnly(status: Int, body: Data) -> Bool? {
+        switch status {
+        case 403:
+            let error = (try? JSONSerialization.jsonObject(with: body) as? [String: Any])?["error"] as? [String: Any]
+            return error?["code"] as? String == "gateway_key_read_only" ? true : nil
+        case 404, 405: return false
+        default: return nil
+        }
+    }
+
     /// Of RFC 3986, so ASCII only.
     private static let unreserved = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
 

@@ -220,6 +220,17 @@ func magpieAddressRules(text: String, url: String?) {
     }
 }
 
+@Test func magpieTellsWhichKeyCanOnlyRead() throws {
+    let kind = try MagpieConnection(address: MagpieAddress("https://magpie.example"), key: "test-key").kind
+    #expect(kind.httpMethod == "GET" && kind.url?.absoluteString == "https://magpie.example/v1/magpie/quotas/refresh")
+    for (status, body, isReadOnly) in [
+        (403, #"{"error":{"code":"gateway_key_read_only"}}"#, true), (404, "{}", false), (405, "", false),
+        (403, #"{"error":{"code":"gateway_key_browser_only"}}"#, nil), (403, "", nil), (200, "{}", nil), (500, "", nil),
+    ] as [(Int, String, Bool?)] {
+        #expect(MagpieConnection.isReadOnly(status: status, body: Data(body.utf8)) == isReadOnly, "\(status) \(body)")
+    }
+}
+
 @Test func magpieRequests() throws {
     let connection = try MagpieConnection(address: MagpieAddress("100.64.0.1:3000/"), key: " test-key\n")
     #expect(connection.quotas.url?.absoluteString == "http://100.64.0.1:3000/v1/magpie/quotas?kept=1&holds=0")

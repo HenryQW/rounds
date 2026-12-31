@@ -13,7 +13,7 @@ AI Quota is a page of the Rounds window. It shows each of your AI accounts, how 
 2. Right-click the pill, choose Settings…, and open AI Quota in the sidebar.
 3. Click Connect…. Type the address of magpie and paste the keys.
 
-Rounds tests each key with one read before it saves it. To change a key later, click Connection in the toolbar. An empty key field keeps the saved key. For another server, paste the keys of that server.
+Rounds tests each key before it saves it, and refuses a key in the wrong field. To change a key later, click Connection in the toolbar. An empty key field keeps the saved key. For another server, paste the keys of that server.
 
 The address is a server and a port, for example `https://magpie.example`. An `http` address works only with `localhost` or an IP address of a private network or of Tailscale (100.64.0.0/10), not with a host name.
 
@@ -25,16 +25,19 @@ The read-only key can only read. Make it on the computer that runs magpie:
 magpie gateway-key add Rounds --read-only
 ```
 
-Refresh needs a stronger key, which could also use AI models. Rounds never sends a request to a model, and a limit keeps the possible cost of the key at $1. With quotas on, a key with a limit can see the accounts:
+Refresh needs a key with full access, which could also use AI models. Rounds never sends a request to a model. We recommend a small spending limit, for example $1. magpie does not require it, and it estimates the cost. A key with a limit sees the accounts only with quotas on.
+
+In this order, the key has its limit before it gets full access:
 
 ```sh
-magpie gateway-key add "Rounds Refresh"
+magpie gateway-key add "Rounds Refresh" --read-only
 magpie gateway-key list
 magpie gateway-key limit <id> total --cost 1
 magpie gateway-key quotas <id> on
+magpie gateway-key access <id> full
 ```
 
-`add` prints the key one time. `list` shows the ID to use for `<id>`.
+`add` prints each key one time. For `<id>`, use the ID that `list` shows for Rounds Refresh.
 
 ## What it shows
 
@@ -53,9 +56,9 @@ Refresh makes magpie ask the AI providers again. It starts only when you start i
 - One service: the button at the end of its heading.
 - One account: Refresh Account in its "…" menu. With ⌥⌘R, you refresh the selected account or service.
 
-It can take a minute, and the old values stay until then. One refresh works at a time. The line under the title then says when the values were updated, and which accounts were not updated or not asked. magpie does not ask again when it just read an account, and the line says so.
+It can take a minute, and the old values stay until then. One refresh works at a time. The line under the title then says when the values were updated, and which accounts were not updated or not asked. Move the pointer to the line to see all names. magpie does not ask again when it just read an account, and the line says so.
 
-If the refresh key cannot see an account, Rounds uses the read-only key for it. magpie then reads each value older than one minute, also of other accounts.
+If the refresh key cannot see an account, Rounds uses the read-only key for it. magpie then reads each value that it finds old, also of other accounts. That is one minute for an account in use, and longer for an idle one.
 
 If magpie cannot tell an account from the others of its service, you can only refresh the service.
 

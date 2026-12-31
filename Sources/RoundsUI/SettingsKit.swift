@@ -31,13 +31,16 @@ public enum PageLayout {
 public struct PageHeading: View {
     private let title: String
     private let summary: String
+    private let full: String?
 
-    public init(_ title: String, _ summary: String) { (self.title, self.summary) = (title, summary) }
+    /// - Parameter full: the help and VoiceOver text of a `summary` that is shortened.
+    public init(_ title: String, _ summary: String, full: String? = nil) { (self.title, self.summary, self.full) = (title, summary, full) }
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title).font(.system(size: 20, weight: .semibold)).tracking(-0.4).foregroundStyle(.primary) // style-ok: the page title (spec 5.4)
-            Text(summary).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            let line = Text(summary).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if let full { line.help(full).accessibilityLabel(full) } else { line }
         }
     }
 }

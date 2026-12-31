@@ -17,24 +17,25 @@ final class FakeMagpie: @unchecked Sendable {
     private var _requests: [URLRequest] = []
     private var _keys: [String: String] = ["magpie": "test-key"]
     private var _refused: Set<String> = []
-    private var _pauses = 0
+    private var _isLate = false
     let defaults = MemoryDefaults()
 
     var answer: Answer { get { lock.withLock { _answer } } set { lock.withLock { _answer = newValue } } }
-    /// In order, then the last one again. `answer` is for each other route.
+    /// In order, then the last one again. `answer` is for each other route, but "kind" goes by the key: one with "refresh" in it has full access.
     var routes: [String: [Answer]] { get { lock.withLock { _routes } } set { lock.withLock { _routes = newValue } } }
     var requests: [URLRequest] { lock.withLock { _requests } }
     var keys: [String: String] { get { lock.withLock { _keys } } set { lock.withLock { _keys = newValue } } }
     var key: String? { get { keys["magpie"] } set { keys["magpie"] = newValue } }
     /// "read magpie", "save magpierefresh": what the Keychain refuses.
     var refused: Set<String> { get { lock.withLock { _refused } } set { lock.withLock { _refused = newValue } } }
-    var pauses: Int { lock.withLock { _pauses } }
+    /// The 15 s of a refresh are over. The pause between two reads takes no time.
+    var isLate: Bool { get { lock.withLock { _isLate } } set { lock.withLock { _isLate = newValue } } }
     var address: String? { defaults.string(forKey: "magpieAddress") }
 
     init(address: String? = "http://localhost:3000") { defaults.set(address, forKey: "magpieAddress") }
 
     static func route(_ request: URLRequest) -> String {
-        if request.httpMethod == "POST" { return "refresh" }
+        if request.url?.path().hasSuffix("refresh") == true { return request.httpMethod == "POST" ? "refresh" : "kind" }
         if request.url?.path().hasSuffix("quotas") == true { return request.url?.query() == nil ? "plain" : "kept" }
         return key(request).contains("refresh") ? "scope" : "accounts"
     }
@@ -56,7 +57,10 @@ final class FakeMagpie: @unchecked Sendable {
         return QuotaStore(keys: keys, defaults: defaults, fetch: { request in
             let route = Self.route(request)
             let next = { self.lock.withLock { () -> Answer in
-                guard let answers = self._routes[route], let first = answers.first else { return self._answer }
+                guard let answers = self._routes[route], let first = answers.first else {
+                    if route != "kind" { return self._answer }
+                    return Self.key(request).contains("refresh") ? .status(404, "{}") : .status(403, #"{"error":{"code":"gateway_key_read_only"}}"#)
+                }
                 return first
             } }
             self.lock.withLock { self._requests.append(request) }
@@ -73,7 +77,9 @@ final class FakeMagpie: @unchecked Sendable {
                 while !Task.isCancelled { try? await Task.sleep(for: .milliseconds(10)) }
                 return (Data(#"{"data":[]}"#.utf8), HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
             }
-        }, pause: { _ in self.lock.withLock { self._pauses += 1 } })
+        }, pause: { duration in
+            while duration > .seconds(2), !self.isLate, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(10)) }
+        })
     }
 }
 
@@ -172,7 +178,7 @@ private struct KeychainRefused: Error {}
     #expect(await store.connect(address: "https://magpie.example/", key: " new-key ", refreshKey: " ") == nil)
     #expect(magpie.key == "new-key" && magpie.address == "https://magpie.example")
     await store.read()
-    #expect(magpie.requests.count == 3)
+    #expect(magpie.requests.count == 4)
     #expect(magpie.requests.allSatisfy { $0.url?.host() == "magpie.example" && $0.value(forHTTPHeaderField: "Authorization") == "Bearer new-key" })
     #expect(store.reply != nil)
 }
@@ -183,7 +189,7 @@ private struct KeychainRefused: Error {}
     #expect(await store.connect(address: "https://magpie.example", key: "new-key", refreshKey: "") == QuotaStore.unsaved)
     #expect(magpie.address == "http://localhost:3000" && store.address?.url.host() == "localhost")
     await store.read()
-    #expect(magpie.requests.dropFirst().allSatisfy { $0.url?.host() == "localhost" && $0.value(forHTTPHeaderField: "Authorization") == "Bearer test-key" })
+    #expect(magpie.requests.dropFirst(2).allSatisfy { $0.url?.host() == "localhost" && $0.value(forHTTPHeaderField: "Authorization") == "Bearer test-key" })
 }
 
 @Test @MainActor func aResultForTheOldAddressIsDropped() async {
@@ -195,7 +201,7 @@ private struct KeychainRefused: Error {}
     magpie.answer = .status(200, #"{"data":[]}"#)
     #expect(await store.connect(address: "https://magpie.example", key: "new-key", refreshKey: "") == nil)
     await store.read()
-    #expect(store.reply != nil && magpie.requests.count == 5)
+    #expect(store.reply != nil && magpie.requests.count == 6)
     await old.value
     #expect(store.problem == nil && store.reply != nil)
 }
@@ -404,13 +410,36 @@ private extension FakeMagpie {
 }
 
 /// magpie answers the plain read before it asks the AI providers.
-@Test(arguments: [2, 9]) @MainActor func thePlainReadWaitsForTheNewValue(oldReads: Int) async throws {
-    let old = cards(600, 600, 600), magpie = FakeMagpie.withRefresh(before: old, after: Array(repeating: old, count: oldReads) + [cards(600, -1, 600)])
+@Test @MainActor func thePlainReadWaitsForTheNewValue() async throws {
+    let old = cards(600, 600, 600), magpie = FakeMagpie.withRefresh(before: old, after: [old, old, cards(600, -1, 600)])
     let store = magpie.store()
     await store.read()
     await store.refresh(try target("claude/2", store))?.value
-    #expect(magpie.asked == ["scope", "plain"])
-    #expect(magpie.pauses == min(oldReads, 7) && results(store) == ["claude/2": oldReads == 2 ? .updated : .notUpdated])
+    #expect(magpie.asked == ["scope", "plain"] && results(store) == ["claude/2": .updated])
+}
+
+@Test(arguments: ["no new value", "no answer", "no answer at all"]) @MainActor func theReadsAfterARefreshEndTogether(why: String) async throws {
+    let old = cards(600, 600, 600), store: QuotaStore
+    let magpie = FakeMagpie.withRefresh(before: old, after: ["no new value": [old], "no answer": [old, .hang]][why] ?? [.hang])
+    store = magpie.store()
+    await store.read()
+    let refresh = store.refresh(try target("claude/2", store))
+    #expect(await waitUntil { magpie.requests.filter { FakeMagpie.route($0) == "kept" }.count >= (why == "no answer" ? 4 : 3) })
+    #expect(store.refreshing != nil)
+    magpie.isLate = true
+    #expect(await waitUntil { store.refreshing == nil })
+    magpie.routes["kept"] = [old]
+    await refresh?.value
+    #expect(results(store) == (why == "no answer at all" ? [:] : ["claude/2": .notUpdated]))
+    #expect(store.outcome?.failures == (why == "no answer at all" ? [timeout] : []) && store.reply != nil)
+}
+
+@Test @MainActor func theSameFailureIsSaidOneTime() async {
+    let magpie = FakeMagpie.withRefresh(after: [.down]), store = magpie.store()
+    await store.read()
+    (magpie.routes["refresh"], magpie.routes["plain"]) = ([.down], [.down])
+    await store.refresh(.all)?.value
+    #expect(store.outcome?.failures == [noAnswer])
 }
 
 @Test @MainActor func magpieIsNotAskedForAnOutsideAccountThatItJustRead() async throws {
@@ -422,7 +451,7 @@ private extension FakeMagpie {
 
 private let timeout = "magpie did not answer in time.", noAnswer = "magpie does not answer.", badReply = "magpie sent a reply that Rounds cannot read."
 private let refused = "magpie refused the refresh key. Set a new one in Connection."
-private let limited = "The refresh key cannot refresh. It needs a spending limit and quotas on, and it cannot be read-only."
+private let limited = "The refresh key cannot refresh. It needs full access, and quotas on if it has a limit."
 
 @Test(arguments: ["scope", "refresh"], [
     (FakeMagpie.Answer.status(401, "secret words"), refused), (.status(403, "secret words"), limited), (.timeout, timeout), (.down, noAnswer),
@@ -506,7 +535,11 @@ private let limited = "The refresh key cannot refresh. It needs a spending limit
     expect(magpie, store, address: "http://localhost:3000", key: "test-key", item: "http://localhost:3000\nrefresh-2", refreshKey: .set)
     #expect(await store.connect(address: "localhost:3000", key: "key-2", refreshKey: "") == nil)
     expect(magpie, store, address: "http://localhost:3000", key: "key-2", item: "http://localhost:3000\nrefresh-2", refreshKey: .set)
-    #expect(magpie.requests.map(FakeMagpie.key) == ["refresh-2", "key-2"])
+    #expect(magpie.requests.map(FakeMagpie.key) == ["refresh-2", "refresh-2", "key-2", "key-2"])
+    // The new keys work at once, not only after the next start.
+    await store.read()
+    await store.refresh(.service("codex"))?.value
+    #expect(Set(magpie.requests.dropFirst(4).map(FakeMagpie.key)) == ["key-2", "refresh-2"])
 }
 
 @Test @MainActor func aNewServerNeedsItsOwnKeys() async {
@@ -516,7 +549,7 @@ private let limited = "The refresh key cannot refresh. It needs a spending limit
     expect(magpie, store, address: "http://localhost:3000", key: "test-key", item: refreshItem, refreshKey: .set)
     #expect(await store.connect(address: "https://magpie.example", key: "key-2", refreshKey: "") == nil)
     expect(magpie, store, address: "https://magpie.example", key: "key-2", item: nil, refreshKey: .none)
-    #expect(magpie.requests.filter { $0.url?.host() == "magpie.example" }.map(FakeMagpie.key) == ["key-2"])
+    #expect(magpie.requests.filter { $0.url?.host() == "magpie.example" }.map(FakeMagpie.key) == ["key-2", "key-2"])
 }
 
 @Test(arguments: [
@@ -533,14 +566,52 @@ private let limited = "The refresh key cannot refresh. It needs a spending limit
     #expect(store.reply != nil)
 }
 
-@Test(arguments: [("same", "same", "This is the read-only key."), ("", "test-key", "This is the read-only key."), ("test-refresh", "", "This is the refresh key.")])
-@MainActor func eachKeyHasItsOwnField(key: String, refresh: String, words: String) async {
+private let swapped = "The keys are in the wrong fields.", canDoMore = "The read-only key can do more than read.", canOnlyRead = "The refresh key can only read."
+
+/// `refused`: what the Keychain does not give, so no saved key is there to compare with.
+@Test(arguments: [("refresh-2", "key-2", swapped), ("same", "same", canOnlyRead), ("same-refresh", "same-refresh", canDoMore), ("", "test-key", canOnlyRead), ("test-refresh", "", canDoMore)],
+      [[], ["read magpierefresh"]] as [Set<String>])
+@MainActor func eachKeyHasItsOwnField(typed: (key: String, refresh: String, words: String), refused: Set<String>) async {
+    let magpie = FakeMagpie.withRefresh(), store = magpie.store()
+    magpie.refused = refused
+    await store.read()
+    #expect(await store.connect(address: "localhost:3000", key: typed.key, refreshKey: typed.refresh)?.hasPrefix(typed.words) == true)
+    expect(magpie, store, address: "http://localhost:3000", key: "test-key", item: refreshItem, refreshKey: refused.isEmpty ? .set : .unknown)
+    #expect(magpie.requests.allSatisfy { $0.httpMethod == "GET" })
+}
+
+@Test @MainActor func theFirstConnectRefusesSwappedKeysAndTakesTheRightPair() async {
+    let magpie = FakeMagpie(address: nil), store = magpie.store()
+    magpie.keys = [:]
+    #expect(await store.connect(address: "localhost:3000", key: "refresh-2", refreshKey: "key-2")?.hasPrefix(swapped) == true)
+    #expect(magpie.keys.isEmpty && magpie.address == nil && store.address == nil)
+    #expect(await store.connect(address: "localhost:3000", key: "key-2", refreshKey: "refresh-2") == nil)
+    expect(magpie, store, address: "http://localhost:3000", key: "key-2", item: "http://localhost:3000\nrefresh-2", refreshKey: .set)
+}
+
+/// The keys that an older Rounds saved in each other's field.
+@Test @MainActor func theRightPairReplacesSwappedKeys() async {
+    let magpie = FakeMagpie.withRefresh(), store = magpie.store()
+    magpie.keys = ["magpie": "refresh-2", "magpierefresh": "http://localhost:3000\nkey-2"]
+    await store.read()
+    #expect(await store.connect(address: "localhost:3000", key: "key-2", refreshKey: "refresh-2") == nil)
+    expect(magpie, store, address: "http://localhost:3000", key: "key-2", item: "http://localhost:3000\nrefresh-2", refreshKey: .set)
+}
+
+@Test(arguments: [(FakeMagpie.Answer.status(403, #"{"error":{"code":"other"}}"#), "Refresh key: " + limited), (.status(200, #"{"data":[]}"#), "Refresh key: " + badReply), (.timeout, "Refresh key: " + timeout)])
+@MainActor func aKeyOfAnUnknownKindIsNotSaved(answer: FakeMagpie.Answer, words: String) async {
     let magpie = FakeMagpie.withRefresh(), store = magpie.store()
     await store.read()
-    let count = magpie.requests.count
-    #expect(await store.connect(address: "localhost:3000", key: key, refreshKey: refresh)?.hasPrefix(words) == true)
-    #expect(magpie.requests.count == count)
+    magpie.routes["kind"] = [answer]
+    #expect(await store.connect(address: "localhost:3000", key: "", refreshKey: "refresh-2") == words)
     expect(magpie, store, address: "http://localhost:3000", key: "test-key", item: refreshItem, refreshKey: .set)
+}
+
+@Test @MainActor func aRefreshKeyIsNotSavedWithoutAReadOnlyKey() async {
+    let magpie = FakeMagpie.withRefresh(), store = magpie.store()
+    magpie.refused = ["read magpie"]
+    #expect(await store.connect(address: "localhost:3000", key: "", refreshKey: "refresh-2") == "Could not read the magpie key from Keychain.")
+    #expect(magpie.keys["magpierefresh"] == refreshItem && magpie.requests.isEmpty)
 }
 
 @Test @MainActor func eachFailedSaveKeepsAGoodConnection() async {
