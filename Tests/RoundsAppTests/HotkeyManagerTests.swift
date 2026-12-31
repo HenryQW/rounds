@@ -1,5 +1,6 @@
 import Carbon
 import Foundation
+import TestDefaults
 import Testing
 @testable import Rounds
 
@@ -7,9 +8,7 @@ import Testing
 private func shortcut(_ key: Int) -> Shortcut { Shortcut(keyCode: UInt32(key), modifiers: UInt32(cmdKey | optionKey | controlKey | shiftKey), key: "F") }
 
 @MainActor private func withHotkeys(_ body: (HotkeyManager, HotkeyManager, UserDefaults) throws -> Void) rethrows {
-    let name = FileManager.default.temporaryDirectory.appending(path: "rounds-test-\(UUID())").path
-    let defaults = UserDefaults(suiteName: name)!
-    defer { defaults.removePersistentDomain(forName: name) }
+    let defaults = MemoryDefaults()
     let first = HotkeyManager(id: 101, key: "first", standard: shortcut(kVK_F18), defaults: defaults)
     let second = HotkeyManager(id: 102, key: "second", standard: shortcut(kVK_F19), defaults: defaults)
     defer { (first.isOn, second.isOn) = (false, false) }

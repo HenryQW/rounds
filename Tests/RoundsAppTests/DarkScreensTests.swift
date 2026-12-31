@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import IOKit.pwr_mgt
 import RoundsCore
+import TestDefaults
 import Testing
 @testable import Rounds
 
@@ -34,9 +35,7 @@ import Testing
 }
 
 @MainActor private func withDark(follows: Bool = true, _ body: (DarkScreens, FakeMac, UserDefaults) throws -> Void) rethrows {
-    let name = FileManager.default.temporaryDirectory.appending(path: "rounds-test-\(UUID())").path
-    let defaults = UserDefaults(suiteName: name)!
-    defer { defaults.removePersistentDomain(forName: name) }
+    let defaults = MemoryDefaults()
     let fake = FakeMac(), dark = DarkScreens(defaults: defaults, mac: fake.mac)
     dark.followsSharing = follows
     defer {
@@ -65,8 +64,7 @@ import Testing
 }
 
 @MainActor @Test func theSwitchIsOffAtFirst() {
-    let name = FileManager.default.temporaryDirectory.appending(path: "rounds-test-\(UUID())").path
-    #expect(!DarkScreens(defaults: UserDefaults(suiteName: name)!, mac: FakeMac().mac).followsSharing)
+    #expect(!DarkScreens(defaults: MemoryDefaults(), mac: FakeMac().mac).followsSharing)
 }
 
 @MainActor @Test func startWiresTheShortcutAndTheDisplays() {
@@ -331,9 +329,7 @@ import Testing
 
 /// With real time: the tick that it asks for comes.
 @MainActor @Test func theNextTickFindsASession() async {
-    let name = FileManager.default.temporaryDirectory.appending(path: "rounds-test-\(UUID())").path
-    let defaults = UserDefaults(suiteName: name)!
-    defer { defaults.removePersistentDomain(forName: name) }
+    let defaults = MemoryDefaults()
     let fake = FakeMac(), dark = DarkScreens(defaults: defaults, mac: fake.mac)
     dark.followsSharing = true
     fake.sessions = [7]

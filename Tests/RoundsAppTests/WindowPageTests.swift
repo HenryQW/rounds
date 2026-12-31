@@ -1,13 +1,11 @@
 import AutoGit
 import Foundation
+import TestDefaults
 import Testing
 @testable import Rounds
 
 private func withDefaults(_ body: (UserDefaults) throws -> Void) rethrows {
-    let name = FileManager.default.temporaryDirectory.appending(path: "rounds-test-\(UUID())").path
-    let defaults = UserDefaults(suiteName: name)!
-    defer { defaults.removePersistentDomain(forName: name) }
-    try body(defaults)
+    try body(MemoryDefaults())
 }
 
 @Test func theFirstPageIsMyPRsOrGeneralWithHouseRulesOff() {

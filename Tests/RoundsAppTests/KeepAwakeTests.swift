@@ -1,6 +1,7 @@
 import Foundation
 import IOKit.pwr_mgt
 import RoundsCore
+import TestDefaults
 import Testing
 @testable import Rounds
 
@@ -51,9 +52,7 @@ import Testing
 }
 
 @MainActor private func withAwake(_ body: (KeepAwake, FakeMac, UserDefaults) throws -> Void) rethrows {
-    let name = FileManager.default.temporaryDirectory.appending(path: "rounds-test-\(UUID())").path
-    let defaults = UserDefaults(suiteName: name)!
-    defer { defaults.removePersistentDomain(forName: name) }
+    let defaults = MemoryDefaults()
     let fake = FakeMac()
     let awake = KeepAwake(defaults: defaults, mac: fake.mac)
     defer { awake.apps = []; awake.stop() }
@@ -227,9 +226,7 @@ func theMouseMoveDoesNotHoldBackTheRemoteMessages(move: Int, away: Int) throws {
 
 /// With real time: the tick that `KeepAwake` asks for comes, and the one that a newer tick replaced does not.
 @MainActor @Test func keepAwakeTicksOnceWhenTheTimeComes() async {
-    let name = FileManager.default.temporaryDirectory.appending(path: "rounds-test-\(UUID())").path
-    let defaults = UserDefaults(suiteName: name)!
-    defer { defaults.removePersistentDomain(forName: name) }
+    let defaults = MemoryDefaults()
     let fake = FakeMac(), awake = KeepAwake(defaults: defaults, mac: fake.mac)
     defer { awake.stop() }
     awake.start(minutes: 2)
