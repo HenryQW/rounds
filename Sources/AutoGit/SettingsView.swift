@@ -14,7 +14,14 @@ enum TextSetting: Hashable {
 @MainActor @Observable
 final class SettingsModel {
     /// The settings as saved: each change saves at once (SET-5). Demo mode starts from its placeholder settings.
-    private(set) var fields = Demo.isOn ? Demo.config : ConfigFields()
+    private(set) var fields = Demo.isOn ? Demo.config : ConfigFields() {
+        // The draft of a label goes with its base: a base that is typed again would show it, and save it.
+        didSet { for case .baseLabel(let base) in Array(drafts.keys) + fieldErrors.keys where !fields.merge.bases.contains(base) { discardDraft(.baseLabel(base)) } }
+    }
+    /// The label of each base that a save of this page removed. A later label does not clear it, because Undo can take that label away.
+    private(set) var lostLabels: [String: String] = [:]
+    /// The bases that the last save removed with their label, so the next Undo brings both back.
+    private(set) var undoRestores: Set<String> = []
     @ObservationIgnored let defaults: UserDefaults
     @ObservationIgnored let importURL: URL
     private var doc: ConfigDocument?
@@ -26,6 +33,7 @@ final class SettingsModel {
     var fieldErrors: [TextSetting: String] = [:]
     /// The window's undo manager: Undo and Redo step through the saved changes. The view sets it.
     @ObservationIgnored weak var undoManager: UndoManager?
+    private(set) var restores = 0
     @ObservationIgnored var onStagingPauseChange: (MergeSettings) -> Void = { _ in }
     let authors = ListEditorModel()
     let requestAuthors = ListEditorModel()
@@ -36,7 +44,6 @@ final class SettingsModel {
     let paths = ListEditorModel()
     let teams = ListEditorModel()
     let mergeBases = ListEditorModel()
-    let mergeChart = FlowChartState()
     /// The setting that Show Setting of a flow chart marks, until it loses the keyboard focus.
     var shown: FlowSetting?
     var editsPaths = false
@@ -57,8 +64,13 @@ final class SettingsModel {
             doc = d
             storedAtLastLoadOrSave = stored
             if d.fields != fields {
-                undoManager?.removeAllActions(withTarget: self)
+                clearUndo()
+                let old = fields.merge
                 fields = d.fields
+                // What another program removes or labels is not "You removed".
+                lostLabels = lostLabels.filter { base, _ in
+                    fields.merge.bases.contains(base) ? fields.merge.label(for: base) == nil : !old.bases.contains(base)
+                }
             }
             loadError = nil
         } catch {
@@ -108,6 +120,9 @@ final class SettingsModel {
         }
         let old = fields
         fields = valid
+        let removed = old.merge.branches.filter { !$0.label.isEmpty && !valid.merge.bases.contains($0.base) }
+        for branch in removed { lostLabels[branch.base] = branch.label }
+        undoRestores = Set(removed.map(\.base))
         // An undo saves the fields before the change; the undo of that undo is the redo.
         undoManager?.registerUndo(withTarget: self) { $0.restore(old) }
         if old.merge.stagingPaused != valid.merge.stagingPaused { onStagingPauseChange(valid.merge) }
@@ -119,8 +134,18 @@ final class SettingsModel {
         guard !Demo.isOn else { return false }
         guard !Self.samePropertyList(stored, storedAtLastLoadOrSave) else { return false }
         load()
-        undoManager?.removeAllActions(withTarget: self)
+        clearUndo()
         return true
+    }
+
+    private func clearUndo() {
+        undoManager?.removeAllActions(withTarget: self)
+        undoRestores = []
+    }
+
+    func pageGoes() {
+        clearUndo()
+        lostLabels = [:]
     }
 
     /// Property-list values can compare equal in Foundation even when their stored types differ.
@@ -148,6 +173,7 @@ final class SettingsModel {
     /// Undo and Redo: saves `old` again and drops the drafts, so each field shows the value that it saves. After a
     /// change made outside the app it writes nothing.
     private func restore(_ old: ConfigFields) {
+        restores += 1
         drafts = [:]
         fieldErrors = [:]
         guard !changedOutside() else { return }
@@ -286,8 +312,15 @@ struct SettingsView: View {
         return m.branches.filter { $0.base != MergeSettings.stagingBase }
     }
 
+    /// The settings keep one entry for each name in any case, so "Main" beside "main" would lose a base or a label at the next load.
+    private static func addBase(_ input: String, to list: [String]) throws -> [String] {
+        let new = try Validation.add(branch: input, to: list)
+        if let same = list.first(where: { $0.caseInsensitiveCompare(new.last!) == .orderedSame }) { throw ConfigError.duplicate(same) }
+        return new
+    }
+
     static func mergeBasesNote(_ m: MergeSettings) -> String? {
-        guard !m.bases.isEmpty else { return "Auto Merge merges nothing until you add a base branch." }
+        guard !m.bases.isEmpty else { return "Empty: none. Auto Merge merges nothing until you add a base branch." }
         let active = activeMergeBranches(m)
         guard !active.isEmpty else { return nil }
         let open = active.filter(\.label.isEmpty).map(\.base)
@@ -353,11 +386,13 @@ struct SettingsView: View {
                 model.load()
             }
             .onChange(of: focus) { old, _ in if let old { model.commit(old) } }
+            // A field that keeps the focus has an Undo of its own, which would then show a text that is not saved.
+            .onChange(of: model.restores) { focus = nil }
             .onDisappear {
                 model.shown = nil
                 model.commitDrafts()
                 // Undo belongs to this page: on another page, Command-Z would change a setting that the user cannot see.
-                undoManager?.removeAllActions(withTarget: model)
+                model.pageGoes()
             }
     }
 
@@ -371,7 +406,6 @@ struct SettingsView: View {
                 case .autoApprove:
                     approve
                 case .autoMerge:
-                    Section { FlowChartView(.autoMerge(model.fields), state: model.mergeChart) { show($0, scroll) } }
                     merge
                 case .workflow:
                     Section { FlowChartView(.workflow(model.fields), state: workflow.chart) { show($0, scroll) } }
@@ -396,8 +430,7 @@ struct SettingsView: View {
     private func show(_ name: String, _ scroll: ScrollViewProxy) {
         guard let setting = FlowSetting(rawValue: name) else { return }
         scroll.scrollTo(setting, anchor: .center)
-        // A text field with a border draws the ring itself.
-        if setting == .requireLabel { focus = .requireLabel } else { model.shown = setting }
+        model.shown = setting
         scrollAndSpeak(setting, scroll)
     }
 
@@ -510,8 +543,9 @@ struct SettingsView: View {
     }
 
     private func names(_ title: String, _ placeholder: String, _ path: WritableKeyPath<ConfigFields, [String]>, _ list: ListEditorModel,
-                       _ add: @escaping (String, [String]) throws -> [String], isDimmed: Bool = false, @ViewBuilder under: () -> some View) -> some View {
-        let isDimmed = isDimmed || !model.fields.approve.enabled
+                       _ add: @escaping (String, [String]) throws -> [String], isDimmed: Bool = false, rule: KeyPath<ConfigFields, Bool> = \.approve.enabled,
+                       @ViewBuilder under: () -> some View) -> some View {
+        let isDimmed = isDimmed || !model.fields[keyPath: rule]
         return RuleRow(title) {
             TokenList(title: title, placeholder: placeholder, path: path, add: add, settings: model, model: list, isDimmed: isDimmed)
             under()
@@ -543,68 +577,121 @@ struct SettingsView: View {
         Text(text).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
 
-    private func note(_ text: String) -> some View { Label(text, systemImage: "info.circle").font(.callout).foregroundStyle(.secondary) }
+    private func note(_ text: String, isRisk: Bool = false) -> some View {
+        Label {
+            Text(text).foregroundStyle(isRisk ? AnyShapeStyle(RowMark.Tone.needsUser.textColor) : AnyShapeStyle(.secondary))
+        } icon: {
+            Image(systemName: isRisk ? "exclamationmark.triangle" : "info.circle").foregroundStyle(isRisk ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+        }
+        .font(.callout).fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// The name of a row is hidden from VoiceOver, so a fixed text says it.
+    private func fixed(_ row: String, _ text: String) -> some View {
+        Text(text).fixedSize(horizontal: false, vertical: true).accessibilityLabel("\(row): \(text)")
+    }
 
     /// The explanation of a rule's switch while it is off: the rows under it stay editable (SET-4).
     nonisolated static let offNote = "Off: the settings below have no effect."
 
     @ViewBuilder private var merge: some View {
-        let settings = model.fields.merge
-        let off = !settings.enabled
+        let rule = AutoMergeRule(model.fields), steps = AutoMergeRule.Step.allCases
         Section {
-            Toggle(isOn: model.binding(\.merge.enabled)) {
-                described("Merge my PRs", off ? Self.offNote : "Merges the PRs in Ready to merge.")
-            }
-            .help("Merge when not a draft, CI is green, approvals are met, the merge state is clean and no review thread on the current code is open.")
-            .flowSetting(.autoMerge, place)
-            if settings.bases.contains(MergeSettings.stagingBase) {
-                let paused = settings.stagingPaused
-                LabeledContent {
-                    HStack(spacing: 8) {
-                        Text(paused ? "Paused" : "Active").foregroundStyle(.secondary)
-                        Button(paused ? "Resume Staging" : "Pause Staging") {
-                            model.change(\.merge.stagingPaused, !paused)
-                        }
-                    }
-                } label: {
-                    described("Staging automatic merges", "Applies only to the staging base branch.")
+            Toggle(isOn: model.binding(\.merge.enabled)) { described("Merge my PRs", rule.state, column: false) }
+                .accessibilityLabel("Merge my PRs")
+        }
+        Section {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(steps, id: \.self) { step in
+                    RuleStepView(rule[step], next: step == steps.last ? nil : rule.steps[step.rawValue + 1]) { rows(of: step) }
                 }
-                .dimmed(off)
-                .flowSetting(.staging, place)
             }
+            .dimmed(!model.fields.merge.enabled)
         }
-        Section {
-            Toggle(isOn: model.binding(\.merge.allowWithoutChecks)) {
-                described("Merge PRs with no checks", "Off: a PR without checks is not green.")
+    }
+
+    @ViewBuilder private func rows(of step: AutoMergeRule.Step) -> some View {
+        let s = model.fields.merge
+        switch step {
+        case .who:
+            RuleRow("Authors") {
+                fixed("Authors", "Only you").padding(.top, 4)
+                help("Each of your open PRs, by itself.")
             }
-            .flowSetting(.noChecks, place)
-            LabeledContent {
+        case .place:
+            names("Base branches", "None. Type a branch name.", \.merge.bases, model.mergeBases, Self.addBase, rule: \.merge.enabled) {
+                if let text = Self.mergeBasesNote(s) {
+                    note(text, isRisk: Self.activeMergeBranches(s).contains { MergeSettings.protectedBases.contains($0.base) && $0.label.isEmpty })
+                }
+                lostLabels
+            }
+            if !s.bases.isEmpty { RuleRow("Label by base") { labelsByBase } }
+            if s.bases.contains(MergeSettings.stagingBase) {
+                RuleRow("Staging") {
+                    HStack(spacing: Space.xs) {
+                        fixed("Staging", "Automatic merges: \(s.stagingPaused ? "Paused" : "Active")")
+                        Button(s.stagingPaused ? "Resume Staging" : "Pause Staging") { model.change(\.merge.stagingPaused, !s.stagingPaused) }
+                    }
+                    help("Applies only to the staging base branch.")
+                }
+            }
+        case .when:
+            RuleRow("Green CI") {
+                HStack(spacing: Space.xs) {
+                    fixed("Green CI", "Always")
+                    help("Merge only when every check passed.")
+                }
+            }
+            toggle("No checks", \.merge.allowWithoutChecks, s.allowWithoutChecks ? "A PR with no checks counts as green." : "Off: a PR without checks is not green.")
+            RuleRow("Also needed") {
+                fixed("Also needed", "Approved, not a draft, clean merge state, no open review thread").padding(.top, 4)
+                help("A thread on outdated code does not count. A repo that needs no review gives no approval, so its PRs stay open.")
+            }
+            RuleRow("Required label") {
                 committing(TextField("Required label", text: model.text(.requireLabel), prompt: Text("None")).settingField(), .requireLabel)
-            } label: {
-                described("Required label", "Merge only PRs with this label. A label for a base below is needed too.")
+                fieldError(.requireLabel)
+                help("Only PRs with this label, into each base branch.")
             }
-            .flowSetting(.requireLabel, place)
-            fieldError(.requireLabel)
-            Toggle(isOn: model.binding(\.merge.deleteBranch)) {
-                described("Delete the branch", "After a merge. Off keeps the branch.")
+        case .then:
+            RuleRow("Action") {
+                fixed("Action", "Merge it with the method of the repo").padding(.top, 4)
+                help("When GitHub refuses the merge, the PR stays open.")
             }
-            .flowSetting(.deleteBranch, place)
+            toggle("Delete branch", \.merge.deleteBranch, "After the merge. Off keeps the branch.")
         }
-        .dimmed(off)
-        ListEditor(title: "Base branches", help: "Merge only PRs into these branches. A branch with a label merges only PRs with that label.",
-                   placeholder: "Branch name", items: model.fields.merge.bases, model: model.mergeBases,
-                   add: Validation.add(branch:to:), save: { try model.save(\.merge.bases, $0) },
-                   warning: Self.mergeBasesNote(settings),
-                   warningIsRisk: Self.activeMergeBranches(settings).contains { MergeSettings.protectedBases.contains($0.base) && $0.label.isEmpty },
-                   columns: ListEditor.Columns(item: "Branch", detail: "Label") { base in
-                       AnyView(BaseLabelCell(label: model.text(.baseLabel(base)).wrappedValue, editing: focus == .baseLabel(base)) {
-                           committing(TextField("Label for \(base)", text: model.text(.baseLabel(base)), prompt: Text("No label").foregroundStyle(.tertiary))
-                               .labelsHidden().textFieldStyle(.plain), .baseLabel(base))
-                       })
-                   },
-                   errors: model.fields.merge.bases.compactMap { model.fieldErrors[.baseLabel($0)] })
-            .section(place: (.mergeBases, place))
-            .dimmed(off)
+    }
+
+    private var lostLabels: some View {
+        let s = model.fields.merge
+        return ForEach(model.lostLabels.sorted { $0.key < $1.key }, id: \.key) { base, label in
+            if !s.bases.contains(base) {
+                // Command-Z takes back typed text first.
+                let undoes = model.undoRestores.contains(base) && model.mergeBases.input.isEmpty && model.drafts.isEmpty && focus == nil
+                note("You removed \(base) and its label \(label)." + (undoes ? " Command-Z brings back both." : ""))
+            } else if s.label(for: base) == nil {
+                let merges = !(s.isStagingPaused && base == MergeSettings.stagingBase)
+                note("\(base) had the label \(label) and has no label now." + (merges ? " Auto Merge merges into it without you." : ""), isRisk: true)
+            }
+        }
+    }
+
+    @ViewBuilder private var labelsByBase: some View {
+        let s = model.fields.merge
+        Grid(alignment: .leading, horizontalSpacing: Space.sm, verticalSpacing: Space.xxs) {
+            ForEach(s.bases, id: \.self) { base in
+                GridRow {
+                    Text(base).foregroundStyle(s.enabled ? AnyShapeStyle(TagColor(name: base).branchText) : AnyShapeStyle(.secondary))
+                        .fixedSize(horizontal: false, vertical: true)
+                    BaseLabelCell(label: model.text(.baseLabel(base)).wrappedValue, editing: focus == .baseLabel(base)) {
+                        committing(TextField("Label for \(base)", text: model.text(.baseLabel(base)), prompt: Text("No label"))
+                            .labelsHidden().textFieldStyle(.roundedBorder), .baseLabel(base))
+                    }
+                    .frame(width: 160)
+                }
+                if model.fieldErrors[.baseLabel(base)] != nil { fieldError(.baseLabel(base)).gridCellColumns(2) }
+            }
+        }
+        help("A PR into the branch needs this label too.")
     }
 
     /// The Linear group of the Tickets page (SET-9). The workspace of a connected Linear key is the workspace of the
@@ -650,29 +737,12 @@ struct ListEditor: View {
     @Bindable var model: ListEditorModel
     let add: (String, [String]) throws -> [String]
     let save: ([String]) throws -> Void
-    var warning: String? = nil
-    /// Orange triangle when true, a plain info line when false.
-    var warningIsRisk = true
-    /// A second column that edits a value of each item, in a table with column headers.
-    var columns: Columns? = nil
-    /// Why a value of the second column was not saved.
-    var errors: [String] = []
     /// More rows scroll (SET-4).
     var maxRows = 6
 
-    struct Columns {
-        let item: String
-        let detail: String
-        let cell: (String) -> AnyView
-    }
-
-    private struct Row: Identifiable {
-        let id: String
-    }
-
     /// The list is as tall as its rows, from 1 (the empty state) to `maxRows`.
     private static let rowHeight: CGFloat = 24
-    private var listHeight: CGFloat { CGFloat(min(max(items.count, 1), maxRows)) * Self.rowHeight + (columns == nil ? 0 : Self.rowHeight + 6) }
+    private var listHeight: CGFloat { CGFloat(min(max(items.count, 1), maxRows)) * Self.rowHeight }
 
     var body: some View {
         ScrollViewReader { list in
@@ -684,10 +754,7 @@ struct ListEditor: View {
         }
     }
 
-    /// - Parameters:
-    ///   - header: the header of the group, for a list that is the first section of its group.
-    ///   - place: where Show Setting of a flow chart leads. On the box: a scroll does not find the id of a section with no rows.
-    func section(header: AnyView? = nil, place: (setting: FlowSetting, focus: FlowFocus)? = nil) -> some View {
+    func section(header: AnyView? = nil) -> some View {
         Section {
             EmptyView()
         } header: {
@@ -695,38 +762,25 @@ struct ListEditor: View {
         } footer: {
             // A grouped Form turns off the scrolling of a list in its rows, and no modifier turns it on. The footer is not
             // a row, so the list is there, in a box that looks like one.
-            let box = GroupBox { padding(Space.xxs) }.font(.body)
-            Group {
-                if let place { box.flowSetting(place.setting, place.focus) } else { box }
-            }
+            GroupBox { padding(Space.xxs) }.font(.body)
             // A footer is inset by 10 pt and has 20 pt under it; the rows of a Form are not and have not.
             .padding(EdgeInsets(top: 0, leading: -10, bottom: -20, trailing: -10))
         }
     }
 
     @ViewBuilder private func editor(_ list: ScrollViewProxy) -> some View {
-        Group {
-            if let columns {
-                Table(items.map(Row.init), selection: $model.selection) {
-                    TableColumn(columns.item) { BranchCell(name: $0.id, selected: model.selection.contains($0.id)) }
-                    TableColumn(columns.detail) { columns.cell($0.id) }
-                }
-                .tableStyle(.bordered(alternatesRowBackgrounds: true))
-            } else {
-                List(items, id: \.self, selection: $model.selection) { Text($0) }
-                    .listStyle(.bordered(alternatesRowBackgrounds: true))
-                    .environment(\.defaultMinListRowHeight, Self.rowHeight)
-                    // Outside a form row the bordered style of a List draws no border; that of a Table does.
-                    .border(.separator)
-            }
-        }
-        .frame(height: listHeight)
-        // An added item has no row to scroll to until the list has the new items.
-        .onChange(of: items) { if let item = items.last, model.selection == [item] { list.scrollTo(item) } }
-        // An empty list says so (DESIGN.md P7).
-        .overlay { if items.isEmpty { Text("No \(title.lowercased())").foregroundStyle(.secondary) } }
-        .onDeleteCommand(perform: remove)
-        .accessibilityLabel(title)
+        List(items, id: \.self, selection: $model.selection) { Text($0) }
+            .listStyle(.bordered(alternatesRowBackgrounds: true))
+            .environment(\.defaultMinListRowHeight, Self.rowHeight)
+            // Outside a form row the bordered style of a List draws no border.
+            .border(.separator)
+            .frame(height: listHeight)
+            // An added item has no row to scroll to until the list has the new items.
+            .onChange(of: items) { if let item = items.last, model.selection == [item] { list.scrollTo(item) } }
+            // An empty list says so (DESIGN.md P7).
+            .overlay { if items.isEmpty { Text("No \(title.lowercased())").foregroundStyle(.secondary) } }
+            .onDeleteCommand(perform: remove)
+            .accessibilityLabel(title)
         HStack(spacing: 6) {
             TextField(placeholder, text: $model.input, prompt: Text(placeholder))
                 .labelsHidden()
@@ -743,18 +797,7 @@ struct ListEditor: View {
             .labelStyle(.iconOnly)
             .fixedSize()
         }
-        if let warning {
-            // A risk needs the user: an orange mark and orange text. A plain note stays secondary.
-            Label {
-                Text(warning).foregroundStyle(warningIsRisk ? AnyShapeStyle(RowMark.Tone.needsUser.textColor) : AnyShapeStyle(.secondary))
-            } icon: {
-                Image(systemName: warningIsRisk ? "exclamationmark.triangle" : "info.circle")
-                    .foregroundStyle(warningIsRisk ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
-            }
-            .font(.callout)
-        }
         if let error = model.error { InvalidValueLine(text: error) }
-        ForEach(errors, id: \.self) { InvalidValueLine(text: $0) }
     }
 
     private func addInput(_ list: ScrollViewProxy) {

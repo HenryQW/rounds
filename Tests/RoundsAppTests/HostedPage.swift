@@ -12,7 +12,6 @@ import Testing
     override func constrainFrameRect(_ frame: NSRect, to screen: NSScreen?) -> NSRect { frame }
 }
 
-/// The real page in a window that never shows, with the settings in a temp folder.
 @MainActor final class Hosted {
     let model: SettingsModel
     let workflow: WorkflowModel
@@ -40,7 +39,6 @@ import Testing
         settle()
     }
 
-    /// Writes the settings as another program does.
     func storeFields(_ change: (inout ConfigFields) -> Void) {
         var c = saved
         change(&c)
@@ -76,7 +74,7 @@ import Testing
         views.compactMap { $0 as? NSTextField }.filter(\.isEditable)
     }
 
-    /// A field that is not a list. SwiftUI gives its name to the accessibility tree only.
+    /// SwiftUI gives the name of a text field to the accessibility tree only.
     func plainField(_ label: String) throws -> NSTextField {
         let frame = try #require(elements.first { $0.label == label && $0.role == "AXTextField" }, "\(label)").frame
         return try #require(fields.first { !($0 is NSTokenField) && window.convertToScreen($0.convert($0.bounds, to: nil)).intersects(frame) })

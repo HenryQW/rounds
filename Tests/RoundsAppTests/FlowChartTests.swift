@@ -33,26 +33,11 @@ private let everyCondition = mergeConfig {
     ($0.stagingPaused, $0.requireLabel, $0.deleteBranch) = (true, "ready", true)
 }
 
-private func title(_ c: MergeCheck) -> String {
+private func step(_ c: MergeCheck) -> AutoMergeRule.Step {
     switch c {
-    case .draft: "Draft"
-    case .staging: "Staging"
-    case .base: "Base"
-    case .ci: "CI"
-    case .approval: "Approval"
-    case .mergeState: "State"
-    case .threads: "Threads"
-    case .label: "Label"
-    case .baseLabel: "By base"
-    case .method: "Method"
+    case .staging, .base, .baseLabel: .place
+    case .draft, .ci, .approval, .mergeState, .threads, .label, .method: .when
     }
-}
-
-/// The checks that are on, each with "<outcome>: <reason>" for each reason that it gives.
-private func exits(_ chart: FlowChart) -> [String: Set<String>] {
-    Dictionary(uniqueKeysWithValues: chart.checks.filter { !$0.part.isOff }.map { check in
-        (check.part.title, Set(check.exits.flatMap { e in e.reason.components(separatedBy: ", ").map { "\(e.outcome.title): \($0)" } }))
-    })
 }
 
 private let mergeConfigs = [
@@ -66,8 +51,8 @@ private let mergeConfigs = [
 ]
 
 @Test(arguments: mergeConfigs)
-func theAutoMergeChartGivesTheBlocksOfThePass(_ c: ConfigFields) {
-    var given: [String: Set<String>] = [:]
+func theAutoMergeStepsGiveTheBlocksOfThePass(_ c: ConfigFields) {
+    var given: [AutoMergeRule.Step: Set<String>] = [:]
     for base in ["dev", "staging", "other"] {
         for labels in [[], ["ready"], ["go"], ["ready", "go"]] {
             for block in variants("acme/api", base: base, labels: labels).flatMap({ MergeRules.blocks($0, settings: c.merge) }) {
@@ -76,13 +61,22 @@ func theAutoMergeChartGivesTheBlocksOfThePass(_ c: ConfigFields) {
                 case .needsUser: "Needs you"
                 default: "Waits"
                 }
-                // The words "clean" and "each other state" of the check cover a state that has no text of its own.
-                let reason = block == .mergeState("HAS_HOOKS") ? "merge state not known yet" : block.chartReason(c.merge)
-                given[title(block.check), default: []].insert("\(outcome): \(reason)")
+                // "Clean merge state" on the page covers a state that has no text of its own.
+                let reason = block == .mergeState("HAS_HOOKS") ? "merge state not known yet" : block.stepReason(c.merge)
+                given[step(block.check), default: []].insert("\(outcome): \(reason)")
             }
         }
     }
-    #expect(exits(FlowChart.autoMerge(c)) == given)
+    let rule = AutoMergeRule(c)
+    var told: [AutoMergeRule.Step: Set<String>] = [:]
+    for step in AutoMergeRule.Step.allCases {
+        for outcome in rule[step].outcomes {
+            #expect(Set(outcome.reasons).count == outcome.reasons.count && outcome.reasons.allSatisfy { outcome.phrase.contains($0) })
+            told[step, default: []].formUnion(outcome.reasons.map { "\(outcome.part.title): \($0)" })
+        }
+    }
+    #expect(told == (c.merge.bases.isEmpty ? [:] : given))
+    #expect(rule.steps.allSatisfy { $0.part.isOff == c.merge.bases.isEmpty })
 }
 
 private func events(_ routes: [EventRoute], command: [String] = Orca.command, autoMerge: Bool = true) -> ConfigFields {
@@ -143,22 +137,27 @@ func theWorkflowChartTellsWhatThePassSends(_ c: ConfigFields) {
     #expect(Set(chart.end.phrase.components(separatedBy: ". ").map { "bot:" + $0.prefix { $0 != " " } }) == told)
 }
 
-@Test func theAutoMergeChartShowsTheSettings() {
-    let all = FlowChart.autoMerge(everyCondition)
-    #expect(all.checks.map(\.part.detail) == ["No", "Not staging", "dev, staging", "Green", "Approved", "Clean", "None", "ready", "go", "Known"])
-    #expect(!all.clock.isOff && all.checks.allSatisfy { !$0.part.isOff } && all.next?.isOff == false)
+@Test func theAutoMergeStepsSayTheirWords() {
+    func texts(_ step: AutoMergeRule.Step, _ c: ConfigFields) -> [String] { AutoMergeRule(c)[step].outcomes.map { "\($0.part.title) \($0.text)" } }
+    #expect(texts(.place, everyCondition) == ["Waits other base, staging paused", "Needs you base label missing"])
+    #expect(texts(.when, mergeConfig { _ in }) == [
+        "Waits CI running, no checks, draft, needs approval, blocked by branch protection, merge state not known yet",
+        "Needs you changes requested, behind base, open thread, unknown method",
+        "Failed CI failing, merge conflicts, or CI is green but GitHub says that a check is not",
+    ])
+}
 
-    let few = FlowChart.autoMerge(mergeConfig { _ in })
-    #expect(few.checks.filter(\.part.isOff).map(\.part.title) == ["Label"] && few.next?.isOff == true)
-
-    let none = FlowChart.autoMerge(mergeConfig { $0.branches = [] })
-    #expect(none.checks.first { $0.part.title == "Base" }?.part.detail == "No PR passes")
-
-    var rule = everyCondition
-    rule.merge.enabled = false
-    let off = FlowChart.autoMerge(rule)
-    #expect(off.clock.title == "Auto Merge is off")
-    #expect((off.starts + [off.clock, off.end] + off.checks.map(\.part) + [off.next].compactMap(\.self)).allSatisfy { $0.isOff })
+@Test func theStateOfAutoMergeSaysWhyNothingMerges() {
+    let staging = [MergeBranch(base: "staging")], pass = "A pass runs every 10 min while House Rules is started. My PRs shows every reason."
+    for (state, c) in [
+        ("Off: the settings below have no effect.", mergeConfig { ($0.enabled, $0.branches) = (false, []) }),
+        ("Auto Merge has no base branch, so it merges nothing.", mergeConfig { $0.branches = [] }),
+        ("Staging is the only base branch and it is paused, so Auto Merge merges nothing.", mergeConfig { ($0.branches, $0.stagingPaused) = (staging, true) }),
+        (pass, mergeConfig { $0.branches = staging }),
+        (pass, everyCondition),
+    ] { #expect(AutoMergeRule(c).state == state) }
+    let off = AutoMergeRule(mergeConfig { $0.enabled = false })
+    #expect(off.steps.allSatisfy { $0.part.isOff && $0.outcomes.isEmpty })
 }
 
 @Test func theWorkflowChartNamesTheBotOrWhyNothingIsSent() {
@@ -371,7 +370,7 @@ func theAutoReviewStepsTellWhatTheSearchFinds(_ c: ConfigFields) throws {
 }
 
 @Test func anOutcomeTileHasItsReasonsInTheOrderOfTheChecks() {
-    for chart in mergeConfigs.map(FlowChart.autoMerge) + eventConfigs.map(FlowChart.workflow) {
+    for chart in eventConfigs.map(FlowChart.workflow) {
         for group in chart.groups {
             #expect(group.checks == Set(group.checks).sorted())
             #expect(group.reasons == group.checks.flatMap { i in chart.checks[i].exits.filter { $0.outcome == group.outcome }.map(\.reason) })

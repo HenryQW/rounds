@@ -63,29 +63,19 @@ private func config(_ change: (inout ConfigFields) -> Void) -> ConfigFields {
     return c
 }
 
-private func merge(_ c: inout ConfigFields) {
-    c.merge.branches = [MergeBranch(base: "dev"), MergeBranch(base: "staging", label: "go")]
-    (c.merge.stagingPaused, c.merge.requireLabel, c.merge.deleteBranch) = (true, "ready", true)
-}
-
-private let pages: [(AutoGitSettingsPage, ConfigFields)] = [
-    (.autoMerge, config { merge(&$0); $0.merge.enabled = true }),
-    (.autoMerge, config { merge(&$0) }),
-    (.workflow, config { $0.events = EventSettings(command: Orca.command, routes: [EventRoute(repo: "acme/*", recipient: "bot:Builder", events: [.merged, .blocked])]) }),
-    (.workflow, config { _ in }),
+private let pages: [ConfigFields] = [
+    config { $0.events = EventSettings(command: Orca.command, routes: [EventRoute(repo: "acme/*", recipient: "bot:Builder", events: [.merged, .blocked])]) },
+    config { _ in },
 ]
 
-/// The parts of the chart of a page that have Show Setting.
-private func chartParts(_ page: AutoGitSettingsPage, _ fields: ConfigFields) -> [FlowChart.Part] {
-    let chart: FlowChart = switch page {
-    case .autoMerge: .autoMerge(fields)
-    default: .workflow(fields)
-    }
+/// The parts of the Workflow chart that have Show Setting.
+private func chartParts(_ fields: ConfigFields) -> [FlowChart.Part] {
+    let chart = FlowChart.workflow(fields)
     return (chart.starts + [chart.clock] + chart.checks.map(\.part) + [chart.end, chart.next].compactMap(\.self)).filter { $0.setting != nil }
 }
 
 @Test func pagesPressEachSetting() {
-    #expect(Set(pages.flatMap { chartParts($0, $1) }.compactMap(\.setting)) == Set(FlowSetting.allCases.map(\.rawValue)))
+    #expect(Set(pages.flatMap(chartParts).compactMap(\.setting)) == Set(FlowSetting.allCases.map(\.rawValue)))
 }
 
 private let small = NSSize(width: 420, height: 420)
@@ -93,15 +83,15 @@ private let small = NSSize(width: 420, height: 420)
 private let large = NSSize(width: 800, height: 1300)
 
 /// Each button of each chart closes its popover, and its setting then has the focus and its ring, in view and not under the top bar.
-@MainActor @Test(arguments: [(small, 0), (small, 2)] + pages.indices.map { (large, $0) })
+@MainActor @Test(arguments: [(small, 0)] + pages.indices.map { (large, $0) })
 func showSettingShowsItsSetting(_ size: NSSize, _ index: Int) async throws {
-    let (page, fields) = pages[index]
+    let fields = pages[index]
     let folder = FileManager.default.temporaryDirectory.appending(path: "rounds-test-\(UUID())")
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     let name = folder.appending(path: "settings").path
     let model = SettingsModel(defaults: try #require(UserDefaults(suiteName: name)), importing: folder.appending(path: "config.json"))
     let workflow = WorkflowModel(store: SharedStore(path: folder.appending(path: "auto-git.sqlite")))
-    let host = NSHostingView(rootView: SettingsView(model: model, workflow: workflow, content: .page(page)).transaction { $0.disablesAnimations = true })
+    let host = NSHostingView(rootView: SettingsView(model: model, workflow: workflow, content: .page(.workflow)).transaction { $0.disablesAnimations = true })
     let window = KeyWindow(contentRect: NSRect(origin: .zero, size: large), styleMask: [.titled, .fullSizeContentView], backing: .buffered, defer: false)
     // The page scrolls under the top bar, as in the Rounds window.
     window.toolbar = NSToolbar()
@@ -124,7 +114,7 @@ func showSettingShowsItsSetting(_ size: NSSize, _ index: Int) async throws {
     // At the small size, the resize must turn the wide chart into one column.
     window.setContentSize(size)
 
-    let parts = chartParts(page, model.fields)
+    let parts = chartParts(model.fields)
     #expect(!parts.isEmpty)
     #expect(await wait { Element(object: host).buttons.contains { $0.help == parts[0].phrase } })
     let scroll = try #require(scrollViews(host).max { $0.frame.height < $1.frame.height })
@@ -158,8 +148,8 @@ func showSettingShowsItsSetting(_ size: NSSize, _ index: Int) async throws {
             (place, looks) = (now, now == place ? looks + 1 : 0)
             return looks >= 5 && !now.isEmpty && window.convertToScreen(host.convert(host.safeAreaRect, to: nil)).insetBy(dx: -1, dy: -1).contains(now)
         }
-        #expect(shown, "\(page) \(part.title): \(place)")
-        #expect(drawsRing(window, around: place), "\(page) \(part.title)")
+        #expect(shown, "\(part.title): \(place)")
+        #expect(drawsRing(window, around: place), "\(part.title)")
         tops[part.setting!] = place.maxY - scroll.documentVisibleRect.minY
     }
     #expect(Set(tops.values).count == tops.count, "\(tops)")
