@@ -13,8 +13,26 @@ public struct CommandResult: Sendable, Equatable {
     }
 
     /// stderr then stdout, for an alert.
-    public var message: String {
-        [err, out].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }.joined(separator: "\n\n")
+    public var message: String { parts.joined(separator: "\n\n") }
+
+    /// The first part only: the stdout of a failed query is the reply of GitHub, for example an HTML page.
+    var reason: String {
+        (parts.first ?? "").split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+
+    /// No token leaves here: the text goes to the log, the record and the screen.
+    private var parts: [String] {
+        [err, out].map {
+            $0.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(
+                of: #"\bgh[opsur]_[\w.-]+|github_pat_\w+|(?i:authorization"?:\s*\S+\s+\S+|(?<=access_token=)[^&\s"]+)|(?<=://)[^/\s@]+(?=@)"#, with: "***", options: .regularExpression)
+        }.filter { !$0.isEmpty }
+    }
+
+    /// GitHub (a 5xx, or its 10 s limit for a query) or the network failed, so the same read can work a moment later.
+    /// gh has no exit status for it, only its text.
+    public var isShortFailure: Bool {
+        status != 0 && err.range(of: #"HTTP 50[0234]|(Get|Post) "https://|(dial|read|write) tcp|error connecting to|unexpected EOF|unexpected end of JSON input|stream error|respond to your request in time|Something went wrong while executing your query"#,
+                                 options: .regularExpression) != nil
     }
 }
 
@@ -61,6 +79,13 @@ public enum GitHubState: Equatable, Sendable {
         guard let query else { return .failed("The GitHub query did not run.") }
         if query.status == 0 { return nil }
         if let authStatus, authStatus.status != 0 { return .notSignedIn }
-        return .failed("gh exited with status \(query.status). \(query.message)")
+        return .failed(String("\(exited) \(query.status). \(query.reason)".prefix(300)))
+    }
+
+    private static let exited = "gh exited with status"
+
+    /// Each failed gh call is the same error for the user: the text can hold a request ID or a port that is new each time.
+    public static func isSameError(_ a: String?, _ b: String?) -> Bool {
+        a == b || [a, b].allSatisfy { $0?.hasPrefix(exited) == true }
     }
 }

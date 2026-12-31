@@ -150,6 +150,15 @@ private func text(_ fold: PRSection.Fold) -> String {
 
 // MARK: failures
 
+@Test func ghErrorsInARowAreOneRow() throws {
+    let r = try Record()
+    try r.pass(at(9, 10), error: "gh exited with status 1. gh: id A")
+    try r.pass(at(9, 20), error: "gh exited with status 1. gh: id B")
+    #expect(try r.page(at(9, 26)).prefix(2) == [
+        "Failed", "- Pass failed before any action | gh exited with status 1. gh: id B | Schedule | 2 passes since 9:10 AM | 09:20",
+    ])
+}
+
 @Test func aPassErrorIsOpenUntilALaterPassWorks() throws {
     let r = try Record()
     try r.pass(at(9), error: "not signed in")
