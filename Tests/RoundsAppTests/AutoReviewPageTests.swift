@@ -651,12 +651,17 @@ func theLastNameRemovedSaysThatAllCount(_ label: String, _ text: String) throws 
         #expect(sheet.firstResponder?.tryToPerform(Selector(("undo:")), with: nil) == true)
         page.settle()
     }
+    let list = try #require(all(sheet.contentView!).compactMap { $0 as? NSTableView }.first)
+    func shows(_ row: Int) -> Bool { list.visibleRect.insetBy(dx: 0, dy: -1).contains(list.rect(ofRow: row)) }
+    #expect(!shows(24))
     try add("infra/**")
     #expect(page.saved.approve.skipPaths.count == 26)
+    #expect(list.numberOfRows == 26 && shows(25), "an added path scrolls into view")
     undo()
     #expect(page.saved.approve.skipPaths.count == 25)
     try add("folder-1/**")
     #expect(page.model.paths.error != nil && page.saved.approve.skipPaths.count == 25)
+    #expect(shows(0) && page.model.paths.selection == ["folder-1/**"])
     #expect(sheet.frame.height <= 456, "\(sheet.frame.height)")
     try add("infra/**")
     page.model.editsPaths = false

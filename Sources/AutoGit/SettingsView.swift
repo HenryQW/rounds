@@ -742,18 +742,6 @@ struct ListEditor: View {
         }
     }
 
-    func section() -> some View {
-        Section {
-            EmptyView()
-        } footer: {
-            // A grouped Form turns off the scrolling of a list in its rows, and no modifier turns it on. The footer is not
-            // a row, so the list is there, in a box that looks like one.
-            GroupBox { padding(Space.xxs) }.font(.body)
-            // A footer is inset by 10 pt and has 20 pt under it; the rows of a Form are not and have not.
-            .padding(EdgeInsets(top: 0, leading: -10, bottom: -20, trailing: -10))
-        }
-    }
-
     @ViewBuilder private func editor(_ list: ScrollViewProxy) -> some View {
         List(items, id: \.self, selection: $model.selection) { Text($0) }
             .listStyle(.bordered(alternatesRowBackgrounds: true))

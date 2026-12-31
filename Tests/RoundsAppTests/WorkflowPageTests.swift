@@ -346,9 +346,8 @@ private let mergeConfigs = [on(), on { $0.enabled = false }, on { $0.branches = 
     #expect(plain.events[1].texts[1] == .init(head: "A PR for Auto Merge:", text: "also no checks, blocked by branch protection, behind base, open review thread, "
         + "unknown merge method, or CI is green but GitHub says that a check is not."))
     #expect(plain.events[1].help == "A PR for Auto Merge is approved and goes into a base branch of Auto Merge.")
-    #expect(withLabel.events[1].help == "A PR for Auto Merge is approved, goes into a base branch of Auto Merge and has the label ready.")
-    let ownLabel = WorkflowRule(config([acme]) { $0.enabled = true; $0.branches = [MergeBranch(base: "main", label: "ship")] })
-    #expect(ownLabel.events[1].help.hasSuffix(" While it waits for the label of its base, branch protection and a check that is not green give no notice."))
+    #expect(withLabel.events[1].help == "A PR for Auto Merge is approved, goes into a base branch of Auto Merge and has the label ready."
+        + " While it waits for the label of its base, branch protection and a check that is not green give no notice.")
     #expect(plain.when.outcomes.map(\.text) == ["already told, draft, or only another reason: other base, not approved", "blocked while CI runs or the merge state is not known yet"])
 }
 
