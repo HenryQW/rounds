@@ -35,6 +35,7 @@ public struct FoldHeading<Content: View>: View {
     private let alignment: VerticalAlignment
     private let toggle: () -> Void
     private let content: Content
+    @Environment(\.backgroundProminence) private var prominence
 
     /// `label`: what VoiceOver says. `inset`: from the edge of the hover fill to `content`. `alignment`: of the chevron.
     public init(label: String, folded: Bool, hovered: Bool, inset: CGFloat, alignment: VerticalAlignment = .firstTextBaseline, toggle: @escaping () -> Void, @ViewBuilder content: () -> Content) {
@@ -55,7 +56,7 @@ public struct FoldHeading<Content: View>: View {
                 content
                 Spacer(minLength: 0)
             }
-            .sectionLabel(Color.quiet)
+            .sectionLabel(prominence == .increased ? Color.white.opacity(0.85) : .quiet)
             .padding(.leading, Space.xs)
             .padding(.vertical, Space.xxs)
             .hoverFill(hovered)
@@ -83,7 +84,7 @@ public enum CardLayout {
 }
 
 /// The heading of a card: an icon, the title and its count, with `note` under them and `columns` after them. `control` is
-/// at the right side, outside the button that folds the card, so both work by themselves.
+/// at the right side, outside the button that folds the card, so both work by themselves. `selected`: it looks as a selected row.
 public struct CardHeading<Icon: View, Note: View, Columns: View, Control: View>: View {
     private let title: String
     private let count: Int?
@@ -91,6 +92,8 @@ public struct CardHeading<Icon: View, Note: View, Columns: View, Control: View>:
     private let titleWidth: CGFloat?
     private let folded: Bool?
     private let hovered: Bool
+    private let selected: Bool
+    @Environment(\.controlActiveState) private var windowState
     private let onHover: (Bool) -> Void
     private let toggle: () -> Void
     private let icon: Icon
@@ -101,39 +104,42 @@ public struct CardHeading<Icon: View, Note: View, Columns: View, Control: View>:
     private static var inset: CGFloat { Space.lg }
 
     /// `label`: what VoiceOver says. `folded`: nil for a card that does not fold, which has no chevron.
-    public init(_ title: String, count: Int?, label: String, titleWidth: CGFloat? = nil, folded: Bool?, hovered: Bool,
+    public init(_ title: String, count: Int?, label: String, titleWidth: CGFloat? = nil, folded: Bool?, hovered: Bool, selected: Bool = false,
                 onHover: @escaping (Bool) -> Void, toggle: @escaping () -> Void, @ViewBuilder icon: () -> Icon, @ViewBuilder note: () -> Note,
                 @ViewBuilder columns: () -> Columns, @ViewBuilder control: () -> Control = { EmptyView() }) {
         (self.title, self.count, self.label, self.titleWidth) = (title, count, label, titleWidth)
-        (self.folded, self.hovered, self.onHover, self.toggle) = (folded, hovered, onHover, toggle)
+        (self.folded, self.hovered, self.selected, self.onHover, self.toggle) = (folded, hovered, selected, onHover, toggle)
         (self.icon, self.note, self.columns, self.control) = (icon(), note(), columns(), control())
     }
 
     public var body: some View {
-        HStack(spacing: 0) {
+        let isAccented = selected && windowState != .inactive
+        return HStack(spacing: 0) {
             if let folded {
-                FoldHeading(label: label, folded: folded, hovered: hovered, inset: Self.inset, alignment: .center, toggle: toggle) { content }
+                FoldHeading(label: label, folded: folded, hovered: hovered && !selected, inset: Self.inset, alignment: .center, toggle: toggle) { content(isAccented) }
                     .onHover(perform: onHover)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
             } else {
-                content.sectionLabel(Color.quiet)
+                content(isAccented).sectionLabel(isAccented ? Color.white.opacity(0.85) : .quiet)
                     .padding(.leading, Self.inset)
                     .padding(.vertical, Space.xxs)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(label)
-                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityAddTraits(selected ? [.isHeader, .isSelected] : .isHeader)
             }
             control.padding(.trailing, CardLayout.trailing - CardLayout.fillInset)
         }
+        .rowFill(selected: selected, hovered: false, active: windowState != .inactive)
         .padding(CardLayout.fillInset)
     }
 
-    private var content: some View {
+    private func content(_ isAccented: Bool) -> some View {
         HStack(spacing: 0) {
             icon.frame(width: CardLayout.leading + CardLayout.gutter - CardLayout.fillInset - Self.inset, alignment: .leading)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(title).font(.body.weight(.semibold)).tracking(0).foregroundStyle(Color.primary) // style-ok: ends the tracking of the label
+                    Text(title).font(.body.weight(.semibold)).tracking(0).foregroundStyle(isAccented ? Color.white : .primary) // style-ok: ends the tracking of the label
                     if let count { Text("\(count)").monospacedDigit() }
                 }
                 note
