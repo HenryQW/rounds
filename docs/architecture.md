@@ -15,7 +15,8 @@ flowchart LR
     App --> Sparkle["Sparkle"]
     App --> SignedService["Keychain service in release-signed builds"]
     SignedService --> Keychain["Login Keychain"]
-    App --> External["Linear, GitHub, Telegram and Bark"]
+    App --> External["Linear, GitHub, Telegram, Bark and magpie"]
+    App --> Orca["Orca's command"]
     Desktop["Claude desktop plugin engine"] --> Bouncer["Bouncer plugin"]
     Bouncer --> Data[("Bouncer records and session titles")]
     Data -->|Titles in Claude desktop sessions| Sources
@@ -29,7 +30,7 @@ flowchart LR
 | House Rules (off by default) | `Package.swift` declares `AutoGitCore` (models, rules and the record, with no UI imports) and `AutoGit` (its rows and status row of the session window, and its list pages, settings pages and sidebar head of the Rounds window). `Rounds` owns the one window, its sidebar and the page that shows. It calls only `AutoGitFeature` and the views of House Rules; it uses the `gh` words and search of `GitHubState`. [Requirements](auto-git/requirements.md) own its behaviour. | `AutoGitCoreTests`, [`scripts/check-style.sh`](../scripts/check-style.sh) |
 | Flow charts of the rules | `MergeCheck` in `AutoGitCore` owns which check gives which block. `Sources/AutoGit/FlowCharts.swift` makes each chart from the settings and those rules. Its lists of the checks of a notice and of Auto Review are written by hand, and the tests compare them with `Events`, `Pass.plan` and the search of `GitHubData`. `RoundsUI` draws it. | `Tests/RoundsAppTests/FlowChartTests.swift` |
 | App bundle | [`scripts/bundle.sh`](../scripts/bundle.sh) assembles the Swift executables, Pi extension and Sparkle. Release-signed builds also include the Keychain service. Beta and Stable publish distinct appcasts. | [Release verification](../website/docs/release.md) checks bundle identity, update metadata and signatures. |
-| Bouncer plugin (Claude desktop, Claude Code CLI) | [Plugin manifest](../plugins/bouncer/.claude-plugin/plugin.json), `hooks/register.tsx` and `skills/bouncer/` use the Claude plugin engine and local commands. In the CLI, `bouncer-sessions` keeps each Bartender as an interactive Claude Code session in a Herdr pane (`herdr agent start`, `herdr agent prompt`), the plugin's Stop hook in that session writes its turn-end note, and the `monitors/monitors.json` monitor reports the note. | [Bouncer test instructions](../plugins/bouncer/README.md#develop-and-test) cover script fixtures and engine tests. |
+| Bouncer plugin (Claude desktop, Claude Code CLI, Pi) | [Plugin manifest](../plugins/bouncer/.claude-plugin/plugin.json), `hooks/register.tsx` and `skills/bouncer/` use the Claude plugin engine and local commands. In the CLI, `bouncer-sessions` keeps each Bartender as an interactive Claude Code session in a Herdr pane (`herdr agent start`, `herdr agent prompt`), the plugin's Stop hook in that session writes its turn-end note, and the `monitors/monitors.json` monitor reports the note. | [Bouncer test instructions](../plugins/bouncer/README.md#develop-and-test) cover script fixtures and engine tests. |
 | Pi Bouncer (dropped 2026-12-07) | [Claim loop](bouncer-mode/pi-loop.md) ran through Pi extensions and scripts in the `henry` skill. It stays for reference only. | [Live test report](bouncer-mode/pi-loop-test.md) records its first run. |
 | Website | [`website/package.json`](../website/package.json) pins the Blume build. `website/blume.config.ts` and `website/theme.css` own web presentation. The install page and script reference the published release. | `pnpm validate` and `pnpm build` from `website/`. |
 

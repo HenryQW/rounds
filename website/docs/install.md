@@ -6,7 +6,7 @@ description: Install Rounds on macOS 27 with one line in Terminal, keep it up to
 ## Requirements
 
 - macOS 27 on a Mac with Apple silicon.
-- At least one agent: Claude Code in the Claude desktop app (the Code tab), Codex, pi, or herdr. Rounds does not read Claude Code sessions started in a terminal, except inside herdr.
+- At least one agent: Claude Code in the Claude desktop app (the Code tab), Codex, pi, herdr, or Orca. Rounds does not read Claude Code sessions started in a terminal, except inside herdr.
 
 ## Install with one line
 
@@ -30,18 +30,18 @@ Rounds 0.1.1 and earlier cannot update themselves: run the install line again, o
 
 ## First launch
 
-Open Rounds from `/Applications`. A pill shows at the right edge of your screen. Rounds has no Dock icon and no menu bar item.
+Open Rounds from `/Applications`. A pill shows at the right edge of your screen. Rounds has no menu bar item. It shows a Dock icon and a menu bar only while its Rounds window (the settings) is open.
 
 ## Install the hooks
 
 A hook is a command that Claude Code or Codex runs at each turn event. Rounds needs hooks to know the live state of those sessions.
 
-1. Right-click the pill and choose Settings, or press ⌘, in the session window.
+1. Right-click the pill and choose Settings…, or press ⌘, in the session window.
 2. Open the Agents page.
 3. Click Install… in the Claude Code row and in the Codex row.
 4. Check the entries in the preview, then confirm.
 
-Rounds keeps a backup of each file it changes. herdr needs no hooks. Rounds connects to it while it runs.
+Rounds keeps a backup of each file it changes. herdr needs no hooks. Rounds connects to it while it runs. Orca needs no hooks: turn on its switch on the same page.
 
 ## Install the pi extension
 

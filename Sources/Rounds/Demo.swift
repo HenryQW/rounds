@@ -11,10 +11,11 @@ private final class EmptyDefaults: UserDefaults {
     override func set(_ value: Any?, forKey defaultName: String) {}
 }
 
-/// Demo mode, for the README picture (`scripts/screenshots.sh`) and the frame checks (`scripts/check-frames.sh`). `--demo` shows fixed placeholder
+/// Demo mode, for the README and website pictures (`scripts/screenshots.sh`) and the frame checks (`scripts/check-frames.sh`). `--demo` shows fixed placeholder
 /// sessions and reads no source, hook file or setting; every source is on. `--demo-scene <name>` opens one window after
 /// launch, with no key or pointer events (window-why: with the Why This State… popover; window-bouncer: with a Bouncer pool;
-/// window-workers: with two workers under an Orca chat, folded; window-workers-open: the same, unfolded); `--demo-appearance light|dark`
+/// window-workers: with two workers under an Orca chat, folded; window-workers-open: the same, unfolded; window-last-call: on
+/// Last Call); `--demo-appearance light|dark`
 /// sets the appearance; `--demo-awake indefinite|timed|app` keeps the Mac awake in looks only (timed: 42 minutes left);
 /// `--demo-quota` sets the state of the AI Quota page (`showQuota`);
 /// `--demo-dark` shows the mark and the menu of dark screens, with no black window.
@@ -86,7 +87,7 @@ enum Demo {
                 if scene?.hasPrefix("window") == true {
                     if scene == "window-children" { PanelController.shared.state.expanded = ["demo-parser", "demo-notes"] }
                     if scene == "window-workers-open" { PanelController.shared.state.expanded = ["orca:demo-parcel"] }
-                    if quiet { PanelController.shared.state.filter = .yourTurn }
+                    if quiet || scene == "window-last-call" { PanelController.shared.state.filter = .yourTurn }
                     if snapshot == nil { NSApp.activate(ignoringOtherApps: true) }
                     PanelController.shared.show()
                     // window-why opens Why This State… on the row that needs input; window-why-report shows its report form,
@@ -276,7 +277,7 @@ enum Demo {
         return (bouncerRows + claudeRows, codexRows, herdrRows, orcaRows)
     }
 
-    private static let loginBranch = "fix/bbq-123-login-redirect"
+    private static let loginBranch = "fix/doc-123-login-redirect"
 
     /// Classifier inputs that give the demo rows their states, for Why This State…: herdr and Codex rows, and the Claude
     /// rows whose state one hook line gives (Needs input, Working, Failed, Background).
@@ -417,7 +418,7 @@ enum Demo {
     /// issue that PR #42 closes, and each demo PR.
     static func tickets(now: Date = Date()) -> [(Lookup, TicketService, [Ticket])] {
         func ago(_ minutes: Double) -> Date { now.addingTimeInterval(-minutes * 60) }
-        let login = Ticket(url: URL(string: "https://linear.app/example/issue/BBQ-123")!, identifier: "BBQ-123", service: .linear,
+        let login = Ticket(url: URL(string: "https://linear.app/example/issue/DOC-123")!, identifier: "DOC-123", service: .linear,
                            title: "Fix the login redirect after an expired session", stateName: "In Progress", stateType: "started",
                            person: "Demo User", updatedAt: ago(40))
         let issue = Ticket(url: URL(string: "https://github.com/example/atlas/issues/812")!, identifier: "#812", service: .github,

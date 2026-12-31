@@ -1,6 +1,6 @@
 ---
 title: How It Works
-description: How Rounds reads the state of each Claude Code, Codex and pi agent, gives each session one state, and shows one number on the pill.
+description: How Rounds reads the state of each Claude Code, Codex, pi, herdr and Orca session, gives it one state, and shows one number on the pill.
 ---
 
 import PillStates from "../components/PillStates.astro";
@@ -8,10 +8,10 @@ import PillStates from "../components/PillStates.astro";
 Rounds does four things, in this order:
 
 <ol class="flow">
-  <li><b>Agents report</b>Hooks, a pi extension, session files and the herdr socket</li>
+  <li><b>Agents report</b>Hooks, a pi extension, session files, the herdr socket and Orca</li>
   <li><b>One state each</b>Eight standard states</li>
   <li><b>Last Call</b>What needs you now</li>
-  <li><b>The pill</b>Shows the Last Call count</li>
+  <li><b>The pill</b>Shows how many need you</li>
 </ol>
 
 ## 1. Agents report what they do
@@ -19,6 +19,7 @@ Rounds does four things, in this order:
 - **Claude Code and Codex:** at each event (a prompt, a tool, a permission request, the end of a turn), the hooks run a small helper, `rounds-hook`. It writes one line to a local state file. Rounds also reads the session files of the Claude desktop app and the Codex threads.
 - **pi:** a small pi extension writes the state of each session to a local file, and Rounds reads the pi session files. pi runs almost any model, so this includes sessions on Claude, GPT, Gemini, local models and more.
 - **herdr:** herdr tells Rounds the state of each agent in its panes through its local socket.
+- **Orca:** Rounds runs Orca's own command to read your chats with bots, also on the Macs that you paired with Orca. It is off until you turn it on.
 
 [Agents](/agents) tells what each agent needs.
 
@@ -31,7 +32,8 @@ Each agent uses its own words. Rounds puts them into eight standard states, so a
 Last Call holds what needs you:
 
 - **A wait** (Needs input, Failed) stays until the agent goes on, also after you open it. The agent is blocked until you act.
-- **A result** (Ready, Finished, Stopped) stays until you open it, in Rounds or in its app. Then it goes to Served.
+- **A result** (Ready, Finished, Stopped) stays until you open it in Rounds; a Claude session also counts when you read it in Claude. Then it goes to Served. A finished chat with an Orca bot goes to Served at once.
+- **A pull request of yours** that needs you, and a notice that did not reach your bot, while [House Rules](/house-rules) is on.
 
 Everything else has its own tile: a session at work is On Tap, opened results and Offline sessions are Served, and a session with no activity for a day (that does not run or wait) is Aged.
 
@@ -41,21 +43,21 @@ A subagent of Codex, herdr, pi or Orca does not go into Last Call, because the a
 
 ## 4. The pill shows the number
 
-The pill is a small tab at a screen edge. Its number is always the Last Call count: when the pill shows 3, Last Call shows 3.
+The pill is a small tab at a screen edge. Its number is the Last Call count: when an orange pill shows 3, Last Call shows 3. While nothing needs you, it shows how many sessions run.
 
 | Pill | Meaning |
 | --- | --- |
 | Clear glass | Nothing runs and nothing needs you. |
 | Blue | Sessions run. The count is the number that run. |
-| Orange | A session needs your input. |
-| Red | A session failed. Red shows before orange. |
+| Orange | A session needs your input, or a pull request needs you. |
+| Red | A session failed, or a notice did not reach your bot. Red shows before orange. |
 | Green | Only results wait for you. The pill is still. |
 
 The pill rings only for a wait that you have not opened: it peeks out of the edge, and its shaker shakes, or its glass breaks. After you open the wait, the pill keeps its colour and is still.
 
 <PillStates />
 
-Hover over the pill to preview the session window without changing focus. Click the pill or use the global shortcut to activate the window and focus search. The preview closes when the pointer leaves. When the pill has a colour, the window opens on Last Call. Right-click the pill for Keep Mac Awake, Darken Screens, Settings, Check for Updates… and Quit. Hold ⌘ and drag the pill to move it along the edge.
+Hover over the pill to preview the session window without changing focus. Click the pill or use the global shortcut to activate the window and focus search. The preview closes when the pointer leaves. When the pill is orange, red or green, the window opens on Last Call. Right-click the pill for Keep Mac Awake, Darken Screens, Settings…, Check for Updates… and Quit Rounds. Hold ⌘ and drag the pill to move it along the edge.
 
 ### Keep the Mac awake
 
@@ -65,8 +67,22 @@ Right-click the pill and open Keep Mac Awake to stop the sleep of the Mac and it
 
 When you control this Mac with Screen Sharing, people near it can see what you do. In Settings, on the Dark Screens page, turn on Darken during Screen Sharing: the screens of this Mac go black when you connect, and stay black after you disconnect. Your remote view and screenshots stay normal. Press ⌃⌥⌘D, or right-click the pill, to light the screens up again. If Screen Sharing is in front on this Mac, bring another app to the front first.
 
-Rounds does not lock the Mac for this, so your agents go on, but its own keyboard and mouse still work. If the Mac was locked when the other Mac connected, macOS locks it again at the disconnect. The screens are not dark while Rounds is closed, or for up to about a second after you connect. There is one exception for the lock: if Rounds cannot make a display black, it locks the Mac.
+Rounds does not lock the Mac for this, and the Mac does not sleep while the screens are dark, so your agents go on. Its own keyboard and mouse still work. With the lid closed and no other display, the Mac sleeps as usual. If the Mac was locked when the other Mac connected, macOS locks it again at the disconnect. The screens are not dark while Rounds is closed, or for up to about a second after you connect. There is one exception for the lock: if Rounds cannot make a display black, it locks the Mac.
+
+## See why, and look back
+
+- **Why This State…** (right-click a row, or ⌘I) shows why a row has its state. If the state is wrong, you can save a report. The report stays on your Mac.
+- **History**, a page of Settings, shows how long agents waited for you, for the last 90 days at most.
 
 ## Privacy
 
-Rounds has no account and no analytics. It checks for updates. Ticket lookups and remote alerts need an organization rule and permission for each destination. Unknown or conflicting projects stay local. Linear and GitHub lookups send branch names, pull request links and issue IDs. Telegram and Bark alerts send the session state, title, detail and folder name. Rounds never sends prompt text. It reads local files and herdr's local socket, and it does not change your sessions. It writes hook entries into the Claude Code and Codex settings only when you click Install… and confirm the preview, and it keeps a backup of each file it changes. It adds its pi extension only when you click Install… in the pi row. Report a Bug opens a prefilled GitHub page with version numbers only; you decide whether to send it.
+Rounds has no account and no analytics. It reads local files and herdr's local socket, and it does not change your sessions. Rounds never sends prompt text. This is what leaves your Mac:
+
+- **Updates:** Rounds checks for a new version.
+- **Tickets and remote alerts:** no session data, until you add an organization in Settings and allow each destination. Before that, Rounds only checks your `gh` sign-in, your Linear key and your Telegram or Bark values with their services, and Send Test sends a test message. Unknown or conflicting projects stay local. Linear and GitHub lookups send branch names, repository names, pull request links and issue IDs. Telegram and Bark alerts send the session state, title, detail and folder name.
+- **House Rules**, when it is on, calls GitHub with your own `gh` login. The organization rules do not apply to it. Its notices go to the Orca bot or the command that you set.
+- **Orca**, when it is on: Rounds reads the chats with Orca's own command, also from the Macs that you paired. It sends no data of these chats to another service.
+- **AI Quota**, when you connect it: Rounds sends the read-only key to the magpie address that you typed, and no session data.
+- **Report a Bug** opens a prefilled GitHub page with version numbers only. You decide whether to send it.
+
+Rounds changes the Claude Code and Codex settings only when you click Install… (with a preview), Repair Hooks or Remove Hooks, and it keeps a backup of each file it changes. It writes or deletes its pi extension only when you click Install… (with a preview), Update Extension or Remove Extension.

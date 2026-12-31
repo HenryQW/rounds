@@ -5,30 +5,37 @@ line for each change a user can see, in words a user knows, grouped under Breaki
 the commits of one feature on one line. Leave out commits that undo each other, fixes to work that was not released,
 and changes only to code, tests, docs or the build.
 
-## Unreleased
+## 0.2.0
+
+### Breaking changes
+
+- Ticket and pull request states and Telegram or Bark alerts stop until you add an organization in Settings, on the Organizations page, put each project in it and allow each destination.
+- The Quit button is gone from the session window. Right-click the pill to quit.
+- A build from source without the release certificate can no longer read or save the Linear key or the Telegram and Bark values.
 
 ### Features
 
-- House Rules is now a part of Rounds, and is off until you turn it on in Settings, on the Schedule page of the House Rules section. It approves teammates' pull requests and merges your own on a timer, with the `gh` CLI. Your pull requests that need you are rows of Last Call, the pill counts them, and the foot of the session window has Start, Stop and Dry Run. Its settings are pages of Rounds Settings, and it uses the Linear key and the `gh` sign-in of the Tickets page.
-- House Rules can run a program of yours when it merges your pull request, when an open pull request of yours has a merge conflict or failing CI, or is blocked from Auto Merge, and when a merge fails, with the event as JSON. Set it in the `events` section of its rules, the Rounds setting `houseRules`. This version moves the House Rules record to schema version 5: an older Rounds then does not open the record and shows an error, and it deletes nothing.
-- House Rules Auto Merge can need a label for one base branch only: set it in the Label column of Base branches in Settings, Auto Merge (`merge.branches` in the Rounds setting `houseRules`, one entry for each base branch with its optional label). With `merge-now` for `staging`, a pull request into `staging` merges only with the label `merge-now`, and other base branches merge without it. A pull request that waits only for that label sends no `blocked` event. A label is in the entry of its branch, so a label for a branch that Auto Merge does not merge into cannot exist. Each branch and label in the table has a Finder tag colour, and a label shows as a tag.
-- House Rules changes rules with `merge.bases` and `merge.require_label_by_base` to `merge.branches` when it reads them, and saves them one time. Rounds also makes each base branch rule as strict as its entries say: two entries for one base (also in another case, such as `Staging`) become one, and a label on any of them is required. A base with two different labels does not merge. A label of a base that is not a base branch goes. Each removal writes a warning to the system log, and a pass no longer fails on such a rule.
-- House Rules can ask your bot for a review only when someone asks you for one on GitHub. Put the logins in the list Authors on request, in Settings, on the Auto Review page. Activity shows the requests that wait for CI.
-- Activity shows the last 7 days by day: first what failed, with Send Again for a review, then the reviews that wait for CI and what is new since you looked. Press Space on a pull request to see its history.
-- In House Rules settings, the pages Auto Review, Auto Merge and Workflow start with a chart of what the rule does with your settings.
-- House Rules keeps its rules in the Rounds settings, key `houseRules`. If you used Auto Git, Rounds imports `~/.config/auto-git/config.json` one time and then does not read it again, also after you delete the rules. To change the rules without Settings, use `defaults write com.henryqw.rounds houseRules`; Rounds reads them at each check, with no restart.
-- The Bouncer plugin (0.14.0) runs Bouncer mode in the Claude Code CLI too: the same routing, questions, band and reports, with each Bartender as an interactive Claude Code session in a Herdr pane, in its own worktree. It needs Herdr. No Bartender runs as headless `claude -p`, which draws the plan limits faster. A new model or effort starts the Bartender's session again with its context, and a Bartender whose model has no auto mode in Claude Code (a Haiku model other than `claude-haiku-5-5`) asks in its pane before each action.
-- Keep Awake: right-click the pill to keep the Mac and its displays awake until you stop it or for a time, or select apps in Settings, on the Keep Awake page, that keep it awake while they run. A cup on the pill shows it, with the time left. With the Accessibility permission, Rounds also makes a small mouse move every 1 to 5 minutes when there is no input.
-- Dark Screens: keep the screens of this Mac black for people near it while you control it with Screen Sharing, and after you disconnect. Rounds does not lock the Mac for this, and the remote view and screenshots stay normal. If the Mac was locked when the other Mac connected, macOS locks it again at the disconnect. Turn it on in Settings, on the Dark Screens page, or right-click the pill. ⌃⌥⌘D lights the screens up again, but not while Screen Sharing is in front on this Mac. There is one exception for the lock: if a display cannot be made black, Rounds locks the Mac.
-- With Orca on, Rounds also shows the chats and Items of the bots on each other Mac that you paired with Orca, with the name of that Mac. A Mac that is away changes nothing in the rows of this Mac, and the Agents page of Settings names it.
-- AI Quota is a new page of the Rounds window: how much each of your AI accounts has left and when it resets, from your magpie gateway. Connect it with the address of magpie and a read-only key.
+- House Rules (off by default): on a timer, it approves teammates' pull requests or asks an Orca bot to review them, and merges your own, by rules that you set. My PRs, Activity and Merged show what it did, and your pull requests that need you come into Last Call. If you used Auto Git, Rounds imports its rules one time.
+- Orca (off by default): your chats with the bots, the Items that need you and the running workers, also from other Macs that you paired with Orca.
+- AI Quota: how much each of your AI accounts has left and when it resets, from your magpie gateway.
+- Bouncer mode: a plugin for the Claude desktop app, the Claude Code CLI and Pi. You talk to one session, and it gives each ticket to a session of its own.
+- Keep Awake: keep the Mac and its displays awake for a time, or while an app runs.
+- Dark Screens (off by default): black screens for people near this Mac while you control it with Screen Sharing. It does not lock the Mac, except when a display cannot be made black.
+- Organizations: choose for each project which services can get its data.
+- One Rounds window holds the settings, the history and the new pages.
 
 ### Fixes
 
-- A Telegram or Bark channel now says when Rounds could not save its values to Keychain.
-- The Bouncer plugin (0.15.0): a Bartender that waits on its own background work ends its turn and wakes when the work ends, with no note to the Bouncer and no wait loop. If no report comes in 2 h (a restart killed the work), the Bouncer wakes and asks that Bartender. A report can have 480 characters, and a report with errors gets all of them in one correction. The new `brief_cmd` option adds the output of your own command to each Bartender brief.
-- The Bouncer plugin (0.14.1) in the Claude Code CLI: after Herdr starts again, a Bartender no longer closes or renames another pane. A message that a Bartender cannot take, or Esc in its pane while a message waits, gives the Bouncer a `BLOCKED` note. A key, a token or custom headers no longer show in the arguments of `herdr`: set them in your shell profile. A model or effort change right after a message no longer drops that message. `bouncer-preflight` names a plugin install that is not at the user scope.
-- The Bouncer plugin (0.14.2): a Bartender no longer asks you in its own pane. Each question comes to the Bouncer with its options and its default, and the Bouncer asks you. A Skill or Cleanup Bartender with no tracker status starts with no title error. In the Claude Code CLI, `bouncer-sessions send` works from any folder and takes the message as an argument.
+- A Telegram or Bark alert no longer sends the first prompt of an unnamed pi session as its title.
+- A failed save to Keychain is shown, and the values of a Telegram or Bark channel stay.
+- A session that waits for you stays in Needs input while its other tools run.
+- Pointing at the pill no longer takes the keyboard focus.
+- Removing the hooks keeps the other hooks in the same group.
+- A settings file that is a symbolic link stays a link when Rounds writes the hooks.
+- The Codex hooks install finds a `[features]` header that has spaces or a comment.
+- A session with a very long line in its transcript shows its last state again.
+- A state change is no longer lost when Rounds trims its state file.
+- Report a Bug no longer freezes when herdr does not answer.
 
 ## 0.1.5
 

@@ -50,19 +50,19 @@ Run `sh scripts/build-linear-keychain-helper.sh` only when the helper changes. C
 
 ## The secrets
 
-`SIGNING_CERTIFICATE_P12` and `SIGNING_CERTIFICATE_PASSWORD` are the signing certificate (a base64 p12 file) and its password. Both are in 1Password (account 35brookroad, vault Employee, item "Rounds code signing certificate"; the file is attached as `p12`). The certificate expires on 2046-10-29. To set the secrets again:
+`SIGNING_CERTIFICATE_P12` and `SIGNING_CERTIFICATE_PASSWORD` are the signing certificate (a base64 p12 file) and its password. Both are in the owner's 1Password (item "Rounds code signing certificate"; the file is attached as `p12`). The certificate expires on 2046-10-29. To set the secrets again, with your own account and vault:
 
 ```sh
-op read --account 35brookroad.1password.com "op://Employee/Rounds code signing certificate/p12" | base64 | tr -d '\n' | gh secret set SIGNING_CERTIFICATE_P12 -R HenryQW/rounds
-op read --account 35brookroad.1password.com "op://Employee/Rounds code signing certificate/p12 password" | gh secret set SIGNING_CERTIFICATE_PASSWORD -R HenryQW/rounds
+op read --account <account> "op://<vault>/Rounds code signing certificate/p12" | base64 | tr -d '\n' | gh secret set SIGNING_CERTIFICATE_P12 -R HenryQW/rounds
+op read --account <account> "op://<vault>/Rounds code signing certificate/p12 password" | gh secret set SIGNING_CERTIFICATE_PASSWORD -R HenryQW/rounds
 ```
 
 A new certificate gives the next release a new identity: macOS asks for permissions again once, and Sparkle accepts that update by its EdDSA signature only.
 
-`SPARKLE_ED_PRIVATE_KEY` is the private half of the EdDSA key that signs updates. Its public half is `SUPublicEDKey` in `Resources/Info.plist`. The key is in 1Password (account 35brookroad, vault Employee, item "Rounds Sparkle EdDSA key"). To set the secret again:
+`SPARKLE_ED_PRIVATE_KEY` is the private half of the EdDSA key that signs updates. Its public half is `SUPublicEDKey` in `Resources/Info.plist`. The key is in the owner's 1Password (item "Rounds Sparkle EdDSA key"). To set the secret again:
 
 ```sh
-op read --account 35brookroad.1password.com "op://Employee/Rounds Sparkle EdDSA key/private key" | gh secret set SPARKLE_ED_PRIVATE_KEY -R HenryQW/rounds
+op read --account <account> "op://<vault>/Rounds Sparkle EdDSA key/private key" | gh secret set SPARKLE_ED_PRIVATE_KEY -R HenryQW/rounds
 ```
 
 Keep the key. Rounds has no Developer ID, so Sparkle accepts an update only with a signature from this key. If the key is lost, no installed copy can update, and users must download the next release by hand.

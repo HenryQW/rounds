@@ -135,7 +135,8 @@ enum Demo {
     /// scripts end a demo with a signal. A record of a process that still runs stays.
     static func removeOldStores(in folder: URL = FileManager.default.temporaryDirectory) {
         for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [] {
-            guard let match = name.wholeMatch(of: /auto-git-demo-(\d+)\.sqlite(-wal|-shm)?/), let pid = pid_t(match.1),
+            // The prefix first: the regex is slow over a large temp folder.
+            guard name.hasPrefix("auto-git-demo-"), let match = name.wholeMatch(of: /auto-git-demo-(\d+)\.sqlite(-wal|-shm)?/), let pid = pid_t(match.1),
                   pid == getpid() || (kill(pid, 0) == -1 && errno == ESRCH) else { continue }
             try? FileManager.default.removeItem(at: folder.appending(path: name))
         }
@@ -155,9 +156,9 @@ enum Demo {
         // By the number of passes before the last one: from now back, then yesterday.
         var done: [Int: [Pass.Action]] = [
             2: [merge("acme/api", 1248, "Retry webhook deliveries with a growing delay")],
-            3: [review("acme/api", 1251, "Fix the sort order of the contact list when two names are the same", "octocat")],
+            3: [review("acme/api", 1251, "Fix the sort order of the contact list when two names are the same", "dana")],
             11: [merge("acme/web", 880, "Show the invoice date in the export, in the time zone of the company and not of the server that writes the file")],
-            31: [review("acme/api", 1243, "Store the time of the last message in one column", "hubot", ["migrations/0042_last_message.sql"])],
+            31: [review("acme/api", 1243, "Store the time of the last message in one column", "erin", ["migrations/0042_last_message.sql"])],
             34: [merge("acme/infra", 71, "Use the shared runner image for every build")],
         ]
         switch activity {
@@ -166,21 +167,21 @@ enum Demo {
         case .busy:
             done[0] = [billing]
             done[1] = [billing, merge("acme/web", 891, "Keep the filter when the user goes back to the list"),
-                       review("acme/api", 1260, "Add the missing index to the message table", "octocat", ["migrations/0043_message_index.sql"])]
-            done[5] = [review("acme/api", 1259, "Check the size of an upload before the scan", "hubot")]
-            done[12] = [review("acme/web", 889, "Say which field is wrong in the import error", "hubot")]
+                       review("acme/api", 1260, "Add the missing index to the message table", "dana", ["migrations/0043_message_index.sql"])]
+            done[5] = [review("acme/api", 1259, "Check the size of an upload before the scan", "erin")]
+            done[12] = [review("acme/web", 889, "Say which field is wrong in the import error", "erin")]
         }
         done[127] = [merge("acme/api", 1239, "Read the page size from the request")]
-        done[136] = [.approve(theirs("acme/web", 872, "Correct two words in the welcome text", "octocat", now))]
+        done[136] = [.approve(theirs("acme/web", 872, "Correct two words in the welcome text", "dana", now))]
         done[150] = [merge("acme/infra", 75, "Delete the empty test project")]
 
         let waiting = activity == .quiet ? [] : [
-            skip("acme/api", 1255, "Add an export button to the reports page", "review requested; CI running", "hubot"),
-            skip("acme/web", 884, "Let an admin change the owner of a shared inbox", "review requested; CI failing", "octocat"),
-            skip("acme/web", 886, "Remove the unused feature flags of the old billing page", "CI running", "hubot"),
+            skip("acme/api", 1255, "Add an export button to the reports page", "review requested; CI running", "erin"),
+            skip("acme/web", 884, "Let an admin change the owner of a shared inbox", "review requested; CI failing", "dana"),
+            skip("acme/web", 886, "Remove the unused feature flags of the old billing page", "CI running", "erin"),
         ]
         var others = [skip("acme/api", 1190, "Split the invoice total by tax region", "changes requested; needs approval"),
-                      skip("acme/api", 1251, "Fix the sort order of the contact list when two names are the same", "review sent for this commit and base", "octocat")]
+                      skip("acme/api", 1251, "Fix the sort order of the contact list when two names are the same", "review sent for this commit and base", "dana")]
         for (count, reason) in [(9, "needs approval"), (12, "no Auto Merge into release; needs approval"), (34, "draft")] {
             others += (0..<count).map { skip("acme/billing", 300 + others.count + $0, titles[$0 % titles.count], reason) }
         }
@@ -202,7 +203,7 @@ enum Demo {
             } else {
                 // #1251 has a history: a draft, then CI ran, then its review went out.
                 let before = step > 3 && step <= 10 ? [skip("acme/api", 1251, "Fix the sort order of the contact list when two names are the same",
-                                                             step > 6 ? "draft" : "CI running", "octocat")] : []
+                                                             step > 6 ? "draft" : "CI running", "dana")] : []
                 try pass(at(step), step == 3 ? .runNow : .schedule, (done[step] ?? []) + waiting + before + (step == 0 ? others : []))
             }
             if step == 8 {

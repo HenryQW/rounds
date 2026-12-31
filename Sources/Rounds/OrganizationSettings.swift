@@ -37,8 +37,8 @@ final class OrganizationSettingsState {
         // Two fictional organizations for the Organizations demo, in the demo's temporary folder.
         if Demo.isOn && loaded && policy.organizations.isEmpty {
             change {
-                try $0.addOrganization(name: "HenryQW")
-                try $0.addOrganization(name: "Evermark")
+                try $0.addOrganization(name: "Example Labs")
+                try $0.addOrganization(name: "Example Studio")
             }
         }
     }
