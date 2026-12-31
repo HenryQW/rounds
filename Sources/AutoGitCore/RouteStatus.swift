@@ -11,7 +11,7 @@ extension EventKind {
         }
     }
 
-    /// The kind inside a sentence: "merged SleekFlow/api#12".
+    /// The kind inside a sentence: "merged acme/api#12".
     public var words: String { title.lowercased() }
 }
 

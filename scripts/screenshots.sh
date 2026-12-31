@@ -1,14 +1,29 @@
 #!/bin/sh
-# The README picture: the demo session window (Sources/Rounds/Demo.swift) in light, of the window only, to
-# website/public/screenshots/window-light.png. The docs site has no screenshots (the home page demo shows the app). Run scripts/bundle.sh first. It sends no keys or pointer events,
-# but windows show and take focus, so it waits until the user is idle for 20 s. The installed app has the same global
-# shortcut, so it is quit for the run and opened again at the end.
+# The pictures of the README and the website, from demo data (Demo.swift of Rounds and of AutoGit), of the window only,
+# to website/public/screenshots. Run scripts/bundle.sh first, and pnpm install in website/ (its sharp makes the files
+# small). Names after the script take only those pictures.
+# The demo runs from a temporary copy with a bundle id of its own, so AppKit saves no window or split position in the
+# settings of the installed app, which keeps running. The windows take the focus, so each picture waits until the user is
+# idle for 20 s. It sends no keys or pointer events.
 set -e
 cd "$(dirname "$0")/.."
-APP=build/Rounds.app/Contents/MacOS/Rounds
-OUT=website/public/screenshots
-TMP=$(mktemp -d)
+ROOT=$PWD
+OUT=$ROOT/website/public/screenshots
+# The real path, as pgrep sees it.
+TMP=$(cd "$(mktemp -d)" && pwd -P)
+APP=$TMP/Rounds.app/Contents/MacOS/Rounds
+pid=""
+cleanup() {
+    if [ -n "$pid" ]; then kill "$pid" 2>/dev/null || true; fi
+    rm -rf "$TMP"
+    defaults delete com.henryqw.rounds.screenshots >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
 mkdir -p "$OUT"
+
+ditto build/Rounds.app "$TMP/Rounds.app"
+/usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.henryqw.rounds.screenshots" "$TMP/Rounds.app/Contents/Info.plist"
+codesign --force -s - "$TMP/Rounds.app" 2>/dev/null
 
 # Prints the id of the largest normal on-screen window of a process.
 cat > "$TMP/window-id.swift" <<'EOF'
@@ -26,33 +41,44 @@ EOF
 swiftc -o "$TMP/window-id" "$TMP/window-id.swift" 2>/dev/null
 
 idle() { ioreg -c IOHIDSystem | awk '/HIDIdleTime/ { print int($NF / 1000000000); exit }'; }
-until [ "$(idle)" -ge 20 ]; do sleep 2; done
 
-RUNNING=$(pgrep -x Rounds >/dev/null && echo 1 || echo 0)
-cleanup() {
-    if [ -n "$pid" ]; then kill "$pid" 2>/dev/null || true; fi
-    rm -rf "$TMP"
-    # env -i: plain open gives the app the environment of the caller, an agent's tokens included.
-    if [ "$RUNNING" = 1 ]; then env -i open "/Applications/Rounds.app"; fi
-}
-trap cleanup EXIT
-if [ "$RUNNING" = 1 ]; then pkill -x Rounds; sleep 1; fi
-
-for scene in window; do
-    for appearance in light; do
-        "$APP" --demo --demo-scene "$scene" --demo-appearance "$appearance" >/dev/null 2>&1 &
-        pid=$!
-        tries=0
-        until "$TMP/window-id" "$pid" >/dev/null; do
-            tries=$((tries + 1))
-            if [ $tries -gt 40 ]; then echo "no window for $scene ($appearance)" >&2; kill "$pid"; exit 1; fi
-            sleep 0.25
-        done
-        # The slide and the first frames of the glasses.
-        sleep 1.5
-        screencapture -x -o -l "$("$TMP/window-id" "$pid")" "$OUT/$scene-$appearance.png"
-        kill "$pid"
-        wait "$pid" 2>/dev/null || true
-        echo "$OUT/$scene-$appearance.png"
+# shoot <name> <demo arguments>
+shoot() {
+    name=$1; shift
+    until [ "$(idle)" -ge 20 ]; do sleep 2; done
+    # open, not the binary: macOS gives a window of a background process no focus, and its switches then look off.
+    # env -i: the app would else get the environment of the caller, an agent's tokens included.
+    env -i open -n "$TMP/Rounds.app" --args --demo --demo-key "$@"
+    until pid=$(pgrep -f "^$APP "); do sleep 0.1; done
+    tries=0
+    until "$TMP/window-id" "$pid" >/dev/null; do
+        tries=$((tries + 1))
+        # Up to 2 minutes: the demo of House Rules reads the whole temp folder of the user first, which can be large.
+        if [ $tries -gt 480 ]; then echo "no window for $name" >&2; exit 1; fi
+        sleep 0.25
     done
-done
+    # The slide, the page of the scene and the first frames of the glasses.
+    sleep 3
+    screencapture -x -o -l "$("$TMP/window-id" "$pid")" "$TMP/$name.png"
+    kill "$pid"
+    while kill -0 "$pid" 2>/dev/null; do sleep 0.1; done
+    pid=""
+    (cd website && node -e '
+        const { createRequire } = require("node:module");
+        const sharp = createRequire(require.resolve("blume/package.json"))("sharp");
+        sharp(process.argv[1]).png({ palette: true, quality: 90, effort: 10 }).toFile(process.argv[2]);
+    ' "$TMP/$name.png" "$OUT/$name.png")
+    echo "website/public/screenshots/$name.png"
+}
+
+while read -r name args; do
+    case " $* " in ("  "|*" $name "*) ;; (*) continue ;; esac
+    # shellcheck disable=SC2086  # the demo arguments are words
+    shoot "$name" $args </dev/null
+done <<'EOF'
+window-light --demo-scene window-prs --demo-appearance light
+last-call-light --demo-scene window-last-call --demo-house-rules --demo-appearance light
+auto-review-light --demo-scene settings-auto-approve --demo-review bot --demo-appearance light
+activity-light --demo-scene activity --demo-appearance light
+ai-quota-light --demo-scene settings-ai-quota --demo-appearance light
+EOF
