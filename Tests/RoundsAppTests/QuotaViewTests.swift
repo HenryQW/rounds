@@ -158,11 +158,11 @@ private func leftEdge(_ a: NSBitmapImageRep, _ b: NSBitmapImageRep) throws -> CG
     }
 }
 
-@Test @MainActor func theRowsStayInTheCentreOfAWideWindow() throws {
+@Test @MainActor func theRowsStayAtTheLeftOfAWideWindow() throws {
     let page = try QuotaPage([("codex/1", [("7 days", 70)])], width: 1470)
     defer { page.close() }
     let row = try page.row("Account 0, Has quota").frame
-    #expect(abs(row.midX - (-20_000 + 1470 / 2)) < 1 && (690...704).contains(row.width), "\(row)")
+    #expect((-20_000 ... -19_970).contains(row.minX) && (690...704).contains(row.width), "\(row)")
 }
 
 @Test @MainActor func aHiddenLastAccountHasAWayBack() throws {
