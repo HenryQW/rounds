@@ -257,17 +257,19 @@ private func difference(_ a: NSBitmapImageRep, _ b: NSBitmapImageRep) throws -> 
 }
 
 @Test(arguments: [730, 400] as [CGFloat], [false, true]) @MainActor func aLongNameStaysOnItsLine(width: CGFloat, isHidden: Bool) throws {
-    let long = "a-very-long-account-name@example.com"
+    // Narrow letters: the cut name then fills its room, so the gap after it shows.
+    let long = "aa" + String(repeating: "i", count: 60)
     func draw(_ name: String, left: Double = 70) throws -> (image: NSBitmapImageRep, frame: NSRect) {
         let page = try QuotaPage([("codex/1", [("7 days", left)]), ("codex/2", [("7 days", 70)])], hidden: isHidden ? ["codex/1"] : [], width: width, name: name)
         defer { page.close() }
         page.state.showHidden(isHidden, try #require(page.store.reply).sections(hidden: page.store.hidden))
         return (try page.draw(), try page.row("\(name), \(isHidden ? "Hidden" : "Has quota")").frame)
     }
-    let plain = try draw("M"), other = try draw(long)
+    // The rows are in the order of the names, and both of these come before "Account 1".
+    let plain = try draw("A"), other = try draw(long)
     #expect(plain.frame == other.frame)
     if width < 480 || isHidden { return }
-    let name = try difference(plain.image, other.image), value = try difference(plain.image, draw("M", left: 20).image)
+    let name = try difference(plain.image, other.image), value = try difference(plain.image, draw("A", left: 20).image)
     #expect(name.width > 90 && name.maxX + 12 <= value.minX, "name \(name), value \(value)")
 }
 
