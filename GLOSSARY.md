@@ -283,12 +283,9 @@ _Avoid_: job, run
 Auto Review or Auto Merge, the two rules of House Rules; each has its own section in the rules (the Rounds setting `houseRules`) and its own Settings page, with an enabled switch. The two names have capitals and no hyphen in every text the user sees.
 _Avoid_: function (the code comments and the older decisions use it), auto-merge, Auto Approve (the old name of Auto Review)
 
-**Flow chart**:
-The picture at the top of the Settings page Workflow: what starts it, its checks in order, where each check that fails leads, and the end (SET-13). A **check** is one condition that must hold; an **outcome** is what happens when it fails (Not looked at, Skipped, Waits, Needs you, Failed, No notice, Not sent).
-_Avoid_: diagram, pipeline, graph
-
 **Step**:
-One part of a rule on its Settings page. Auto Review has five: Who, Where, Skip if, When and Then. Auto Merge has four: Who, Where, When and Then. A step has its settings and the outcomes of the PRs that it stops (SET-14, SET-15).
+One part of a rule on its Settings page. Auto Review has five: Who, Where, Skip if, When and Then. Auto Merge has four: Who, Where, When and Then. The Workflow page has two: When and Tell. A step has its settings and the **outcomes** of the PRs that it stops: Not looked at, Skipped, Waits, Needs you, Failed, No notice, Not sent (SET-10, SET-14, SET-15).
+_Avoid_: diagram, pipeline, flow chart (the older decisions use it)
 
 **Started / Stopped**:
 Started means passes run every interval while the app is open; Stopped means no pass runs. The state line shows the words "Running" and "Stopped" with one Start or Stop button, in the status row of the session window and the head of the sidebar of the Rounds window. Start asks first and says what the first pass does.
@@ -322,7 +319,7 @@ The local program that House Rules runs, with no shell, when it merges a PR, whe
 _Avoid_: webhook, hook (the Rounds hook is another thing), notification
 
 **Workflow**:
-The Settings page of House Rules that shows and edits the routes of the event command to Orca bots: one row for each owner, with the status of its last notice (SET-10, D61).
+The Settings page of House Rules that shows which events give a notice, and edits the routes of the event command to Orca bots: one line for each owner, with its bot, its events and the status of its last notice (SET-10, D61, D80).
 _Avoid_: Integrations, Orca page
 
 **Bot not told**:
