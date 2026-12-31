@@ -6,9 +6,7 @@ import RoundsUI
 struct AutoReviewRule: Equatable {
     enum Step: Int, CaseIterable { case who, place, skip, when, then }
 
-    /// Under the switch: when the rule runs, or why it does not (the order of `StartPlan`).
     let state: String
-    /// In the order of `Step`.
     let steps: [RuleStep]
 
     init(_ c: ConfigFields) {

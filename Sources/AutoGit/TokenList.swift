@@ -10,7 +10,6 @@ struct TokenList: View {
     let path: WritableKeyPath<ConfigFields, [String]>
     let add: (String, [String]) throws -> [String]
     let settings: SettingsModel
-    /// `input` is the text that is not a name yet.
     let model: ListEditorModel
     var isDimmed = false
 
@@ -30,7 +29,6 @@ struct TokenList: View {
 
     func remove(_ names: Set<String>) { save { $0.filter { !names.contains($0) } } }
 
-    /// `change` gets the list as it is saved now, so a page that is not up to date keeps a name added outside the app.
     private func save(_ change: ([String]) throws -> [String]) {
         do {
             try settings.save { $0[keyPath: path] = try change($0[keyPath: path]) }
@@ -57,7 +55,6 @@ private struct TokenField: NSViewRepresentable {
     func makeNSView(context: Context) -> NSTokenField {
         let field = Field()
         field.delegate = context.coordinator
-        // A comma, a space or a pasted line makes no name: only Return does.
         field.tokenizingCharacterSet = CharacterSet()
         field.placeholderString = list.placeholder
         // VoiceOver reads the cell, not the field.
@@ -96,7 +93,6 @@ private struct TokenField: NSViewRepresentable {
 
         private var editor: NSTextView? { field?.currentEditor() as? NSTextView }
 
-        /// Puts the saved names and the typed text in the field when it shows something else.
         func show() {
             let items = list.settings.fields[keyPath: list.path], input = list.model.input
             guard let field, editor?.hasMarkedText() != true, tokens.map(\.name) != items || text != input else { return }
@@ -135,7 +131,6 @@ private struct TokenField: NSViewRepresentable {
         func tokenField(_ field: NSTokenField, editingStringForRepresentedObject object: Any) -> String? { object as? String }
         func tokenField(_ field: NSTokenField, representedObjectForEditing text: String) -> Any? { text }
 
-        /// A name that is copied, cut or dragged is text where it lands.
         func tokenField(_ field: NSTokenField, writeRepresentedObjects objects: [Any], to pasteboard: NSPasteboard) -> Bool {
             pasteboard.clearContents()
             return pasteboard.setString(objects.compactMap { ($0 as? Token)?.name ?? $0 as? String }.joined(separator: ", "), forType: .string)

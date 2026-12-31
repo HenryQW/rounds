@@ -274,7 +274,6 @@ private func theirs(_ s: ApproveSettings) -> (passing: [Theirs], changes: [(inou
     return (passing, changes)
 }
 
-/// The step and the words of the page for a skip reason of a pass; nil for a reason that no step names.
 private func shown(_ reason: String, _ s: ApproveSettings) -> (step: AutoReviewRule.Step, words: String)? {
     let reason = reason.hasPrefix("review requested; ") ? String(reason.dropFirst(18)) : reason
     return switch reason {
@@ -319,7 +318,6 @@ func theAutoReviewStepsTellWhatThePassDoes(_ c: ConfigFields) throws {
     }
     for start in passing {
         try run(start)
-        // Two changes: a reason can show only on a PR that another setting does not stop.
         for a in changes {
             for b in changes {
                 var pr = start

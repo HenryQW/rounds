@@ -1,10 +1,8 @@
 import SwiftUI
 
-/// One step of a rule on its settings page: the page is the rule, so the step holds its own settings and says where a PR
-/// that it stops goes.
+/// One step of a rule on its settings page: its name, and where a PR that it stops goes.
 public struct RuleStep: Equatable, Sendable {
     public struct Outcome: Equatable, Sendable {
-        /// The glyph, the colour and the name, as in a flow chart.
         public var part: FlowChart.Part
         /// The short text on the page.
         public var text: String
@@ -36,7 +34,6 @@ public struct RuleStepView<Rows: View>: View {
             Text(step.part.title).fontWeight(.semibold).layoutValue(key: RuleSlot.self, value: .name).accessibilityAddTraits(.isHeader)
             rows
             if !step.outcomes.isEmpty {
-                // On one line when they fit.
                 ViewThatFits(in: .horizontal) {
                     HStack(alignment: .top, spacing: Space.md) { outcomes(arrowAtEach: false) }
                     VStack(alignment: .leading, spacing: 2) { outcomes(arrowAtEach: true) }
@@ -117,7 +114,6 @@ private struct RuleStepLayout: Layout {
         }
     }
 
-    /// Gives each view its place and its width, and returns the height.
     private func arrange(_ width: CGFloat, _ subviews: Subviews, place: (LayoutSubview, CGPoint, CGFloat) -> Void) -> CGFloat {
         let isWide = width >= Self.narrow
         let labels = isWide ? Self.indent + Self.name + 8 : Self.indent
@@ -133,7 +129,6 @@ private struct RuleStepLayout: Layout {
             }
             let room = slot == .name || slot == .label ? (isWide ? (slot == .name ? Self.name : Self.label) : width - x) : width - x
             let height = view.sizeThatFits(ProposedViewSize(width: max(room, 0), height: nil)).height
-            // The first line of a field is as high as a control, and its name is at the middle of it.
             let middle = max((Self.line - height) / 2, 0)
             switch slot {
             case .tile: place(view, .zero, Self.tile)

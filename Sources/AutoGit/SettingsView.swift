@@ -39,7 +39,6 @@ final class SettingsModel {
     let mergeChart = FlowChartState()
     /// The setting that Show Setting of a flow chart marks, until it loses the keyboard focus.
     var shown: FlowSetting?
-    /// The sheet with the Risk paths or Skip paths of Auto Review.
     var editsPaths = false
 
     init(defaults: UserDefaults = .standard, importing importURL: URL = Paths.oldConfigFileToImport) {
@@ -448,7 +447,6 @@ struct SettingsView: View {
         }
     }
 
-    /// Auto Review: the switch, then the rule as steps that hold their own settings.
     @ViewBuilder private var approve: some View {
         let rule = AutoReviewRule(model.fields), steps = AutoReviewRule.Step.allCases
         Section {
@@ -686,7 +684,6 @@ struct ListEditor: View {
         }
     }
 
-    /// The list as a section of a settings page.
     /// - Parameters:
     ///   - header: the header of the group, for a list that is the first section of its group.
     ///   - place: where Show Setting of a flow chart leads. On the box: a scroll does not find the id of a section with no rows.

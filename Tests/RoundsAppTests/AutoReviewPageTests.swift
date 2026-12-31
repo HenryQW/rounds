@@ -63,18 +63,11 @@ import Testing
     var elements: [Element] { Element(object: host).all }
     var texts: [String] { elements.flatMap { [$0.label, $0.text] } }
 
-    /// Clicks the switch with this name for VoiceOver.
     func toggle(_ label: String) throws {
         let frame = try #require(elements.first { $0.label == label }, "\(label)").frame
         let control = try #require(views.first { $0 is NSSwitch && window.convertToScreen($0.convert($0.bounds, to: nil)).intersects(frame) })
         (control as! NSSwitch).performClick(nil)
         settle()
-    }
-
-    func image() throws -> Data {
-        let image = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-        host.cacheDisplay(in: host.bounds, to: image)
-        return try #require(image.representation(using: .png, properties: [:]))
     }
 
     var fields: [NSTextField] {
@@ -88,7 +81,6 @@ import Testing
 
     func field(_ label: String) throws -> NSTokenField { try #require(fields.compactMap { $0 as? NSTokenField }.first { $0.cell?.accessibilityLabel() == label }) }
 
-    /// The names of the tokens, then the typed text.
     func shows(_ label: String) throws -> [String] {
         try (field(label).objectValue as? [Any] ?? []).map { ($0 as? String).map { "text:\($0)" } ?? ($0 as! NSObject).value(forKey: "name") as! String }
     }
@@ -112,7 +104,6 @@ import Testing
         settle()
     }
 
-    /// Command-Z and Command-Shift-Z go up from the view with the focus.
     func undo(redo: Bool = false) {
         _ = window.firstResponder?.tryToPerform(Selector((redo ? "redo:" : "undo:")), with: nil)
         settle()
@@ -153,7 +144,6 @@ func aNameThatIsRefusedStaysAsText(_ name: String, _ reason: String) throws {
     try page.key(newline)
     #expect(page.saved.approve.authors == ["ana", "ben"])
     #expect(try page.shows("Authors") == ["ana", "ben"])
-    // The next name follows at once, and a name typed again is text and not the token.
     try page.type("cleo", in: "Authors")
     try page.key(newline)
     #expect(page.saved.approve.authors == ["ana", "ben", "cleo"])
@@ -188,7 +178,6 @@ func aNameThatIsRefusedStaysAsText(_ name: String, _ reason: String) throws {
     let page = try Hosted { $0.authors = ["ana"] }
     defer { page.close() }
     let editor = try page.edit("Authors")
-    // A private pasteboard: the one of the user stays as it is.
     let board = NSPasteboard.withUniqueName()
     defer { board.releaseGlobally() }
     board.setString(text, forType: .string)
@@ -248,7 +237,6 @@ func aNameThatIsRefusedStaysAsText(_ name: String, _ reason: String) throws {
     #expect(try page.shows("Authors") == ["ana", "zoe", "yan", "cleo"])
 }
 
-/// An input method shows text that is not final yet, so a change from outside waits for it.
 @MainActor @Test func aChangeFromOutsideWaitsForMarkedText() throws {
     let page = try Hosted { $0.skipKeywords = ["wip"] }
     defer { page.close() }
@@ -307,7 +295,6 @@ func aNameThatIsRefusedStaysAsText(_ name: String, _ reason: String) throws {
     #expect(field.frame.height == wrapped)
 }
 
-/// The rule is wider at once when its last owner or repository goes, so the page says it at once.
 @MainActor @Test(arguments: [("Owners", "Empty: all. PRs in repos of every organization count."), ("Repositories", "Empty: all. Every repository of the owners counts.")])
 func theLastNameRemovedSaysThatAllCount(_ label: String, _ text: String) throws {
     Element.turnOn()
@@ -429,34 +416,4 @@ func theLastNameRemovedSaysThatAllCount(_ label: String, _ text: String) throws 
     #expect(page.window.attachedSheet == nil && page.saved.approve.skipPaths.count == 26)
     page.undo()
     #expect(page.saved.approve.skipPaths.count == 25)
-}
-
-/// With `ROUNDS_RENDER_DIR` set: the page in its states, for a look at the layout.
-@MainActor @Test(.enabled(if: ProcessInfo.processInfo.environment["ROUNDS_RENDER_DIR"] != nil))
-func renderAutoReview() throws {
-    let dir = URL(fileURLWithPath: ProcessInfo.processInfo.environment["ROUNDS_RENDER_DIR"]!)
-    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-    let full: (inout ApproveSettings) -> Void = {
-        $0.authors = ["ana-park", "ben-ito", "cleo-m", "dev-omar", "eli-stone", "fay-wu", "gus-hale"]
-        $0.requestAuthors = ["hana-lee", "ivo-ruiz", "jun-tan", "kai-berg"]
-        ($0.owners, $0.repos) = (["acme"], ["acme/web", "acme/api", "acme/mobile-app", "acme/customer-data-platform"])
-        ($0.skipPaths, $0.reviewer) = ((1...25).map { "**/folder-\($0)/**" }, "bot:Reviewer")
-    }
-    let states: [(String, NSSize, (inout ApproveSettings) -> Void)] = [
-        ("bot", NSSize(width: 730, height: 856), full), ("approve", NSSize(width: 730, height: 856), { full(&$0); $0.reviewer = "" }),
-        ("off", NSSize(width: 730, height: 856), { full(&$0); $0.enabled = false }), ("empty", NSSize(width: 730, height: 856), { _ in }),
-        ("no-bot", NSSize(width: 730, height: 856), { full(&$0); $0.reviewer = ApproveSettings.noBot }), ("narrow", NSSize(width: 370, height: 1500), full),
-    ]
-    for (name, size, change) in states {
-        let page = try Hosted(change)
-        defer { page.close() }
-        page.window.setContentSize(size)
-        page.workflow.orca = .running
-        try page.model.save { $0.events.command = Orca.command }
-        for dark in [false, true] {
-            page.window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-            page.settle()
-            try page.image().write(to: dir.appending(path: "auto-review-\(name)\(dark ? "-dark" : "").png"))
-        }
-    }
 }

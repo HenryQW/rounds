@@ -350,7 +350,7 @@ struct ReviewerAction: View {
             if !reviewer.isEmpty {
                 let bot = BotPicker(title: "Bot", recipient: Binding(get: { reviewer }, set: { model.setReviewer($0, settings: settings) }), bots: model.bots)
                 bot.menu
-                bot.purpose.frame(minHeight: 24)
+                bot.purpose.padding(.leading, 12).frame(minHeight: 24)
             }
         }
         // A picker in a grouped Form has this much empty room before its text.
