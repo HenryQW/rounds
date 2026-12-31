@@ -17,7 +17,7 @@ struct AutoReviewRule: Equatable {
         state = !s.enabled ? SettingsView.offNote
             : s.authors.isEmpty && !s.readsRequests ? "Auto Review has no authors, so it looks at no PR."
             : s.needsBot ? "Auto Review has no bot, so it approves nothing and asks nobody."
-            : "A pass runs every \(c.intervalMinutes == 1 ? "minute" : "\(c.intervalMinutes) min") while House Rules is started."
+            : Self.passes(c)
 
         func step(_ symbol: String, _ role: FlowChart.Role, _ name: String, _ outcomes: [RuleStep.Outcome] = []) -> RuleStep {
             RuleStep(FlowChart.Part(symbol, role, name, phrase: "", isOff: !runs), runs ? outcomes.filter { !$0.reasons.isEmpty } : [])
@@ -49,6 +49,10 @@ struct AutoReviewRule: Equatable {
             step("hammer.fill", .check, "When", s.requireCIGreen ? [.init(.waits, ci.joined(separator: ", ") + ". The next pass checks again.", reasons: ci)] : []),
             step(asksBot ? "sparkles" : "checkmark", .done, "Then"),
         ]
+    }
+
+    static func passes(_ c: ConfigFields) -> String {
+        "A pass runs every \(c.intervalMinutes == 1 ? "minute" : "\(c.intervalMinutes) min") while House Rules is started."
     }
 
     subscript(_ step: Step) -> RuleStep { steps[step.rawValue] }

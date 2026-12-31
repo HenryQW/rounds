@@ -10,6 +10,7 @@ and changes only to code, tests, docs or the build.
 ### Features
 
 - The Auto Review page shows its rule as five steps, from who to what happens then, and each step has its settings. You add a name when you type it in a field, and you remove it with Delete.
+- The Auto Merge page shows its rule in the same way, as four steps. When you remove a base branch, the page says that its label goes too, and it warns you when that branch comes back without its label.
 
 ## 0.2.0
 
