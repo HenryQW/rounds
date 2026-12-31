@@ -156,6 +156,18 @@ private func branches(_ list: [String]) -> [MergeBranch] {
     try page.expect(left, releaseGoes)
 }
 
+@MainActor @Test func oneUndoBringsBackABranchThatWentWithTheTypedText() throws {
+    let page = try Hosted()
+    defer { page.close() }
+    try page.type("ma", in: "Base branches")
+    try page.edit("Base branches").setSelectedRange(NSRange(location: 2, length: 3))
+    page.settle()
+    try page.key(delete)
+    try page.expect(["dev", "staging merge-now"], releaseGoes + undoes)
+    page.undo()
+    try page.expect(all)
+}
+
 @MainActor @Test func aChangeFromOutsideEndsUndoAndIsNotWhatYouRemoved() throws {
     let page = try Hosted()
     defer { page.close() }
