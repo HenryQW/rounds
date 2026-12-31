@@ -28,7 +28,7 @@ and changes only to code, tests, docs or the build.
 
 - A Telegram or Bark alert no longer sends the first prompt of an unnamed pi session as its title.
 - A failed save to Keychain is shown, and the values of a Telegram or Bark channel stay.
-- A question stays in Needs input when the tools that run with it write a lot.
+- A session that waits for you stays in Needs input while its other tools run.
 - Pointing at the pill no longer takes the keyboard focus.
 - Removing the hooks keeps the other hooks in the same group.
 - A settings file that is a symbolic link stays a link when Rounds writes the hooks.

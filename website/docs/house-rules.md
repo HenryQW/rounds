@@ -27,7 +27,7 @@ Stop turns the timer off, and asks nothing. The state (Running or Stopped) with 
 
 ## What you see
 
-- **Last Call:** your pull requests that need you (for example failing CI, conflicts, requested changes or open review threads) are rows of Last Call, and the pill counts them. A double-click, or Return, opens one on GitHub. A notice or a review that did not reach your bot shows there too.
+- **Last Call:** your pull requests that need you (for example failing CI, conflicts, requested changes or open review threads) are rows of Last Call, and the pill counts them. A double-click opens one on GitHub. A notice or a review that did not reach your bot shows there too.
 
 <img src="/screenshots/last-call-light.png" width="420" alt="The session window on Last Call: sessions that need you, and pull requests with the reason that each one waits">
 
