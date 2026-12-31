@@ -39,7 +39,6 @@ extension View {
         background(Color.primary.opacity(hovered ? Fill.hover : 0), in: .rect(cornerRadius: radius))
     }
 
-    /// The fill of a row that can be selected: the accent in an active window, else grey, with the text on it.
     public func rowFill(selected: Bool, hovered: Bool, active: Bool) -> some View {
         foregroundStyle(selected && active ? .white : .primary)
             .environment(\.backgroundProminence, selected && active ? .increased : .standard)

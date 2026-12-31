@@ -66,7 +66,7 @@ public struct MagpieConnection: Sendable, Equatable {
     /// magpie answers with its last reading, then asks the AI providers for each value older than one minute.
     public var plainQuotas: URLRequest { request("quotas", timeout: 20) }
 
-    /// magpie asks the AI providers, then answers: for all accounts, one provider, or one account.
+    /// magpie asks the AI providers, then answers.
     public func refresh(provider: String? = nil, user: String? = nil) -> URLRequest {
         let query = [("provider", provider), ("user", user)].compactMap { name, value in
             // Each other character is encoded: a server can read "+" as a space.
@@ -194,7 +194,7 @@ public struct QuotaAccount: Sendable, Equatable, Identifiable, CustomReflectable
     /// For a print, a dump and a failed test: the user is not in it.
     public var customMirror: Mirror { Mirror(self, children: ["id": id, "lastRead": lastRead as Any, "isOn": isOn]) }
 
-    /// Whether both are one account, in two answers of magpie. Not by the `id`: it can hold a position.
+    /// Not by the `id`: it can hold a position.
     public func isSame(as other: QuotaAccount) -> Bool {
         (service, pin, user, name) == (other.service, other.pin, other.user, other.name)
     }
@@ -247,7 +247,7 @@ public struct QuotaScope: Sendable {
     private static func user(_ provider: String, _ user: Any?) -> [String] { [provider, text(user) ?? ""].map { $0.lowercased() } }
 }
 
-/// What a refresh did for an account, best first.
+/// Best first: the order of the cases counts.
 public enum QuotaResult: Sendable, Comparable {
     case updated
     /// magpie read it less than one minute before the click, so it did not ask again.
@@ -338,7 +338,7 @@ public struct QuotaReply: Sendable, Equatable {
         }
     }
 
-    /// Whether a refresh of this account can name it to magpie: its provider and user are of no other account.
+    /// A refresh names an account to magpie only by its provider and user.
     public func canName(_ account: QuotaAccount) -> Bool {
         let accounts = accounts.filter { $0.service == account.service }
         guard accounts.count > 1 else { return true }
@@ -346,7 +346,7 @@ public struct QuotaReply: Sendable, Equatable {
         return accounts.count { $0.user?.lowercased() == user } == 1
     }
 
-    /// What a refresh did for each of `asked`. `before`: the answer just before it. When more accounts match one, the worst counts.
+    /// `before`: the answer just before the refresh. When more accounts match one, the worst counts.
     public func results(of asked: [QuotaAccount], since before: QuotaReply, clicked: Date) -> [QuotaRefreshed] {
         asked.map { account in
             let old = before.accounts.filter(account.isSame), new = accounts.filter(account.isSame)
@@ -372,7 +372,7 @@ public struct QuotaReply: Sendable, Equatable {
     }
 }
 
-/// "-$2.76" for the "$-2.76" of magpie, also with a currency code. Each other text stays as it is.
+/// magpie writes "$-2.76", also with a currency code.
 private func minusFirst(_ amount: String) -> String {
     guard let match = amount.firstMatch(of: /^([A-Z]{0,3}\p{Sc}|[A-Z]{3})-(?=[\d.])/) else { return amount }
     let currency = String(match.1)

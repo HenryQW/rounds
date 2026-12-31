@@ -244,7 +244,7 @@ func magpieAddressRules(text: String, url: String?) {
     #expect(query("claude", nil) == "provider=claude")
 }
 
-/// The base line, the answer after it, and what that means for the asked account. The click is at `now`, 10:00.
+/// The click is at `now`, 10:00.
 @Test(arguments: [
     (#""readAt":"2026-12-30T09:00:00Z""#, #""readAt":"2026-12-30T10:00:05Z""#, true, QuotaResult.updated),
     (#""readAt":"2026-12-30T09:59:30Z""#, #""readAt":"2026-12-30T09:59:30Z""#, true, .justUpdated),

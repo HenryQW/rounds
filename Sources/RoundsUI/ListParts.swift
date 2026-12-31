@@ -84,7 +84,7 @@ public enum CardLayout {
 }
 
 /// The heading of a card: an icon, the title and its count, with `note` under them and `columns` after them. `control` is
-/// at the right side, outside the button that folds the card, so both work by themselves. `selected`: it looks as a selected row.
+/// at the right side, outside the button that folds the card, so both work by themselves.
 public struct CardHeading<Icon: View, Note: View, Columns: View, Control: View>: View {
     private let title: String
     private let count: Int?

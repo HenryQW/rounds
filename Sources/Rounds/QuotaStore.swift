@@ -3,10 +3,8 @@ import Foundation
 import Observation
 import RoundsCore
 
-/// What a refresh asks magpie to read again.
 enum RefreshTarget: Equatable {
     case all
-    /// By its id.
     case service(String)
     case account(QuotaAccount)
 
@@ -19,10 +17,8 @@ enum RefreshTarget: Equatable {
     }
 }
 
-/// Why a refresh is off.
 enum RefreshOff { case noKey, cannotName }
 
-/// How a refresh ended.
 struct QuotaOutcome: Equatable {
     let target: RefreshTarget
     let time: Date
@@ -35,7 +31,6 @@ struct QuotaOutcome: Equatable {
 
     private var behind: [QuotaRefreshed] { results.filter { $0.result >= .notAsked } }
 
-    /// The result to show at the account, until magpie has a newer reading of it.
     func mark(_ account: QuotaAccount) -> QuotaResult? {
         guard let done = results.first(where: { $0.account.isSame(as: account) }), !Self.isNewer(account, than: done) else { return nil }
         if case .account = target, done.result == .justUpdated { return .justUpdated }
@@ -62,7 +57,6 @@ final class QuotaStore {
     static let shared = QuotaStore()
 
     enum Problem: Error { case noAnswer, timeout, blocked, keyRefused, badReply, keychain
-        /// Only of the refresh key.
         case refreshKeyRefused, refreshKeyLimited
     }
 
@@ -97,9 +91,7 @@ final class QuotaStore {
     private(set) var change: Change?
     var isChanging: Bool { change != nil }
     private(set) var refreshKey = RefreshKey.unknown
-    /// The refresh that runs: one at a time.
     private(set) var refreshing: RefreshTarget?
-    /// How the last refresh ended, until its result is old.
     private(set) var outcome: QuotaOutcome?
     /// `MagpieAddress.hiddenKey` of each hidden account, also of another magpie and of an account that magpie does not send now.
     private var hiddenKeys: [String]
@@ -109,7 +101,6 @@ final class QuotaStore {
     @ObservationIgnored private var refresher: MagpieConnection?
     /// A new value with each connect and disconnect: the results of an older one are dropped.
     @ObservationIgnored private var revision = 0
-    /// The read that runs, and its revision.
     @ObservationIgnored private var reading: (revision: Int, task: Task<Void, Never>)?
     @ObservationIgnored private let keys: KeyStore
     @ObservationIgnored private let fetch: @Sendable (URLRequest) async throws -> (Data, URLResponse)
@@ -146,8 +137,7 @@ final class QuotaStore {
         defaults.set(hiddenKeys, forKey: Self.hiddenKey)
     }
 
-    /// An empty key keeps the saved one, only for the same server. The caller reads. Returns the sentence for the user when
-    /// the input is not valid, magpie refuses a key, or a save fails. A cancel of the task stops only the test of the keys.
+    /// An empty key keeps the saved one, only for the same server. The caller reads. Returns the sentence for the user on failure.
     func connect(address text: String, key: String, refreshKey: String) async -> String? {
         var address: MagpieAddress, new: MagpieConnection?, newRefresh: MagpieConnection?
         let isTyped = { (key: String) in !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -190,7 +180,6 @@ final class QuotaStore {
         return await onKeychain { [keys] in try keys.delete(.magpieRefreshKey) } == nil ? Self.unremovedRefresh : nil
     }
 
-    /// One read with each typed key. Returns the sentence for the first one that is not good.
     private func test(_ new: MagpieConnection?, _ newRefresh: MagpieConnection?, isSame: Bool) async -> String? {
         if new == nil, connection == nil { await readKeys() }
         if let newRefresh, newRefresh.key == new?.key || isSame && newRefresh.key == connection?.key {
@@ -228,7 +217,7 @@ final class QuotaStore {
         return nil
     }
 
-    /// Drops the results of the read and of the refresh that run, and they send nothing more.
+    /// A read or a refresh that runs then sends nothing more.
     private func drop() {
         revision += 1
         (refreshing, outcome) = (nil, nil)
@@ -274,8 +263,7 @@ final class QuotaStore {
         !isChanging && refreshing == nil && reply?.accounts.isEmpty == false && refreshOff(target) == nil
     }
 
-    /// magpie asks the AI providers again. Only a click, a menu item, a VoiceOver action or a key press of the user calls
-    /// it, and nothing repeats it.
+    /// Only for an action of the user, and nothing repeats it: magpie asks the AI providers again.
     @discardableResult func refresh(_ target: RefreshTarget) -> Task<Void, Never>? {
         guard !Demo.isOn, canRefresh(target), let asked = reply.map(target.accounts), !asked.isEmpty else { return nil }
         let clicked = Date(), revision = revision
@@ -289,7 +277,6 @@ final class QuotaStore {
         }
     }
 
-    /// nil when a connect or a disconnect came.
     private func ask(_ target: RefreshTarget, _ wanted: [QuotaAccount], _ clicked: Date, _ revision: Int) async -> QuotaOutcome? {
         func failed(_ failures: [String]) -> QuotaOutcome { QuotaOutcome(target: target, time: Date(), failures: failures) }
         await reading?.task.value
@@ -372,7 +359,7 @@ final class QuotaStore {
 
     private func show(_ new: QuotaReply) { (reply, problem, now) = (new, nil, Date()) }
 
-    /// Reads each key that is not read yet. The refresh key counts only for the address beside it in its item.
+    /// The refresh key counts only for the address beside it in its item.
     private func readKeys() async {
         guard let address else { return }
         let revision = revision, needsKey = connection == nil
@@ -392,7 +379,6 @@ final class QuotaStore {
         refreshKey = refresher == nil ? .none : .set
     }
 
-    /// The last reading of magpie. nil when a connect or a disconnect came.
     private func lastReading(_ revision: Int) async throws(Problem) -> QuotaReply? {
         if connection == nil { await readKeys() }
         guard revision == self.revision else { return nil }
@@ -404,7 +390,7 @@ final class QuotaStore {
         return revision == self.revision ? reply : nil
     }
 
-    /// The accounts of the answer. `refresh`: the request has the refresh key.
+    /// `refresh`: the request has the refresh key.
     private func answer(_ request: URLRequest, refresh: Bool) async throws(Problem) -> QuotaScope {
         let body = try await body(request, refresh: refresh)
         do { return try QuotaScope(accounts: body) } catch { throw .badReply }
@@ -430,7 +416,7 @@ final class QuotaStore {
         }
     }
 
-    /// Off the main thread, so a Keychain prompt never blocks the app. nil when the work throws.
+    /// Off the main thread, so a Keychain prompt never blocks the app.
     private func onKeychain<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async -> T? {
         await withCheckedContinuation { done in keychainIO.async { done.resume(returning: try? work()) } }
     }

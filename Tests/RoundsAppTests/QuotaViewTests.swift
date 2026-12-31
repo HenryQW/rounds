@@ -114,7 +114,7 @@ func thePercentNeverSaysMoreThanThereIs(left: Double, text: String) throws {
         settle()
     }
 
-    /// Shows a refresh of `target` that runs, or that ended with `result` for each of its accounts.
+    /// Without a `result`, the refresh of `target` still runs.
     func show(_ target: RefreshTarget?, _ result: QuotaResult? = nil) throws {
         let reply = try #require(store.reply)
         let outcome = target.flatMap { target in
@@ -247,7 +247,6 @@ private func difference(_ a: NSBitmapImageRep, _ b: NSBitmapImageRep) throws -> 
     for (target, result) in [(account, nil), (account, .notUpdated), (account, .updated), (account, .justUpdated), (.service("codex"), nil)] as [(RefreshTarget, QuotaResult?)] {
         try page.show(target, result)
         #expect(try frames() == places)
-        // Only the right end of the row or of the heading changes.
         let changed = try difference(plain, card())
         if result == .updated { #expect(changed.isNull); continue }
         #expect(!changed.isNull && changed.minX > width - 120, "\(target) \(String(describing: result)): \(changed)")
@@ -378,7 +377,6 @@ private let time = now.formatted(date: .omitted, time: .shortened)
     (.service("codex"), "jj", [], true, "Codex: Just updated. magpie reads again one minute after the last read."),
     (.service("codex"), "jx", [], false, "Codex: Not updated: N1."),
     (.all, "xxxxx", [], false, "Not updated: N0, N1, N2 and 2 more."),
-    // The accounts after the fifth are hidden.
     (.all, "uuuuuxx", [], false, "Updated \(time). Not updated: 2 hidden."),
     (.all, "uuuuaaa", [], false, "Updated \(time). Not asked: N4, 2 hidden."),
     (.all, "", ["It failed."], false, "It failed."),

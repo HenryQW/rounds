@@ -33,7 +33,7 @@ final class QuotaPageState {
         (self.address, sheet) = (address?.url.absoluteString ?? "", true)
     }
 
-    /// Stops the test of the keys. A save that started goes on.
+    /// A save that started goes on.
     func closeSheet() {
         change?.cancel()
         (change, key, refreshKey, error, sheet) = (nil, "", "", nil, false)
@@ -65,12 +65,10 @@ final class QuotaPageState {
 
     func selected(_ sections: [QuotaSection]) -> QuotaAccount? { rows(sections).first { $0.id == selection } }
 
-    /// What a refresh of the selection asks for.
     func target(_ sections: [QuotaSection]) -> RefreshTarget? {
         selected(sections).map(RefreshTarget.account) ?? sections.first { Self.headingID($0.id) == selection }.map { .service($0.id) }
     }
 
-    /// Goes through the headings and the rows. Down from no selection picks the first one; up picks the last.
     func move(_ step: Int, _ sections: [QuotaSection]) {
         let ids = sections.flatMap { [Self.headingID($0.id)] + rows([$0]).map(\.id) }
         guard !ids.isEmpty else { return }
@@ -230,7 +228,6 @@ extension RefreshOff {
 }
 
 extension QuotaResult {
-    /// The words at the account.
     var mark: String {
         switch self {
         case .updated: "Updated"
@@ -242,7 +239,7 @@ extension QuotaResult {
 }
 
 extension QuotaOutcome {
-    /// The line under the title. `service`: the title of the service that the user refreshed.
+    /// `service`: the title of the service that the user refreshed.
     func line(service: String?, isHidden: (QuotaAccount) -> Bool) -> String {
         let updated = results.contains { $0.result == .updated }
         var parts = failures
@@ -344,7 +341,7 @@ struct QuotaView: View {
 
     private static let refreshSymbol = "arrow.clockwise"
 
-    /// Only for an action of the user. A held key does not refresh again.
+    /// Only for an action of the user.
     private func refresh(_ target: RefreshTarget?) {
         if let event = state.currentEvent(), event.type == .keyDown, event.isARepeat { return }
         if let target { store.refresh(target) }
@@ -357,7 +354,6 @@ struct QuotaView: View {
         return outcome.line(service: service, isHidden: store.isHidden)
     }
 
-    /// The line under the title.
     private var summary: String {
         if store.refreshing == .all { return "Reading all accounts. This can take a minute." }
         if let outcomeLine { return outcomeLine }
@@ -568,7 +564,6 @@ struct QuotaView: View {
         if case .account(let read) = store.refreshing { read.isSame(as: account) } else { false }
     }
 
-    /// The refresh of this account: that it runs, or how it ended.
     private func note(_ account: QuotaAccount) -> String? { isReading(account) ? "Reading" : store.outcome?.mark(account)?.mark }
 
     private static let noPin = "magpie gives this account no fixed ID."
@@ -648,7 +643,7 @@ struct QuotaView: View {
         .padding(.vertical, 7)
     }
 
-    /// The overlays take no room, so the row and its values do not move.
+    /// Overlays, so the row and its values do not move.
     private func ageView(_ account: QuotaAccount) -> some View {
         let isReading = isReading(account)
         return Text(age(account) ?? " ").font(.caption2.monospaced()).modifier(QuietText()).fixedSize()
@@ -689,9 +684,8 @@ private struct QuietText: ViewModifier {
     }
 }
 
-/// At the place of an age or a Refresh button while it works.
 private struct QuotaReading: View {
-    /// Whether the spinner is after the word, at the place of the button.
+    /// If true, the spinner takes the place of the Refresh button.
     var isTrailing = false
 
     var body: some View {
@@ -706,13 +700,12 @@ private struct QuotaReading: View {
     private var spinner: some View { ProgressView().controlSize(.mini) }
 }
 
-/// How the last refresh ended for an account.
 private struct QuotaMark: View {
     let text: String
     var body: some View { Text(text).font(.caption.weight(.semibold)).fixedSize() }
 }
 
-/// The name of an account, and the plan and a note under it, with a gap to what comes after them.
+/// The name of an account, and the plan and a note under it.
 struct QuotaName: View {
     let name: String
     let line: String

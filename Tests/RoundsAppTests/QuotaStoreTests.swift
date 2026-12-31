@@ -21,10 +21,9 @@ final class FakeMagpie: @unchecked Sendable {
     let defaults = MemoryDefaults()
 
     var answer: Answer { get { lock.withLock { _answer } } set { lock.withLock { _answer = newValue } } }
-    /// The answers of a route in their order, and the last one again after them. `answer` is for each other route.
+    /// In order, then the last one again. `answer` is for each other route.
     var routes: [String: [Answer]] { get { lock.withLock { _routes } } set { lock.withLock { _routes = newValue } } }
     var requests: [URLRequest] { lock.withLock { _requests } }
-    /// The Keychain items by account name.
     var keys: [String: String] { get { lock.withLock { _keys } } set { lock.withLock { _keys = newValue } } }
     var key: String? { get { keys["magpie"] } set { keys["magpie"] = newValue } }
     /// "read magpie", "save magpierefresh": what the Keychain refuses.
@@ -34,7 +33,6 @@ final class FakeMagpie: @unchecked Sendable {
 
     init(address: String? = "http://localhost:3000") { defaults.set(address, forKey: "magpieAddress") }
 
-    /// "kept", "plain", "accounts", "scope" (the accounts with the refresh key) and "refresh".
     static func route(_ request: URLRequest) -> String {
         if request.httpMethod == "POST" { return "refresh" }
         if request.url?.path().hasSuffix("quotas") == true { return request.url?.query() == nil ? "plain" : "kept" }
@@ -43,7 +41,7 @@ final class FakeMagpie: @unchecked Sendable {
 
     static func key(_ request: URLRequest) -> String { String(request.value(forHTTPHeaderField: "Authorization")?.dropFirst("Bearer ".count) ?? "") }
 
-    /// What went out besides the read of each minute, as "<route> <query>".
+    /// Without the reads of each minute.
     var asked: [String] {
         requests.map { (Self.route($0), $0.url?.query()) }.filter { !["kept", "accounts"].contains($0.0) }.map { [$0.0, $0.1].compactMap { $0 }.joined(separator: " ") }
     }
@@ -313,7 +311,6 @@ private struct KeychainRefused: Error {}
 
 private let refreshItem = "http://localhost:3000\ntest-refresh"
 
-/// Four accounts, by the age of their reading in seconds. The refresh key sees "claude/1" and "codex/1".
 private func cards(_ one: Double, _ two: Double, _ codex: Double, more: String = "", now: Date = Date()) -> FakeMagpie.Answer {
     let list = [("claude", "claude/1", "a+b&c d@example.com", one), ("claude", "claude/2", "b@example.com", two), ("codex", "codex/1", "a@example.com", codex)].map { service, pin, user, age in
         let readAt = now.addingTimeInterval(-age).formatted(.iso8601)
@@ -325,7 +322,7 @@ private func cards(_ one: Double, _ two: Double, _ codex: Double, more: String =
 private let ok = FakeMagpie.Answer.status(200, #"{"data":[]}"#)
 
 private extension FakeMagpie {
-    /// `before`: the cards of the first read and of the base line. `after`: the cards after the refresh.
+    /// `before` answers two reads: the first one and the base line.
     static func withRefresh(before: Answer = cards(600, 600, 600), after: [Answer] = [cards(-1, -1, -1)]) -> FakeMagpie {
         let magpie = FakeMagpie()
         magpie.keys["magpierefresh"] = refreshItem
@@ -498,7 +495,6 @@ private let limited = "The refresh key cannot refresh. It needs a spending limit
     #expect(results(store) == ["codex/1": .updated] && store.refreshKey == .set)
 }
 
-/// The keys, the address and what still works after a connect.
 @MainActor private func expect(_ magpie: FakeMagpie, _ store: QuotaStore, address: String, key: String, item: String?, refreshKey: QuotaStore.RefreshKey, sourceLocation: SourceLocation = #_sourceLocation) {
     #expect(magpie.address == address && store.address?.url.absoluteString == address, sourceLocation: sourceLocation)
     #expect(magpie.key == key && magpie.keys["magpierefresh"] == item && store.refreshKey == refreshKey && !store.isChanging, sourceLocation: sourceLocation)
