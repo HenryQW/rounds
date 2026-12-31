@@ -1,7 +1,7 @@
 import Foundation
 
-/// Settings in memory, for tests. A suite in the temp folder can give the process that wrote it the old value for good:
-/// measured on the GitHub runner, about 5 minutes after its start. The typed getters and setters go through these three.
+/// Settings in memory, for tests. On the GitHub runner, a suite in the temp folder can keep the old value for the process that
+/// wrote it. The typed getters and setters go through these three.
 public final class MemoryDefaults: UserDefaults {
     /// Property lists, so a value keeps its type, is a copy, and stops the test when the real one cannot store it.
     private var values: [String: Data] = [:]

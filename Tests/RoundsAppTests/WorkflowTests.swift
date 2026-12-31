@@ -11,7 +11,6 @@ import Testing
     SharedStore(path: FileManager.default.temporaryDirectory.appending(path: "rounds-test-\(UUID())/auto-git.sqlite"))
 }
 
-/// Settings in memory, never the app's.
 @MainActor private func settings(_ rules: [String: Any]) -> SettingsModel {
     let defaults = MemoryDefaults()
     defaults.set(rules, forKey: "houseRules")

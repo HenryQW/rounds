@@ -344,8 +344,7 @@ func aFileThatCannotBeReadImportsNothing(text: String) throws { try withSettings
     #expect(stored(defaults)?["authors"] == nil)
 } }
 
-/// SET-2, the one test here with the real settings system. Its suite lives for less than a second, so the old value that
-/// `MemoryDefaults` describes has little time to come.
+/// SET-2: `defaults write` needs a real suite, so this test can still read an old value (see `MemoryDefaults`).
 @Test func aDefaultsWriteFromOutsideTakesEffect() throws { try withSettings { _, file in
     let name = file.deletingLastPathComponent().appending(path: "settings").path
     let defaults = try #require(UserDefaults(suiteName: name))
