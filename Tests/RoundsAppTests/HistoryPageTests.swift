@@ -54,6 +54,12 @@ private func wait(_ minutes: Double, _ state: SessionState, _ title: String) -> 
     #expect(page.words.contains { $0.contains("Plan") && $0.contains("Needs input") && $0.contains("atlas · Codex") }, "\(page.words)")
 }
 
+@MainActor @Test func theCountOfWaitsHasTheSeparatorOfThousands() {
+    let page = HistoryPage(Array(repeating: wait(1, .ready, "Tidy"), count: 1234), now: now)
+    defer { page.close() }
+    #expect(page.words.contains("waits: \(1234.formatted())"), "\(page.words)")
+}
+
 @MainActor @Test func aPeriodWithNoWaitsSaysSoOneTimeAndOnlyAfterTheLoad() {
     for (waits, count) in [([WaitInterval]?.some([]), 1), (nil, 0)] {
         let page = HistoryPage(waits, now: now)
@@ -64,14 +70,23 @@ private func wait(_ minutes: Double, _ state: SessionState, _ title: String) -> 
 }
 
 /// 370 pt is the page in the smallest window, without the sidebar.
-@MainActor @Test(arguments: [370.0, 730, 1470]) func eachControlFitsInThePage(width: Double) {
-    let page = HistoryPage([wait(6000, .needsInput, "Plan"), wait(6000, .failed, "Parse"), wait(3000, .ready, "Tidy")], now: now, width: width)
-    defer { page.close() }
+@MainActor @Test(arguments: [370.0, 730, 1470]) func eachControlAndNumberFitsInThePage(width: Double) throws {
+    let minutes = Array(repeating: 30.0, count: 55) + [70, 70] + Array(repeating: 95.0, count: 55)
+    let waits = minutes.map { wait($0, .needsInput, "Plan") }
+    let page = HistoryPage(waits, now: now, width: width), wide = HistoryPage(waits, now: now, width: 1470)
+    defer {
+        wide.close()
+        page.close()
+    }
     let choices = page.elements.filter { ["Today", "7 Days", "30 Days", "Minutes Waited", "Slow Hours", "Project", "Agent"].contains($0.label) && $0.role == "AXRadioButton" }
     #expect(choices.count == 7, "\(page.elements.map { "\($0.role) \($0.label)" })")
     // VoiceOver reads the name of each control, in this order.
     #expect(page.elements.filter { $0.role == "AXRadioGroup" }.map(\.label) == ["Period", "Chart", "Time waited by"])
-    let ends = page.elements.filter { $0.label.contains("waited: ") || $0.label.contains("wait: ") }
-    #expect(ends.count == 2)
-    for e in choices + ends { #expect(e.frame.maxX <= page.right - 30 + 1 && e.frame.width > 20, "\(e.label) \(e.frame)") }
+    for e in choices { #expect(e.frame.maxX <= page.right - 30 + 1 && e.frame.width > 20, "\(e.label) \(e.frame)") }
+    for label in ["time waited: 116 h 55 min", "waits: 112", "median wait: 1 h 10 min"] {
+        let number = try #require(page.elements.first { $0.label == label }, "\(label) in \(page.words)").frame
+        let whole = try #require(wide.elements.first { $0.label == label }).frame
+        // A cut number is narrower than in a wide window.
+        #expect(number.maxX <= page.right - 30 + 1 && abs(number.width - whole.width) < 1, "\(label) \(number) \(whole)")
+    }
 }

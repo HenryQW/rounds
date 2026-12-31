@@ -79,7 +79,11 @@ struct HistorySections: View {
                     period
                 }
                 VStack(alignment: .leading, spacing: Space.sm) {
-                    numbers(s, spacing: Space.md)
+                    // Long times do not fit side by side there, and a number is never cut.
+                    ViewThatFits(in: .horizontal) {
+                        numbers(s, spacing: Space.md)
+                        VStack(alignment: .leading, spacing: Space.xs) { numberList(s) }
+                    }
                     period
                 }
             }
@@ -130,12 +134,13 @@ struct HistorySections: View {
     // MARK: - Numbers
 
     private func numbers(_ s: HistorySummary, spacing: CGFloat) -> some View {
-        HStack(alignment: .top, spacing: spacing) {
-            PageNumber(Self.duration(s.total), "time waited", help: "Needs input, Failed or Ready.")
-            PageNumber("\(s.count)", s.count == 1 ? "wait" : "waits", help: "Times a session waited.")
-            PageNumber(Self.duration(s.median), "median wait", help: "Half the waits were shorter.")
-        }
-        .lineLimit(1)
+        HStack(alignment: .top, spacing: spacing) { numberList(s) }.lineLimit(1)
+    }
+
+    @ViewBuilder private func numberList(_ s: HistorySummary) -> some View {
+        PageNumber(Self.duration(s.total), "time waited", help: "Needs input, Failed or Ready.")
+        PageNumber(s.count.formatted(), s.count == 1 ? "wait" : "waits", help: "Times a session waited.")
+        PageNumber(Self.duration(s.median), "median wait", help: "Half the waits were shorter.")
     }
 
     private var period: some View {
@@ -305,11 +310,14 @@ struct HistorySections: View {
                     }
                     .font(.caption).lineLimit(1)
                 }
+                // Else the stack offers this part an equal share only, and cuts the title beside free space.
+                .layoutPriority(1)
                 Spacer(minLength: 8)
                 VStack(alignment: .trailing, spacing: 2) {
                     Text(Self.minutes(wait.duration)).monospacedDigit()
                     Text(Self.when(wait.start)).font(.caption.monospaced()).foregroundStyle(.secondary)
                 }
+                .fixedSize()
             }
             .padding(4)
             .hoverFill(row != nil && state.hoveredWait == i)
