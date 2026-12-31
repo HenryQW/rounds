@@ -39,6 +39,15 @@ extension View {
         background(Color.primary.opacity(hovered ? Fill.hover : 0), in: .rect(cornerRadius: radius))
     }
 
+    public func rowFill(selected: Bool, hovered: Bool, active: Bool) -> some View {
+        foregroundStyle(selected && active ? .white : .primary)
+            .environment(\.backgroundProminence, selected && active ? .increased : .standard)
+            .background(selected ? AnyShapeStyle(Color(nsColor: active ? .selectedContentBackgroundColor : .unemphasizedSelectedContentBackgroundColor))
+                        // No hover fill in a window that is not active: it would look like the grey selection.
+                        : AnyShapeStyle(Color.primary.opacity(hovered && active ? Fill.hover : 0)),
+                        in: .rect(cornerRadius: Radius.row))
+    }
+
     /// A box one level above the window background: a small step of fill and a hairline, no shadow.
     public func lifted(radius: CGFloat = Radius.box) -> some View {
         background(Color.primary.opacity(Fill.lifted), in: .rect(cornerRadius: radius))

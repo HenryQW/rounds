@@ -82,7 +82,7 @@ Rounds has no account and no analytics. It reads local files and herdr's local s
 - **Tickets and remote alerts:** no session data, until you add an organization in Settings and allow each destination. Before that, Rounds only checks your `gh` sign-in, your Linear key and your Telegram or Bark values with their services, and Send Test sends a test message. Unknown or conflicting projects stay local. Linear and GitHub lookups send branch names, repository names, pull request links and issue IDs. Telegram and Bark alerts send the session state, title, detail and folder name.
 - **House Rules**, when it is on, calls GitHub with your own `gh` login. The organization rules do not apply to it. Its notices go to the Orca bot or the command that you set.
 - **Orca**, when it is on: Rounds reads the chats with Orca's own command, also from the Macs that you paired. It sends no data of these chats to another service.
-- **AI Quota**, when you connect it: Rounds sends the read-only key to the magpie address that you typed, and no session data.
+- **AI Quota**, when you connect it: Rounds sends your magpie keys to the magpie address that you typed, and no session data. When you refresh one account, it also sends the user of that account, which can be an email address.
 - **Report a Bug** opens a prefilled GitHub page with version numbers only. You decide whether to send it.
 
 Rounds changes the Claude Code and Codex settings only when you click Install… (with a preview), Repair Hooks or Remove Hooks, and it keeps a backup of each file it changes. It writes or deletes its pi extension only when you click Install… (with a preview), Update Extension or Remove Extension.

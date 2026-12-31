@@ -265,6 +265,18 @@ _Avoid_: almost empty, warning
 A limit that started again after its last reading, so what is left is not known. Short: unread.
 _Avoid_: stale, 100% left
 
+**Refresh**:
+What the user starts on the AI Quota page to make magpie ask the AI providers again, for all accounts, one service or one account. A read is a different thing: Rounds gets the last values of magpie, by itself, and no AI provider is asked.
+_Avoid_: reload, sync, update (that is a new version of the app)
+
+**Read-only key**:
+The magpie key that Rounds reads the quota with. It can change nothing and use no AI model.
+_Avoid_: API key, main key
+
+**Refresh key**:
+The optional second magpie key, which Rounds uses only for a refresh and to test it. Without it, Refresh is off.
+_Avoid_: write key, admin key
+
 ## House Rules
 
 Approves teammates' PRs, merges my own when they are ready, and lists my open PRs.

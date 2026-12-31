@@ -330,20 +330,13 @@ struct PRListView<Empty: View>: View {
     private func row(_ row: PRRow, inFold: Bool) -> some View {
         let selected = state.selection == row.id, hovered = state.hovered == row.id
         let active = windowState != .inactive || Demo.activeRows
-        let accented = selected && active
         let own = commands(row)
         return PRRowView(row: row, state: state, small: inFold, isSelected: selected, hasIconRoom: row.progress != nil || own.contains { $0.symbol != nil },
                          commands: own.filter { $0.isButton || ($0.symbol != nil && (hovered || selected)) })
             .padding(.leading, inset)
             .padding(.trailing, trailing)
             .padding(.vertical, inFold ? Space.xxs : Space.xs)
-            .foregroundStyle(accented ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
-            .environment(\.backgroundProminence, accented ? .increased : .standard)
-            .background(accented ? AnyShapeStyle(Color(nsColor: .selectedContentBackgroundColor))
-                        : selected ? AnyShapeStyle(Color(nsColor: .unemphasizedSelectedContentBackgroundColor))
-                        // No hover fill in a window that is not active: it would look like the grey selection.
-                        : AnyShapeStyle(Color.primary.opacity(hovered && active ? Fill.hover : 0)),
-                        in: .rect(cornerRadius: Radius.row))
+            .rowFill(selected: selected, hovered: hovered, active: active)
             .contentShape(.rect)
             .onTapGesture {
                 state.selection = row.id
