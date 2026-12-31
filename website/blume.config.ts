@@ -7,7 +7,7 @@ const site = "https://rounds.henry.wang";
 export default defineConfig({
   title: "Rounds",
   description:
-    "Make every round count. Rounds keeps a tab on every Claude Code, Codex and herdr session and calls you when one needs you.",
+    "Make every round count. Rounds keeps a tab on every Claude Code, Codex, pi, herdr and Orca session and calls you when one needs you.",
   feedback: false,
   footer: footer(site, "HenryQW/rounds"),
   logo: { image: "/icon.png", text: "Rounds" },
@@ -41,6 +41,8 @@ export default defineConfig({
       "/tickets",
       "/notifications",
       "/house-rules",
+      "/ai-quota",
+      "/bouncer",
       "/install",
       "/keys",
       "/build",

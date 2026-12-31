@@ -6,9 +6,21 @@ import PillHero from "../components/PillHero.astro";
 
 const { config } = data;
 const features = [
-  { title: "One list", text: "Claude Code, Codex, and pi agents on any model, through herdr.", href: "/agents" },
-  { title: "Calm until needed", text: "Blue while agents work. Orange, red or green when one needs you.", href: "/how-it-works" },
-  { title: "Last Call", text: "What changed since you last looked.", href: "/how-it-works#3-the-last-call-rule" },
+  { title: "One list", text: "Claude Code, Codex, pi on any model, herdr agents and Orca bots, also from other Macs.", href: "/agents" },
+  { title: "Calm until needed", text: "Blue while agents work. Orange, red or green when something needs you.", href: "/how-it-works" },
+  { title: "Last Call", text: "Only what needs you: questions, failures, new results and your pull requests.", href: "/how-it-works#3-the-last-call-rule" },
+  { title: "House Rules", text: "Reviews teammates' pull requests and merges your own, by your rules. Off until you start it.", href: "/house-rules" },
+  { title: "AI Quota", text: "What each AI account has left and when it resets. Needs a magpie gateway.", href: "/ai-quota" },
+  { title: "Bouncer Mode", text: "A plugin: talk to one session, and it gives each ticket to a session of its own.", href: "/bouncer" },
+  { title: "Keep Awake", text: "The Mac stays awake for a time, or while an app runs.", href: "/how-it-works#keep-the-mac-awake" },
+  { title: "Dark Screens", text: "Black screens for people near the Mac while you use Screen Sharing. It does not lock the Mac.", href: "/how-it-works#keep-the-screens-dark" },
+  { title: "Tickets and alerts", text: "The Linear or GitHub issue on each row. Sounds, Telegram and Bark.", href: "/notifications" },
+];
+// Demo data (scripts/screenshots.sh). Each picture opens the page about it.
+const shots = [
+  { src: "/screenshots/auto-review-light.png", alt: "The Auto Review page: a chart from the pull requests that House Rules looks at, through each check, to the bot that reviews them", title: "See what a rule does before it runs", href: "/house-rules" },
+  { src: "/screenshots/activity-light.png", alt: "The Activity page: reviews that wait for CI, merged pull requests and a failed pass, by day", title: "See what each day did", href: "/house-rules#what-you-see" },
+  { src: "/screenshots/ai-quota-light.png", alt: "The AI Quota page: accounts by service with the percent left of each limit and the time of its reset", title: "See which account has room", href: "/ai-quota" },
 ];
 ---
 
@@ -39,6 +51,14 @@ const features = [
       </a>
     ))}
   </section>
+  <section class="shots homepage-container">
+    {shots.map((s) => (
+      <a class="shot" href={s.href}>
+        <h2>{s.title}</h2>
+        <img src={s.src} alt={s.alt} width="1920" height="1816" loading="lazy" />
+      </a>
+    ))}
+  </section>
 </PageLayout>
 
 <style>
@@ -46,6 +66,39 @@ const features = [
     display: grid;
     gap: 16px;
     grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  }
+
+  .shots {
+    display: grid;
+    gap: 16px;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    padding-top: 0;
+  }
+
+  .shot {
+    border: 1px solid var(--blume-border);
+    border-radius: 12px;
+    color: inherit;
+    overflow: hidden;
+    padding: 20px 20px 0;
+    text-decoration: none;
+  }
+
+  .shot:hover {
+    background: var(--blume-muted);
+  }
+
+  .shot h2 {
+    margin-bottom: 14px;
+  }
+
+  .shot img {
+    border: 1px solid var(--blume-border);
+    border-bottom: 0;
+    border-radius: 8px 8px 0 0;
+    display: block;
+    height: auto;
+    width: 100%;
   }
 
   .feature {

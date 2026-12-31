@@ -69,7 +69,7 @@ _Avoid_: repo, workspace, folder
 
 ## Bouncer mode roles
 
-Bouncer mode runs as the `bouncer` plugin (`plugins/bouncer`) in Claude desktop and in the Claude Code CLI. Rounds reads the session titles of Claude desktop (spec 2.1). The Pi Bouncer experiment was dropped on 2026-12-07; its design stays for reference ([docs/bouncer-mode/pi-loop.md](docs/bouncer-mode/pi-loop.md)).
+Bouncer mode runs as the `bouncer` plugin (`plugins/bouncer`) in Claude desktop and in the Claude Code CLI, and as a Pi package from the same folder. Rounds reads the session titles of Claude desktop (spec 2.1). The first Pi Bouncer, a loop over GitHub issues, was dropped on 2026-12-07; its design stays for reference ([docs/bouncer-mode/pi-loop.md](docs/bouncer-mode/pi-loop.md)), and Claim, Wake and Orphan are its words.
 
 **Bouncer**:
 The user-facing agent that assigns repository tasks to Bartenders and coordinates their results. It makes routine decisions and decides which results need the user's attention.
@@ -199,7 +199,7 @@ Claude Code's record of a session's messages.
 ## Window
 
 **Pill**:
-The tab at a screen edge that shows the counts and opens the session window. It shows the Your Turn count: red while a session in it failed, orange while one needs input, and green while it holds only results (Ready, Finished, Stopped); with no Your Turn session it turns blue with the running count while sessions run. It rings (peeks out) only while a wait is not yet seen. It is the app's only entry point.
+The tab at a screen edge that shows the counts and opens the session window. It shows the Your Turn count: red while a session in it failed, orange while one needs input, and green while it holds only results (Ready, Finished, Stopped); with no Your Turn session it turns blue with the running count while sessions run. It rings (peeks out) only while a wait is not yet seen.
 _Avoid_: handle, badge, edge tab
 
 **Keep Awake**:
