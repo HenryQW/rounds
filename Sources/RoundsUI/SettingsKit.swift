@@ -158,7 +158,9 @@ private final class FocusScrollView: NSView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         // After the change, because a text field gives its editor a place only then.
-        focus = window?.observe(\.firstResponder) { [weak self] _, _ in Task { @MainActor in self?.showFocus() } }
+        focus = window?.observe(\.firstResponder) { [weak self] _, _ in
+            RunLoop.main.perform { MainActor.assumeIsolated { self?.showFocus() } }
+        }
     }
 
     private func showFocus() {
