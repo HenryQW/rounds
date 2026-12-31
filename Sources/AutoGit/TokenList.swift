@@ -2,8 +2,8 @@ import AppKit
 import AutoGitCore
 import SwiftUI
 
-/// A list of names in one field, each saved name as a token: Return adds the typed text, Delete removes a name, and
-/// each saves at once (SET-5).
+/// A list of names in one field, each saved name as a token with a cross: Return adds the typed text, the cross or Delete
+/// removes a name, and each saves at once (SET-5).
 struct TokenList: View {
     let title: String
     let placeholder: String
@@ -29,18 +29,31 @@ struct TokenList: View {
 
     func remove(_ names: Set<String>) {
         save { $0.filter { !names.contains($0) } }
-        // One Undo takes back all of an event, so the typed text gets a group of its own.
-        if !model.input.isEmpty, let undo = settings.undoManager, undo.groupingLevel > 0 {
-            undo.endUndoGrouping()
-            undo.beginUndoGrouping()
-        }
+        if !model.input.isEmpty { startUndoGroup() }
         undoClearsText()
+    }
+
+    /// Undo of the typed text stays the older one, so the first Undo brings back the name.
+    func remove(_ name: String, nth: Int) {
+        startUndoGroup()
+        save { names in
+            var names = names
+            if let i = names.indices.filter({ names[$0] == name }).dropFirst(nth).first { names.remove(at: i) }
+            return names
+        }
     }
 
     func type(_ text: String) {
         guard text != model.input else { return }
         (model.input, model.error) = (text, nil)
         undoClearsText()
+    }
+
+    /// One Undo takes back all of an event, so typed text and a removed name each get a group of their own.
+    private func startUndoGroup() {
+        guard let undo = settings.undoManager, undo.groupingLevel > 0 else { return }
+        undo.endUndoGrouping()
+        undo.beginUndoGrouping()
     }
 
     /// Registered again on each change, so that Undo takes back typed text before an earlier saved name.
@@ -67,7 +80,36 @@ private final class Token: NSObject {
     init(_ name: String) { self.name = name }
 }
 
-/// What the editor shows. A token is one U+FFFC character of its string.
+/// Drawn over the empty end of the token.
+private final class Cross: NSButton {
+    let name: String, nth: Int
+
+    init(_ name: String, nth: Int, _ coordinator: TokenField.Coordinator) {
+        (self.name, self.nth) = (name, nth)
+        super.init(frame: .zero)
+        (target, action) = (coordinator, #selector(TokenField.Coordinator.remove))
+        image = NSImage(systemSymbolName: "xmark", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 8, weight: .semibold))
+        imagePosition = .imageOnly
+        isBordered = false
+        contentTintColor = .secondaryLabelColor
+        refusesFirstResponder = true
+        toolTip = "Remove \(name)"
+        // VoiceOver reads the cell, not the button.
+        cell?.setAccessibilityLabel(toolTip)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func mouseDown(with event: NSEvent) {
+        // After a removal the next name comes under the pointer.
+        if event.clickCount == 1 { super.mouseDown(with: event) }
+    }
+
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .arrow) }
+}
+
+/// What the field shows. A token is one U+FFFC character of its string.
 @MainActor private struct Content {
     let names: [String]
     private(set) var letters: [UInt16] = []
@@ -76,9 +118,9 @@ private final class Token: NSObject {
     private let string: String
     private static let mark = "\u{FFFC}"
 
-    init(_ field: NSTokenField, _ editor: NSTextView) {
+    init(_ field: NSTokenField, _ editor: NSTextView?) {
         names = (field.objectValue as? [Any] ?? []).compactMap { ($0 as? Token)?.name }
-        string = editor.string
+        string = editor?.string ?? field.attributedStringValue.string
         var name = 0, splits = false
         for unit in string.utf16 {
             if unit == Self.mark.utf16.first {
@@ -98,6 +140,10 @@ private final class Token: NSObject {
 
     func shows(_ items: [String], _ input: String) -> Bool {
         names == items && string == String(repeating: Self.mark, count: items.count) + input
+    }
+
+    func place(of cross: Cross) -> Int? {
+        before.indices.filter { before[$0].name == cross.name }.dropFirst(cross.nth).first.map { $0 - 1 }
     }
 
     /// The names in `range`, and the text that is not in it.
@@ -131,6 +177,8 @@ private struct TokenField: NSViewRepresentable {
 
     func updateNSView(_ field: NSTokenField, context: Context) {
         context.coordinator.list = list
+        // SwiftUI sets it only after this update.
+        field.isEnabled = context.environment.isEnabled
         field.textColor = list.isDimmed ? .secondaryLabelColor : .labelColor
         context.coordinator.show()
     }
@@ -140,7 +188,72 @@ private struct TokenField: NSViewRepresentable {
         return CGSize(width: width, height: cell.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: 10_000)).height)
     }
 
-    private final class Field: NSTokenField {
+    final class Field: NSTokenField {
+        private var crosses: [Cross] = []
+
+        func showCrosses(_ names: [String], _ coordinator: Coordinator) {
+            needsLayout = true
+            guard names != crosses.map(\.name) else { return }
+            crosses.forEach { $0.removeFromSuperview() }
+            var count: [String: Int] = [:]
+            crosses = names.map { name in
+                defer { count[name, default: 0] += 1 }
+                return Cross(name, nth: count[name, default: 0], coordinator)
+            }
+        }
+
+        override class var cellClass: AnyClass? { get { Cell.self } set {} }
+
+        /// SwiftUI writes over the actions that are set on the cell.
+        private final class Cell: NSTokenFieldCell {
+            override func accessibilityCustomActions() -> [NSAccessibilityCustomAction]? {
+                (super.accessibilityCustomActions() ?? []) + ((controlView as? Field)?.crosses ?? []).map { cross in
+                    NSAccessibilityCustomAction(name: "Remove \(cross.name)") { cross.sendAction(cross.action, to: cross.target) }
+                }
+            }
+        }
+
+        override func accessibilityChildren() -> [Any]? { (super.accessibilityChildren() ?? []) + NSAccessibility.unignoredChildren(from: crosses.filter { !$0.isHidden }) }
+
+        override func layout() {
+            super.layout()
+            guard !crosses.isEmpty else { return }
+            // The editor comes in above them. An add asks for a layout again, so only when it is necessary.
+            if Array(subviews.suffix(crosses.count)) != crosses { crosses.forEach { addSubview($0) } }
+            let editor = currentEditor() as? NSTextView, content = Content(self, editor), place = editor.map(places) ?? placesAtRest()
+            for cross in crosses {
+                let character = content.place(of: cross)
+                cross.isHidden = character == nil
+                guard let character else { continue }
+                let token = place(character)
+                cross.frame = NSRect(x: token.maxX - 18, y: token.minY, width: 18, height: token.height)
+            }
+        }
+
+        private func places(_ editor: NSTextView) -> (Int) -> NSRect {
+            { [self] character in
+                let onScreen = editor.firstRect(forCharacterRange: NSRange(location: character, length: 1), actualRange: nil)
+                return window.map { convert($0.convertFromScreen(onScreen), from: nil) } ?? .zero
+            }
+        }
+
+        /// The cell does not tell where it draws a token, so this does the same text layout.
+        private func placesAtRest() -> (Int) -> NSRect {
+            let title = cell?.titleRect(forBounds: bounds) ?? bounds
+            let storage = NSTextStorage(attributedString: attributedStringValue), manager = NSLayoutManager()
+            let container = NSTextContainer(size: NSSize(width: title.width, height: 10_000))
+            container.lineFragmentPadding = 2
+            manager.addTextContainer(container)
+            storage.addLayoutManager(manager)
+            return { character in
+                // The manager does not keep its storage.
+                withExtendedLifetime(storage) {
+                    manager.boundingRect(forGlyphRange: manager.glyphRange(forCharacterRange: NSRange(location: character, length: 1), actualCharacterRange: nil), in: container)
+                        .offsetBy(dx: title.minX, dy: title.minY)
+                }
+            }
+        }
+
         /// Undo of the editor would bring back a token on the screen and not in the settings.
         override func becomeFirstResponder() -> Bool {
             let became = super.becomeFirstResponder()
@@ -165,7 +278,7 @@ private struct TokenField: NSViewRepresentable {
     /// any other change `show` puts the saved names back.
     @MainActor final class Coordinator: NSObject, NSTokenFieldDelegate {
         var list: TokenList
-        weak var field: NSTokenField?
+        weak var field: Field?
         private var shown: (names: [String], text: String)?
         private var shownSelection = NSRange()
         /// AppKit cuts with a copy and then a delete. This is the text that the delete leaves; a copy alone ends with its event.
@@ -191,6 +304,28 @@ private struct TokenField: NSViewRepresentable {
             }
             shown = (items, input)
             if let editor { shownSelection = editor.selectedRange() }
+            field.showCrosses(field.isEnabled ? items : [], self)
+        }
+
+        @objc func remove(_ cross: Cross) {
+            guard let field else { return }
+            if let editor {
+                if editor.hasMarkedText() {
+                    editor.inputContext?.discardMarkedText()
+                    editor.unmarkText()
+                }
+                let content = Content(field, editor)
+                list.type(content.text)
+                // A rebuild in `show` can lose the caret, and the editor drops a selection that starts at this name.
+                if let character = content.place(of: cross) {
+                    let now = editor.selectedRange(), ends = [now.lowerBound, now.upperBound].map { $0 > character ? $0 - 1 : $0 }
+                    editor.textStorage?.deleteCharacters(in: NSRange(location: character, length: 1))
+                    editor.setSelectedRange(NSRange(location: ends[0], length: ends[1] - ends[0]))
+                    field.invalidateIntrinsicContentSize()
+                }
+            }
+            list.remove(cross.name, nth: cross.nth)
+            show()
         }
 
         /// Where the user was, in the rebuilt field. When that place is gone it is the end, never the start, because
@@ -229,6 +364,8 @@ private struct TokenField: NSViewRepresentable {
 
         /// One edit of AppKit can have more than one change, so this waits for the end of the event.
         @objc func editorChanged() {
+            // Typed text and an edit that is refused move the tokens.
+            field?.needsLayout = true
             if let field, let editor, let shown, Content(field, editor).shows(shown.names, shown.text) { shownSelection = editor.selectedRange() }
             afterThisEvent { [self] in
                 guard let field, let editor, !editor.hasMarkedText(), !isRefusing else { return }

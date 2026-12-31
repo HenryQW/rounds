@@ -59,6 +59,7 @@ The Auto Review and Auto Merge pages have no chart: the rule is its settings, in
 - Three columns: the step, the name of the setting, and the field with its explanation under it. A switch is beside its name, not at the right edge, so all controls start on one line. These pages do not use the 240 pt label column. In a narrow window the names go above the fields.
 - A list of short names is a token field with the system tokens, also on a page with no steps (Team keys on Tickets), where the label stays in the 240 pt column. When each name has a value of its own (the label of a base branch), the values are under the field, one line for each name.
 - A condition that has no setting is a row of its step with plain text in place of a control, so the page hides nothing of the rule. A long list of patterns is a count and Edit…, which opens the list in a sheet.
+- Each name in a token field has a cross (`xmark`, secondary colour) in the empty end of its token, always in view, so the token is not wider for it. Its click area is larger than the symbol. A disabled field has none.
 
 ## Type, symbols and numbers
 

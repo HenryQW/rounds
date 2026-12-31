@@ -324,7 +324,7 @@ private func branches(_ list: [String]) -> [MergeBranch] {
     let page = try Hosted()
     defer { page.close() }
     let names = ["Base branches", "Label for dev", "Label for staging", "Label for release", "Required label"]
-    let controls = page.elements.filter { ["AXTextField", "AXCheckBox", "AXButton"].contains($0.role) }
+    let controls = page.elements.filter { ["AXTextField", "AXCheckBox", "AXButton"].contains($0.role) && !$0.label.hasPrefix("Remove ") }
     #expect(controls.map(\.label) == ["Merge my PRs"] + names[..<4] + ["Pause Staging", "No checks", "Required label", "Delete branch"])
     let fields = try [page.field("Base branches")] + names.dropFirst().map(page.plainField)
     try page.edit("Base branches")

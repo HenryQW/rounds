@@ -106,6 +106,7 @@ Only live work moves, and it moves like a round of drinks. A working row shows a
 
 - **Do** use a native control before a custom one.
 - **Do** show a state with colour on a small mark or a short label, not a filled card.
+- **Do** give each name in a field of names a visible cross (`xmark`, secondary colour) that removes it with one click.
 - **Do** keep puns to the tile names, the banner and the motion.
 - **Do** put views of the same data (charts, breakdowns by project or agent) behind a segmented control, one view at a time: the page stays short, so the user scrolls less.
 - **Don't** add a second brand colour, a gradient or a shadow.

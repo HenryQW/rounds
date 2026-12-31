@@ -709,3 +709,13 @@ Append only. One entry per decision: `D<n>`, date, the question, the options, th
 - Undo and Redo take the focus out of a text field. With the focus there, the undo of the field ran after the undo of the saved change, and the field showed a label that was not saved. This holds on each House Rules page.
 - The conditions with no setting ("Green CI: Always", "Also needed") are on the page, because the chart that showed them went.
 - Check: `Tests/RoundsAppTests/FlowChartTests.swift` compares the steps with `MergeRules.blocks` over many settings and PRs. `Tests/RoundsAppTests/AutoMergePageTests.swift` uses the page in a window that never shows: remove, Undo, Redo, paste, a change from outside, typed text and a page change. Not checked: VoiceOver by ear.
+
+## D81: Each name in a field has a cross
+
+- Question (the owner, 2027-01-01): "the values entered should have a cross button to remove them easily". Delete alone is not easy to find. How does a token of `NSTokenField` get a cross?
+- Choice: a button over the field at the end of each token. The token of the system has 16 pt of empty room there, so no field gets higher or wider. All that D78 says about the field stays. The place comes from the editor while the field edits, and else from the same text laid out in the same width.
+- Rejected: another cell for the token, because the public API has none, and the field reads its names from its own cells. Rejected: an own control, because it must build the caret, the selection, drag, Cut, input methods and VoiceOver again.
+- A cross holds its name and never its place. When the names change, each cross is a new one, so an old cross removes its own name or nothing.
+- After a click, the first Command-Z brings back the name and not the typed text, because the click is the last thing that the user did. After Delete with typed text, the typed text still goes first (D78).
+- The second click of a double click does nothing, because the next name is then under the pointer.
+- The cross removes one of two equal names, and Delete removes both. An Undo of that is refused with an alert, as before, because a save takes no name two times.
