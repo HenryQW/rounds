@@ -4,12 +4,16 @@ import RoundsCore
 import RoundsUI
 import SwiftUI
 
-/// The folds and the hover of the AI Quota page, and its connection sheet. The window keeps it while the page is closed.
+/// The folds, the selection and the hover of the AI Quota page, and its connection sheet. The window keeps it while the page is closed.
 @MainActor @Observable
 final class QuotaPageState {
     /// The services whose section is folded.
     var folded: Set<String> = []
+    /// The row or the heading under the pointer.
     var hovered: String?
+    var selection: QuotaAccount.ID?
+    /// The hidden accounts are in the list too.
+    private(set) var showsHidden = false
     /// Not known before the first layout.
     var width = CGFloat.infinity
     /// A refresh that the user started runs.
@@ -27,6 +31,39 @@ final class QuotaPageState {
     }
 
     func closeSheet() { (key, error, sheet) = ("", nil, false) }
+
+    /// The rows in the list, top to bottom: the arrow keys move through them.
+    func rows(_ sections: [QuotaSection]) -> [QuotaAccount] {
+        sections.flatMap { folded.contains($0.id) ? [] : showsHidden ? $0.accounts : $0.shown }
+    }
+
+    func selected(_ sections: [QuotaSection]) -> QuotaAccount? { rows(sections).first { $0.id == selection } }
+
+    /// Down from no selection picks the first row; up picks the last.
+    func move(_ step: Int, _ sections: [QuotaSection]) {
+        let rows = rows(sections)
+        guard !rows.isEmpty else { return }
+        let next = rows.firstIndex { $0.id == selection }.map { $0 + step } ?? (step > 0 ? 0 : rows.count - 1)
+        selection = rows[min(max(next, 0), rows.count - 1)].id
+    }
+
+    func showHidden(_ shows: Bool, _ sections: [QuotaSection]) {
+        showsHidden = shows
+        if shows { folded.subtract(sections.filter { !$0.hidden.isEmpty }.map(\.id)) }
+    }
+
+    func setHidden(_ account: QuotaAccount, _ hidden: Bool, _ sections: [QuotaSection], _ store: QuotaStore) {
+        guard account.pin != nil else { return }
+        let rows = rows(sections)
+        store.setHidden(account, hidden)
+        if hidden, selection == account.id, let i = rows.firstIndex(of: account) {
+            selection = (rows.dropFirst(i + 1).first ?? rows[..<i].last)?.id
+        }
+    }
+
+    func hover(_ id: String, _ inside: Bool) {
+        if inside { hovered = id } else if hovered == id { hovered = nil }
+    }
 
     func refresh(_ store: QuotaStore) {
         refreshing = true
@@ -153,6 +190,8 @@ struct QuotaView: View {
     let store: QuotaStore
     let state: QuotaPageState
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
+    @FocusState private var listFocused: Bool
+    @Environment(\.controlActiveState) private var windowState
 
 
     var body: some View {
@@ -184,6 +223,8 @@ struct QuotaView: View {
                     }
                 }
             }
+            // Else the next Hide would leave its row in the list.
+            .onChange(of: store.hidden.isEmpty, initial: true) { if $1 { state.showHidden(false, []) } }
             .onAppear { state.windowShows = true }
             .onReceive(Self.windowChanges) { _ in
                 // Not `occlusionState`: the black windows of Dark Screens cover each window, also for a user on another Mac.
@@ -201,7 +242,15 @@ struct QuotaView: View {
 
     @ViewBuilder private var content: some View {
         if store.address != nil, hasValues, let reply = store.reply {
-            list(reply.sections)
+            let hidden = store.hidden, sections = reply.sections(hidden: hidden)
+            if hidden.count < reply.accounts.count || state.showsHidden {
+                list(sections, hiddenCount: hidden.count)
+            } else {
+                VStack(spacing: 0) {
+                    heading
+                    allHidden(sections, count: hidden.count).frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
         } else {
             VStack(spacing: 0) {
                 heading
@@ -210,12 +259,32 @@ struct QuotaView: View {
         }
     }
 
-    private var heading: some View {
-        PageHeading(SettingsPage.quota.title, [SettingsPage.quota.summary, store.readAt.map { "Updated \($0.formatted(date: .omitted, time: .shortened))." }]
-            .compactMap { $0 }.joined(separator: " "))
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, QuotaLayout.margin + QuotaLayout.leading)
-            .padding(.vertical, QuotaLayout.margin)
+    private var heading: some View { heading { EmptyView() } }
+
+    /// `control`: at the end of the title, or under it in a narrow page.
+    private func heading(@ViewBuilder _ control: () -> some View) -> some View {
+        let layout = state.width < 480 ? AnyLayout(VStackLayout(alignment: .leading, spacing: Space.xs)) : AnyLayout(HStackLayout(alignment: .bottom, spacing: Space.sm))
+        return layout {
+            PageHeading(SettingsPage.quota.title, [SettingsPage.quota.summary, store.readAt.map { "Updated \($0.formatted(date: .omitted, time: .shortened))." }]
+                .compactMap { $0 }.joined(separator: " "))
+                .frame(maxWidth: .infinity, alignment: .leading)
+            control()
+        }
+        .padding(.leading, QuotaLayout.margin + QuotaLayout.leading)
+        .padding(.trailing, QuotaLayout.margin + QuotaLayout.trailing)
+        .padding(.vertical, QuotaLayout.margin)
+    }
+
+    private static let hiddenSymbol = "rectangle.slash"
+
+    private func allHidden(_ sections: [QuotaSection], count: Int) -> some View {
+        ContentUnavailableView {
+            Label(count == 1 ? "The Account Is Hidden" : "All \(count) Accounts Are Hidden", systemImage: Self.hiddenSymbol)
+        } description: {
+            Text("You hid \(count == 1 ? "it" : "them") on this page only. magpie did not change.")
+        } actions: {
+            Button("Show \(count) Hidden", systemImage: Self.hiddenSymbol) { state.showHidden(true, sections) }
+        }
     }
 
     @ViewBuilder private var noList: some View {
@@ -243,41 +312,83 @@ struct QuotaView: View {
         }
     }
 
-    private func list(_ sections: [QuotaSection]) -> some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                heading
-                VStack(alignment: .leading, spacing: Space.sm) { ForEach(sections) { card($0) } }
-                    .padding(.horizontal, QuotaLayout.margin)
-                    .padding(.bottom, QuotaLayout.margin)
+    private func list(_ sections: [QuotaSection], hiddenCount: Int) -> some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    heading {
+                        if hiddenCount > 0 {
+                            Toggle("Show \(hiddenCount) Hidden", systemImage: Self.hiddenSymbol,
+                                   isOn: Binding(get: { state.showsHidden }, set: { state.showHidden($0, sections) }))
+                                .toggleStyle(.button).fixedSize()
+                        }
+                    }
+                    VStack(alignment: .leading, spacing: Space.sm) { ForEach(sections) { card($0, in: sections) } }
+                        .padding(.horizontal, QuotaLayout.margin)
+                        .padding(.bottom, QuotaLayout.margin)
+                }
+                // Without a minimum, the page cannot get narrower than its columns.
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                // Not on the scroll view: its width includes a scroll bar that always shows.
+                .onGeometryChange(for: CGFloat.self, of: \.size.width) { state.width = $0 }
             }
-            // Without a minimum, the page cannot get narrower than its columns.
-            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-            // Not on the scroll view: its width includes a scroll bar that always shows.
-            .onGeometryChange(for: CGFloat.self, of: \.size.width) { state.width = $0 }
+            .onChange(of: state.selection) { _, id in if let id { proxy.scrollTo(id) } }
         }
+        .focusable()
+        .focused($listFocused)
+        .focusEffectDisabled()
+        .onKeyPress(.downArrow) { state.move(1, sections); return .handled }
+        .onKeyPress(.upArrow) { state.move(-1, sections); return .handled }
+        // A key equivalent in the window comes before the menus. The menu of a row only names the key.
+        .background {
+            Button("Hide or Unhide") {
+                // The values of now: a second press can come before the page draws the first one.
+                let sections = store.reply?.sections(hidden: store.hidden) ?? []
+                if let account = state.selected(sections) { toggleHidden(account, sections) }
+            }
+            // The character that the Delete key sends. Only a menu takes `.delete` (U+0008) for it.
+            .keyboardShortcut("\u{7F}")
+            .focusable(false)
+            .opacity(0)
+            .frame(width: 0, height: 0)
+            .accessibilityHidden(true)
+        }
+    }
+
+    private func toggleHidden(_ account: QuotaAccount, _ sections: [QuotaSection]) {
+        state.setHidden(account, !store.hidden.contains(account.id), sections, store)
     }
 
     /// From the edge of a card to the edge of a hover fill in it.
     private static let fillInset = Space.xxs
 
-    private func card(_ s: QuotaSection) -> some View {
+    private func card(_ s: QuotaSection, in sections: [QuotaSection]) -> some View {
         let columns = QuotaLayout.hasColumns(s.columns.count, width: state.width, scale: scale)
-        let folded = state.folded.contains(s.id)
+        let rows = state.showsHidden ? s.accounts : s.shown, folded = state.folded.contains(s.id), hoverID = "section " + s.id
+        let label = [s.title, s.shown.isEmpty ? nil : "\(s.shown.count)", s.hidden.isEmpty ? nil : "\(s.hidden.count) hidden"]
+            .compactMap { $0 }.joined(separator: ", ")
+        let service = service(s, columns: columns ? folded ? [] : s.columns : nil)
         return VStack(alignment: .leading, spacing: 0) {
-            FoldHeading(label: "\(s.title), \(s.accounts.count)", folded: folded, hovered: state.hovered == s.id,
-                        inset: Self.headingInset, alignment: .center, toggle: { state.folded.formSymmetricDifference([s.id]) }) {
-                service(s, columns: columns ? folded ? [] : s.columns : nil)
+            Group {
+                if rows.isEmpty {
+                    service.sectionLabel(Color.quiet)
+                        .padding(.leading, Self.headingInset).padding(.vertical, Space.xxs)
+                        .accessibilityElement(children: .ignore).accessibilityLabel(label).accessibilityAddTraits(.isHeader)
+                } else {
+                    FoldHeading(label: label, folded: folded, hovered: state.hovered == hoverID, inset: Self.headingInset, alignment: .center,
+                                toggle: { state.folded.formSymmetricDifference([s.id]) }) { service }
+                        .onHover { state.hover(hoverID, $0) }
+                }
             }
-            .onHover { if $0 { state.hovered = s.id } else if state.hovered == s.id { state.hovered = nil } }
             .padding(Self.fillInset)
             if !folded {
-                ForEach(s.accounts) { account in
+                ForEach(rows) { account in
                     Divider().padding(.leading, QuotaLayout.leading).padding(.trailing, QuotaLayout.trailing)
-                    row(account, s.columns, inColumns: columns)
+                    row(account, s, inColumns: columns, sections)
                 }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .card()
     }
 
@@ -288,9 +399,12 @@ struct QuotaView: View {
     private func service(_ s: QuotaSection, columns: [String]?) -> some View {
         HStack(spacing: 0) {
             logo(s.id).frame(width: QuotaLayout.gutter - (Self.headingInset + Self.fillInset - QuotaLayout.leading), alignment: .leading)
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(s.title).font(.body.weight(.semibold)).tracking(0).foregroundStyle(Color.primary)
-                Text("\(s.accounts.count)").monospacedDigit()
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(s.title).font(.body.weight(.semibold)).tracking(0).foregroundStyle(Color.primary)
+                    if !s.shown.isEmpty { Text("\(s.shown.count)").monospacedDigit() }
+                }
+                if !s.hidden.isEmpty { Label("\(s.hidden.count) hidden", systemImage: Self.hiddenSymbol).labelIconToTitleSpacing(Space.xxs) }
             }
             .frame(width: columns == nil ? nil : scale * QuotaLayout.name, alignment: .leading)
             ForEach(columns ?? [], id: \.self) { cell(Text($0).tracking(0)) }
@@ -306,33 +420,103 @@ struct QuotaView: View {
         }
     }
 
-    private func row(_ account: QuotaAccount, _ columns: [String], inColumns: Bool) -> some View {
+    /// A row: a click selects it. Selection is the accent fill; hover is the grey fill.
+    private func row(_ account: QuotaAccount, _ s: QuotaSection, inColumns: Bool, _ sections: [QuotaSection]) -> some View {
+        let selected = state.selection == account.id, hovered = state.hovered == account.id, active = windowState != .inactive
+        let accented = selected && active, isHidden = s.hidden.contains(account.id)
+        return Group {
+            if isHidden {
+                hiddenRow(account, sections)
+            } else {
+                shownRow(account, s.columns, inColumns: inColumns, selected: selected, sections)
+            }
+        }
+        .padding(.leading, QuotaLayout.leading - Self.fillInset)
+        .padding(.trailing, QuotaLayout.trailing - Self.fillInset)
+        .foregroundStyle(accented ? .white : .primary)
+        .environment(\.backgroundProminence, accented ? .increased : .standard)
+        .background(accented ? AnyShapeStyle(Color(nsColor: .selectedContentBackgroundColor))
+                    : selected ? AnyShapeStyle(Color(nsColor: .unemphasizedSelectedContentBackgroundColor))
+                    // No hover fill in a window that is not active: it would look like the grey selection.
+                    : AnyShapeStyle(Color.primary.opacity(hovered && active ? Fill.hover : 0)),
+                    in: .rect(cornerRadius: Radius.row))
+        .contentShape(.rect)
+        .onTapGesture {
+            state.selection = account.id
+            listFocused = true
+        }
+        .padding(.horizontal, Self.fillInset)
+        .padding(.vertical, 2)
+        .onHover { state.hover(account.id, $0) }
+        .contextMenu { menu(account, isHidden, sections) }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(account.name), \(isHidden ? "Hidden" : account.state(store.now).name)")
+        .accessibilityValue(isHidden ? "" : spoken(account))
+        .accessibilityHint(account.pin == nil ? "You cannot hide it: " + Self.noPin : "")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityActions { if account.pin != nil { hideButton(account, isHidden, sections) } }
+        .id(account.id)
+    }
+
+    private func spoken(_ account: QuotaAccount) -> String {
+        ([account.plan] + account.limits.map { limit in
+            let words = QuotaWords(limit, now: store.now)
+            return [limit.name, words.value, words.line].compactMap { $0 }.joined(separator: " ")
+        } + [age(account)]).compactMap { $0 }.joined(separator: ", ")
+    }
+
+    private func age(_ account: QuotaAccount) -> String? { account.readAt.map { RowAge.text($0, now: store.now) } }
+
+    private static let noPin = "magpie gives this account no fixed ID."
+
+    private func hideButton(_ account: QuotaAccount, _ isHidden: Bool, _ sections: [QuotaSection]) -> some View {
+        Button(isHidden ? "Unhide Account" : "Hide Account", systemImage: Self.hiddenSymbol) { toggleHidden(account, sections) }
+    }
+
+    @ViewBuilder private func menu(_ account: QuotaAccount, _ isHidden: Bool, _ sections: [QuotaSection]) -> some View {
+        hideButton(account, isHidden, sections).keyboardShortcut(.delete).disabled(account.pin == nil)
+        if account.pin == nil { Text(Self.noPin) }
+    }
+
+    private func hiddenRow(_ account: QuotaAccount, _ sections: [QuotaSection]) -> some View {
+        HStack(spacing: 0) {
+            FilledMark(symbol: Self.hiddenSymbol, base: nil, size: FilledMark.large).frame(width: QuotaLayout.gutter, alignment: .leading)
+            QuotaName(name: account.name, line: [account.plan, "Hidden"].compactMap { $0 }.joined(separator: " · "), isQuiet: true)
+            Spacer(minLength: Space.xs)
+            Button("Unhide") { toggleHidden(account, sections) }.controlSize(.small).fixedSize()
+        }
+        .padding(.vertical, 3)
+    }
+
+    private func shownRow(_ account: QuotaAccount, _ columns: [String], inColumns: Bool, selected: Bool, _ sections: [QuotaSection]) -> some View {
         let accountState = account.state(store.now)
-        let age = account.readAt.map { RowAge.text($0, now: store.now) }
         return HStack(alignment: .top, spacing: 0) {
             FilledMark(symbol: accountState.symbol, base: accountState.base, size: FilledMark.large)
                 .frame(width: QuotaLayout.gutter, alignment: .leading)
             VStack(alignment: .leading, spacing: Space.xs) {
                 HStack(alignment: .top, spacing: 0) {
-                    who(account, accountState)
+                    QuotaName(name: account.name, line: [account.plan, accountState.note].compactMap { $0 }.joined(separator: " · "),
+                              isQuiet: accountState == .off,
+                              // A role colour is under 4.5:1 on the grey selection of a window that is not active.
+                              base: !selected && [.signedOut, .failed].contains(accountState) ? accountState.base : nil)
                         .padding(.trailing, Space.xxs)
                         .frame(width: inColumns ? scale * QuotaLayout.name : nil, alignment: .leading)
                     if inColumns {
                         ForEach(columns, id: \.self) { name in
                             // The stack is there also with no limit: a frame around no view takes no width.
-                            cell(ZStack { account.limits.first { $0.name == name }.map { value($0) } })
+                            cell(ZStack { account.limits.first { $0.name == name }.map { QuotaLimitView(limit: $0, now: store.now) } })
                         }
                     }
                     Spacer(minLength: 0)
-                    if let age { Text(age).font(.caption2.monospaced()).foregroundStyle(Color.quiet).fixedSize().padding(.top, 2) }
+                    if let age = age(account) { Text(age).font(.caption2.monospaced()).modifier(QuietText()).fixedSize().padding(.top, 2) }
                 }
                 if !inColumns, !account.limits.isEmpty {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: scale * QuotaLayout.limit), spacing: 0, alignment: .topLeading)],
                               alignment: .leading, spacing: Space.xs) {
                         ForEach(Array(account.limits.enumerated()), id: \.offset) { _, limit in
                             VStack(alignment: .leading, spacing: 1) {
-                                Text(limit.name).font(.subheadline.weight(.semibold)).foregroundStyle(Color.quiet)
-                                value(limit)
+                                Text(limit.name).font(.subheadline.weight(.semibold)).modifier(QuietText())
+                                QuotaLimitView(limit: limit, now: store.now)
                             }
                             .padding(.trailing, Space.xxs)
                         }
@@ -340,59 +524,78 @@ struct QuotaView: View {
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
-            Color.clear.frame(width: QuotaLayout.menu, height: 1)
+            // Not removed: an open menu closes when its button goes, and the pointer leaves the row for the menu.
+            Menu { menu(account, false, sections) } label: { Image(systemName: "ellipsis").frame(width: QuotaLayout.menu, height: 16).contentShape(.rect) }
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+                .focusable(false)
+                .opacity(selected || state.hovered == account.id ? 1 : 0)
+                .help("Hide this account")
         }
-        .padding(.leading, QuotaLayout.leading)
-        .padding(.trailing, QuotaLayout.trailing)
-        .padding(.vertical, 9)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(account.name), \(accountState.name)")
-        .accessibilityValue(([account.plan] + account.limits.map { limit in
-            let words = QuotaWords(limit, now: store.now)
-            return [limit.name, words.value, words.line].compactMap { $0 }.joined(separator: " ")
-        } + [age]).compactMap { $0 }.joined(separator: ", "))
-    }
-
-    private func who(_ account: QuotaAccount, _ accountState: QuotaState) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(account.name).fontWeight(.semibold).foregroundStyle(accountState == .off ? Color.quiet : .primary)
-            let line = [account.plan, accountState.note].compactMap { $0 }.joined(separator: " · ")
-            if !line.isEmpty {
-                Text(line).font(.callout)
-                    .foregroundStyle([.signedOut, .failed].contains(accountState) ? accountState.base.map(Color.stateText) ?? .quiet : .quiet)
-            }
-        }
+        .padding(.vertical, 7)
     }
 
     private func cell(_ content: some View) -> some View {
         content.padding(.trailing, Space.xxs).frame(width: scale * QuotaLayout.limit, alignment: .leading)
     }
+}
 
-    @ViewBuilder private func value(_ limit: QuotaLimit) -> some View {
-        let words = QuotaWords(limit, now: store.now), level = limit.level(store.now)
-        // Such as usage credits.
-        let isExtra = !limit.stopsAccount && limit.resetsAt == nil
-        let color = level == nil || level == .empty && isExtra ? Color.quiet : level == .empty ? .stateText(.systemYellow) : .primary
-        VStack(alignment: .leading, spacing: 1) {
-            HStack(alignment: .firstTextBaseline, spacing: Space.xxs) {
-                if let symbol = Self.symbol(level), !(level == .empty && isExtra) { Image(systemName: symbol).font(.caption) }
-                Text(words.value).fontWeight(level == .low || level == .empty && !isExtra ? .semibold : .regular).monospacedDigit()
-            }
-            .foregroundStyle(color)
-            if case .percent(let left) = limit.value(store.now), left > 0, !isExtra {
-                QuotaBar(left: left)
-            }
-            if let line = words.line { Text(line).font(.caption).foregroundStyle(Color.quiet) }
+/// The grey text of a row. On the accent fill of a selected row it is white at 85 %, as in My PRs.
+private struct QuietText: ViewModifier {
+    /// A role colour in place of grey.
+    var base: NSColor?
+    @Environment(\.backgroundProminence) private var prominence
+
+    func body(content: Content) -> some View {
+        content.foregroundStyle(prominence == .increased ? Color.white.opacity(0.85) : base.map(Color.stateText) ?? .quiet)
+    }
+}
+
+/// The name of an account, and the plan and a note under it.
+private struct QuotaName: View {
+    let name: String
+    let line: String
+    let isQuiet: Bool
+    /// The role colour of `line`.
+    var base: NSColor?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if isQuiet { title.modifier(QuietText()) } else { title }
+            if !line.isEmpty { Text(line).font(.callout).modifier(QuietText(base: base)) }
         }
     }
 
-    /// The mark of a limit that is not simply available; the same glyphs as on the tile of an account.
-    private static func symbol(_ level: QuotaLevel?) -> String? {
-        switch level {
-        case .available: nil
-        case .low: QuotaState.low.symbol
-        case .empty: QuotaState.empty.symbol
-        case nil: QuotaState.unread.symbol
+    private var title: Text { Text(name).fontWeight(.semibold) }
+}
+
+/// What is left of a limit, its bar and its reset.
+private struct QuotaLimitView: View {
+    let limit: QuotaLimit
+    let now: Date
+
+    var body: some View {
+        let words = QuotaWords(limit, now: now), level = limit.level(now)
+        // Such as usage credits.
+        let isExtra = !limit.stopsAccount && limit.resetsAt == nil
+        VStack(alignment: .leading, spacing: 1) {
+            if level == nil || level == .empty {
+                value(words, level == .empty && isExtra ? nil : level == .empty ? .empty : .unread)
+                    .modifier(QuietText(base: level == .empty && !isExtra ? .systemYellow : nil))
+            } else {
+                value(words, level == .low ? .low : nil)
+            }
+            if case .percent(let left) = limit.value(now), left > 0, !isExtra {
+                QuotaBar(left: left)
+            }
+            if let line = words.line { Text(line).font(.caption).modifier(QuietText()) }
+        }
+    }
+
+    /// `state`: whose glyph is before the words, as on the tile of an account.
+    private func value(_ words: QuotaWords, _ state: QuotaState?) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Space.xxs) {
+            if let state { Image(systemName: state.symbol).font(.caption) }
+            Text(words.value).fontWeight([.low, .empty].contains(state) ? .semibold : .regular).monospacedDigit()
         }
     }
 }
@@ -400,11 +603,12 @@ struct QuotaView: View {
 /// How much is left, as a length. Not the bar of the system: that one is grey while the window is not active.
 private struct QuotaBar: View {
     let left: Double
+    @Environment(\.backgroundProminence) private var prominence
 
     var body: some View {
-        Color.tile(.systemGreen).frame(width: 84 * left / 100)
+        (prominence == .increased ? .white : Color.tile(.systemGreen)).frame(width: 84 * left / 100)
             .frame(width: 84, height: 6, alignment: .leading)
-            .background(Color.primary.opacity(Fill.hover))
+            .background(prominence == .increased ? Color.white.opacity(0.3) : .primary.opacity(Fill.hover))
             .clipShape(.capsule)
             .padding(.vertical, 2)
     }

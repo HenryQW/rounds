@@ -145,6 +145,8 @@ public enum QuotaState: Sendable, Equatable { case off, signedOut, failed, noVal
 
 public struct QuotaAccount: Sendable, Equatable, Identifiable {
     public let id: String
+    /// magpie's fixed ID of the account; nil when magpie leaves it out, for example for an account of a remote magpie.
+    public let pin: String?
     /// magpie's id of the provider, such as "claude".
     public let service: String
     public let serviceTitle: String
@@ -178,13 +180,17 @@ public struct QuotaAccount: Sendable, Equatable, Identifiable {
     }
 }
 
-/// The accounts of one service, as one table.
+/// The accounts of one service, as one table. It knows the accounts that the user hid.
 public struct QuotaSection: Sendable, Equatable, Identifiable {
     public let id: String
     public let title: String
+    /// By name, the hidden ones too.
     public let accounts: [QuotaAccount]
-    /// The limit names of its accounts, each one time, in the order that magpie gives them.
+    public let hidden: Set<QuotaAccount.ID>
+    /// The limit names of the accounts that are not hidden, each one time, in the order that magpie gives them.
     public let columns: [String]
+
+    public var shown: [QuotaAccount] { accounts.filter { !hidden.contains($0.id) } }
 }
 
 /// Both answers of magpie, as accounts.
@@ -214,9 +220,11 @@ public struct QuotaReply: Sendable, Equatable {
             let readError = text(quota["readError"]).flatMap { $0.hasPrefix("still being read") ? nil : $0 }
             let errors = [text(quota["error"]), readError].compactMap(\.self)
             let signedOut = errors.contains { $0.contains(/signed out|sign[ -]in|log ?in/.ignoresCase()) }
-            let pin = text(quota["pin"]) ?? text(listed["pin"]) ?? service
+            let id = text(quota["pin"]) ?? text(listed["pin"]) ?? service
             result.append(QuotaAccount(
-                id: ids.insert(pin).inserted ? pin : "\(pin)#\(result.count)", service: service, serviceTitle: title,
+                id: ids.insert(id).inserted ? id : "\(id)#\(result.count)",
+                // Not the pin of an account that only has the same user: another row can have that pin.
+                pin: text((quota.isEmpty ? listed : quota)["pin"]), service: service, serviceTitle: title,
                 name: text(quota["alias"]) ?? text(listed["label"]) ?? text(quota["user"]) ?? text(quota["seat"]) ?? title,
                 plan: text(quota["plan"]) ?? text(listed["plan"]), limits: limits,
                 readAt: date(quota["readAt"]) ?? date(quota["asOf"]), isOn: listed["on"] as? Bool ?? true,
@@ -237,18 +245,19 @@ public struct QuotaReply: Sendable, Equatable {
         self.accounts = result
     }
 
-    public var sections: [QuotaSection] {
+    public func sections(hidden: Set<QuotaAccount.ID> = []) -> [QuotaSection] {
         let order = Self.known.map(\.0)
         return Dictionary(grouping: accounts, by: \.service).map { service, accounts in
             let sorted = accounts.sorted { before(($0.name, $0.id), ($1.name, $1.id)) }
             var columns: [String] = []
-            for names in sorted.map({ $0.limits.map(\.name) }) {
+            for names in sorted.filter({ !hidden.contains($0.id) }).map({ $0.limits.map(\.name) }) {
                 for (i, name) in names.enumerated() where !columns.contains(name) {
                     // An account can lack a limit that the others have first.
                     columns.insert(name, at: names[i...].lazy.compactMap(columns.firstIndex).first ?? columns.count)
                 }
             }
-            return QuotaSection(id: service, title: accounts[0].serviceTitle, accounts: sorted, columns: columns)
+            return QuotaSection(id: service, title: accounts[0].serviceTitle, accounts: sorted,
+                                hidden: hidden.intersection(sorted.map(\.id)), columns: columns)
         }.sorted { a, b in
             let (i, j) = (order.firstIndex(of: a.id) ?? order.count, order.firstIndex(of: b.id) ?? order.count)
             return i == j ? before((a.title, a.id), (b.title, b.id)) : i < j

@@ -26,7 +26,7 @@ private func state(_ windows: String, more: String = "") throws -> QuotaState { 
          "windows":[{"name":"5 hours","remaining":61},{"name":"7 days · Fable","remaining":5},{"name":"Brand new","remaining":7}]},
         {"provider":"alpha","name":"Alpha Plan","kind":"plan","windows":[]}
         """#)
-    let sections = r.sections
+    let sections = r.sections()
     #expect(sections.map(\.title) == ["Claude", "Codex", "Copilot", "Grok", "Alpha Plan", "Zeta Plan"])
     #expect(sections[0].accounts.map(\.name) == ["Account 2", "Account 10"])
     #expect(sections[0].accounts.map(\.plan) == [nil, "Max"])
@@ -41,9 +41,29 @@ private func state(_ windows: String, more: String = "") throws -> QuotaState { 
 
 @Test func accountsWithTheSameNameKeepOneOrder() throws {
     let (a, b) = (#"{"provider":"claude","alias":"Account A","pin":"claude/1","windows":[]}"#, #"{"provider":"claude","alias":"Account A","pin":"claude/2","windows":[]}"#)
-    #expect(try reply("\(a),\(b)").sections[0].accounts.map(\.id) == ["claude/1", "claude/2"])
-    #expect(try reply("\(b),\(a)").sections[0].accounts.map(\.id) == ["claude/1", "claude/2"])
+    #expect(try reply("\(a),\(b)").sections()[0].accounts.map(\.id) == ["claude/1", "claude/2"])
+    #expect(try reply("\(b),\(a)").sections()[0].accounts.map(\.id) == ["claude/1", "claude/2"])
     #expect(Set(try reply("\(a),\(a)").accounts.map(\.id)).count == 2)
+}
+
+@Test func anAccountHasNoPinWhenItsCardHasNone() throws {
+    let r = try reply(#"{"provider":"claude","user":"a@example.com"},{"provider":"claude","pin":"claude/2"}"#, accounts: #"""
+        {"provider":"claude","pin":"claude/1","kind":"account","user":"a@example.com","on":true},
+        {"provider":"claude","pin":"claude/3","kind":"account","user":"c@example.com","on":true}
+        """#)
+    #expect(r.accounts.map(\.id) == ["claude/1", "claude/2", "claude/3"])
+    #expect(r.accounts.map(\.pin) == [nil, "claude/2", "claude/3"])
+}
+
+@Test func aHiddenAccountKeepsItsPlaceAndGivesNoColumn() throws {
+    func card(_ n: Int, _ limits: String...) -> String {
+        #"{"provider":"claude","pin":"claude/\#(n)","alias":"Account \#(n)","windows":[\#(limits.map { #"{"name":"\#($0)","remaining":1}"# }.joined(separator: ","))]}"#
+    }
+    let r = try reply([card(1, "5 hours", "7 days"), card(2, "Month", "7 days", "5 hours", "Images"), card(3, "7 days", "Credits")].joined(separator: ","))
+    let s = r.sections(hidden: ["claude/2", "codex/1"])[0]
+    #expect(s.columns == ["5 hours", "7 days", "Credits"])
+    #expect(s.accounts.map(\.id) == ["claude/1", "claude/2", "claude/3"])
+    #expect(s.shown.map(\.id) == ["claude/1", "claude/3"] && s.hidden == ["claude/2"])
 }
 
 @Test func aLimitNotReadSinceItsResetHasNoValue() throws {
