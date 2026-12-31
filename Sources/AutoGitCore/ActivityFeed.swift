@@ -269,7 +269,7 @@ public enum ActivityFeed {
         for pass in s.passes {
             if pass.isGood { later = pass }
             guard pass.error != nil else { continue }
-            if let last = runs.last, last.ended?.id == later?.id, last.passes[0].error == pass.error {
+            if let last = runs.last, last.ended?.id == later?.id, GitHubState.isSameError(last.passes[0].error, pass.error) {
                 runs[runs.count - 1].passes.append(pass)
             } else {
                 runs.append(([pass], later))

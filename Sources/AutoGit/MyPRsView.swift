@@ -236,6 +236,9 @@ extension GitHubState {
         case .failed: Self.errorText
         }
     }
+
+    /// The full text of the problem; nil when signed in.
+    var reason: String? { if case .failed(let text) = self { text } else { statusWarning } }
 }
 
 /// The signed-in account: a small round avatar and the login.
