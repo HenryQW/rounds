@@ -22,12 +22,12 @@ The name is a round of drinks, one for each session. When nothing needs you, Rou
 - **Live state from hooks:** Needs input, Failed, Working, Background, Ready, Finished, Stopped and Offline. **Why This State…** on a row shows why.
 - **Orca bots (off by default):** your chats with the bots, the Items that need you and the running workers, also from other Macs that you paired with Orca. See [Agents](https://rounds.henry.wang/agents#orca).
 - **House Rules (off by default):** on a timer, it approves teammates' pull requests or asks an Orca bot to review them, and merges your own. Your pull requests that need you come into Last Call. It uses the `gh` CLI. See [House Rules](https://rounds.henry.wang/house-rules).
-- **Tickets:** the Linear or GitHub issue and the pull requests of a session, on its row. See [Tickets](https://rounds.henry.wang/tickets).
+- **Tickets:** the Linear or GitHub issue of a session, and the pull requests of a Claude session, on its row. See [Tickets](https://rounds.henry.wang/tickets).
 - **Notifications (off by default):** sounds on your Mac, and Telegram or Bark when you are away. See [Notifications](https://rounds.henry.wang/notifications).
 - **AI Quota:** how much each of your AI accounts has left and when it resets. It needs a magpie gateway and a read-only key. See [AI Quota](https://rounds.henry.wang/ai-quota).
 - **Keep Awake:** keeps the Mac and its displays awake for a time, or while an app runs.
 - **Dark Screens (off by default):** black screens for people near this Mac while you control it with Screen Sharing. It does not lock the Mac, unless a display cannot be made black.
-- **Bouncer mode:** a plugin for Claude Code and Pi. You talk to one session, and it gives each ticket to a session of its own. See [Bouncer mode](https://rounds.henry.wang/bouncer).
+- **Bouncer mode:** a plugin for Claude Code and Pi. You talk to one session, and it gives each ticket to a session of its own. In the Claude Code CLI and in Pi, it needs herdr. See [Bouncer mode](https://rounds.henry.wang/bouncer).
 - **Keyboard first:** a global shortcut, ↑ ↓ and Return, and ⌘1 to ⌘5 for the tiles.
 
 ## Requirements
@@ -55,7 +55,7 @@ scripts/bundle.sh --install
 open /Applications/Rounds.app
 ```
 
-Then open Settings (right-click the pill) > Agents and click Install… in the Claude Code, Codex and pi rows. Each install shows what it writes before it writes, and keeps a backup of the file it changes. An agent without its hooks or extension is off.
+Then open Settings (right-click the pill) > Agents and click Install… in the Claude Code, Codex and pi rows. Each install shows what it writes before it writes. The Claude Code and Codex installs keep a backup of each file they change. An agent without its hooks or extension is off.
 
 ## Development
 
@@ -74,7 +74,7 @@ See the [architecture map](docs/architecture.md) for module boundaries and state
 
 ## Privacy
 
-Rounds has no account and no analytics. It reads local session files, the state that its hooks and pi extension write, and herdr's local socket. It checks for a new version of itself. Ticket lookups and Telegram or Bark alerts send nothing until you add an organization and allow each destination. House Rules, Orca and AI Quota use the network only after you turn them on or connect them. [How it works](https://rounds.henry.wang/how-it-works#privacy) lists what each part sends.
+Rounds has no account and no analytics. It reads local session files, the state that its hooks and pi extension write, and herdr's local socket. It checks for a new version of itself. Ticket lookups and Telegram or Bark alerts send no session data until you add an organization and allow each destination. Before that, Rounds only checks your `gh` sign-in, your Linear key and your Telegram or Bark values with their services, and Send Test sends a test message. House Rules, Orca and AI Quota use the network only after you turn them on or connect them. [How it works](https://rounds.henry.wang/how-it-works#privacy) lists what each part sends.
 
 ## License
 

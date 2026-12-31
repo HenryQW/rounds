@@ -138,7 +138,7 @@ The live state is unknown: the agent app is not running, or the session runs on 
 _Avoid_: stale, unknown
 
 **Seen**:
-A session the user opened, in Rounds or in its app, since its current state began. A result of an Orca bot chat is also seen when the user read it in Orca. A seen result leaves Last Call; a seen wait stays in Last Call, but the pill no longer rings for it.
+A session the user opened in Rounds since its current state began. A Claude session is also seen when the user opened it in Claude, and a result of an Orca bot chat when the user read it in Orca. A seen result leaves Last Call; a seen wait stays in Last Call, but the pill no longer rings for it.
 _Avoid_: read, clicked, acknowledged
 
 ## Groups and tiles
@@ -199,7 +199,7 @@ Claude Code's record of a session's messages.
 ## Window
 
 **Pill**:
-The tab at a screen edge that shows the counts and opens the session window. It shows the Your Turn count: red while a session in it failed, orange while one needs input, and green while it holds only results (Ready, Finished, Stopped); with no Your Turn session it turns blue with the running count while sessions run. It rings (peeks out) only while a wait is not yet seen.
+The tab at a screen edge that shows the counts and opens the session window. It shows the Your Turn count, pull requests that need the user included: red while a session in it failed or a notice did not reach the bot, orange while a session needs input or a pull request needs the user, and green while it holds only results (Ready, Finished, Stopped); with nothing in Your Turn it turns blue with the running count while sessions run. It rings (peeks out) only while a wait is not yet seen.
 _Avoid_: handle, badge, edge tab
 
 **Keep Awake**:

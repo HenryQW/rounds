@@ -3,7 +3,7 @@ title: House Rules
 description: "A part of Rounds that approves teammates' pull requests, or asks a bot to review them, and merges your own on a timer. It is off until you turn it on."
 ---
 
-House Rules does the pull request chores that need no thought. On a timer, it approves teammates' pull requests that pass your rules or asks a bot to review them, and it merges your own pull requests when they are ready. It also lists your open pull requests, with the one thing that each waits for.
+House Rules does the pull request chores that need no thought. On a timer, it approves teammates' pull requests that pass your rules or asks a bot to review them, and it merges your own pull requests when they are ready. It also lists your open pull requests, with what each waits for.
 
 House Rules is off by default. While it is off, it runs nothing. It works only while Rounds is open.
 
@@ -11,7 +11,7 @@ House Rules is off by default. While it is off, it runs nothing. It works only w
 | --- | --- |
 | Auto Review | Approves teammates' pull requests, or asks one of your Orca bots to review them. |
 | Auto Merge | Merges your own pull requests that are approved and green. |
-| Workflow | Tells an Orca bot when a pull request of yours is merged, blocked or not merged. |
+| Workflow | Tells an Orca bot when House Rules merges a pull request of yours, when a merge fails, or when a pull request is blocked. |
 
 ## Turn it on
 
@@ -27,7 +27,7 @@ Stop turns the timer off, and asks nothing. The state (Running or Stopped) with 
 
 ## What you see
 
-- **Last Call:** your pull requests that need you (for example failing CI, conflicts, requested changes or open review threads) are rows of Last Call, and the pill counts them. A click opens one on GitHub. A notice or a review that did not reach your bot shows there too.
+- **Last Call:** your pull requests that need you (for example failing CI, conflicts, requested changes or open review threads) are rows of Last Call, and the pill counts them. A double-click, or Return, opens one on GitHub. A notice or a review that did not reach your bot shows there too.
 
 <img src="/screenshots/last-call-light.png" width="420" alt="The session window on Last Call: sessions that need you, and pull requests with the reason that each one waits">
 

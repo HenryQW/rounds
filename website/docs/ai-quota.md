@@ -13,7 +13,7 @@ AI Quota is a page of the Rounds window. It shows each of your AI accounts, how 
 2. Right-click the pill, choose Settings…, and open AI Quota in the sidebar.
 3. Click Connect…. Type the address of magpie and paste the key.
 
-The address is a server and a port, for example `https://magpie.example`. An `http` address works only for localhost, a private network address or a Tailscale address (100.64.0.0/10).
+The address is a server and a port, for example `https://magpie.example`. An `http` address works only with `localhost` or an IP address of a private network or of Tailscale (100.64.0.0/10), not with a host name.
 
 ## What it shows
 

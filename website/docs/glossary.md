@@ -5,7 +5,7 @@ description: "The words that Rounds uses, each with one meaning: the eight sessi
 
 ## States
 
-Each agent uses its own words for what a session does. Rounds puts these words into eight states, so a session from Claude, Codex, herdr, pi or Orca reads the same. The word of the agent shows as the detail on the row, after the state: "Needs input · Permission: Bash".
+Each agent uses its own words for what a session does. Rounds puts these words into eight states, so a session from Claude, Codex, herdr, pi or Orca reads the same. The word of the agent shows as the detail on the row, after the state: "Needs input · Permission: Bash". A herdr agent has no such word.
 
 <div class="states-scroll">
 <table class="states-table">
@@ -85,6 +85,7 @@ Each agent uses its own words for what a session does. Rounds puts these words i
 </table>
 </div>
 
+- **Orca:** a chat has each of these states but Offline. Its Background is a monitor that runs, and its results go to Served at once.
 - **Dot:** a filled dot wants you or runs; a ring is quiet or opened; a dashed ring means that the state is not known. A result in Last Call has a filled green dot, the colour of the pill.
 - **Finished and Stopped:** both end a turn. Finished means that the agent ended its turn. Stopped means that you ended it while it ran.
 
@@ -111,7 +112,7 @@ Bouncer mode runs as the `bouncer` Claude Code plugin in Claude desktop and in t
 
 ## Words
 
-- **Seen:** You opened the session, in Rounds or in its app, after its current state began. A seen result leaves Last Call. A seen wait stays in Last Call, but the pill no longer rings for it. A new state makes the session unseen again.
+- **Seen:** You opened the session in Rounds after its current state began. A Claude session or an Orca chat also counts when you read it in its own app. A seen result leaves Last Call. A seen wait stays in Last Call, but the pill no longer rings for it. A new state makes the session unseen again.
 - **Pill:** The tab at a screen edge. It shows the Last Call count, or the running count while nothing needs you, and it opens the session window. [How it works](/how-it-works#4-the-pill-shows-the-number) gives its colours.
 - **Session window:** The list that slides out from the pill: the tiles, one toggle for each agent, and the sessions grouped by project.
 - **Rounds window:** The window with the settings, AI Quota, and the pull request pages of [House Rules](/house-rules). Settings… in the menu of the pill opens it.

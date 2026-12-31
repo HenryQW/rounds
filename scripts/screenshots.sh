@@ -9,8 +9,18 @@ set -e
 cd "$(dirname "$0")/.."
 ROOT=$PWD
 OUT=$ROOT/website/public/screenshots
-# The real path, as pgrep sees it.
-TMP=$(cd "$(mktemp -d)" && pwd -P)
+# <name> <demo arguments>
+SHOTS="window-light --demo-scene window-prs --demo-appearance light
+last-call-light --demo-scene window-last-call --demo-house-rules --demo-appearance light
+auto-review-light --demo-scene settings-auto-approve --demo-review bot --demo-appearance light
+activity-light --demo-scene activity --demo-appearance light
+ai-quota-light --demo-scene settings-ai-quota --demo-appearance light"
+for name in "$@"; do
+    printf '%s\n' "$SHOTS" | cut -d ' ' -f 1 | grep -qxF -- "$name" || { echo "no picture named $name" >&2; exit 1; }
+done
+# The real path, as pgrep sees it. In two steps: a failed mktemp must stop the script before cleanup deletes $TMP.
+TMP=$(mktemp -d)
+TMP=$(cd "$TMP" && pwd -P)
 APP=$TMP/Rounds.app/Contents/MacOS/Rounds
 pid=""
 cleanup() {
@@ -75,10 +85,6 @@ while read -r name args; do
     case " $* " in ("  "|*" $name "*) ;; (*) continue ;; esac
     # shellcheck disable=SC2086  # the demo arguments are words
     shoot "$name" $args </dev/null
-done <<'EOF'
-window-light --demo-scene window-prs --demo-appearance light
-last-call-light --demo-scene window-last-call --demo-house-rules --demo-appearance light
-auto-review-light --demo-scene settings-auto-approve --demo-review bot --demo-appearance light
-activity-light --demo-scene activity --demo-appearance light
-ai-quota-light --demo-scene settings-ai-quota --demo-appearance light
+done <<EOF
+$SHOTS
 EOF

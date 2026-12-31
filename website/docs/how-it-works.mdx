@@ -32,7 +32,7 @@ Each agent uses its own words. Rounds puts them into eight standard states, so a
 Last Call holds what needs you:
 
 - **A wait** (Needs input, Failed) stays until the agent goes on, also after you open it. The agent is blocked until you act.
-- **A result** (Ready, Finished, Stopped) stays until you open it, in Rounds or in its app. Then it goes to Served. A finished chat with an Orca bot goes to Served at once.
+- **A result** (Ready, Finished, Stopped) stays until you open it in Rounds; a Claude session also counts when you read it in Claude. Then it goes to Served. A finished chat with an Orca bot goes to Served at once.
 - **A pull request of yours** that needs you, and a notice that did not reach your bot, while [House Rules](/house-rules) is on.
 
 Everything else has its own tile: a session at work is On Tap, opened results and Offline sessions are Served, and a session with no activity for a day (that does not run or wait) is Aged.
@@ -67,7 +67,7 @@ Right-click the pill and open Keep Mac Awake to stop the sleep of the Mac and it
 
 When you control this Mac with Screen Sharing, people near it can see what you do. In Settings, on the Dark Screens page, turn on Darken during Screen Sharing: the screens of this Mac go black when you connect, and stay black after you disconnect. Your remote view and screenshots stay normal. Press ⌃⌥⌘D, or right-click the pill, to light the screens up again. If Screen Sharing is in front on this Mac, bring another app to the front first.
 
-Rounds does not lock the Mac for this, so your agents go on, but its own keyboard and mouse still work. If the Mac was locked when the other Mac connected, macOS locks it again at the disconnect. The screens are not dark while Rounds is closed, or for up to about a second after you connect. There is one exception for the lock: if Rounds cannot make a display black, it locks the Mac.
+Rounds does not lock the Mac for this, and the Mac does not sleep while the screens are dark, so your agents go on. Its own keyboard and mouse still work. With the lid closed and no other display, the Mac sleeps as usual. If the Mac was locked when the other Mac connected, macOS locks it again at the disconnect. The screens are not dark while Rounds is closed, or for up to about a second after you connect. There is one exception for the lock: if Rounds cannot make a display black, it locks the Mac.
 
 ## See why, and look back
 
@@ -85,4 +85,4 @@ Rounds has no account and no analytics. It reads local files and herdr's local s
 - **AI Quota**, when you connect it: Rounds sends the read-only key to the magpie address that you typed, and no session data.
 - **Report a Bug** opens a prefilled GitHub page with version numbers only. You decide whether to send it.
 
-Rounds writes hook entries into the Claude Code and Codex settings only when you click Install… and confirm the preview, and it keeps a backup of each file it changes. It adds its pi extension only when you click Install… in the pi row.
+Rounds changes the Claude Code and Codex settings only when you click Install… (with a preview), Repair Hooks or Remove Hooks, and it keeps a backup of each file it changes. It writes or deletes its pi extension only when you click Install… (with a preview), Update Extension or Remove Extension.
