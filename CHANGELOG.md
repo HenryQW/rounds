@@ -32,7 +32,8 @@ and changes only to code, tests, docs or the build.
 
 - A long account name on the AI Quota page stays on one line and does not touch the first value.
 - A negative balance on the AI Quota page has its minus first: -$2.76, or ≈-$2.76 for an estimate.
-- A reset on the AI Quota page that is not today shows its day: "resets Sat 7:00 PM".
+- A reset on the AI Quota page that is not today shows its day: "resets Sat 7:00 PM". A long heading or reset does not touch the next column.
+- The spinner and the account name in the toolbar of My PRs and Merged have space at the edge.
 - A Git worktree of a project in Keep local now stays local, also when the folder of the worktree is in an organization. A worktree of a submodule now always stays local, because Rounds cannot check its main folder. So does a worktree of a bare repository or of a repository with a separate Git folder, unless that Git folder is named `.git`.
 - On the Organizations page, the card of an organization with no project says that nothing leaves this Mac.
 

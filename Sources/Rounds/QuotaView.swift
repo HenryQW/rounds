@@ -134,7 +134,7 @@ struct QuotaWords: Equatable {
 
     /// The weekday, not "tomorrow": that is too wide for a column.
     private static func time(_ date: Date, now: Date, _ style: Date.FormatStyle) -> String {
-        if style.calendar.isDate(date, inSameDayAs: now) { return "at " + date.formatted(style.hour().minute()) }
+        if style.calendar.isDate(date, inSameDayAs: now) { return date.formatted(style.hour().minute()) }
         let day = style.weekday(.abbreviated)
         return date.formatted(date.timeIntervalSince(now) < 24 * 3600 ? day.hour().minute() : day.day().month(.abbreviated))
     }
@@ -635,7 +635,7 @@ struct QuotaView: View {
                                 Text(limit.name).font(.subheadline.weight(.semibold)).modifier(QuietText())
                                 QuotaLimitView(limit: limit, now: store.now)
                             }
-                            .padding(.trailing, Space.xxs)
+                            .padding(.trailing, Space.sm)
                         }
                     }
                 }
@@ -661,8 +661,9 @@ struct QuotaView: View {
             .padding(.top, 2)
     }
 
+    /// The same gap as after the name. A heading or a reset that is too long for it has two lines.
     private func cell(_ content: some View) -> some View {
-        content.padding(.trailing, Space.xxs).frame(width: scale * QuotaLayout.limit, alignment: .leading)
+        content.padding(.trailing, Space.sm).frame(width: scale * QuotaLayout.limit, alignment: .leading)
     }
 }
 
