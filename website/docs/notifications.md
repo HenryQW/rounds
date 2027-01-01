@@ -10,7 +10,7 @@ Rounds tells you when a session goes to Needs input, Failed or Ready. Set it up 
 - Telegram: make a bot with [@BotFather](https://t.me/BotFather) and copy its token. Send your bot a message, so that it can write to you. Your chat ID is your user ID, from [@userinfobot](https://t.me/userinfobot). In the Telegram row, click Connect… and paste the bot token and the chat ID.
 - Bark: install [Bark](https://github.com/Finb/Bark) on your iPhone and copy the device key from the app. In the Bark row, click Connect… and paste the key. Change the server only if you run your own Bark server. Needs input and Failed come as time sensitive.
 
-When you click Save, Rounds checks the values with Telegram or the Bark server first, and saves them only when they work. The checks send no message. If a value is wrong, an orange line in the sheet tells you which one.
+When you click Save, Rounds checks the values with Telegram or the Bark server first, and saves them only when they work. The checks send no message. If a value is wrong, a red line in the sheet tells you which one.
 
 In Settings > Organizations, add an organization and move each project to it. Click Permissions… and allow the destination for that organization. Rounds keeps unknown and conflicting projects local. A new or changed destination needs permission again.
 

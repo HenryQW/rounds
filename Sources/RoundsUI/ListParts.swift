@@ -209,24 +209,29 @@ extension View {
     public func menuName(_ name: String) -> some View { accessibilityElement(children: .contain).accessibilityLabel(name) }
 }
 
-/// A note under or in a card: a grey info mark, or the orange mark of what needs the user.
+/// A line with the sign of its kind before it (docs/auto-git/design.md): a grey info mark, the orange circle of what the
+/// user must do, or the red triangle of a failure.
 public struct NoteLine: View {
-    private let text: String
-    private let needsUser: Bool
-    private let symbol: String
+    public enum Kind: Equatable, Sendable { case info, needsUser, failed }
 
-    public init(_ text: String, needsUser: Bool = false, symbol: String? = nil) {
-        (self.text, self.needsUser) = (text, needsUser)
-        self.symbol = symbol ?? (needsUser ? "exclamationmark.circle.fill" : "info.circle")
-    }
+    private let text: String
+    private let kind: Kind
+    private let font: Font
+
+    public init(_ text: String, _ kind: Kind = .info, font: Font = .callout) { (self.text, self.kind, self.font) = (text, kind, font) }
 
     public var body: some View {
-        Label {
-            Text(text).foregroundStyle(needsUser ? AnyShapeStyle(Color.stateText(.systemOrange)) : AnyShapeStyle(.secondary))
-        } icon: {
-            Image(systemName: symbol).foregroundStyle(needsUser ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+        let (symbol, base): (String, NSColor?) = switch kind {
+        case .info: ("info.circle", nil)
+        case .needsUser: ("exclamationmark.circle.fill", .systemOrange)
+        case .failed: ("exclamationmark.triangle.fill", .systemRed)
         }
-        .font(.callout).fixedSize(horizontal: false, vertical: true).explanationWidth()
+        Label {
+            Text(text).foregroundStyle(base.map { AnyShapeStyle(Color.stateText($0)) } ?? AnyShapeStyle(.secondary))
+        } icon: {
+            Image(systemName: symbol).foregroundStyle(base.map { AnyShapeStyle(Color(nsColor: $0)) } ?? AnyShapeStyle(.secondary))
+        }
+        .font(font).fixedSize(horizontal: false, vertical: true).explanationWidth()
     }
 }
 

@@ -183,6 +183,7 @@ struct SettingsView: View {
     @Bindable private var drawer = DrawerSettings.shared
     @Bindable private var updater = Updater.shared
     @Bindable var push = PushStore.shared
+    var organizations = OrganizationSettingsState.shared
     /// House Rules is off until the user turns it on, on its page (spec 8). Read here so that the sidebar follows the switch.
     @AppStorage(AutoGitFeature.enabledKey) private var autoGit = false
     @FocusState private var sidebarFocused: Bool
@@ -536,7 +537,7 @@ struct SettingsView: View {
         let github: (line: String, problem: Bool) = switch store.githubStatus {
         case .signedIn(let user): ("Your gh account is \(user).", false)
         case .notSignedIn: ("Run \(GitHubState.loginCommand) in a shell.", true)
-        case .notFound: ("Install it with \(GitHubState.installCommand).", false)
+        case .notFound: ("Install it with \(GitHubState.installCommand).", true)
         case .offline, nil: ("Uses the gh command line tool.", false)
         }
         let linearRow = integrationRow("Linear", linear.line, problem: linear.problem, logo: serviceLogo("linear", Self.linearColor)) {
@@ -566,7 +567,7 @@ struct SettingsView: View {
             let status: (word: String, color: Color)? = switch store.githubStatus {
             case .signedIn: ("Signed in", .green)
             case .notSignedIn: (GitHubState.notSignedInText, .orange)
-            case .notFound: (GitHubState.notFoundText, .gray)
+            case .notFound: (GitHubState.notFoundText, .orange)
             case .offline: ("Offline", .gray)
             // The launch check has not answered yet.
             case nil: nil
@@ -594,11 +595,8 @@ struct SettingsView: View {
 
     /// One rule in three steps (spec 5.4): which states count, the sound at once, and the message when the user is away.
     @ViewBuilder private var notifications: some View {
-        let connected = PushChannel.allCases.contains { push.status(of: $0) != .notSet }
-        let atOnce = RuleStep(.init("speaker.wave.2.fill", .done, "At once", isOff: !push.sounds), [])
-        let away = RuleStep(.init("paperplane.fill", .done, "Away", isOff: !connected), connected ? [] : [
-            .init(.init("forward.fill", .skipped, "No message", phrase: "Connect Telegram or Bark."), "until you connect a service", reasons: ["no service is connected"]),
-        ])
+        let connected = !push.channels.isEmpty
+        let (atOnce, away) = Self.steps(push, organizations)
         Section {
             VStack(alignment: .leading, spacing: 0) {
                 RuleStepView(RuleStep(.init("bell.badge.fill", .start, "When"), []), next: atOnce) {
@@ -634,6 +632,35 @@ struct SettingsView: View {
         }
         // The notice of House Rules, only while it is on (spec 5.4).
         AutoGitNotificationSettings()
+    }
+
+    /// At once and Away: green only when a sound can play or a message can go out (`PushStore.check`).
+    static func steps(_ push: PushStore, _ organizations: OrganizationSettingsState) -> (atOnce: RuleStep, away: RuleStep) {
+        func nothing(_ title: String, _ text: String, _ reason: String, _ phrase: String) -> [RuleStep.Outcome] {
+            [.init(.init("forward.fill", .skipped, title, phrase: phrase), text, reasons: [reason])]
+        }
+        let silent = push.soundNames.values.allSatisfy(\.isEmpty)
+        let atOnce = RuleStep(.init("speaker.wave.2.fill", .done, "At once", isOff: !push.sounds || silent), !push.sounds || !silent ? [] :
+            nothing("No sound", "until you choose a sound for a session state", "each sound is None", "Choose a sound for a session state."))
+        let noMessage = push.channels.isEmpty
+            ? nothing("No message", "until you connect a service", "no service is connected", "Connect Telegram or Bark.")
+            : push.states.isEmpty
+            ? nothing("No message", "until you check Send for a session state", "no session state has Send", "Check Send for a session state.") : []
+        let works = push.channels.contains { problem($0, push, organizations)?.stops != true }
+        return (atOnce, RuleStep(.init("paperplane.fill", works ? .done : .needsYou, "Away", isOff: !noMessage.isEmpty), noMessage))
+    }
+
+    /// What is wrong with a connected service. `stops`: no message goes out through it.
+    static func problem(_ channel: PushChannel, _ push: PushStore, _ organizations: OrganizationSettingsState) -> (word: String, text: String, stops: Bool)? {
+        let status = push.status(of: channel)
+        guard status != .notSet else { return nil }
+        // While the rules are loaded, `error` is that of an edit on the Organizations page.
+        if let blocked = organizations.loaded ? organizations.brokenRules : organizations.error { return ("Blocked", blocked, true) }
+        if !organizations.allows(channel, destinations: push.organizationDestinations) {
+            return ("Blocked", "No organization with a project allows \(channel.title), so no message goes out. Change it in Organizations.", true)
+        }
+        guard case .failed(let text) = status else { return nil }
+        return text == PushStore.unsaved ? ("Not saved", text, false) : ("Send failed", text, true)
     }
 
     /// The width of the sounds, so the check boxes make one column under their name.
@@ -673,19 +700,14 @@ struct SettingsView: View {
 
     /// A service that sends the message: its status menu or Connect…, and what it does or what is wrong.
     private func channelRow(_ channel: PushChannel) -> some View {
-        let status = push.status(of: channel)
-        let failure: String? = if case .failed(let text) = status { text } else { nil }
-        // A broken folder rule blocks each remote message, so a connected channel names it.
-        let broken = OrganizationSettingsState.shared.brokenRules
-        let problem = status == .notSet ? nil : broken ?? failure
+        let problem = Self.problem(channel, push, organizations)
         return RuleRow(channel.title) {
             HStack(spacing: Space.xs) {
                 serviceLogo(channel.rawValue, Self.color(channel.color)).frame(width: 18, height: 18).accessibilityHidden(true)
-                if status == .notSet {
+                if push.status(of: channel) == .notSet {
                     Button("Connect…") { state.pushSheet = channel }.accessibilityLabel("Connect \(channel.title)…")
                 } else {
-                    let word = problem == nil ? "Connected" : broken == nil ? "Send failed" : "Blocked"
-                    statusMenu(channel.title, word, problem == nil ? .green : .orange) {
+                    statusMenu(channel.title, problem?.word ?? "Connected", problem == nil ? .green : .orange) {
                         Button("Send Test") { push.sendTest(channel) }
                         Button("Change…") { state.pushSheet = channel }
                         Button("Remove") { push.remove(channel) }
@@ -695,12 +717,7 @@ struct SettingsView: View {
                 if problem == nil { explanation(channel.line) }
             }
             if let problem {
-                Label {
-                    Text(problem).foregroundStyle(Color.stateText(.systemOrange))
-                } icon: {
-                    Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.orange)
-                }
-                .font(.callout).fixedSize(horizontal: false, vertical: true)
+                NoteLine(problem.text, .needsUser)
             }
         }
         .help("Rounds sends the state, the session title, the detail and the folder name to Telegram, or to the Bark server and from there to Apple. Never prompt text. The values stay in your Keychain.")
@@ -809,7 +826,7 @@ struct SettingsView: View {
                 .font(.callout).foregroundStyle(.secondary)
             SecureField("Linear API key", text: $state.linearKey, prompt: Text("Paste the API key"))
                 .labelsHidden().disabled(store.linearKeyBusy)
-            if let error = store.linearPermissionError ?? store.linearKeychainError?.rawValue { Text(error).foregroundStyle(.red) }
+            if let error = store.linearPermissionError ?? store.linearKeychainError?.rawValue { NoteLine(error, .failed) }
             HStack {
                 Spacer()
                 Button("Cancel") { state.linearSheet = false }
@@ -848,7 +865,7 @@ struct SettingsView: View {
             .formStyle(.columns)
             .disabled(state.pushChecking)
             if let error = state.pushError {
-                Text(error).foregroundStyle(.orange)
+                NoteLine(error, .failed)
             }
             HStack {
                 Spacer()
@@ -961,7 +978,7 @@ struct SettingsView: View {
     @ViewBuilder
     private func footer(_ error: String?, help: String? = nil) -> some View {
         if let error {
-            Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
+            NoteLine(error, .failed)
         } else if let help {
             Text(help).foregroundStyle(.secondary)
         }

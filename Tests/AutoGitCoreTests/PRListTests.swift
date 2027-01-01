@@ -40,6 +40,8 @@ private func pr(_ n: Int, draft: Bool = false, rollup: String? = "SUCCESS", revi
     #expect(needsYou.map(\.mark.glyph) == ["exclamationmark", "xmark", "exclamationmark"] && needsYou[1].mark.name == "CI failing")
     #expect(waiting.map(\.mark.tone) == [.waits, .waits] && waiting[1].mark.name == "Needs approval")
     #expect(sections[1].rows[0].mark == .readyToMerge)
+    // The merge sign means merged, and nothing else.
+    #expect([RowMark.readyToMerge, .wouldMerge, .wouldMergeOff].allSatisfy { $0.symbol != RowMark.merged.symbol })
     var conflict = pr(8); conflict.mergeStateStatus = "DIRTY"
     let red = PRList.myPRs([conflict], config: c)[0].rows[0].mark
     #expect(red.tone == .failed && red.symbol == "exclamationmark.triangle.fill" && red.glyph == red.symbol && red.name == "Merge conflicts")
@@ -185,10 +187,12 @@ private func summary(dryRun: Bool = false, counts: [PassSummary.Kind: Int]) -> P
     // The one line shows the pass in progress in place of the last pass.
     let running = StatusLine(isOn: true, passRunning: true, due: due, now: now, problem: nil, recordError: nil, last: summary([.skip: 1]))
     #expect(running.briefs == ["Pass in progress"] && running.tone == .running)
-    // gh, the record and a failed pass are red; the gh warning replaces the state, and the one line has no detail.
-    let noGH = StatusLine(isOn: true, passRunning: false, due: due, now: now, problem: "Not signed in to GitHub CLI", recordError: nil,
-                          last: summary([.skip: 1]))
-    #expect(noGH.state == "Not signed in to GitHub CLI" && noGH.next == nil && noGH.briefs.isEmpty && noGH.tone == .failed)
+    // The user must sign in, so that is orange, also after a failed pass. A gh error, the record and a failed pass are red.
+    // The gh warning replaces the state, and the one line has no detail.
+    let noGH = StatusLine(isOn: true, passRunning: false, due: due, now: now, problem: "Not signed in to GitHub CLI", needsUser: true, recordError: nil,
+                          last: summary([.skip: 1], error: "offline"))
+    #expect(noGH.state == "Not signed in to GitHub CLI" && noGH.next == nil && noGH.briefs.isEmpty && noGH.tone == .needsUser)
+    #expect(StatusLine(isOn: true, passRunning: false, due: due, now: now, problem: "gh error", recordError: nil, last: nil).tone == .failed)
     #expect(StatusLine(isOn: true, passRunning: false, due: due, now: now, problem: nil, recordError: nil,
                        last: summary([.error: 1], error: "offline")).tone == .failed)
     #expect(StatusLine(isOn: true, passRunning: false, due: due, now: now, problem: nil, recordError: "locked", last: nil).last == "Cannot read the record: locked")

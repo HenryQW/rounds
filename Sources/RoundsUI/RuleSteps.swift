@@ -259,7 +259,7 @@ extension RuleStep.Role {
     }
 }
 
-/// A glyph on the colour of its role. A part that is off has no fill, a dashed line and a grey glyph.
+/// A glyph on the colour of its role. A part that is off has no fill and a grey glyph.
 public struct RuleTile: View {
     private let part: RuleStep.Part
     private let size: CGFloat
@@ -267,13 +267,11 @@ public struct RuleTile: View {
     public init(part: RuleStep.Part, size: CGFloat) { (self.part, self.size) = (part, size) }
 
     public var body: some View {
-        let shape = RoundedRectangle(cornerRadius: size >= 26 ? Radius.box : Radius.row)
         Image(systemName: part.symbol)
             .font(.system(size: size * 0.46, weight: .medium))
             .foregroundStyle(part.isOff ? AnyShapeStyle(.secondary) : AnyShapeStyle(part.role.glyph))
             .frame(width: size, height: size)
-            .background(part.isOff ? AnyShapeStyle(.clear) : AnyShapeStyle(part.role.fill), in: shape)
-            .overlay { if part.isOff { shape.strokeBorder(.secondary, style: StrokeStyle(lineWidth: 1, dash: [3, 3])) } }
+            .background(part.isOff ? AnyShapeStyle(.clear) : AnyShapeStyle(part.role.fill), in: .rect(cornerRadius: size >= 26 ? Radius.box : Radius.row))
     }
 }
 

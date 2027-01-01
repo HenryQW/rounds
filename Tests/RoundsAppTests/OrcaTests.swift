@@ -14,7 +14,7 @@ private let chat = OrcaChat(id: "a", title: "Plan the photo import", bot: "Scout
     model.openInOrca = { _ in false }
     #expect(await model.open(row) == false)
     #expect(model.marks.seen.isEmpty)
-    #expect(model.openNotice == "Orca could not open this chat. Open Orca and try again.")
+    #expect(model.openNotice == OpenNotice(text: "Orca could not open this chat. Open Orca and try again.", kind: .failed))
     model.openInOrca = { [unowned model] _ in
         // Not yet confirmed: the last notice is gone, and the row is not seen.
         #expect(model.openNotice == nil && model.marks.seen.isEmpty)
@@ -626,11 +626,12 @@ func aMacThatFailsMutesNoQuestionOfThisMac(words: String) async {
     let remote = SessionRow(orca: OrcaChat(id: chat.id, title: chat.title, bot: chat.bot, cwd: "mini:/Users/demo", signals: chat.signals, server: mini))
     model.openInOrca = { _ in false }
     #expect(await model.open(remote) == false)
-    #expect(model.openNotice == "Orca could not open this chat. Open Orca on mini and try again." && model.marks.seen.isEmpty)
+    #expect(model.openNotice == OpenNotice(text: "Orca could not open this chat. Open Orca on mini and try again.", kind: .failed) && model.marks.seen.isEmpty)
     model.openInOrca = { $0.server == mini }
     // The window stays, as nothing opens on this Mac.
     #expect(await model.open(remote) == false)
-    #expect(model.openNotice == "Orca opened this chat on mini, not on this Mac.")
+    // The chat did open, so this is no failure.
+    #expect(model.openNotice == OpenNotice(text: "Orca opened this chat on mini, not on this Mac.", kind: .info))
     #expect(model.marks.isSeen(remote) && !model.marks.isSeen(local))
     #expect(remote.openLabel == "Open in Orca on mini" && local.openLabel == "Open in Orca")
 }

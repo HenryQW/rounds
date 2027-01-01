@@ -56,7 +56,7 @@ public struct FailedNoticeRowContent: View {
         let capMiddle = NSFont.preferredFont(forTextStyle: .body).capHeight / 2
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Color.clear.frame(width: 8, height: 1)
-            Image(systemName: "exclamationmark.triangle").font(.caption.weight(.semibold)).foregroundStyle(.red)
+            Image(systemName: "exclamationmark.triangle.fill").font(.caption.weight(.semibold)).foregroundStyle(.red)
                 .frame(width: 18)
                 .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + capMiddle }
             VStack(alignment: .leading, spacing: Space.xxs) {

@@ -368,7 +368,7 @@ extension SettingsView {
         RuleArrow([CGPoint(x: 0, y: 6), CGPoint(x: 28, y: 6)], line.way.isOff ? AnyShapeStyle(.secondary) : AnyShapeStyle(line.way.role.fill), dashed: line.way.isOff)
             .frame(width: 28, height: 12).accessibilityHidden(true)
         RuleTile(part: line.way, size: 20).accessibilityHidden(true)
-        BotPicker(title: "Bot for \(route.name)", recipient: recipient(route, at: i), bots: workflow.bots).menu
+        BotPicker(title: "Bot for \(route.name)", recipient: recipient(route, at: i), bots: workflow.bots).menu.dimmedMenu(line.way.isOff)
     }
 
     func recipient(_ route: EventRoute, at i: Int) -> Binding<String> {
@@ -415,7 +415,7 @@ struct ReviewerAction: View {
     }
 
     var body: some View {
-        let reviewer = settings.fields.approve.reviewer
+        let reviewer = settings.fields.approve.reviewer, isOff = !settings.fields.approve.enabled
         let status = Events.status(of: model.notices.filter { $0.payload.kind == .review },
                                    orcaWaits: model.orca == .notRunning || model.orca == .notInstalled)
         Flow(spacing: Space.xs) {
@@ -425,20 +425,21 @@ struct ReviewerAction: View {
             }
             .labelsHidden()
             .fixedSize()
+            .dimmedMenu(isOff)
             if !reviewer.isEmpty {
                 let bot = BotPicker(title: "Bot", recipient: Binding(get: { reviewer }, set: { model.setReviewer($0, settings: settings) }), bots: model.bots)
-                bot.menu
+                bot.menu.dimmedMenu(isOff)
                 bot.purpose.frame(minHeight: 24)
             }
         }
         Text(reviewer.isEmpty ? "House Rules approves it with your GitHub login." : "House Rules approves nothing. The bot reviews with your GitHub login.")
             .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         if settings.fields.approve.needsBot {
-            warning("Pick a bot. Until then, House Rules approves nothing and asks nobody.")
+            NoteLine("Pick a bot. Until then, House Rules approves nothing and asks nobody.", .needsUser)
         } else if !reviewer.isEmpty {
             if settings.fields.events.command.isEmpty {
-                HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
-                    warning("The event command is empty, so each review waits.")
+                Flow(spacing: Space.xs) {
+                    NoteLine("The event command is empty, so each review waits.", .needsUser).frame(minHeight: 24)
                     Button("Use Orca") { model.setReviewer(reviewer, settings: settings) }
                 }
                 .font(.callout)
@@ -446,14 +447,6 @@ struct ReviewerAction: View {
                 StatusText(status: status, text: line)
             }
         }
-    }
-
-    private func warning(_ text: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
-            Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
-            Text(text).foregroundStyle(RowMark.Tone.needsUser.textColor).fixedSize(horizontal: false, vertical: true)
-        }
-        .font(.callout)
     }
 }
 
@@ -474,7 +467,7 @@ private struct StatusText: View {
     var body: some View {
         let (symbol, tone): (String, RowMark.Tone) = switch status {
         case .sent, .test(_, nil): ("checkmark", .ready)
-        case .failed, .test: ("exclamationmark.triangle", .failed)
+        case .failed, .test: ("exclamationmark.triangle.fill", .failed)
         case .waiting: ("pause.fill", .needsUser)
         case .off, .none: ("moon.zzz", .muted)
         }
@@ -525,7 +518,7 @@ private struct RouteSheet: View {
                 } label: {
                     described("Send for", "The events that send a notice.")
                 }
-                if let error = draft.error { InvalidValueLine(text: error) }
+                if let error = draft.error { NoteLine(error, .failed) }
             }
             .formStyle(.grouped)
             .scrollDisabled(true)

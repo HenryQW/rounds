@@ -138,8 +138,9 @@ struct DrawerNotice: View {
     let model: AppModel
 
     var body: some View {
-        if let notice = model.openNotice ?? model.banner {
-            Label(notice, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(.secondary)
+        if let notice = model.openNotice ?? model.banner.map({ OpenNotice(text: $0, kind: .failed) }) {
+            // The limit keeps the smallest height of the window small: with no width, each letter would have its own line.
+            NoteLine(notice.text, notice.kind, font: .caption).lineLimit(3).help(notice.text)
         }
     }
 }

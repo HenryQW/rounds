@@ -28,12 +28,12 @@ struct DarkScreensSettings: View {
             }
             .help("Works while the switch is on or the screens are dark. If Screen Sharing is in front on this Mac, bring another app to the front first.")
             if hotkey.current == nil {
-                NoteLine("With no shortcut, only the pill and this page light up the screens, and you cannot see them on this Mac.", needsUser: true)
+                NoteLine("With no shortcut, only the pill and this page light up the screens, and you cannot see them on this Mac.", .needsUser)
             }
         } footer: {
             VStack(alignment: .leading, spacing: Space.xxs) {
                 if let message = recorder.message {
-                    Label(message, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
+                    NoteLine(message, .failed)
                 }
                 NoteLine("Screenshots and the remote view stay normal.")
             }

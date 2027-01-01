@@ -279,10 +279,14 @@ struct GitHubProblemView: View {
         case .notInstalled:
             problem(GitHubState.notFoundText, "terminal", "Install it with:", GitHubState.installCommand)
         case .notSignedIn:
-            problem(GitHubState.notSignedInText, "person.crop.circle.badge.exclamationmark", "Run:", GitHubState.loginCommand)
+            problem(GitHubState.notSignedInText, "person.fill.xmark", "Run:", GitHubState.loginCommand)
         case .failed(let text):
             ContentUnavailableView {
-                Label(GitHubState.errorText, systemImage: "exclamationmark.triangle")
+                Label {
+                    Text(GitHubState.errorText)
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red)
+                }
             } description: {
                 Text(text).textSelection(.enabled)
             }
@@ -294,7 +298,11 @@ struct GitHubProblemView: View {
 
     private func problem(_ title: String, _ symbol: String, _ help: String, _ command: String) -> some View {
         ContentUnavailableView {
-            Label(title, systemImage: symbol)
+            Label {
+                Text(title)
+            } icon: {
+                Image(systemName: symbol).foregroundStyle(.orange)
+            }
         } description: {
             Text(help)
         } actions: {

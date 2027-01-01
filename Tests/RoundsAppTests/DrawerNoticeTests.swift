@@ -11,3 +11,9 @@ import Testing
     #expect(size(nil) == .zero)
     #expect(size("2 sessions unreadable").width > 0)
 }
+
+/// The window takes its smallest height from the height of its parts with no width.
+@Test @MainActor func aLongNoticeDoesNotMakeTheWindowTall() {
+    let notice = DrawerNotice(model: AppModel(banner: "Orca could not open this chat. Open Orca on sample-server and try again."))
+    #expect(NSHostingController(rootView: notice).sizeThatFits(in: CGSize(width: 1, height: 1)).height < 60)
+}
