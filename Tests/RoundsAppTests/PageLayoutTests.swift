@@ -144,7 +144,8 @@ private struct PagePicture {
         let title = zip(all, all.dropFirst()).first { $1.y - $0.y > 1 }?.0.y
         expect("height of the title", title.map { $0 - all[0].y }, 13...20)
         expect("left edge of the content", all.map(\.left).min(), left + PageLayout.inset - 1...left + PageLayout.inset + 1.5)
-        expect("right edge of the controls", all.map(\.right).max(), right - PageLayout.inset - 2.5...right - PageLayout.inset + 1.5)
+        // A button has 2 pt of clear edge, and a screen with one pixel a point, as of a CI runner, puts it on a whole point.
+        expect("right edge of the controls", all.map(\.right).max(), right - PageLayout.inset - 3...right - PageLayout.inset + 1.5)
         // Not the last points of a card that goes out of the window.
         for card in cards where card.upperBound - card.lowerBound > PageLayout.group {
             let edges = page.edges(card)
@@ -165,7 +166,7 @@ private struct PagePicture {
                     expect("middle of the control from the middle of its name at \(row.y)", middles.control - middles.name, -4...4)
                 }
                 if middles != nil || row.right > right - PageLayout.inset - 16 {
-                    expect("right edge of the row at \(row.y)", row.right, right - PageLayout.inset - 2.5...right - PageLayout.inset + 1.5)
+                    expect("right edge of the row at \(row.y)", row.right, right - PageLayout.inset - 3...right - PageLayout.inset + 1.5)
                 }
             }
             let lines = all.filter { card.contains($0.y) }
