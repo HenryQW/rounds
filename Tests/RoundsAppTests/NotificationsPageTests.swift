@@ -1,7 +1,7 @@
 import AppKit
 import AutoGit
 @testable import Rounds
-import RoundsCore
+@testable import RoundsCore
 import RoundsUI
 import SwiftUI
 import TestDefaults
@@ -11,21 +11,38 @@ private struct NotificationsForm: View {
     let model: AppModel
     let state: SettingsState
     let push: PushStore
+    let organizations: OrganizationSettingsState
 
-    var body: some View { SettingsView(model: model, state: state, push: push).settings(.notifications) }
+    var body: some View { SettingsView(model: model, state: state, push: push, organizations: organizations).settings(.notifications) }
 }
 
 private let keys = ["pushStates", "pushSounds", "pushSoundNames", "pushAwayMinutes", "pushChannels"]
 
+/// Organization rules in a folder of their own: one organization with a project, which allows both services.
+@MainActor private func rules(project: Bool = true, allowed: [PushChannel] = PushChannel.allCases) throws -> (state: OrganizationSettingsState, folder: URL) {
+    let folder = URL(filePath: NSTemporaryDirectory()).resolvingSymlinksInPath().appending(path: "rounds-test-\(UUID())")
+    try FileManager.default.createDirectory(at: folder.appending(path: "atlas"), withIntermediateDirectories: true)
+    let state = OrganizationSettingsState(directory: folder)
+    try state.store.update {
+        let id = try $0.addOrganization(name: "Example Labs")
+        if project { try $0.addRule(organizationID: id, match: .directory(folder.appending(path: "atlas").path)) }
+        for channel in allowed { try $0.grant(organizationID: id, service: "push-\(channel.rawValue)", destinationIdentity: "sample") }
+    }
+    state.reload()
+    return (state, folder)
+}
+
 /// The Notifications page in a window that never shows, with a store of its own.
-@MainActor private func notifications(_ settings: [String: Any] = [:], _ body: (Hosted, PushStore, SettingsState) throws -> Void) throws {
+@MainActor private func notifications(_ settings: [String: Any] = [:], _ organizations: OrganizationSettingsState? = nil, _ body: (Hosted, PushStore, SettingsState) throws -> Void) throws {
     Element.turnOn()
     for key in keys { appDefaults.set(settings[key], forKey: key) }
     defer { for key in keys { appDefaults.removeObject(forKey: key) } }
+    let own = try rules()
+    defer { try? FileManager.default.removeItem(at: own.folder) }
     let push = PushStore(), state = SettingsState(defaults: MemoryDefaults(), houseRules: true)
     let page = try Hosted(.autoGit) { _ in }
     defer { page.close() }
-    page.show(NotificationsForm(model: AppModel(banner: nil), state: state, push: push))
+    page.show(NotificationsForm(model: AppModel(banner: nil), state: state, push: push, organizations: organizations ?? own.state))
     try body(page, push, state)
 }
 
@@ -80,13 +97,15 @@ private let keys = ["pushStates", "pushSounds", "pushSoundNames", "pushAwayMinut
 /// The sign of a step and the code that plays or sends agree: green only when something can come.
 @MainActor @Test func aStepIsGreenOnlyWhenItWorks() throws {
     let silence = "No sound: each sound is None. Choose a sound for a session state."
+    let (open, folder) = try rules()
+    defer { try? FileManager.default.removeItem(at: folder) }
     try notifications(["pushSounds": true, "pushSoundNames": ["needsInput": "", "failed": "", "ready": ""], "pushChannels": ["telegram"]]) { page, push, _ in
         #expect(page.texts.contains(silence))
-        #expect(SettingsView.steps(push, isBlocked: false).atOnce.part.isOff)
+        #expect(SettingsView.steps(push, open).atOnce.part.isOff)
         push.soundNames[.ready] = "Glass"
         page.settle()
         #expect(!page.texts.contains(silence))
-        #expect(!SettingsView.steps(push, isBlocked: false).atOnce.part.isOff)
+        #expect(!SettingsView.steps(push, open).atOnce.part.isOff)
         // The switch says it, so there is no second line.
         push.soundNames[.ready] = ""
         push.sounds = false
@@ -95,8 +114,8 @@ private let keys = ["pushStates", "pushSounds", "pushSoundNames", "pushAwayMinut
     }
     let unsent = "No message: no session state has Send. Check Send for a session state."
     try notifications(["pushChannels": ["telegram"]]) { page, push, _ in
-        func away(isBlocked: Bool = false) -> RuleStep.Part { SettingsView.steps(push, isBlocked: isBlocked).away.part }
-        #expect(away().role == .done && !away().isOff && away(isBlocked: true).role == .needsYou)
+        func away() -> RuleStep.Part { SettingsView.steps(push, open).away.part }
+        #expect(away().role == .done && !away().isOff)
         push.sent(.telegram, failure: "Telegram did not accept the last message.")
         #expect(away().role == .needsYou)
         push.states = []
@@ -106,7 +125,74 @@ private let keys = ["pushStates", "pushSounds", "pushSoundNames", "pushAwayMinut
     // One service that works is enough.
     try notifications(["pushChannels": ["bark", "telegram"]]) { _, push, _ in
         push.sent(.telegram, failure: "Telegram did not accept the last message.")
-        #expect(SettingsView.steps(push, isBlocked: false).away.part.role == .done)
+        #expect(SettingsView.steps(push, open).away.part.role == .done)
+    }
+}
+
+/// Away and the row of the service say the same, for each reason that stops all messages.
+@MainActor @Test func awayIsOrangeWhileTheOrganizationRulesStopEachMessage() throws {
+    func check(_ organizations: OrganizationSettingsState, _ text: String, _ channels: [String] = ["telegram"], works: Bool = false) throws {
+        try notifications(["pushChannels": channels], organizations) { page, push, _ in
+            #expect(SettingsView.steps(push, organizations).away.part.role == (works ? .done : .needsYou), "\(text)")
+            #expect(page.texts.contains("Telegram: Blocked") && page.texts.contains { $0.contains(text) }, "\(text): \(page.texts)")
+            if works { #expect(page.texts.contains("Bark: Connected")) }
+        }
+    }
+    let closed = "No organization with a project allows Telegram, so no message goes out. Change it in Organizations."
+    for (project, allowed) in [(true, [PushChannel]()), (false, PushChannel.allCases)] {
+        let (state, folder) = try rules(project: project, allowed: allowed)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try check(state, closed)
+    }
+    let (state, folder) = try rules(allowed: [.bark])
+    defer { try? FileManager.default.removeItem(at: folder) }
+    try check(state, closed, ["telegram", "bark"], works: true)
+
+    // The first state holds the rules, so this one is another Rounds.
+    try check(OrganizationSettingsState(directory: folder), "Another Rounds instance manages organization permissions.")
+    // An error of an edit is not a block.
+    state.error = "The folder is in the list."
+    try notifications(["pushChannels": ["bark"]], state) { page, push, _ in
+        #expect(SettingsView.steps(push, state).away.part.role == .done && page.texts.contains("Bark: Connected"))
+    }
+    try Data("{".utf8).write(to: state.store.url)
+    state.reload()
+    try check(state, "Could not read organization rules")
+    let (broken, other) = try rules()
+    defer { try? FileManager.default.removeItem(at: other) }
+    try FileManager.default.removeItem(at: other.appending(path: "atlas"))
+    try check(broken, "All projects stay local")
+}
+
+/// Once the values are read, only the permission for the current destination counts.
+@MainActor @Test func thePermissionOfAnOldDestinationLetsNoMessageOut() async throws {
+    appDefaults.set(["telegram"], forKey: "pushChannels")
+    defer { appDefaults.removeObject(forKey: "pushChannels") }
+    let (state, folder) = try rules()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let push = PushStore()
+    push.readValues = { _ in ["token": "1:sample", "chat": "1"] }
+    #expect(SettingsView.problem(.telegram, push, state) == nil)
+    push.prepareOrganizationDestinations()
+    for _ in 0..<500 where push.organizationDestinations.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(SettingsView.problem(.telegram, push, state)?.word == "Blocked")
+    let now = try #require(push.organizationDestinations.first)
+    try state.store.update { try $0.grant(organizationID: $0.organizations[0].id, service: now.service, destinationIdentity: now.identity) }
+    state.reload()
+    #expect(SettingsView.problem(.telegram, push, state) == nil)
+}
+
+/// The values work until Rounds quits, so messages still go out.
+@MainActor @Test func valuesThatAreNotSavedDoNotStopAway() throws {
+    let (state, folder) = try rules()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    try notifications(["pushChannels": ["telegram"]], state) { page, push, _ in
+        push.saved(.telegram, revision: nil, ok: false)
+        page.settle()
+        #expect(SettingsView.steps(push, state).away.part.role == .done)
+        #expect(page.texts.contains("Telegram: Not saved") && page.texts.contains(PushStore.unsaved))
+        push.sent(.telegram, failure: "Telegram did not accept the last message.")
+        #expect(SettingsView.steps(push, state).away.part.role == .needsYou)
     }
 }
 

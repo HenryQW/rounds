@@ -183,6 +183,7 @@ struct SettingsView: View {
     @Bindable private var drawer = DrawerSettings.shared
     @Bindable private var updater = Updater.shared
     @Bindable var push = PushStore.shared
+    var organizations = OrganizationSettingsState.shared
     /// House Rules is off until the user turns it on, on its page (spec 8). Read here so that the sidebar follows the switch.
     @AppStorage(AutoGitFeature.enabledKey) private var autoGit = false
     @FocusState private var sidebarFocused: Bool
@@ -595,7 +596,7 @@ struct SettingsView: View {
     /// One rule in three steps (spec 5.4): which states count, the sound at once, and the message when the user is away.
     @ViewBuilder private var notifications: some View {
         let connected = !push.channels.isEmpty
-        let (atOnce, away) = Self.steps(push, isBlocked: OrganizationSettingsState.shared.brokenRules != nil)
+        let (atOnce, away) = Self.steps(push, organizations)
         Section {
             VStack(alignment: .leading, spacing: 0) {
                 RuleStepView(RuleStep(.init("bell.badge.fill", .start, "When"), []), next: atOnce) {
@@ -634,7 +635,7 @@ struct SettingsView: View {
     }
 
     /// At once and Away: green only when a sound can play or a message can go out (`PushStore.check`).
-    static func steps(_ push: PushStore, isBlocked: Bool) -> (atOnce: RuleStep, away: RuleStep) {
+    static func steps(_ push: PushStore, _ organizations: OrganizationSettingsState) -> (atOnce: RuleStep, away: RuleStep) {
         func nothing(_ title: String, _ text: String, _ reason: String, _ phrase: String) -> [RuleStep.Outcome] {
             [.init(.init("forward.fill", .skipped, title, phrase: phrase), text, reasons: [reason])]
         }
@@ -645,8 +646,21 @@ struct SettingsView: View {
             ? nothing("No message", "until you connect a service", "no service is connected", "Connect Telegram or Bark.")
             : push.states.isEmpty
             ? nothing("No message", "until you check Send for a session state", "no session state has Send", "Check Send for a session state.") : []
-        let works = !isBlocked && push.channels.contains { push.status(of: $0) == .ready }
+        let works = push.channels.contains { problem($0, push, organizations)?.stops != true }
         return (atOnce, RuleStep(.init("paperplane.fill", works ? .done : .needsYou, "Away", isOff: !noMessage.isEmpty), noMessage))
+    }
+
+    /// What is wrong with a connected service. `stops`: no message goes out through it.
+    static func problem(_ channel: PushChannel, _ push: PushStore, _ organizations: OrganizationSettingsState) -> (word: String, text: String, stops: Bool)? {
+        let status = push.status(of: channel)
+        guard status != .notSet else { return nil }
+        // While the rules are loaded, `error` is that of an edit on the Organizations page.
+        if let blocked = organizations.loaded ? organizations.brokenRules : organizations.error { return ("Blocked", blocked, true) }
+        if !organizations.allows(channel, destinations: push.organizationDestinations) {
+            return ("Blocked", "No organization with a project allows \(channel.title), so no message goes out. Change it in Organizations.", true)
+        }
+        guard case .failed(let text) = status else { return nil }
+        return text == PushStore.unsaved ? ("Not saved", text, false) : ("Send failed", text, true)
     }
 
     /// The width of the sounds, so the check boxes make one column under their name.
@@ -686,19 +700,14 @@ struct SettingsView: View {
 
     /// A service that sends the message: its status menu or Connect…, and what it does or what is wrong.
     private func channelRow(_ channel: PushChannel) -> some View {
-        let status = push.status(of: channel)
-        let failure: String? = if case .failed(let text) = status { text } else { nil }
-        // A broken folder rule blocks each remote message, so a connected channel names it.
-        let broken = OrganizationSettingsState.shared.brokenRules
-        let problem = status == .notSet ? nil : broken ?? failure
+        let problem = Self.problem(channel, push, organizations)
         return RuleRow(channel.title) {
             HStack(spacing: Space.xs) {
                 serviceLogo(channel.rawValue, Self.color(channel.color)).frame(width: 18, height: 18).accessibilityHidden(true)
-                if status == .notSet {
+                if push.status(of: channel) == .notSet {
                     Button("Connect…") { state.pushSheet = channel }.accessibilityLabel("Connect \(channel.title)…")
                 } else {
-                    let word = problem == nil ? "Connected" : broken == nil ? "Send failed" : "Blocked"
-                    statusMenu(channel.title, word, problem == nil ? .green : .orange) {
+                    statusMenu(channel.title, problem?.word ?? "Connected", problem == nil ? .green : .orange) {
                         Button("Send Test") { push.sendTest(channel) }
                         Button("Change…") { state.pushSheet = channel }
                         Button("Remove") { push.remove(channel) }
@@ -708,7 +717,7 @@ struct SettingsView: View {
                 if problem == nil { explanation(channel.line) }
             }
             if let problem {
-                NoteLine(problem, .needsUser)
+                NoteLine(problem.text, .needsUser)
             }
         }
         .help("Rounds sends the state, the session title, the detail and the folder name to Telegram, or to the Bark server and from there to Apple. Never prompt text. The values stay in your Keychain.")

@@ -93,6 +93,14 @@ final class OrganizationSettingsState {
             + folders.joined(separator: ", ") + ". If the folder is there, choose Move in Organizations, then its organization. If its drive is off, connect the drive. If the folder is gone for good, choose Move, then Keep Local."
     }
 
+    /// An organization with a project lets this service send. A session in no organization sends nothing (`PushStore.check`).
+    func allows(_ channel: PushChannel, destinations: [OrganizationDestination]) -> Bool {
+        policy.organizations.contains { organization in
+            policy.rules.contains { $0.organizationID == organization.id }
+                && OrganizationSends(policy, organization.id, destinations: destinations).services.contains(.init(name: channel.title, allowed: true))
+        }
+    }
+
     func withPolicy<T>(_ body: (OrganizationPolicy) throws -> T) throws -> T {
         guard lease != nil else { throw OrganizationPolicyError.anotherInstance }
         return try store.withPolicy(body)
