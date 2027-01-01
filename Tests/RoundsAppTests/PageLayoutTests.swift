@@ -66,16 +66,22 @@ private struct PagePicture {
         }
     }
 
-    /// True when the row has a part at its right that 24 pt or more of ground divides from the rest: its control.
-    func hasControl(in lines: ClosedRange<Double>, left: Double, right: Double) -> Bool {
-        let ground = grey(30.5, lines.lowerBound)
+    /// The middle of the name and of the control of a row. nil for a row with no control, which is the part at its right
+    /// that 24 pt or more of ground divides from the rest.
+    func middles(of row: ClosedRange<Double>, left: Double, right: Double) -> (name: Double, control: Double)? {
+        let ground = grey(30.5, row.lowerBound), lines = Array(stride(from: row.lowerBound, through: row.upperBound, by: step))
+        func isMark(_ x: Double, _ y: Double) -> Bool { abs(grey(x, y) - ground) > 12 && grey(x, y) < 250 }
+        func middle(_ part: ClosedRange<Double>) -> Double {
+            let marked = lines.filter { y in stride(from: part.lowerBound, through: part.upperBound, by: step).contains { isMark($0, y) } }
+            return ((marked.first ?? 0) + (marked.last ?? 0)) / 2
+        }
         var empty = 0.0
         for x in stride(from: right, through: left, by: -step) {
-            let isEmpty = stride(from: lines.lowerBound, through: lines.upperBound, by: step).allSatisfy { abs(grey(x, $0) - ground) <= 12 || grey(x, $0) >= 250 }
-            if !isEmpty, empty >= 24 { return true }
+            let isEmpty = !lines.contains { isMark(x, $0) }
+            if !isEmpty, empty >= 24 { return (middle(left...x), middle(x + empty...right)) }
             empty = isEmpty ? empty + step : 0
         }
-        return false
+        return nil
     }
 }
 
@@ -147,13 +153,18 @@ private struct PagePicture {
             let first = all.first { $0.y > card.lowerBound + 1 }
             if card.upperBound < page.height { expect("padding over the first row", first.map { $0.y - card.lowerBound }, PageLayout.row - 1...PageLayout.row + 14) }
         }
+        var controls = 0
         // A control ends on the edge of the controls, and a text on it or well before it. Two rows of a card have 24 pt between their contents.
         for card in cards {
             var row: (y: Double, right: Double)?, last = 0.0
             func end() {
                 guard let row else { return }
-                let isControl = !Self.ownColumns.contains(kind) && page.hasControl(in: row.y...last, left: left + PageLayout.inset, right: row.right)
-                if isControl || row.right > right - PageLayout.inset - 16 {
+                let middles = Self.ownColumns.contains(kind) ? nil : page.middles(of: row.y...last, left: left + PageLayout.inset, right: row.right)
+                if let middles {
+                    controls += 1
+                    expect("middle of the control from the middle of its name at \(row.y)", middles.control - middles.name, -4...4)
+                }
+                if middles != nil || row.right > right - PageLayout.inset - 16 {
                     expect("right edge of the row at \(row.y)", row.right, right - PageLayout.inset - 2.5...right - PageLayout.inset + 1.5)
                 }
             }
@@ -171,6 +182,8 @@ private struct PagePicture {
             }
             end()
         }
+        // The edge, the delay, the alert and Select All. The check box of a display is at the left of its name.
+        if kind == .pill { expect("number of controls at the right", Double(controls), 4...4) }
         // The summary has one place on the pages with no tabs, one under the tabs, and one under the tabs and the state of Automation.
         let top = texts(all.filter { $0.y < (cards.first?.lowerBound ?? page.height) }), isAutomation = kind.row.pages.contains(.autoGit)
         guard let summary = isAutomation ? top.dropFirst(2).first : top.dropFirst().first else { return failures + ["\(name): no summary"] }

@@ -163,10 +163,11 @@ struct PageFormStyle: FormStyle {
     }
 }
 
-/// The name at the left and the value at the right edge, as in the native form.
+/// The name at the left and the value at the right edge, as in the native form. The value is in the middle of the name and
+/// its explanation, as the control of a `CardHeading`.
 private struct PageRowContent: LabeledContentStyle {
     func makeBody(configuration: Configuration) -> some View {
-        HStack(alignment: .firstTextBaseline) {
+        HStack {
             // VoiceOver reads the name and its explanation, and then the value.
             configuration.label.accessibilitySortPriority(1)
             Spacer(minLength: Space.md)
@@ -175,10 +176,10 @@ private struct PageRowContent: LabeledContentStyle {
     }
 }
 
-/// The name at the left and a small switch at the right edge, as in the native form.
+/// The name at the left and a small switch at the right edge, in the middle as in `PageRowContent`.
 private struct PageRowToggle: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {
-        HStack(alignment: .firstTextBaseline) {
+        HStack {
             // The switch has the same label, so VoiceOver reads it one time.
             configuration.label.accessibilityHidden(true)
             Spacer(minLength: Space.md)

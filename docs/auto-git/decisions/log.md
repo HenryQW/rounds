@@ -733,6 +733,7 @@ Append only. One entry per decision: `D<n>`, date, the question, the options, th
 
 ## D82: Each settings page starts at the left, and a rule page grows to 960 pt
 
+- D87 replaces this: all pages have the width of 960 pt in one form style, and `PageLayoutTests.swift` measures them. Each page still starts at the left.
 - Question (2027-01-01): in a large window, each settings page was a form with rows of 684 pt in the middle, and its title moved when the page changed. How does a settings page use the width?
 - Choice (the owner picked it from pictures, 2027-01-01): each page starts at the left. A page with a rule, name fields or a chart (Auto Review, Auto Merge, Workflow, Tickets, Notifications, History) has a card that grows to 960 pt. The other pages stay the native form of 684 pt. AI Quota keeps its width, and also starts at the left. Rejected: the card in the middle, and 1120 pt, which only moves the empty space into the card.
 - The native grouped form stops at 684 pt and centres itself, and no public setting changes that. So the simple pages give the free width to the trailing margin, and the wide pages have a custom `FormStyle` (`WideFormStyle` in `RoundsUI`) with the look of the native form. Rejected: a maximum width on the form, because the scroll bar then moves into the page.
@@ -777,8 +778,9 @@ Append only. One entry per decision: `D<n>`, date, the question, the options, th
 - Choice: one layout for all 19 pages, in `PageLayout`. The left edge is the same, a card grows to 960 pt, and labels start and controls end 12 pt from the edges of the card. The title is at the top of the page content on each page, also on My PRs, Activity and Merged.
 - Why 960 pt: the rules, the charts and the name fields need it, and a longer line puts a control too far from its name. Why 12 pt: it is the inset that the cards of AI Quota and the steps of a rule had.
 - Rejected: 704 pt for all pages, because the rule pages and History lose their room. The full width for lists, because then a list and a settings page have two right edges. The native grouped form, because it cannot get wider than 704 pt and its distances cannot change.
+- Added (2027-01-01, after a check of all pages): a control is in the middle of the name and its explanation, as on Sources and on the cards that say a state. Before, a switch and a button were on the first line on the other pages. A check box is at the left of its name, as in macOS, and a switch is at the right edge. Each note under a card has the info mark.
 - Cost: `PageFormStyle` draws the cards in place of the system. Rounds must follow when macOS changes the look of its grouped form.
-- Check: `Tests/RoundsAppTests/PageLayoutTests.swift` draws each page of the sidebar in two window sizes and measures the title, the width, the gaps and the edges. A new page is in it with no change to the test.
+- Check: `Tests/RoundsAppTests/PageLayoutTests.swift` draws each page of the sidebar in two window sizes and measures the title, the width, the gaps, the edges and the middle of each control. A new page is in it with no change to the test.
 
 ## D88: The sidebar has one row for each subject, and House Rules is Automation
 

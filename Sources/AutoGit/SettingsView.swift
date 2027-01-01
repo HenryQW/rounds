@@ -451,7 +451,7 @@ struct SettingsView: View {
             }
             fieldError(.interval)
         } footer: {
-            if !Demo.isOn { Text("The rules are saved in the Rounds settings, under the key houseRules.") }
+            if !Demo.isOn { NoteLine("The rules are saved in the Rounds settings, under the key houseRules.") }
         }
     }
 
@@ -698,7 +698,7 @@ struct SettingsView: View {
     }
 
     private func linearRow(_ title: String, _ explanation: String, @ViewBuilder field: () -> some View) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: Space.md) {
+        HStack(spacing: Space.md) {
             described(title, explanation).labelColumn()
             VStack(alignment: .leading, spacing: Space.xxs) { field() }.frame(maxWidth: .infinity, alignment: .leading)
         }

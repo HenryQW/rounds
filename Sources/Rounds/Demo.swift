@@ -100,6 +100,8 @@ enum Demo {
         default: break
         }
         if CommandLine.arguments.contains("--demo-dark") { DarkScreens.shared.toggle() }
+        DrawerSettings.shared.displays = [DisplayInfo(id: "demo-built-in", name: "Built-in Display", builtIn: true), DisplayInfo(id: "demo-desk", name: "Desk Display", builtIn: false)]
+        DrawerSettings.shared.displaysOff = ["demo-desk"]
         if let pages {
             Task { await drawPages(into: URL(filePath: pages), sizes: (argument("--demo-sizes") ?? "960x908").split(separator: ",").map(String.init)) }
             return

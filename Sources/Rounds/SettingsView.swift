@@ -442,7 +442,8 @@ struct SettingsView: View {
                                                    set: { on in
                                                        if on { drawer.displaysOff.remove(display.id) } else { drawer.displaysOff.insert(display.id) }
                                                    }))
-                .toggleStyle(.checkbox)
+                // With the style of the rows, the box goes to the right edge. A check box is at the left of its name (DESIGN.md).
+                .toggleStyle(.checkbox).labeledContentStyle(.automatic)
             }
         } footer: {
             footer(nil, help: "Right-click the pill for Keep Mac Awake, Darken Screens, Settings, Check for Updates and Quit. Hold ⌘ and drag the pill to move it along the edge.")
@@ -976,13 +977,13 @@ struct SettingsView: View {
         }
     }
 
-    /// Section footer: an error in red when there is one, else the help text.
+    /// Section footer: an error in red when there is one, else a note.
     @ViewBuilder
     private func footer(_ error: String?, help: String? = nil) -> some View {
         if let error {
             NoteLine(error, .failed)
         } else if let help {
-            Text(help).foregroundStyle(.secondary)
+            NoteLine(help)
         }
     }
 

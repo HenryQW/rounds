@@ -490,7 +490,7 @@ struct QuotaView: View {
             .id(headingID)
             if !folded {
                 ForEach(rows) { account in
-                    Divider().padding(.leading, CardLayout.leading).padding(.trailing, CardLayout.trailing)
+                    Divider().padding(.horizontal, PageLayout.inset)
                     row(account, s, inColumns: columns)
                 }
             }
