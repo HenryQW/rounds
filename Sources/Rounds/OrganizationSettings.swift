@@ -201,6 +201,8 @@ final class OrganizationSettingsState {
             case .inheritedRule: message = "This folder inherits a rule from a parent folder. Change the parent rule first."
             case .assignedChildren: message = "Move this folder's assigned child projects first."
             case .remoteRulesUnavailable: message = "Git remote rules cannot be checked here. Projects stay local until their remotes can be verified."
+            case .repositoryStaysLocal: message = "This folder is in a Git worktree, and its repository stays local. Move the repository first."
+            case .repositoryUnproven: message = "Rounds cannot check the Git repository of this folder, so the folder stays local."
             default: message = error.localizedDescription
             }
             reload()

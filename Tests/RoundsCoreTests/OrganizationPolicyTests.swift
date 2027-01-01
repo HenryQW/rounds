@@ -302,6 +302,23 @@ import Testing
         #expect(sends(worktree))
     }
 
+    @Test func aWorktreeMovesOnlyWithItsRepository() throws {
+        let base = try tempDir()
+        defer { try? FileManager.default.removeItem(at: base) }
+        let notes = base.appending(path: "notes")
+        let worktree = base.appending(path: "notes-draft"), lost = base.appending(path: "lost")
+        try linkWorktree(worktree, gitFolder: notes.appending(path: ".git/worktrees/notes-draft"))
+        try linkWorktree(lost, gitFolder: base.appending(path: "bare.git/worktrees/lost"))
+        var policy = OrganizationPolicy()
+        let team = try policy.addOrganization(name: "Team")
+        #expect(throws: OrganizationPolicyError.repositoryStaysLocal) { try policy.assignDirectory(worktree.path, to: team) }
+        #expect(throws: OrganizationPolicyError.repositoryUnproven) { try policy.assignDirectory(lost.path, to: team) }
+        #expect(policy.rules.isEmpty)
+        try policy.assignDirectory(notes.path, to: team)
+        try policy.assignDirectory(worktree.path, to: team)
+        #expect(policy.rules.count == 2)
+    }
+
     @Test func keepingParentLocalAlsoKeepsAssignedChildrenLocal() throws {
         let base = try tempDir()
         defer { try? FileManager.default.removeItem(at: base) }

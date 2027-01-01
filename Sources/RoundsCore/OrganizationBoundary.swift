@@ -36,9 +36,10 @@ public enum OrganizationBoundaryResult: Equatable, Sendable {
 
 /// Resolve all rules without reading Git configuration or contacting a remote.
 /// Directory paths must be absolute existing directories. A linked Git worktree also matches the directory rules of
-/// its repository's main checkout. Remote strings must be canonical URLs or scp-style Git
-/// remotes and match byte for byte. The caller must supply all remotes from a trusted checkout. A remote string alone
-/// does not prove ownership. A nil directory or unknown remote blocks classification when a rule needs it.
+/// its repository's main checkout, and a rule on its own directory counts only when the repository or a remote matches
+/// too. A worktree with relative links, or a submodule in a worktree, needs both directory rules, or a remote rule.
+/// Remote strings must be canonical URLs or scp-style Git remotes and match byte for byte. The caller must supply all
+/// remotes from a trusted checkout. A remote string alone does not prove ownership. A nil directory or unknown remote blocks classification when a rule needs it.
 /// The result is a snapshot; resolve again at the point of use if paths or remotes can change.
 public func resolveOrganizationBoundary(rules: [OrganizationBoundaryRule], sessionDirectory: String?,
                                         gitRemote: OrganizationBoundaryRemote) -> OrganizationBoundaryResult {
@@ -80,21 +81,25 @@ public func resolveOrganizationBoundary(rules: [OrganizationBoundaryRule], sessi
         observedRemotes = []
     }
 
-    var matches: [[UInt8]: String] = [:]
-    if let directory, !directories.isEmpty {
-        let paths = [directory] + (linkedWorktreeRepository(directory).map { [$0] } ?? [])
-        for rule in directories where paths.contains(where: { containsDirectory(rule.path, $0) }) {
-            matches[Array(rule.id.utf8)] = rule.id
-        }
+    let checkout = directories.isEmpty ? .ordinary : directory.map(gitCheckout) ?? .ordinary
+    func matches(_ path: [UInt8]) -> [String] { directories.filter { containsDirectory($0.path, path) }.map(\.id) }
+    let byFolder = directory.map(matches) ?? []
+    let byRemote = remotes.filter { observedRemotes.contains($0.remote) }.map(\.id)
+    var byRepository: [String] = []
+    if case .worktree(let repository, _) = checkout { byRepository = matches(repository) }
+
+    // Compare bytes: Swift strings that differ only in Unicode form are equal.
+    let ids = Set((byFolder + byRemote + byRepository).map { Array($0.utf8) })
+    if ids.count > 1 { return .localOnly(.conflicting) }
+    guard let id = ids.first else { return .localOnly(.unmatched) }
+    switch checkout {
+    case .ordinary: break
+    case .worktree(_, let inherits):
+        guard !byRemote.isEmpty || !byRepository.isEmpty && (inherits || !byFolder.isEmpty) else { return .localOnly(.unmatched) }
+    case .unproven:
+        guard !byRemote.isEmpty else { return .localOnly(.unknownInput) }
     }
-    for remote in observedRemotes {
-        for rule in remotes where remote == rule.remote {
-            matches[Array(rule.id.utf8)] = rule.id
-        }
-    }
-    if matches.count > 1 { return .localOnly(.conflicting) }
-    guard let id = matches.values.first else { return .localOnly(.unmatched) }
-    return .classified(organizationID: id)
+    return .classified(organizationID: String(decoding: id, as: UTF8.self))
 }
 
 func canonicalDirectory(_ path: String) -> [UInt8]? {
@@ -110,27 +115,53 @@ func canonicalDirectory(_ path: String) -> [UInt8]? {
     return Array(value.utf8)
 }
 
-/// The main checkout of the linked Git worktree that holds `directory`, else nil. The worktree's `.git` file points
-/// to `<repo>/.git/worktrees/<name>`, and that folder's `gitdir` file must point back to the same `.git` file.
-func linkedWorktreeRepository(_ directory: [UInt8]) -> [UInt8]? {
-    guard var dir = String(bytes: directory, encoding: .utf8).map({ URL(fileURLWithPath: $0) }) else { return nil }
+enum GitCheckout: Equatable {
+    /// No Git, a main checkout, or a submodule of one: it needs no proof.
+    case ordinary
+    /// A linked worktree, or a submodule in one. `inherits` is true when a rule on the repository alone is enough.
+    case worktree(repository: [UInt8], inherits: Bool)
+    /// A linked worktree whose repository cannot be proved, or Git files that cannot be read.
+    case unproven
+}
+
+/// What the Git files at or above `directory` say. The `.git` file of a linked worktree points to
+/// `<repo>/.git/worktrees/<name>`, and the `gitdir` file in that folder must point back to the same `.git` file.
+func gitCheckout(_ directory: [UInt8]) -> GitCheckout {
+    var dir = URL(fileURLWithPath: String(decoding: directory, as: UTF8.self))
+    var inSubmodule = false
     while dir.path != "/" {
         let git = dir.appending(path: ".git")
-        var isDirectory: ObjCBool = false
-        if FileManager.default.fileExists(atPath: git.path, isDirectory: &isDirectory) {
-            guard !isDirectory.boolValue, let text = try? String(contentsOf: git, encoding: .utf8),
-                  text.hasPrefix("gitdir:") else { return nil }
-            let target = text.dropFirst("gitdir:".count).trimmingCharacters(in: .whitespacesAndNewlines)
-            let gitdir = (target.hasPrefix("/") ? URL(fileURLWithPath: target) : dir.appending(path: target)).standardizedFileURL
-            guard let range = gitdir.path.range(of: "/.git/worktrees/"),
-                  let back = try? String(contentsOf: gitdir.appending(path: "gitdir"), encoding: .utf8),
-                  let linked = resolvedPath(back.trimmingCharacters(in: .whitespacesAndNewlines)),
-                  linked == resolvedPath(git.path) else { return nil }
-            return canonicalDirectory(String(gitdir.path[..<range.lowerBound]))
+        var info = stat()
+        if stat(git.path, &info) != 0 {
+            // A privacy denial of macOS is not the same as no file.
+            guard errno == ENOENT else { return .unproven }
+            dir.deleteLastPathComponent()
+            continue
         }
+        if info.st_mode & S_IFMT == S_IFDIR { return .ordinary }
+        guard let text = try? String(contentsOf: git, encoding: .utf8) else { return .unproven }
+        guard text.hasPrefix("gitdir:") else { return .ordinary }
+        let target = text.dropFirst("gitdir:".count).trimmingCharacters(in: .whitespacesAndNewlines)
+        let gitdir = (target.hasPrefix("/") ? URL(fileURLWithPath: target) : dir.appending(path: target)).standardizedFileURL
+        if let range = gitdir.path.range(of: "/.git/worktrees/"),
+           let back = (try? String(contentsOf: gitdir.appending(path: "gitdir"), encoding: .utf8))?
+               .trimmingCharacters(in: .whitespacesAndNewlines),
+           let linked = resolvedPath(back.hasPrefix("/") ? back : gitdir.path + "/" + back),
+           linked == resolvedPath(git.path),
+           let repository = canonicalDirectory(String(gitdir.path[..<range.lowerBound])) {
+            // A rule on the repository alone never covered relative links or submodules, so it must not start to send them.
+            return .worktree(repository: repository, inherits: back.hasPrefix("/") && !inSubmodule)
+        }
+        // The path alone is not enough: a submodule at `worktrees/foo` has the Git folder `.git/modules/worktrees/foo`.
+        func has(_ name: String) -> Bool { FileManager.default.fileExists(atPath: gitdir.appending(path: name).path) }
+        if has("commondir") || gitdir.deletingLastPathComponent().lastPathComponent == "worktrees" && !has("objects") {
+            return .unproven
+        }
+        guard gitdir.path.contains("/modules/") else { return .ordinary }
+        inSubmodule = true
         dir.deleteLastPathComponent()
     }
-    return nil
+    return .ordinary
 }
 
 private func resolvedPath(_ path: String) -> String? {

@@ -6,6 +6,7 @@ public enum OrganizationPolicyError: Error, Equatable {
     case invalidRule, duplicateRule, unknownRule, invalidDestination, duplicateGrant
     case malformedData, invalidFile, changedOnDisk, interruptedWrite
     case conflict, inheritedRule, assignedChildren, remoteRulesUnavailable, anotherInstance
+    case repositoryStaysLocal, repositoryUnproven
 }
 
 /// Organization rules and destination-specific consent. No rule or grant permits transmission by itself.
@@ -92,7 +93,13 @@ public struct OrganizationPolicy: Sendable {
         let holding = result.withoutBrokenRules
         let match = holding.classify(sessionDirectory: path, gitRemote: .unknown)
         if let organizationID {
-            guard match == .classified(organizationID: organizationID.uuidString) else { throw OrganizationPolicyError.conflict }
+            // The folder has its own rule here, so only its Git repository can leave it unmatched or unknown.
+            switch match {
+            case .classified(organizationID.uuidString): break
+            case .localOnly(.unmatched): throw OrganizationPolicyError.repositoryStaysLocal
+            case .localOnly(.unknownInput): throw OrganizationPolicyError.repositoryUnproven
+            default: throw OrganizationPolicyError.conflict
+            }
         } else {
             if case .classified = match { throw OrganizationPolicyError.inheritedRule }
             for rule in children {

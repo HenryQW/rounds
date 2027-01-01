@@ -12,7 +12,7 @@ func tempDir() throws -> URL {
     return url
 }
 
-/// The files that `git worktree add` writes: the `.git` file of the worktree, and its Git folder with a link back.
+/// The link files that `git worktree add` writes.
 func linkWorktree(_ worktree: URL, gitFolder: URL) throws {
     for dir in [worktree, gitFolder] { try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true) }
     try "gitdir: \(gitFolder.path)\n".write(to: worktree.appending(path: ".git"), atomically: true, encoding: .utf8)

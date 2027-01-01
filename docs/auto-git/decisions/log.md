@@ -753,3 +753,11 @@ Append only. One entry per decision: `D<n>`, date, the question, the options, th
 - The card is the form row of `CardHeading` with a mark and one grey line. No saved setting and no sending rule changes.
 - Cost: the pages Keep Awake and Dark Screens are longer by one card. They fit in the default window.
 - Check: `Tests/RoundsAppTests/StateFirstPagesTests.swift`. Not checked: the Tab order, and VoiceOver by ear.
+
+## D86: Keep local always wins for a Git worktree
+
+- D85 is not here yet: another open branch takes that number.
+- Question (2027-01-01): a repository is in Keep local, but its linked worktree is in a folder that has a rule. Can the worktree send?
+- Choice (the owner, 2027-01-01): "Keep local always wins". The worktree sends only when its repository or a Git remote has a rule of the same organization. When Rounds cannot prove the repository, the worktree stays local.
+- Cost: a worktree of a bare repository, or of a repository with a separate Git folder, stays local without a remote rule, also when it could send before. A move of a worktree to an organization fails until its repository is there.
+- Check: `Tests/RoundsCoreTests/OrganizationBoundaryTests.swift` and `Tests/RoundsCoreTests/OrganizationPolicyTests.swift`. Not checked: a real privacy denial of macOS.
