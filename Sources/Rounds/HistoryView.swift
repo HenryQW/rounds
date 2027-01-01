@@ -157,8 +157,8 @@ struct HistorySections: View {
     private var unit: Calendar.Component { state.period == .today ? .hour : .day }
 
     /// One bar per hour of today, or per day, split by state (Needs input at the bottom, then Failed, then Ready).
-    private func minutesChart(_ s: HistorySummary) -> some View {
-        let calendar = Calendar.current, now = Date()
+    func minutesChart(_ s: HistorySummary, now: Date = Date()) -> some View {
+        let calendar = Calendar.current
         let first = state.period == .today
             // From 08:00 at the latest, so the hours before now show.
             ? min(s.bars.first?.start ?? now, calendar.date(bySettingHour: 8, minute: 0, second: 0, of: now)!, calendar.dateInterval(of: .hour, for: now)!.start)
@@ -180,11 +180,18 @@ struct HistorySections: View {
         }
         .chartForegroundStyleScale(domain: WaitInterval.states.map(\.title), range: Self.colors)
         .chartLegend(.hidden)
-        .chartXScale(domain: first...last)
+        // At the edge, half of an hour label is wider than half of its bar.
+        .chartXScale(domain: first...last, range: .plotDimension(padding: state.period == .today ? 12 : 0))
         .chartXAxis {
             switch state.period {
             case .today:
-                AxisMarks(values: .stride(by: .hour, count: 2)) { _ in AxisValueLabel(format: .dateTime.hour(), centered: true) }
+                // A label at each hour, and most of them are empty: a label is in the middle between its mark and the next label, so with a step of
+                // two hours it is at the border between two bars. In the narrowest window, a label at each second hour has room for up to 12 bars.
+                AxisMarks(values: .stride(by: .hour)) { value in
+                    AxisValueLabel(centered: true) {
+                        if value.index.isMultiple(of: last.timeIntervalSince(first) > 12 * 3600 ? 3 : 2), let hour = value.as(Date.self) { Text(hour, format: .dateTime.hour()) }
+                    }
+                }
             case .week:
                 AxisMarks(values: .stride(by: .day)) { value in
                     AxisValueLabel(centered: true) {

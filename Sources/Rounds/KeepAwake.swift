@@ -183,7 +183,13 @@ extension KeepAwake.Mac {
 // MARK: Text
 
 extension KeepAwake {
-    /// Why the Mac is awake, for the menu and VoiceOver; nil when it is not.
+    /// What holds the Mac awake now. The page Keep Awake and its tab both read this, so they cannot differ.
+    enum Holder: Equatable { case session(_ status: String), darkScreens }
+
+    /// A session wins: its card has the Stop button. nil: the Mac can sleep.
+    func holder(_ dark: DarkScreens) -> Holder? { status.map(Holder.session) ?? (dark.isDark ? .darkScreens : nil) }
+
+    /// Why the session of Keep Awake holds the Mac, for the menu and VoiceOver; nil with no session.
     var status: String? {
         switch session.hold {
         case nil: return nil

@@ -219,7 +219,7 @@ struct SettingsView: View {
             // Outside the page, so a change of the tab keeps the keyboard focus on the tabs.
             .safeAreaBar(edge: .top, spacing: 0) {
                 if row.hasTabs {
-                    PageTabs(row.title, row.tabs(houseRules: houseRules).map(\.tab), selection: Binding(get: { shown }, set: { state.page = $0 }),
+                    PageTabs(row.title, row.tabs(houseRules: houseRules).map { $0.tab() }, selection: Binding(get: { shown }, set: { state.page = $0 }),
                              line: row.id == .autoApprove ? AutoGitFeature.pageLine : nil)
                     .id(row.id)
                 }
@@ -227,8 +227,9 @@ struct SettingsView: View {
             // The window title names the row for Mission Control; the page shows its own title.
             .navigationTitle(row.title).toolbar(removing: .title)
             .toolbar { if houseRules { AutoGitToolbarItem(isNarrow: state.isNarrow) } }
-            // 480 pt: the longest state, and refresh, the account and the small search of My PRs. With no sidebar, the window buttons take 140 pt.
-            .onGeometryChange(for: Bool.self) { $0.frame(in: .global).maxX - max($0.frame(in: .global).minX, 140) < 480 } action: { state.isNarrow = $1 }
+            // 670 pt: the word, the longest state ("Stopped, failed" with Start…) and each item of Activity with the full search field. With a
+            // lower limit, the word takes the room of an item that showed in a narrower window. With no sidebar, the window buttons take 140 pt.
+            .onGeometryChange(for: Bool.self) { $0.frame(in: .global).maxX - max($0.frame(in: .global).minX, 140) < 670 } action: { state.isNarrow = $1 }
             // Do not hide the toolbar background: the system then draws no scroll edge, a hard one included (WIN-5).
             // A hard edge draws its line also at rest, so a page at its top has the automatic one.
             .scrollEdgeEffectStyle(state.pageAtTop ? .automatic : .hard, for: .top)

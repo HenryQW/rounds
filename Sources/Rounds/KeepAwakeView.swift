@@ -10,14 +10,15 @@ struct KeepAwakeSettings: View {
 
     var body: some View {
         Section {
-            if let status = awake.status {
+            switch awake.holder(dark) {
+            case .session(let status):
                 CardHeading(status, line: awakeLine, mark: FilledMark(symbol: "cup.and.saucer.fill", base: .systemGreen, size: FilledMark.large)) {
                     Button("Stop", action: awake.stop).accessibilityLabel("Stop Keeping Awake")
                 }
-            } else if dark.isDark {
+            case .darkScreens:
                 CardHeading("Awake while the screens are dark", line: "Dark Screens does not let the Mac sleep.",
                                mark: FilledMark(symbol: "cup.and.saucer.fill", base: .systemGreen, size: FilledMark.large)) { KeepAwakeTimes(awake: awake).menuName("Keep Mac Awake") }
-            } else {
+            case nil:
                 CardHeading("The Mac can sleep", line: awake.running.isEmpty ? "Nothing keeps it awake now." : "You stopped it, so the running apps do not keep it awake.",
                                mark: FilledMark(symbol: "cup.and.saucer", base: nil, size: FilledMark.large)) { KeepAwakeTimes(awake: awake).menuName("Keep Mac Awake") }
             }

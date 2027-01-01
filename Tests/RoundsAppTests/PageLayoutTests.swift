@@ -169,7 +169,12 @@ private struct PagePicture {
                     expect("right edge of the row at \(row.y)", row.right, right - PageLayout.inset - 3...right - PageLayout.inset + 1.5)
                 }
             }
-            let lines = all.filter { card.contains($0.y) }
+            var lines = all.filter { card.contains($0.y) }
+            // Not a row that the window cuts in the middle of its letters, as on the low screen of a CI runner.
+            if card.upperBound >= page.height, let end = lines.last?.y, end >= page.height - 16 {
+                let cut = Array(zip(lines, lines.dropFirst())).last { $1.y - $0.y > 16 }?.1.y ?? card.lowerBound
+                lines.removeAll { $0.y >= cut }
+            }
             if !lines.isEmpty {
                 expect("left edge of the content of the card at \(card.lowerBound)", lines.map(\.left).min(), left + PageLayout.inset - 1...left + PageLayout.inset + 2 + markRoom)
             }
@@ -188,7 +193,7 @@ private struct PagePicture {
         // The summary has one place on the pages with no tabs, one under the tabs, and one under the tabs and the line of Automation.
         let top = texts(all.filter { $0.y < (cards.first?.lowerBound ?? page.height) }), isAutomation = kind.row.pages.contains(.autoGit)
         guard let summary = isAutomation ? top.dropFirst(2).first : top.dropFirst().first else { return failures + ["\(name): no summary"] }
-        expect("top of the summary", summary.lowerBound, isAutomation ? 174...178 : kind.row.hasTabs ? 157...161 : 99...103)
+        expect("top of the summary", summary.lowerBound, isAutomation ? 176...180 : kind.row.hasTabs ? 159...163 : 99...103)
         // A list has no card: its first heading is a fill of 4 pt round its words.
         let heading = all.filter { $0.y < (cards.first?.lowerBound ?? summary.upperBound + 1) }
         expect("gap under the heading", (cards.first?.lowerBound ?? all.first { $0.y > (heading.last?.y ?? 0) + 15 }?.y).map { $0 - (heading.last?.y ?? 0) },
