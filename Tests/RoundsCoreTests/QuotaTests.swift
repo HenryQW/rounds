@@ -176,6 +176,7 @@ func aBalanceStopsTheAccountAtZero(balance: String, expected: QuotaState) throws
 @Test(arguments: [
     ("$-2.76", "-$2.76", QuotaState.empty), ("-$2.76", "-$2.76", .empty), ("$12.40", "$12.40", .available), ("5-10 left", "5-10 left", .available),
     ("€-3", "-€3", .empty), ("HK$-3.50", "-HK$3.50", .empty), ("USD-2.76", "-USD2.76", .empty), ("GPT-5 left", "GPT-5 left", .empty),
+    ("≈$-2.76", "≈-$2.76", .empty), ("≈$12.34", "≈$12.34", .available),
 ]) func theMinusComesBeforeTheCurrency(words: String, shown: String, state expected: QuotaState) throws {
     let balance = try #require(try reply(#"{"provider":"deepseek","kind":"balance","windows":[],"balance":"\#(words)"}"#).accounts.first)
     let limit = try account(#"{"name":"Wallet","remaining":100,"balance":-2.76,"balanceText":"\#(words)"}"#)
