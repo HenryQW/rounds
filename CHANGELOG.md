@@ -27,7 +27,7 @@ and changes only to code, tests, docs or the build.
 
 - A long account name on the AI Quota page stays on one line and does not touch the first value.
 - A negative balance on the AI Quota page has its minus first: -$2.76.
-- A Git worktree of a project in Keep local now stays local, also when the folder of the worktree is in an organization. A worktree whose repository Rounds cannot check stays local too.
+- A Git worktree of a project in Keep local now stays local, also when the folder of the worktree is in an organization. A worktree of a bare repository, of a repository with a separate Git folder or of a submodule now always stays local, because Rounds cannot check its main folder.
 
 ## 0.2.0
 

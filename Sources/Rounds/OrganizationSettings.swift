@@ -90,7 +90,7 @@ final class OrganizationSettingsState {
         let folders = policy.brokenDirectories
         guard !folders.isEmpty else { return nil }
         return "All projects stay local, because \(folders.count == 1 ? "this folder is" : "these folders are") gone or replaced: "
-            + folders.joined(separator: ", ") + ". If the folder is there, choose Move in Organizations, then its organization. If its drive is off, connect the drive. If the folder is gone for good, choose Move, then Keep Local."
+            + folders.joined(separator: ", ") + ". If the folder is there, choose Move in Organizations, then its organization, or Keep Local if that fails. If its drive is off, connect the drive. If the folder is gone for good, choose Move, then Keep Local."
     }
 
     func withPolicy<T>(_ body: (OrganizationPolicy) throws -> T) throws -> T {
@@ -201,7 +201,7 @@ final class OrganizationSettingsState {
             case .inheritedRule: message = "This folder inherits a rule from a parent folder. Change the parent rule first."
             case .assignedChildren: message = "Move this folder's assigned child projects first."
             case .remoteRulesUnavailable: message = "Git remote rules cannot be checked here. Projects stay local until their remotes can be verified."
-            case .repositoryStaysLocal: message = "This folder is in a Git worktree, and its repository stays local. Move the repository first."
+            case .repositoryStaysLocal: message = "This folder is in a Git worktree, and its repository stays local. Choose Keep Local for this folder, then move the repository."
             case .repositoryUnproven: message = "Rounds cannot check the Git repository of this folder, so the folder stays local."
             default: message = error.localizedDescription
             }
@@ -331,7 +331,7 @@ struct OrganizationsPage: View {
                     }
                 } notes: {
                     VStack(alignment: .leading, spacing: Space.xxs) {
-                        NoteLine("Drag a project to an organization, or use its menu. Its Git worktrees go with it, in every session.")
+                        NoteLine("Drag a project to an organization, or use its menu. Its Git worktrees go with it or stay local.")
                         NoteLine("A project with no rule, or with rules that conflict, stays local. Moving a folder to Keep local also keeps its assigned child projects local.")
                     }
                 }
