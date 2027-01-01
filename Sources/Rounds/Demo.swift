@@ -179,10 +179,18 @@ enum Demo {
         exit(0)
     }
 
+    /// Two pixels a point on each screen, so a hairline is as clear on a screen with one (a CI runner has one).
+    private static func bitmap(_ size: NSSize) -> NSBitmapImageRep? {
+        let image = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(ceil(size.width * 2)), pixelsHigh: Int(ceil(size.height * 2)), bitsPerSample: 8, samplesPerPixel: 4,
+                                     hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
+        image?.size = size
+        return image
+    }
+
     /// The window with its title bar, as a PNG.
     @MainActor private static func draw(_ window: NSWindow) throws -> Data {
         guard let view = window.contentView?.superview ?? window.contentView,
-              let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { throw CocoaError(.fileWriteUnknown) }
+              let image = bitmap(view.bounds.size) else { throw CocoaError(.fileWriteUnknown) }
         view.cacheDisplay(in: view.bounds, to: image)
         // A list draws its rows in views of their own, which the draw of the window leaves out: draw each row over it,
         // inside the part of its list that shows (rows scroll under the bars at the head and the foot of a sidebar).
@@ -194,7 +202,7 @@ enum Demo {
                 return frame
             }
             func draw(_ part: NSView) {
-                guard let bitmap = part.bitmapImageRepForCachingDisplay(in: part.bounds) else { return }
+                guard let bitmap = bitmap(part.bounds.size) else { return }
                 part.cacheDisplay(in: part.bounds, to: bitmap)
                 bitmap.draw(in: place(part), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: false, hints: nil)
             }
