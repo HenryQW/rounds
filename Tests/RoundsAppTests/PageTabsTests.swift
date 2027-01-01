@@ -39,7 +39,11 @@ import Testing
     let state = SettingsState(defaults: MemoryDefaults(), houseRules: true)
     state.page = .filters
     let (window, _) = window(EmptyView(), width: 300)
-    defer { window.close() }
+    defer {
+        window.close()
+        // The end of the edit leaves a block that stops the run loop. After the test it stops the loop of the process, which then ends with status 0 and runs no more tests.
+        RunLoop.main.run(until: Date() + 0.1)
+    }
     window.identifier = NSUserInterfaceItemIdentifier(SettingsState.windowID)
     let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 100, height: 22))
     window.contentView?.addSubview(field)
