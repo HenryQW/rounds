@@ -115,6 +115,9 @@ private struct PagePicture {
         for size in Self.sizes {
             for page in SettingsPage.allCases {
                 let picture = try PagePicture(folder.appending(path: "\(size)/\(page.rawValue).png"))
+                // A smaller picture hides a fault that only the large window has.
+                let drawn = "\(Int(picture.width + PagePicture.sidebar))x\(Int(picture.height))"
+                if drawn != size { failures.append("\(page.rawValue) \(size): the picture is \(drawn)") }
                 failures += check(picture, "\(page.rawValue) \(size)", page, markRoom: [.awake, .dark].contains(page) ? 6 : 0)
             }
         }
@@ -169,12 +172,7 @@ private struct PagePicture {
                     expect("right edge of the row at \(row.y)", row.right, right - PageLayout.inset - 3...right - PageLayout.inset + 1.5)
                 }
             }
-            var lines = all.filter { card.contains($0.y) }
-            // Not a row that the window cuts in the middle of its letters, as on the low screen of a CI runner.
-            if card.upperBound >= page.height, let end = lines.last?.y, end >= page.height - 16 {
-                let cut = Array(zip(lines, lines.dropFirst())).last { $1.y - $0.y > 16 }?.1.y ?? card.lowerBound
-                lines.removeAll { $0.y >= cut }
-            }
+            let lines = all.filter { card.contains($0.y) }
             if !lines.isEmpty {
                 expect("left edge of the content of the card at \(card.lowerBound)", lines.map(\.left).min(), left + PageLayout.inset - 1...left + PageLayout.inset + 2 + markRoom)
             }

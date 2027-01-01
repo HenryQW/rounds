@@ -1055,9 +1055,10 @@ private struct DemoWindow: NSViewRepresentable {
             window.isRestorable = false
             // SwiftUI places the window after this call.
             DispatchQueue.main.async {
+                // `drawPages` sets the size, and this can run after it.
+                if Demo.pages != nil { return window.orderOut(nil) }
                 window.setContentSize(Demo.windowSize)
                 window.center()
-                if Demo.pages != nil { window.setFrameOrigin(NSPoint(x: -20_000, y: 0)) }
             }
         }
     }

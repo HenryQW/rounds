@@ -56,6 +56,8 @@ enum Demo {
                 guard let size = size(name) else { throw CocoaError(.formatting) }
                 let folder = folder.appending(path: name)
                 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                // The screen limits the size of a window that is on it, and the screen of a CI runner is low.
+                window.orderOut(nil)
                 window.setContentSize(size)
                 try await Task.sleep(for: .milliseconds(500))
                 for page in SettingsPage.allCases {
