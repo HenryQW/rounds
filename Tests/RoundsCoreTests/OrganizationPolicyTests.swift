@@ -283,6 +283,25 @@ import Testing
         #expect(throws: OrganizationPolicyError.invalidFile) { try OrganizationPolicyStore(url: linked).load() }
     }
 
+    @Test func aWorktreeOfARepositoryInKeepLocalNeverSends() throws {
+        let base = try tempDir()
+        defer { try? FileManager.default.removeItem(at: base) }
+        let notes = base.appending(path: "notes"), worktrees = base.appending(path: "worktrees")
+        let worktree = worktrees.appending(path: "notes-draft")
+        try linkWorktree(worktree, gitFolder: notes.appending(path: ".git/worktrees/notes-draft"))
+        var policy = OrganizationPolicy()
+        let team = try policy.addOrganization(name: "Team")
+        try policy.addRule(organizationID: team, match: .directory(worktrees.path))
+        try policy.grant(organizationID: team, service: "linear", destinationIdentity: "workspace:team")
+        func sends(_ folder: URL) -> Bool {
+            policy.allowsTransmission(sessionDirectory: folder.path, gitRemote: .absent, service: "linear", destinationIdentity: "workspace:team")
+        }
+        #expect(sends(worktrees))
+        #expect(!sends(worktree))
+        try policy.addRule(organizationID: team, match: .directory(notes.path))
+        #expect(sends(worktree))
+    }
+
     @Test func keepingParentLocalAlsoKeepsAssignedChildrenLocal() throws {
         let base = try tempDir()
         defer { try? FileManager.default.removeItem(at: base) }
