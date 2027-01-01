@@ -219,7 +219,7 @@ struct SettingsView: View {
             // Outside the page, so a change of the tab keeps the keyboard focus on the tabs.
             .safeAreaBar(edge: .top, spacing: 0) {
                 if row.hasTabs {
-                    PageTabs(row.title, row.tabs(houseRules: houseRules).map(\.tab), selection: Binding(get: { shown }, set: { state.page = $0 }),
+                    PageTabs(row.title, row.tabs(houseRules: houseRules).map { $0.tab() }, selection: Binding(get: { shown }, set: { state.page = $0 }),
                              line: row.id == .autoApprove ? AutoGitFeature.pageLine : nil)
                     .id(row.id)
                 }

@@ -98,3 +98,45 @@ private func wait(_ minutes: Double, _ state: SessionState, _ title: String) -> 
         #expect(number.maxX <= page.right - 30 + 1 && abs(number.width - whole.width) < 1, "\(label) \(number) \(whole)")
     }
 }
+
+/// Each part of a line of pixels that `isMark` takes, in points. Two parts with less than `gap` between them are one.
+private func parts(_ columns: Int, scale: Double, gap: Double, _ isMark: (Int) -> Bool) -> [ClosedRange<Double>] {
+    (0..<columns).filter(isMark).reduce(into: []) { found, x in
+        let left = Double(x) / scale, right = Double(x + 1) / scale
+        if let last = found.last, left - last.upperBound < gap { found[found.count - 1] = last.lowerBound...right } else { found.append(left...right) }
+    }
+}
+
+/// Each label of Today is whole and under a bar, and the first bar has one, in each hour of the day. 306 pt: the chart in the narrowest window.
+@MainActor @Test(arguments: [306.0, 900]) func eachHourLabelIsUnderItsBar(width: Double) throws {
+    let state = HistoryState(), midnight = Calendar.current.startOfDay(for: now), kept = appDefaults.object(forKey: "historyPeriod")
+    state.period = .today
+    defer { appDefaults.set(kept, forKey: "historyPeriod") }
+    for hour in 0..<24 {
+        for first in Set([0, min(hour, 8)]) {
+            let now = midnight.addingTimeInterval(Double(hour) * 3600 + 1800)
+            // A wait of 30 minutes in each hour that the chart has.
+            let waits = (first...hour).map { h in
+                let start = midnight.addingTimeInterval(Double(h) * 3600)
+                return WaitInterval(start: start, end: start.addingTimeInterval(1800), state: .ready, source: "codex", rowId: "\(h)", project: "atlas", title: "a")
+            }
+            let sections = HistorySections(model: AppModel(banner: nil), state: state)
+            let host = NSHostingView(rootView: sections.minutesChart(HistorySummary(waits, period: .today, now: now, calendar: .current), now: now)
+                .frame(width: width).background(.white).environment(\.colorScheme, .light))
+            host.frame = NSRect(x: 0, y: 0, width: width, height: 150)
+            host.layoutSubtreeIfNeeded()
+            let image = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: image)
+            let scale = Double(image.pixelsWide) / width
+            func color(_ x: Int, _ y: Double) -> NSColor { image.colorAt(x: x, y: Int(y * scale))!.usingColorSpace(.sRGB)! }
+            let bars = parts(image.pixelsWide, scale: scale, gap: 0.6) { color($0, 110).saturationComponent > 0.3 }
+            let end = try #require(bars.last).upperBound
+            let labels = parts(image.pixelsWide, scale: scale, gap: 5) { x in
+                Double(x) / scale < end + 20 && stride(from: 136, to: 150, by: 1 / scale).contains { color(x, $0).brightnessComponent < 0.75 }
+            }
+            func middle(_ part: ClosedRange<Double>) -> Double { (part.lowerBound + part.upperBound) / 2 }
+            let places = labels.map { label in bars.firstIndex { abs(middle($0) - middle(label)) < 2 } }
+            #expect(bars.count == hour - first + 1 && !places.contains(nil) && places.first == 0 && labels[0].lowerBound > 0.5 && labels.allSatisfy { $0.upperBound - $0.lowerBound < 36 } && (labels.count > 1) == (bars.count > 2), "\(first) to \(hour): bars \(bars), labels \(labels)")
+        }
+    }
+}

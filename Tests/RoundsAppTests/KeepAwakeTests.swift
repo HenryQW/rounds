@@ -1,6 +1,9 @@
+import AppKit
 import Foundation
 import IOKit.pwr_mgt
 import RoundsCore
+import RoundsUI
+import SwiftUI
 import TestDefaults
 import Testing
 @testable import Rounds
@@ -276,4 +279,44 @@ func theMouseMoveDoesNotHoldBackTheRemoteMessages(move: Int, away: Int) throws {
     #expect(KeepAwake.minutes(from: "1") == 1)
     #expect(KeepAwake.minutes(from: "1440") == 1440)
     for text in ["", "0", "1441", "-5", "1.5", "ten"] { #expect(KeepAwake.minutes(from: text) == nil) }
+}
+
+/// The tab over the page Keep Awake and its first card, as the Rounds window has them.
+private struct AwakePage: View {
+    let awake: KeepAwake, dark: DarkScreens
+    var body: some View {
+        VStack {
+            PageTabs("This Mac", [SettingsPage.awake, .dark].map { $0.tab(awake: awake, dark: dark) }, selection: .constant(.awake))
+            Form { KeepAwakeSettings(awake: awake, dark: dark, state: SettingsState(defaults: MemoryDefaults(), houseRules: true)) }
+        }
+    }
+}
+
+@MainActor @Test func theTabAndTheCardOfKeepAwakeAgreeWhileThePageIsOpen() {
+    withAwake { awake, _, _ in
+        let dark = DarkScreens(defaults: MemoryDefaults(), mac: .init(
+            sessions: { [] }, displays: { [:] }, cover: { _ in }, covered: { _ in [] }, isLocked: { false }, lock: { true }, tell: { _ in }, setShortcut: { _ in }, uptime: { 0 }))
+        defer { if dark.isDark { dark.toggle() } }
+        let window = PageWindow(contentRect: NSRect(x: -20_000, y: 0, width: 700, height: 700), styleMask: [.borderless], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        let host = NSHostingView(rootView: AwakePage(awake: awake, dark: dark))
+        window.contentView = host
+        defer { window.contentView = nil }
+        Element.turnOn()
+        @MainActor func expect(_ tab: String, _ card: String, _ step: String) {
+            RunLoop.main.run(until: Date() + 0.2)
+            host.layoutSubtreeIfNeeded()
+            let words = Element(object: host).all.map { $0.label + $0.text }
+            #expect(words.contains { $0.contains("Keep Awake: \(tab)") } && words.contains { $0.contains(card) }, "\(step): \(words)")
+        }
+        expect("Off", "The Mac can sleep", "none")
+        dark.toggle()
+        expect("On", "Awake while the screens are dark", "dark screens only")
+        awake.start(minutes: nil)
+        expect("On", "Awake until you stop it", "both")
+        dark.toggle()
+        expect("On", "Awake until you stop it", "a session only")
+        awake.stop()
+        expect("Off", "The Mac can sleep", "none again")
+    }
 }

@@ -31,14 +31,14 @@ extension SettingsPage {
 
     /// The state in the tab of a page with a switch. Keep Awake has no switch: it is on while something keeps the Mac awake.
     /// nil for a page with no state, and for a rule whose settings cannot be read.
-    @MainActor var isOn: Bool? {
+    @MainActor func isOn(awake: KeepAwake = .shared, dark: DarkScreens = .shared) -> Bool? {
         switch self {
         case .autoApprove, .autoMerge, .workflow: autoGitPage.flatMap(AutoGitFeature.isOn)
-        case .awake: KeepAwake.shared.status != nil
-        case .dark: DarkScreens.shared.isDark || DarkScreens.shared.followsSharing
+        case .awake: awake.holder(dark) != nil
+        case .dark: dark.isDark || dark.followsSharing
         default: nil
         }
     }
 
-    @MainActor var tab: PageTab<SettingsPage> { PageTab(self, title, isOn: isOn) }
+    @MainActor func tab(awake: KeepAwake = .shared, dark: DarkScreens = .shared) -> PageTab<SettingsPage> { PageTab(self, title, isOn: isOn(awake: awake, dark: dark)) }
 }
