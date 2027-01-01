@@ -225,10 +225,11 @@ struct SettingsView: View {
                 } else if shown == .quota {
                     QuotaView(store: .shared, state: state.quota)
                 } else {
-                    // The window title names the page for Mission Control; the page shows its own title.
-                    settings(shown).navigationTitle(shown.title).toolbar(removing: .title)
+                    settings(shown)
                 }
             }
+            // The window title names the page for Mission Control; the page shows its own title.
+            .navigationTitle(shown.title).toolbar(removing: .title)
             // Do not hide the toolbar background: the system then draws no scroll edge, a hard one included (WIN-5).
             // A hard edge draws its line also at rest, so a page at its top has the automatic one.
             .scrollEdgeEffectStyle(state.pageAtTop ? .automatic : .hard, for: .top)
@@ -245,7 +246,7 @@ struct SettingsView: View {
         .onChange(of: houseRules, initial: true) { _, on in state.page = state.page.shown(houseRules: on) }
         .onAppear {
             // A regular app while the window is open: the menu bar shows Rounds, with a Dock icon (spec 5.4).
-            NSApp.setActivationPolicy(.regular)
+            if Demo.pages == nil { NSApp.setActivationPolicy(.regular) }
             if !Demo.isOn || Demo.takesFocus { NSApp.activate(ignoringOtherApps: true) }
             state.isOpen = true
             // Else a window that opens at a settings page puts the keyboard focus in the page's first text field.
@@ -335,7 +336,7 @@ struct SettingsView: View {
     }
 
     private func page(_ page: SettingsPage, @ViewBuilder _ content: () -> some View) -> some View {
-        SettingsPageForm(page.title, page.summary, isWide: [.tickets, .notifications, .history].contains(page), content: content)
+        SettingsPageForm(page.title, page.summary, content: content)
     }
 
     @ViewBuilder private var general: some View {
@@ -409,13 +410,11 @@ struct SettingsView: View {
             }
             LabeledContent {
                 // Any value typed in the field, or 0.05 s steps with the arrows; kept inside the range.
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
                     TextField("", value: Binding(get: { drawer.delay },
                                                  set: { drawer.delay = min(max($0, DrawerSettings.delayRange.lowerBound), DrawerSettings.delayRange.upperBound) }),
                               format: .number.precision(.fractionLength(0...2)))
-                        .multilineTextAlignment(.trailing)
-                        .monospacedDigit()
-                        .frame(width: 48)
+                        .numberField().accessibilityLabel("Seconds")
                     Text("s")
                     Stepper("", value: $drawer.delay, in: DrawerSettings.delayRange, step: 0.05).labelsHidden()
                 }
@@ -459,8 +458,9 @@ struct SettingsView: View {
                 let days = model.lastCall.agedHours % 24 == 0
                 let count = Binding(get: { days ? model.lastCall.agedHours / 24 : model.lastCall.agedHours },
                                     set: { model.lastCall.agedHours = min(max($0, 1), 99) * (days ? 24 : 1) })
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    TextField("", value: count, format: .number).multilineTextAlignment(.trailing).monospacedDigit().frame(width: 40)
+                HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
+                    TextField("", value: count, format: .number)
+                        .numberField().accessibilityLabel("Time")
                     Stepper("", value: count, in: 1...99).labelsHidden()
                     Picker("", selection: Binding(get: { days }, set: { model.lastCall.agedHours = count.wrappedValue * ($0 ? 24 : 1) })) {
                         Text("Hours").tag(false)
@@ -480,7 +480,7 @@ struct SettingsView: View {
     private var keys: some View {
         Section {
             ForEach(Self.cheatsheet, id: \.action) { item in
-                LabeledContent { keycaps(item.keys) } label: { Text(item.action).labelColumn() }
+                LabeledContent { keycaps(item.keys) } label: { Text(item.action) }
             }
         } footer: {
             footer(nil, help: "The keys work while the session window is in front.")
@@ -504,7 +504,7 @@ struct SettingsView: View {
             }
                 .help("The agents herdr runs, from its socket. While herdr is not running, this agent is off. For pi states, run herdr integration install pi. Return focuses the agent in herdr.")
             integrationRow("Orca", "Chats with your Orca bots." + (model.orcaAway.isEmpty ? "" : "\n" + model.orcaAway.joined(separator: " ")), logo: Badge.origin("orca", size: 18)) {
-                HStack(spacing: 0) {
+                HStack(spacing: Space.sm) {
                     if model.orcaOn {
                         switch model.orcaStatus {
                         case .notFound: statusLabel("Not found", .gray)
@@ -515,7 +515,7 @@ struct SettingsView: View {
                         case .connected(let n): statusLabel(n == 1 ? "1 chat" : "\(n) chats", .green)
                         }
                     }
-                    Toggle("Orca", isOn: Binding(get: { model.orcaOn }, set: { model.orcaOn = $0 })).labelsHidden().toggleStyle(.switch)
+                    Toggle("Orca", isOn: Binding(get: { model.orcaOn }, set: { model.orcaOn = $0 })).labelsHidden().toggleStyle(.switch).controlSize(.mini)
                 }
             }
                 .help("Reads your bot chats and the Items that need you from the Orca app. A worker that a chat starts shows under it while the worker runs. Return opens the chat in Orca.")
@@ -617,13 +617,13 @@ struct SettingsView: View {
                 }
                 RuleStepView(away, next: nil) {
                     RuleRow("After") {
-                        HStack(alignment: .firstTextBaseline, spacing: 4) {
+                        HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
                             TextField("Minutes away", value: Binding(get: { push.awayMinutes }, set: { push.awayMinutes = min(max($0, 0), 60) }), format: .number)
-                                .textFieldStyle(.roundedBorder).labelsHidden().multilineTextAlignment(.trailing).monospacedDigit().frame(width: 40)
+                                .numberField()
                                 .accessibilityLabel("Minutes away")
                             Text("min")
                             Stepper("Minutes away", value: $push.awayMinutes, in: 0...60).labelsHidden()
-                            explanation("with no key or pointer input.").padding(.leading, 4)
+                            explanation("with no key or pointer input.")
                         }
                     }
                     ForEach(PushChannel.allCases) { channelRow($0) }
@@ -768,7 +768,7 @@ struct SettingsView: View {
     /// takes the full width, with no label column.
     private func integrationRow(_ title: String, _ line: String, problem: Bool = false, logo: some View,
                                 @ViewBuilder control: () -> some View) -> some View {
-        HStack(spacing: 10) {
+        HStack(spacing: Space.sm) {
             logoTile(logo)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
@@ -778,19 +778,17 @@ struct SettingsView: View {
             }
             // The words take the room before the gap, so they stay on one line next to the control.
             .layoutPriority(1)
-            Spacer(minLength: 8)
+            Spacer(minLength: Space.xs)
             control().fixedSize()
         }
     }
 
-    /// A state's dot (green set up, orange needs action, grey otherwise) and its word. The trailing room is the menus'
-    /// hover padding and indicator gap, so the word ends on the same edge as a menu's arrow.
+    /// A state's dot (green set up, orange needs action, grey otherwise) and its word.
     private func statusLabel(_ text: String, _ color: Color) -> some View {
         HStack(spacing: 6) {
             Circle().fill(color).frame(width: 7, height: 7)
             Text(text)
         }
-        .padding(.trailing, 10)
     }
 
     /// A state's dot and a borderless menu, with the word as its label, of what the row can do. The dot is outside the
@@ -805,6 +803,8 @@ struct SettingsView: View {
                 .hoverFill(state.hoveredButton == id)
                 .onHover { if $0 { state.hoveredButton = id } else if state.hoveredButton == id { state.hoveredButton = nil } }
         }
+        // The menu has an empty edge: its arrow ends on the edge of the controls, and the hover fill goes past it.
+        .padding(.trailing, -10)
     }
 
     /// A logo in a 28 pt tile with a hairline.
@@ -1051,6 +1051,7 @@ private struct DemoWindow: NSViewRepresentable {
             DispatchQueue.main.async {
                 window.setContentSize(Demo.windowSize)
                 window.center()
+                if Demo.pages != nil { window.setFrameOrigin(NSPoint(x: -20_000, y: 0)) }
             }
         }
     }

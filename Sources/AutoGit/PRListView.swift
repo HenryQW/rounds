@@ -107,18 +107,20 @@ struct PRListView<Empty: View>: View {
         Group {
             if !shown.isEmpty {
                 list(shown)
-            } else if !state.isSearching {
-                empty.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ContentUnavailableView.search(text: state.query)
+                VStack(spacing: 0) {
+                    PageTop(title, subtitle)
+                    Group {
+                        if state.isSearching { ContentUnavailableView.search(text: state.query) } else { empty }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             }
         }
         // An open row closes when it leaves the list (a refresh, a search or a fold).
         .onChange(of: state.visibleRows(shown).map(\.id), initial: true) { [state] _, ids in
             if let open = state.openDetails, !ids.contains(open) { state.openDetails = nil }
         }
-        .navigationTitle(title)
-        .navigationSubtitle(subtitle)
         .searchable(text: $state.query, placement: .toolbar, prompt: "Search")
         .modifier(SearchFocus(focused: $searchFocused))
         // Command-F: the search field takes the keyboard focus. A key equivalent in the window comes before the menus.
@@ -146,10 +148,15 @@ struct PRListView<Empty: View>: View {
             ScrollView {
                 // Not lazy: a list holds at most a few hundred rows, and the selection can scroll to any of them.
                 VStack(alignment: .leading, spacing: 0) {
-                    ForEach(shown) { section($0, isFirst: $0.id == shown.first?.id) }
+                    PageTop(title, subtitle)
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(shown) { section($0, isFirst: $0.id == shown.first?.id) }
+                    }
+                    // The fills are on the edges of the fills in a card.
+                    .padding(.horizontal, PageLayout.margin + CardLayout.fillInset)
+                    .padding(.bottom, PageLayout.margin)
+                    .pageColumn()
                 }
-                .padding(.horizontal, Space.xs)
-                .padding(.bottom, Space.xs)
             }
             // The Rounds window can be so narrow that a time and a title do not fit side by side.
             .onGeometryChange(for: Bool.self) { $0.size.width < 480 } action: { state.narrow = $0 }
@@ -178,12 +185,13 @@ struct PRListView<Empty: View>: View {
 
     /// From the edge of a fill to the section name and the row mark.
     private var inset: CGFloat { state.narrow ? Space.lg : Space.xl }
-    private var trailing: CGFloat { state.narrow ? Space.lg : Space.md }
+    /// To the edge of the controls in a card.
+    private let trailing = PageLayout.inset - CardLayout.fillInset
 
     @ViewBuilder
     private func section(_ s: PRSection, isFirst: Bool) -> some View {
         heading(s)
-            .padding(.top, isFirst ? Space.xs : Space.lg)
+            .padding(.top, isFirst ? 0 : PageLayout.group)
             .padding(.bottom, Space.xxs)
         if !state.isFolded(s) {
             ForEach(s.rows) { item($0) }

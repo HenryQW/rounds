@@ -38,7 +38,7 @@ struct KeepAwakeSettings: View {
                         .frame(width: 160)
                         .accessibilityLabel("Move the mouse every")
                         .accessibilityValue("\(awake.moveMinutes) min")
-                    Text("\(awake.moveMinutes) min").monospacedDigit()
+                    Text("\(awake.moveMinutes) min").monospacedDigit().fixedSize()
                 }
             } label: {
                 described("Move the mouse every", "Only after no input for this time.")
@@ -88,6 +88,8 @@ struct KeepAwakeSettings: View {
             .onHover { if $0 { state.hoveredButton = button } else if state.hoveredButton == button { state.hoveredButton = nil } }
             .help("Remove")
             .accessibilityLabel("Remove \(name)")
+            // The cross ends on the edge of the controls.
+            .padding(.trailing, -4)
         }
         .accessibilityElement(children: .contain)
     }

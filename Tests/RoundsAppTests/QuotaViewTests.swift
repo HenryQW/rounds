@@ -1,4 +1,5 @@
 import AppKit
+import RoundsUI
 import SwiftUI
 import TestDefaults
 import Testing
@@ -39,12 +40,9 @@ func thePercentNeverSaysMoreThanThereIs(left: Double, text: String) throws {
     #expect(!QuotaLayout.hasColumns(1, width: 600 - 230))
 }
 
-/// 704 pt and two margins: a grouped form of the system in a wide window.
-@Test func aWideWindowMakesThePageWiderOnlyForColumns() {
-    #expect(QuotaLayout.maxWidth(widest: 4) == 744)
-    for (count, scale) in [(5, 1), (4, 1.3), (6, 1.3)] as [(Int, CGFloat)] {
-        #expect(QuotaLayout.hasColumns(count, width: QuotaLayout.maxWidth(widest: count, scale: scale), scale: scale))
-    }
+@Test func theWidestPageHasColumnsForSixLimits() {
+    let width = PageLayout.card + 2 * PageLayout.margin
+    for (count, scale) in [(6, 1), (4, 1.3)] as [(Int, CGFloat)] { #expect(QuotaLayout.hasColumns(count, width: width, scale: scale)) }
 }
 
 /// The page in a window off the screen, with one account for each item of `accounts`: its pin, and its limits with their percent left.
@@ -162,7 +160,7 @@ private func leftEdge(_ a: NSBitmapImageRep, _ b: NSBitmapImageRep) throws -> CG
     let page = try QuotaPage([("codex/1", [("7 days", 70)])], width: 1470)
     defer { page.close() }
     let row = try page.row("Account 0, Has quota").frame
-    #expect((-20_000 ... -19_970).contains(row.minX) && (690...704).contains(row.width), "\(row)")
+    #expect((-20_000 ... -19_970).contains(row.minX) && (946...960).contains(row.width), "\(row)")
 }
 
 @Test @MainActor func aHiddenLastAccountHasAWayBack() throws {

@@ -17,7 +17,7 @@ import Testing
         state.summary = waits.map { HistorySummary($0, period: .week, now: now, calendar: .current) }
         window = PageWindow(contentRect: NSRect(x: -20_000, y: 0, width: width, height: 1100), styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        host = NSHostingView(rootView: AnyView(SettingsPageForm("History", "", isWide: true) { [state] in HistorySections(model: AppModel(banner: nil), state: state) }))
+        host = NSHostingView(rootView: AnyView(SettingsPageForm("History", "") { [state] in HistorySections(model: AppModel(banner: nil), state: state) }))
         window.contentView = host
         Element.turnOn()
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))

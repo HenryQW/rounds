@@ -97,21 +97,18 @@ final class QuotaPageState {
 
 /// The limits of an account are in columns, or in a grid under its name when they do not fit.
 enum QuotaLayout {
-    /// `margin`: of the page. `menu`: the slot at the end of a row.
-    static let margin: CGFloat = 20, menu: CGFloat = 20
+    /// The slot at the end of a row.
+    static let menu: CGFloat = 20
     static let name: CGFloat = 132, limit: CGFloat = 99, age: CGFloat = 64
     /// The height of a name with one line under it.
     static let nameWithLine: CGFloat = 31
 
     /// The page width that a service with `count` limits needs for its columns. `scale`: the text size of the user, 1 at the default.
     private static func width(_ count: Int, _ scale: CGFloat) -> CGFloat {
-        2 * margin + CardLayout.leading + CardLayout.gutter + menu + CardLayout.trailing + scale * (name + CGFloat(count) * limit + age)
+        2 * PageLayout.margin + CardLayout.leading + CardLayout.gutter + menu + CardLayout.trailing + scale * (name + CGFloat(count) * limit + age)
     }
 
     static func hasColumns(_ count: Int, width: CGFloat, scale: CGFloat = 1) -> Bool { self.width(count, scale) <= width }
-
-    /// As wide as a settings page, so the ages stay near the limits, and wider only for columns. `widest`: the most limits of a service.
-    static func maxWidth(widest: Int, scale: CGFloat = 1) -> CGFloat { max(PageLayout.form, width(widest, scale)) }
 }
 
 /// What a limit shows: its value, and a grey line on its reset.
@@ -276,15 +273,14 @@ struct QuotaView: View {
     var body: some View {
         content
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            // The window title names the page for Mission Control; the page shows its own title.
-            .navigationTitle(SettingsPage.quota.title)
-            .toolbar(removing: .title)
             .safeAreaInset(edge: .top, spacing: 0) {
                 if let problem = store.problem, hasValues {
                     ErrorLine(text: [problem.words.what, "These are the last values.", problem.words.fix].compactMap { $0 }.joined(separator: " "))
                 }
             }
             .toolbar {
+                // With no window title, the buttons would go to the left.
+                ToolbarSpacer(.flexible)
                 if store.address != nil {
                     ToolbarItem(placement: .primaryAction) {
                         Button("Connection", systemImage: "gearshape") { state.openSheet(store.address) }
@@ -327,13 +323,13 @@ struct QuotaView: View {
                 list(sections, hiddenCount: hidden.count)
             } else {
                 VStack(spacing: 0) {
-                    heading.modifier(PageWidth(limit: PageLayout.form))
+                    heading.pageColumn()
                     allHidden(sections, count: hidden.count).frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
         } else {
             VStack(spacing: 0) {
-                heading.modifier(PageWidth(limit: PageLayout.form))
+                heading.pageColumn()
                 noList.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
@@ -374,9 +370,9 @@ struct QuotaView: View {
                 .overlay(alignment: .topLeading) { PageHeading(title, summary(isFull: false), full: summary(isFull: true)).lineLimit(2) }
             control()
         }
-        .padding(.leading, QuotaLayout.margin + CardLayout.leading)
-        .padding(.trailing, QuotaLayout.margin + CardLayout.trailing)
-        .padding(.vertical, QuotaLayout.margin)
+        .padding(.leading, PageLayout.margin + CardLayout.leading)
+        .padding(.trailing, PageLayout.margin + CardLayout.trailing)
+        .padding(.vertical, PageLayout.margin)
     }
 
     private static let hiddenSymbol = "rectangle.slash"
@@ -431,11 +427,11 @@ struct QuotaView: View {
                                 .toggleStyle(.button).fixedSize()
                         }
                     }
-                    VStack(alignment: .leading, spacing: Space.sm) { ForEach(sections) { card($0) } }
-                        .padding(.horizontal, QuotaLayout.margin)
-                        .padding(.bottom, QuotaLayout.margin)
+                    VStack(alignment: .leading, spacing: PageLayout.cards) { ForEach(sections) { card($0) } }
+                        .padding(.horizontal, PageLayout.margin)
+                        .padding(.bottom, PageLayout.margin)
                 }
-                .modifier(PageWidth(limit: QuotaLayout.maxWidth(widest: sections.map(\.columns.count).max() ?? 0, scale: scale)) { state.width = $0 })
+                .pageColumn { state.width = $0 }
             }
             .onChange(of: state.selection) { _, id in if let id { proxy.scrollTo(id) } }
         }
@@ -662,21 +658,6 @@ struct QuotaView: View {
 
     private func cell(_ content: some View) -> some View {
         content.padding(.trailing, Space.xxs).frame(width: scale * QuotaLayout.limit, alignment: .leading)
-    }
-}
-
-/// The content of the page, at the left of a wide window. The scroll view keeps the full width.
-private struct PageWidth: ViewModifier {
-    let limit: CGFloat
-    var changed: (CGFloat) -> Void = { _ in }
-
-    func body(content: Content) -> some View {
-        content
-            // Without a minimum, the page cannot get narrower than its columns.
-            .frame(minWidth: 0, maxWidth: limit, alignment: .leading)
-            // Not on the scroll view: its width includes a scroll bar that always shows.
-            .onGeometryChange(for: CGFloat.self, of: \.size.width, action: changed)
-            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

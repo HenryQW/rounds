@@ -240,15 +240,3 @@ private let keys = ["pushStates", "pushSounds", "pushSoundNames", "pushAwayMinut
         for control in controls { #expect(control.frame.minX >= frame.minX && control.frame.maxX <= frame.maxX, "\(control.label)") }
     }
 }
-
-/// The page has a rule, so its card grows to 960 pt (`PageWidthTests` has the pages of House Rules).
-@MainActor @Test func theCardOfTheNotificationsPageGrowsWithTheWindow() throws {
-    UserDefaults.standard.set(true, forKey: AutoGitFeature.enabledKey)
-    defer { UserDefaults.standard.removeObject(forKey: AutoGitFeature.enabledKey) }
-    try notifications { page, _, _ in
-        page.window.setContentSize(NSSize(width: 1470, height: 480))
-        page.settle()
-        let right = try #require(page.views.filter { $0 is NSSwitch }.map { $0.convert($0.bounds, to: nil).maxX }.max())
-        #expect(abs(right - (20 + 960 - 10)) < 1.5, "\(right)")
-    }
-}

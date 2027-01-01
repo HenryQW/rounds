@@ -401,6 +401,8 @@ extension SettingsView {
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
+        // The menu has an empty edge: its dots end on the edge of the controls.
+        .padding(.trailing, -4)
         .help("More commands for \(route.name)")
     }
 }

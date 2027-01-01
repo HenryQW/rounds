@@ -1,0 +1,166 @@
+import AppKit
+import Foundation
+import Testing
+@testable import Rounds
+import RoundsUI
+
+/// One picture of a page, in points from the left edge of the page.
+private struct PagePicture {
+    /// The width of the sidebar and the height of the toolbar.
+    static let sidebar = 230.0, top = 56.0
+    let width: Double, height: Double
+    private let pixels: [UInt8], columns: Int, scale: Double
+
+    init(_ url: URL) throws {
+        let image = try #require(NSBitmapImageRep(data: Data(contentsOf: url)))
+        (columns, width, height) = (image.pixelsWide, image.size.width - Self.sidebar, image.size.height)
+        scale = Double(columns) / image.size.width
+        let columns = columns
+        var bytes = [UInt8](repeating: 0, count: columns * image.pixelsHigh)
+        let space = CGColorSpaceCreateDeviceGray()
+        let drawn = bytes.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(data: buffer.baseAddress, width: columns, height: image.pixelsHigh, bitsPerComponent: 8, bytesPerRow: columns,
+                                          space: space, bitmapInfo: CGImageAlphaInfo.none.rawValue), let picture = image.cgImage else { return false }
+            context.draw(picture, in: CGRect(x: 0, y: 0, width: columns, height: image.pixelsHigh))
+            return true
+        }
+        try #require(drawn)
+        pixels = bytes
+    }
+
+    private func grey(_ x: Double, _ y: Double) -> Int { Int(pixels[Int(y * scale) * columns + Int((x + Self.sidebar) * scale)]) }
+    private var step: Double { 1 / scale }
+
+    /// The top and the bottom of each card, on a line between the edge of a card and its content.
+    var cards: [ClosedRange<Double>] {
+        var found: [ClosedRange<Double>] = [], start: Double?
+        for y in stride(from: Self.top, to: height, by: step) {
+            if grey(30.5, y) < 253 { start = start ?? y } else if let top = start {
+                found.append(top...y)
+                start = nil
+            }
+        }
+        // A card that goes out of the window has no bottom.
+        return found + (start.map { [$0...height] } ?? [])
+    }
+
+    /// The left and the right edge of a card. The line is in its padding, where it has no content.
+    func edges(_ card: ClosedRange<Double>) -> (left: Double, right: Double) {
+        let y = card.lowerBound + 8
+        // The corner of the card is round: 8 pt under the top it is 0.7 pt in.
+        let inside = stride(from: 1, to: width - 1, by: step).filter { grey($0, y) < 253 }
+        return (inside.first ?? 0, (inside.last ?? 0) + step)
+    }
+
+    /// The first and the last point of each line that is not the ground, which is the page or a card. A divider is not content.
+    func content(in lines: ClosedRange<Double>) -> [(y: Double, left: Double, right: Double)] {
+        stride(from: lines.lowerBound, to: min(lines.upperBound, height - 1), by: step).compactMap { y in
+            let ground = grey(30.5, y)
+            func isMark(_ x: Double) -> Bool { abs(grey(x, y) - ground) > 12 && grey(x, y) < 250 }
+            guard let first = stride(from: 21, to: width - 1, by: step).first(where: isMark),
+                  let last = stride(from: width - 1 - step, through: first, by: -step).first(where: isMark) else { return nil }
+            let isDivider = last - first > 200 && stride(from: first, through: last, by: 7).allSatisfy(isMark)
+            return isDivider ? nil : (y, first, last + step)
+        }
+    }
+}
+
+/// Every page of the sidebar in the default and a large window, drawn by the app itself in demo mode, so it reads no
+/// data and no setting of the user. A page that is new in `SettingsPage` is in the pictures with no change here.
+@Suite struct PageLayoutTests {
+    private static let sizes = ["960x908", "1700x1000"]
+
+    private static func draw() throws -> URL {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "rounds-pages-\(UUID())")
+        // One app for each size, at the same time.
+        let apps = try sizes.map { size in
+            let app = Process()
+            // The app is beside the test bundle.
+            app.executableURL = Bundle(for: PageWindow.self).bundleURL.deletingLastPathComponent().appending(path: "Rounds")
+            app.arguments = ["--demo", "--demo-house-rules", "--demo-review", "bot", "--demo-appearance", "light", "--demo-pages", folder.path,
+                             "--demo-sizes", size, "-AppleShowScrollBars", "WhenScrolling"]
+            app.environment = ["HOME": NSHomeDirectory(), "PATH": "/usr/bin:/bin"]
+            try app.run()
+            return app
+        }
+        for app in apps { app.waitUntilExit() }
+        try #require(apps.allSatisfy { $0.terminationStatus == 0 })
+        return folder
+    }
+
+    @Test func eachPageHasOneWidthOneSetOfGapsAndItsControlsOnOneEdge() throws {
+        let folder = try Self.draw()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        var failures: [String] = []
+        for size in Self.sizes {
+            for page in SettingsPage.allCases {
+                let picture = try PagePicture(folder.appending(path: "\(size)/\(page.rawValue).png"))
+                failures += check(picture, "\(page.rawValue) \(size)", markRoom: [.awake, .dark].contains(page) ? 6 : 0)
+            }
+        }
+        #expect(failures.isEmpty, "\(failures.joined(separator: "\n"))")
+    }
+
+    /// `markRoom`: the empty edge of a state mark with no fill, as on a page whose first card says that nothing is on.
+    private func check(_ page: PagePicture, _ name: String, markRoom: Double) -> [String] {
+        let left = PageLayout.margin, right = min(left + PageLayout.card, page.width - left)
+        let cards = page.cards, all = page.content(in: PagePicture.top + 4...page.height)
+        var failures: [String] = []
+        func expect(_ what: String, _ value: Double?, _ range: ClosedRange<Double>) {
+            if value.map(range.contains) != true { failures.append("\(name): \(what) is \(value.map { "\($0)" } ?? "missing"), not in \(range)") }
+        }
+        expect("top of the title", all.first?.y, 74...78)
+        // From the top of the capitals to the last line before the summary: 14 pt, or 18 pt with a tail.
+        let title = zip(all, all.dropFirst()).first { $1.y - $0.y > 1 }?.0.y
+        expect("height of the title", title.map { $0 - all[0].y }, 13...20)
+        expect("left edge of the content", all.map(\.left).min(), left + PageLayout.inset - 1...left + PageLayout.inset + 1.5)
+        expect("right edge of the controls", all.map(\.right).max(), right - PageLayout.inset - 2.5...right - PageLayout.inset + 1.5)
+        // Not the last points of a card that goes out of the window.
+        for card in cards where card.upperBound - card.lowerBound > PageLayout.group {
+            let edges = page.edges(card)
+            expect("left edge of a card", edges.left, left - 1...left + 1)
+            expect("right edge of a card", edges.right, right - 1...right + 1)
+            let first = all.first { $0.y > card.lowerBound + 1 }
+            if card.upperBound < page.height { expect("padding over the first row", first.map { $0.y - card.lowerBound }, PageLayout.row - 1...PageLayout.row + 14) }
+        }
+        // A row ends on the edge of the controls or well before it. Two rows of a card have 24 pt between their contents.
+        for card in cards {
+            var row: (y: Double, right: Double)?
+            func end() {
+                if let row, row.right > right - PageLayout.inset - 16 {
+                    expect("right edge of the row at \(row.y)", row.right, right - PageLayout.inset - 2.5...right - PageLayout.inset + 1.5)
+                }
+            }
+            let lines = all.filter { card.contains($0.y) }
+            if !lines.isEmpty {
+                expect("left edge of the content of the card at \(card.lowerBound)", lines.map(\.left).min(), left + PageLayout.inset - 1...left + PageLayout.inset + 2 + markRoom)
+            }
+            var last = 0.0
+            for line in lines {
+                if line.y - last > 16 {
+                    end()
+                    row = nil
+                }
+                row = (row?.y ?? line.y, max(row?.right ?? 0, line.right))
+                last = line.y
+            }
+            end()
+        }
+        // A list has no card: its first heading is a fill of 4 pt round its words.
+        let heading = all.filter { $0.y < (cards.first?.lowerBound ?? 112) }
+        expect("gap under the heading", (cards.first?.lowerBound ?? all.first { $0.y > (heading.last?.y ?? 0) + 15 }?.y).map { $0 - (heading.last?.y ?? 0) },
+               cards.isEmpty ? PageLayout.heading + 4...PageLayout.heading + 14 : PageLayout.heading...PageLayout.heading + 7)
+        for (card, next) in zip(cards, cards.dropFirst()) {
+            let words = all.filter { card.upperBound < $0.y && $0.y < next.lowerBound }.map(\.y)
+            guard let first = words.first, let last = words.last else {
+                expect("gap between two cards", next.lowerBound - card.upperBound, PageLayout.cards - 1...PageLayout.cards + 1)
+                continue
+            }
+            // A line of text has about 3 pt over and under its letters.
+            let isFooter = first - card.upperBound < PageLayout.group
+            expect("gap after a card", first - card.upperBound, isFooter ? PageLayout.header...PageLayout.header + 6 : PageLayout.group...PageLayout.group + 6)
+            expect("gap before a card", next.lowerBound - last, isFooter ? PageLayout.cards...PageLayout.cards + 6 : PageLayout.header - 1...PageLayout.header + 6)
+        }
+        return failures
+    }
+}
