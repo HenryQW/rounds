@@ -766,7 +766,7 @@ Append only. One entry per decision: `D<n>`, date, the question, the options, th
 
 - Question (2027-01-01): a repository is in Keep local, but its linked worktree is in a folder that has a rule. Can the worktree send?
 - Choice (the owner, 2027-01-01): "Keep local always wins". The worktree sends only when its repository has a rule of the same organization. When Rounds cannot prove the repository, the worktree stays local.
-- Cost: a worktree of a bare repository, of a repository with a separate Git folder or of a submodule always stays local, also when one rule covers both folders. It could send before, and no setting brings it back. Rounds cannot prove the main checkout without the Git configuration, and it does not read that.
-- Limit: when a separate Git folder has the name `.git`, Git shows the folder that holds it as the main checkout, and Rounds uses that folder. A rule on the real checkout does not count.
+- Cost: a worktree of a submodule always stays local, also when one rule covers both folders. So does a worktree of a bare repository or of a repository with a separate Git folder, unless that Git folder is named `.git`. It could send before, and no setting brings it back. Rounds cannot prove the main checkout without the Git configuration, and it does not read that.
+- Limit: when the Git folder of a bare repository or a separate Git folder is named `.git`, Git shows the folder that holds it as the main checkout, and Rounds uses that folder. So the worktree can send when that folder has the rule. A rule on the real checkout of a separate Git folder does not count.
 - The line under Keep local says that the Git worktrees of a project go with it or stay local. The error of a move and the repair text of a broken rule name Keep Local as the way out.
 - Check: `Tests/RoundsCoreTests/OrganizationBoundaryTests.swift` and `Tests/RoundsCoreTests/OrganizationPolicyTests.swift`. Not checked: a real privacy denial of macOS.

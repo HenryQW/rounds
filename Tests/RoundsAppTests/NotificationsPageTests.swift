@@ -138,7 +138,7 @@ private let keys = ["pushStates", "pushSounds", "pushSoundNames", "pushAwayMinut
             if works { #expect(page.texts.contains("Bark: Connected")) }
         }
     }
-    let closed = "No organization with a project allows Telegram, so no message goes out. Change it in Organizations."
+    let closed = "No organization with a project allows Telegram. Change it in Organizations."
     for (project, allowed) in [(true, [PushChannel]()), (false, PushChannel.allCases)] {
         let (state, folder) = try rules(project: project, allowed: allowed)
         defer { try? FileManager.default.removeItem(at: folder) }
