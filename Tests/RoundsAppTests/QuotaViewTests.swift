@@ -26,9 +26,25 @@ func thePercentNeverSaysMoreThanThereIs(left: Double, text: String) throws {
 
 @Test func anEmptyLimitComesBackAndAnotherResets() throws {
     let soon = now.addingTimeInterval(3600).formatted(.iso8601)
-    #expect(try words(["remaining": 0.0, "resetsAt": soon]).line?.hasPrefix("back at ") == true)
-    #expect(try words(["remaining": 5.0, "resetsAt": soon]).line?.hasPrefix("resets at ") == true)
+    #expect(try words(["remaining": 0.0, "resetsAt": soon]).line?.hasPrefix("back ") == true)
+    #expect(try words(["remaining": 5.0, "resetsAt": soon]).line?.hasPrefix("resets ") == true)
     #expect(try words(["remaining": 5.0]).line == nil)
+}
+
+/// At 20:07 on Friday 1 January 2027 in Singapore, where the next day starts at 16:00 UTC.
+@Test(arguments: [
+    ("2027-01-01T15:59:00Z", "at 11:59 PM"), ("2027-01-01T16:00:00Z", "Sat 12:00 AM"), ("2027-01-01T17:00:00Z", "Sat 1:00 AM"),
+    ("2027-01-02T11:00:00Z", "Sat 7:00 PM"), ("2027-01-02T12:07:00Z", "Sat, Jan 2"), ("2027-01-06T11:00:00Z", "Wed, Jan 6"),
+]) func aResetThatIsNotTodayShowsItsDay(resetsAt: String, text: String) throws {
+    let now = try Date("2027-01-01T12:07:00Z", strategy: .iso8601), zone = try #require(TimeZone(identifier: "Asia/Singapore"))
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = zone
+    let style = Date.FormatStyle(locale: Locale(identifier: "en_US"), calendar: calendar, timeZone: zone)
+    for (left, verb) in [(0.0, "back "), (5, "resets ")] {
+        let limit = try #require(QuotaLimit(window: ["name": "5 hours", "remaining": left, "resetsAt": resetsAt]))
+        // The system puts a narrow space before AM and PM.
+        #expect(QuotaWords(limit, now: now, style: style).line?.replacing("\u{202F}", with: " ") == verb + text)
+    }
 }
 
 /// The page is the window without the sidebar (230 pt), and without a scroll bar that always shows (17 pt).

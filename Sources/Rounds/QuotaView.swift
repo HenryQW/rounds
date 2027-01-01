@@ -119,7 +119,8 @@ struct QuotaWords: Equatable {
     let value: String
     var line: String?
 
-    init(_ limit: QuotaLimit, now: Date) {
+    /// `style`: the locale, the calendar and the time zone of the reset.
+    init(_ limit: QuotaLimit, now: Date, style: Date.FormatStyle = .init()) {
         switch limit.value(now) {
         case nil:
             (value, line) = ("Not read", "since the reset")
@@ -128,15 +129,17 @@ struct QuotaWords: Equatable {
         case .text(let text, _): value = text
         case .unlimited: value = "Unlimited"
         }
-        line = limit.resetsAt.map { (limit.level(now) == .empty ? "back " : "resets ") + Self.time($0, now: now) }
+        line = limit.resetsAt.map { (limit.level(now) == .empty ? "back " : "resets ") + Self.time($0, now: now, style) }
     }
 
     /// Rounded down, so it never says more than there is.
     static func percent(_ left: Double) -> String { left <= 0 ? "Empty" : left < 1 ? "<1% left" : "\(Int(left))% left" }
 
-    private static func time(_ date: Date, now: Date) -> String {
-        date.timeIntervalSince(now) < 24 * 3600 ? "at " + date.formatted(date: .omitted, time: .shortened)
-            : date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))
+    /// The weekday, not "tomorrow": that is too wide for a column.
+    private static func time(_ date: Date, now: Date, _ style: Date.FormatStyle) -> String {
+        if style.calendar.isDate(date, inSameDayAs: now) { return "at " + date.formatted(style.hour().minute()) }
+        let day = style.weekday(.abbreviated)
+        return date.formatted(date.timeIntervalSince(now) < 24 * 3600 ? day.hour().minute() : day.day().month(.abbreviated))
     }
 }
 

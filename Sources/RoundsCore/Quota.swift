@@ -387,13 +387,13 @@ public struct QuotaReply: Sendable, Equatable {
     }
 }
 
-/// magpie writes "$-2.76", also with a currency code.
+/// magpie writes "$-2.76", also with a currency code, and "≈$-2.76" for an estimate.
 private func minusFirst(_ amount: String) -> String {
-    guard let match = amount.firstMatch(of: /^([A-Z]{0,3}\p{Sc}|[A-Z]{3})-(?=[\d.])/) else { return amount }
-    let currency = String(match.1)
+    guard let match = amount.firstMatch(of: /^(≈?)([A-Z]{0,3}\p{Sc}|[A-Z]{3})-(?=[\d.])/) else { return amount }
+    let currency = String(match.2)
     // Not each word of three letters: "GPT-5".
     guard currency.last?.isLetter == false || Locale.commonISOCurrencyCodes.contains(currency) else { return amount }
-    return "-" + currency + amount[match.range.upperBound...]
+    return match.1 + "-" + currency + amount[match.range.upperBound...]
 }
 
 /// The id breaks a tie, so equal texts keep one order.
