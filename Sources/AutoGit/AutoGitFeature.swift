@@ -209,7 +209,7 @@ final class AutoGitModel {
     /// The state and the last pass, for each place that shows them (`AutoGitStateLine`; ATT-3, WIN-2, D53).
     var statusLine: StatusLine {
         StatusLine(isOn: isOn, passRunning: passRunning, due: Pass.nextDue(last: lastPass, intervalMinutes: intervalMinutes), now: now,
-                   problem: prs.github?.statusWarning, recordError: summaryError, last: summary)
+                   problem: prs.github?.statusWarning, needsUser: prs.github?.blocksJob ?? false, recordError: summaryError, last: summary)
     }
 
     /// Start from Stopped asks first (JOB-1, D53): a pass approves and merges real PRs, so the alert says what the first

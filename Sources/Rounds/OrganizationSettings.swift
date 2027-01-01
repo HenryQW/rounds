@@ -284,7 +284,7 @@ struct OrganizationSettingsView: View {
             VStack(alignment: .leading, spacing: 16) {
                 Text("Add an Organization").font(.headline)
                 TextField("Organization name", text: $state.organizationName)
-                if let error = state.error { Text(error).foregroundStyle(.red) }
+                if let error = state.error { NoteLine(error, .failed) }
                 HStack { Spacer(); Button("Cancel") { state.addingOrganization = false; state.organizationName = "" }; Button("Add") { state.addOrganization() }.keyboardShortcut(.defaultAction) }
             }
             .padding(20).frame(width: 360)
@@ -354,9 +354,9 @@ struct OrganizationsPage: View {
         let broken = state.brokenRules, canRetry = !state.loaded && !state.needsRecovery && state.mayRetry
         if state.error != nil || state.warning != nil || broken != nil || canRetry || state.needsRecovery {
             Section {
-                if let error = state.error { Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red).textSelection(.enabled) }
-                if let warning = state.warning { NoteLine(warning, needsUser: true).textSelection(.enabled) }
-                if let broken { NoteLine(broken, needsUser: true).textSelection(.enabled) }
+                if let error = state.error { NoteLine(error, .failed).textSelection(.enabled) }
+                if let warning = state.warning { NoteLine(warning, .needsUser).textSelection(.enabled) }
+                if let broken { NoteLine(broken, .needsUser).textSelection(.enabled) }
                 if canRetry { Button("Retry") { state.retry() } }
                 if state.needsRecovery { Button("Recover Rules…") { state.confirmRecovery = true } }
             }
@@ -455,7 +455,7 @@ private struct OrganizationPermissionsView: View {
             Text("Permissions for \(organization.name)").font(.headline)
             Text("Allow each destination to receive information from this organization.")
                 .foregroundStyle(.secondary)
-            if let error = state.error { Text(error).foregroundStyle(.red) }
+            if let error = state.error { NoteLine(error, .failed) }
             if destinations.isEmpty {
                 Text("No configured destinations are available. Add them in Notifications or Tickets.")
                     .foregroundStyle(.secondary)

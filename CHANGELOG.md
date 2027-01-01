@@ -22,6 +22,9 @@ and changes only to code, tests, docs or the build.
 - Each settings page and AI Quota start at the left edge of a large window. Auto Review, Auto Merge, Workflow, Tickets, Notifications and History use up to 960 points of the width.
 - The History page shows its three numbers in one line with the period, the time of each state above the chart, and the state of each long wait with its colour.
 - The bars of the Merged page are purple, the colour that means merged on the other pages.
+- An icon or a colour means the same on each page. A failure is a red triangle, and what you must do is orange, also "gh not signed in" and "gh not found". A pull request that is ready to merge has a green check, because the merge sign means merged.
+- The Notifications page shows At once and Away in green only when a sound can play or a message can go out, and says why not.
+- On Auto Review and Auto Merge, the step that checks a pull request is "Only if", and the menus of a rule that is off are paler.
 
 ### Fixes
 

@@ -31,13 +31,14 @@ private let newline = #selector(NSResponder.insertNewline(_:))
     Element.turnOn()
     let page = try tickets(connected: "acme")
     defer { page.close() }
-    let all = "Empty: all. The keys of every team link."
+    // The page says one time that no key means all teams.
+    func facts() -> Int { Set(page.texts.filter { $0.contains("Empty: all") }).count }
     func links() -> [String] { LinearKeys.extract(title: "ABC-1 XYZ-2", branch: "", body: "", teamKeys: page.saved.linearTeamKeys) }
     #expect(try page.field("Team keys").placeholderString == "All. Type a team key.")
-    #expect(page.texts.contains(all) && links() == ["ABC-1", "XYZ-2"])
+    #expect(facts() == 1 && links() == ["ABC-1", "XYZ-2"])
     try page.type("ABC", in: "Team keys")
     try page.key(newline)
-    #expect(!page.texts.contains(all) && page.texts.contains("Only keys of these teams link. Empty: all teams.") && links() == ["ABC-1"])
+    #expect(facts() == 1 && links() == ["ABC-1"])
 }
 
 @MainActor @Test func theWorkspaceShowsOnlyWithNoConnectedOneAndTheFieldsAlign() throws {
@@ -71,14 +72,12 @@ private let newline = #selector(NSResponder.insertNewline(_:))
     #expect(page.saved.linearWorkspace == "acme")
 }
 
-@MainActor @Test func withNoWorkspaceThePageDoesNotSayThatKeysLink() throws {
+@MainActor @Test func withNoWorkspaceTheTeamKeysAreGrey() throws {
     Element.turnOn()
     let page = try tickets(connected: nil)
     defer { page.close() }
-    #expect(!page.texts.contains { $0.contains("The keys of every team link.") })
     #expect(try page.field("Team keys").textColor == .secondaryLabelColor)
     page.model.change(\.linearWorkspace, "acme")
     page.settle()
-    #expect(page.texts.contains("Empty: all. The keys of every team link."))
     #expect(try page.field("Team keys").textColor == .labelColor)
 }

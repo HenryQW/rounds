@@ -115,7 +115,7 @@ struct HistorySections: View {
             Section {
                 CardHeading("Longest waits")
                 ForEach(Array(s.longest.enumerated()), id: \.offset) { i, wait in longestRow(i, wait) }
-                if let notice = model.openNotice { Label(notice, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.secondary) }
+                if let notice = model.openNotice { NoteLine(notice.text, notice.kind) }
             }
             Section {
                 CardHeading("Time waited by") {

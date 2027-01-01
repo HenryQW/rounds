@@ -753,3 +753,11 @@ Append only. One entry per decision: `D<n>`, date, the question, the options, th
 - The card is the form row of `CardHeading` with a mark and one grey line. No saved setting and no sending rule changes.
 - Cost: the pages Keep Awake and Dark Screens are longer by one card. They fit in the default window.
 - Check: `Tests/RoundsAppTests/StateFirstPagesTests.swift`. Not checked: the Tab order, and VoiceOver by ear.
+
+## D85: An icon or a colour has one meaning on each page
+
+- Question (2027-01-01): some signs had two meanings or two looks. The crossed eye was "Not looked at" and Dark Screens, the merge sign was "merged" and "ready to merge", a failure was red, orange or grey, and "gh not signed in" was red, orange or grey. Which sign keeps which meaning?
+- Choice (the owner picked it from pictures, 2027-01-01): the table in `docs/auto-git/design.md` (principle 4). "Not looked at" is a search glass. A failure is a filled red triangle with its sentence, and "gh not signed in" and "gh not found" are orange. A PR that is ready, and "Would merge" in a dry run, has a green check. A step that is off has no dashed border, and the step that checks a PR is "Only if". A step of Notifications is green only when it works. A menu with no effect has 65 % opacity.
+- Rejected: "CI" for the check step, because on Auto Merge it also checks the approval, the threads and a label. Dark ink for an open PR, because green is the colour that GitHub uses. 50 % opacity, because it is too pale to read.
+- Not changed: green for House Rules between two passes, the grey "Not sent" of a review that a pass dropped, and the rules that play, send, review or merge.
+- Check: `Tests/RoundsAppTests/NotificationsPageTests.swift`, `Tests/AutoGitCoreTests/PRListTests.swift`. Not checked: VoiceOver by ear.

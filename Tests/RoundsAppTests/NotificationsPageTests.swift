@@ -2,6 +2,7 @@ import AppKit
 import AutoGit
 @testable import Rounds
 import RoundsCore
+import RoundsUI
 import SwiftUI
 import TestDefaults
 import Testing
@@ -73,6 +74,39 @@ private let keys = ["pushStates", "pushSounds", "pushSoundNames", "pushAwayMinut
         push.sent(.telegram, failure: nil)
         page.settle()
         #expect(page.texts.contains("Telegram: Connected") && !page.texts.contains("Telegram did not accept the last message."))
+    }
+}
+
+/// The sign of a step and the code that plays or sends agree: green only when something can come.
+@MainActor @Test func aStepIsGreenOnlyWhenItWorks() throws {
+    let silence = "No sound: each sound is None. Choose a sound for a session state."
+    try notifications(["pushSounds": true, "pushSoundNames": ["needsInput": "", "failed": "", "ready": ""], "pushChannels": ["telegram"]]) { page, push, _ in
+        #expect(page.texts.contains(silence))
+        #expect(SettingsView.steps(push, isBlocked: false).atOnce.part.isOff)
+        push.soundNames[.ready] = "Glass"
+        page.settle()
+        #expect(!page.texts.contains(silence))
+        #expect(!SettingsView.steps(push, isBlocked: false).atOnce.part.isOff)
+        // The switch says it, so there is no second line.
+        push.soundNames[.ready] = ""
+        push.sounds = false
+        page.settle()
+        #expect(!page.texts.contains(silence))
+    }
+    let unsent = "No message: no session state has Send. Check Send for a session state."
+    try notifications(["pushChannels": ["telegram"]]) { page, push, _ in
+        func away(isBlocked: Bool = false) -> RuleStep.Part { SettingsView.steps(push, isBlocked: isBlocked).away.part }
+        #expect(away().role == .done && !away().isOff && away(isBlocked: true).role == .needsYou)
+        push.sent(.telegram, failure: "Telegram did not accept the last message.")
+        #expect(away().role == .needsYou)
+        push.states = []
+        page.settle()
+        #expect(away().isOff && page.texts.contains(unsent))
+    }
+    // One service that works is enough.
+    try notifications(["pushChannels": ["bark", "telegram"]]) { _, push, _ in
+        push.sent(.telegram, failure: "Telegram did not accept the last message.")
+        #expect(SettingsView.steps(push, isBlocked: false).away.part.role == .done)
     }
 }
 

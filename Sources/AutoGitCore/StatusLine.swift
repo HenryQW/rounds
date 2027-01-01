@@ -14,13 +14,15 @@ public struct StatusLine: Equatable, Sendable {
     /// today keeps what it did, and an older pass keeps its day. A gh warning has no detail, because the warning is
     /// what the user acts on.
     public let briefs: [String]
-    /// Green started, blue while a pass runs, grey stopped, red when gh, the record or the last pass failed.
+    /// Green started, blue while a pass runs, grey stopped, orange when the user must install gh or sign in, red when gh,
+    /// the record or the last pass failed.
     public let tone: RowMark.Tone
 
     /// - Parameters:
     ///   - problem: the gh warning (not installed, not signed in, error); it replaces the state.
+    ///   - needsUser: the gh warning goes when the user installs gh or signs in.
     ///   - recordError: the record could not be read.
-    public init(isOn: Bool, passRunning: Bool, due: Date, now: Date, problem: String?, recordError: String?,
+    public init(isOn: Bool, passRunning: Bool, due: Date, now: Date, problem: String?, needsUser: Bool = false, recordError: String?,
                 last: PassSummary?, calendar: Calendar = .current) {
         state = problem ?? (isOn ? "Running" : "Stopped")
         next = problem == nil && isOn ? Self.next(passRunning: passRunning, due: due, now: now) : nil
@@ -42,7 +44,7 @@ public struct StatusLine: Equatable, Sendable {
         if let next, passRunning { briefs = [next] }
         self.briefs = problem == nil ? briefs : []
         let failed = problem != nil || recordError != nil || last?.error != nil || (last?.counts[.error] ?? 0) > 0
-        tone = failed ? .failed : !isOn ? .muted : passRunning ? .running : .ready
+        tone = needsUser ? .needsUser : failed ? .failed : !isOn ? .muted : passRunning ? .running : .ready
     }
 
     /// When the next pass of a started scheduler runs.

@@ -362,7 +362,7 @@ struct SettingsView: View {
                     SettingsPageForm(page.title, page.summary, isWide: page != .autoGit) {
                         if page == .autoGit { EnableSection() }
                         Section {
-                            Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
+                            NoteLine(error, .failed)
                         } header: {
                             Text("Cannot Read Settings")
                         }
@@ -429,7 +429,7 @@ struct SettingsView: View {
     }
 
     @ViewBuilder private func fieldError(_ s: TextSetting) -> some View {
-        if let error = model.fieldErrors[s] { InvalidValueLine(text: error) }
+        if let error = model.fieldErrors[s] { NoteLine(error, .failed) }
     }
 
     @ViewBuilder private var general: some View {
@@ -557,7 +557,7 @@ struct SettingsView: View {
     }
 
     func note(_ text: String, isRisk: Bool = false) -> some View {
-        NoteLine(text, needsUser: isRisk, symbol: isRisk ? "exclamationmark.triangle" : nil)
+        NoteLine(text, isRisk ? .needsUser : .info)
     }
 
     /// The name of a row is hidden from VoiceOver, so a fixed text says it.
@@ -676,7 +676,7 @@ struct SettingsView: View {
     private func linear(_ connected: String?) -> some View {
         Section {
             if let error = model.loadError {
-                Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
+                NoteLine(error, .failed)
             } else {
                 if connected == nil {
                     linearRow("Workspace", "Keys open linear.app/<name>. Empty: off.") {
@@ -688,7 +688,6 @@ struct SettingsView: View {
                 linearRow("Team keys", "Only keys of these teams link. Empty: all teams.") {
                     TokenList(title: "Team keys", placeholder: "All. Type a team key.", path: \.linearTeamKeys, add: Validation.add(teamKey:to:),
                               settings: model, model: model.teams, isDimmed: isDimmed)
-                    if !isDimmed, model.fields.linearTeamKeys.isEmpty { note("Empty: all. The keys of every team link.") }
                 }
                 .dimmed(isDimmed)
             }
@@ -766,7 +765,7 @@ struct ListEditor: View {
             .labelStyle(.iconOnly)
             .fixedSize()
         }
-        if let error = model.error { InvalidValueLine(text: error) }
+        if let error = model.error { NoteLine(error, .failed) }
     }
 
     private func addInput(_ list: ScrollViewProxy) {
@@ -825,21 +824,6 @@ private struct PathsSheet: View {
     private var manager: UndoManager? { settings.paths.input.isEmpty ? settings.undoManager : undoManager }
 }
 
-/// Why a value was not saved, under its field. Red mark and red text: a value that is not saved is a failure (SET-5).
-/// The value stays in the field to fix.
-struct InvalidValueLine: View {
-    let text: String
-
-    var body: some View {
-        Label {
-            Text(text).foregroundStyle(RowMark.Tone.failed.textColor)
-        } icon: {
-            Image(systemName: "exclamationmark.triangle").foregroundStyle(.red)
-        }
-        .font(.callout)
-    }
-}
-
 extension View {
     /// A text setting: a visible field box, so "None" reads as an empty field and not as a value. It is 160 pt wide
     /// and gives way first in a narrow window, so the label keeps as much of its column as it can (SET-4).
@@ -853,4 +837,7 @@ extension View {
         foregroundStyle(on ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
             .tint(on ? Color.secondary : nil)
     }
+
+    /// A menu with no effect now. The system draws its label in the full colour, so it gets paler. It stays usable.
+    func dimmedMenu(_ on: Bool) -> some View { opacity(on ? 0.65 : 1) }
 }

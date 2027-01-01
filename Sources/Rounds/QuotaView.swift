@@ -402,7 +402,11 @@ struct QuotaView: View {
             }
         } else if let problem = store.problem {
             ContentUnavailableView {
-                Label(problem.title, systemImage: "exclamationmark.triangle")
+                Label {
+                    Text(problem.title)
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red)
+                }
             } description: {
                 Text(problem.sentence)
             } actions: {
@@ -824,7 +828,7 @@ struct QuotaConnectionSheet: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, Space.xxs)
             }
-            if let error = state.error { Text(error).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true) }
+            if let error = state.error { NoteLine(error, .failed) }
             HStack {
                 if saved != nil {
                     Button("Disconnect") { state.disconnect(store) }.disabled(store.isChanging)

@@ -20,6 +20,24 @@ A quiet switch. One line at the foot of the session window of Rounds says if Hou
    - Actions (menu items, buttons) have no colour.
    - Identity (D60): a base branch and its label in Settings show one of the Finder tag colours (red, orange, yellow, green, blue, purple, grey), from the name, so one name has one colour at each launch. The colour identifies the branch or label. It appears on the branch name or the tag dot. The tokens of the field Base branches have the system colour.
    Colour is never the only cue; a shape or text goes with it.
+
+   A sign has one meaning on each page of Rounds (D85):
+
+   | Sign | Colour | Meaning |
+   |---|---|---|
+   | `exclamationmark.triangle.fill` | red | Something failed: a command, a read, a save or a value that is not valid |
+   | `exclamationmark.circle.fill` | orange | The user must act, and nothing failed |
+   | `info.circle` | grey | Only information |
+   | `person.fill.xmark` | orange | Not signed in |
+   | `checkmark` | green | Done, or ready to merge |
+   | `arrow.triangle.merge` | purple | Merged. As an icon with no colour, it names the action (Merge…, Merged, Auto Merge) |
+   | `arrow.triangle.pull` | green | An open PR, as on GitHub |
+   | `eye.slash` | green or none | Dark Screens |
+   | `magnifyingglass` | grey | Not looked at: the search on GitHub leaves the PR out |
+   | `hourglass` | yellow | Waits, and the user cannot end it |
+   | `forward.fill` | grey | Skipped, no notice, no message, no sound |
+
+   A line of text with one of the first three signs is `NoteLine` or `ErrorLine` in `RoundsUI`.
 5. **Overview first, details on demand.** The main view gives the shape at a glance; a selection shows details; a double-click goes one level deeper.
 6. **Stable.** The window never resizes itself, controls do not jump, numbers keep their column.
 7. **Honest data.** Missing data says so and is never a zero. An estimate says "About". Old data says when it is from.
@@ -46,11 +64,11 @@ A quiet switch. One line at the foot of the session window of Rounds says if Hou
 
 ## Rule steps
 
-The Auto Review, Auto Merge and Workflow pages are each the rule itself: its settings, in steps (SET-14, D78; SET-15, D79; SET-10, D80). The Notifications page of Rounds uses the same steps for its rule: When, At once, Away. The steps are the one place where colour fills a line. It fills a tile here and on the mark of a state that holds now in My PRs and Activity. The background stays that of a settings row.
+The Auto Review, Auto Merge and Workflow pages are each the rule itself: its settings, in steps (SET-14, D78; SET-15, D79; SET-10, D80). The Notifications page of Rounds uses the same steps for its rule: When, At once, Away. "When" is the word for what starts a rule. A step that checks a PR is "Only if". The steps are the one place where colour fills a line. It fills a tile here and on the mark of a state that holds now in My PRs and Activity. The background stays that of a settings row.
 
-- One colour has one meaning. Blue is a start, indigo is a check, green is done, purple is merged. The outcomes are yellow (waits), grey (skipped, no notice), orange (needs the user) and red (failed). Indigo exists only in the steps. Yellow means "waits" in the steps, in My PRs and in Activity (D77). A step has one tile for all that waits, so "no checks", a draft and another base are yellow there, and in the steps of Auto Review also "CI failing". The two pages show these in their own colour (LST-4).
+- One colour has one meaning. Blue is a start, indigo is a check, green is done, purple is merged. The outcomes are yellow (waits), grey (not looked at, skipped, no notice), orange (needs the user) and red (failed). Indigo exists only in the steps. Yellow means "waits" in the steps, in My PRs and in Activity (D77). A step has one tile for all that waits, so "no checks", a draft and another base are yellow there, and in the steps of Auto Review also "CI failing". The two pages show these in their own colour (LST-4).
 - A tile is a white SF Symbol on the colour of its meaning (`RuleTile`). The glyph on yellow is black. A tile whose white glyph would have too little contrast is a darker step of the system colour. A name or a value goes with each tile, so colour is never the only cue.
-- A line goes down from each tile to the next one, in the colour of the next step (`RuleArrow`). The outcomes of a step are beside it, under its settings, with one side arrow for each line of them. Dashed and grey is a rule that does not run. The arrows do not move.
+- A line goes down from each tile to the next one, in the colour of the next step (`RuleArrow`). The outcomes of a step are beside it, under its settings, with one side arrow for each line of them. A rule that does not run has dashed grey lines, and grey symbols with no tile and no border. The arrows do not move.
 - Three columns: the step, the name of the setting, and the field with its explanation under it. A switch is beside its name, not at the right edge, so all controls start on one line. These pages do not use the 240 pt label column. In a narrow window the names go above the fields.
 - A list of short names is a token field with the system tokens, also on a page with no steps (Team keys on Tickets), where the label stays in the 240 pt column. When each name has a value of its own (the label of a base branch), the values are under the field, one line for each name. When each name has a target and more controls (the owners of Workflow), each name has its own line, with an arrow from the step in the colour of its state: green goes, yellow waits, red failed, dashed is off. The line of the step goes to the last name that is on in the colour of the step (yellow while that name waits), and then grey.
 - A dot before a name is the colour of its event (Workflow) or of its session state (Notifications). The name is always there.

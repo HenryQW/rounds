@@ -46,7 +46,7 @@ struct AutoReviewRule: Equatable {
             step("folder.fill", .check, "Where", [outcome(.notLookedAt, s.owners.isEmpty ? [] : ["other owner"]),
                                                   outcome(.skipped, s.repos.isEmpty ? [] : ["repository not in the list"])]),
             step("forward.fill", .check, "Skip if", [skipped]),
-            step("hammer.fill", .check, "When", s.requireCIGreen ? [.init(.waits, ci.joined(separator: ", ") + ". The next pass checks again.", reasons: ci)] : []),
+            step("hammer.fill", .check, "Only if", s.requireCIGreen ? [.init(.waits, ci.joined(separator: ", ") + ". The next pass checks again.", reasons: ci)] : []),
             step(asksBot ? "sparkles" : "checkmark", .done, "Then"),
         ]
     }

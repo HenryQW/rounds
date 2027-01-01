@@ -28,7 +28,7 @@ struct AutoMergeRule: Equatable {
             RuleStep(RuleStep.Part(symbol, role, name, isOff: !runs), runs ? Self.outcomes(step.checks.flatMap { $0.blocks(for: s) }) : [])
         }
         steps = [step(.who, "person.fill", .start, "Who"), step(.place, "folder.fill", .check, "Where"),
-                 step(.when, "hammer.fill", .check, "When"), step(.then, "arrow.triangle.merge", .merged, "Then")]
+                 step(.when, "hammer.fill", .check, "Only if"), step(.then, "arrow.triangle.merge", .merged, "Then")]
     }
 
     subscript(_ step: Step) -> RuleStep { steps[step.rawValue] }

@@ -3,11 +3,18 @@ import AutoGit
 import AutoGitCore
 import Observation
 import RoundsCore
+import RoundsUI
 import os
 
 let log = Logger(subsystem: "com.henryqw.rounds", category: "app")
 /// Each size change of the session window and its cause, at debug level, for `scripts/watch-frames.sh`.
 let frameLog = Logger(subsystem: "com.henryqw.rounds", category: "frame")
+
+/// What the last open of an Orca chat says: that it failed, or that the chat is on another Mac.
+struct OpenNotice: Equatable {
+    let text: String
+    let kind: NoteLine.Kind
+}
 
 @MainActor @Observable
 final class AppModel {
@@ -59,7 +66,7 @@ final class AppModel {
     private(set) var marks = AppModel.loadMarks()
     private(set) var banner: String?
     /// Why the last open of an Orca chat failed, until the next open or until the session window or History closes.
-    var openNotice: String?
+    var openNotice: OpenNotice?
     private(set) var hookStatus: HookInstallStatus = .missing
     private(set) var hookError: String?
 
@@ -610,13 +617,13 @@ final class AppModel {
         guard opens == current else { return false }
         opening = nil
         guard opened else {
-            openNotice = "Orca could not open this chat. Open Orca\(chat.server.map { " on " + $0.name } ?? "") and try again."
+            openNotice = OpenNotice(text: "Orca could not open this chat. Open Orca\(chat.server.map { " on " + $0.name } ?? "") and try again.", kind: .failed)
             return false
         }
         updateMarks { $0.markSeen(row.id, at: Date()) }
         if let server = chat.server {
             // Orca of this Mac would show another chat, and the user could answer in it.
-            openNotice = "Orca opened this chat on \(server.name), not on this Mac."
+            openNotice = OpenNotice(text: "Orca opened this chat on \(server.name), not on this Mac.", kind: .info)
             return false
         }
         showOrca()

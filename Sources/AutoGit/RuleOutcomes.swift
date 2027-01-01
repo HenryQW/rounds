@@ -3,7 +3,7 @@ import RoundsUI
 
 extension RuleStep.Part {
     static let waits = Self("hourglass", .waits, "Waits", phrase: "The next pass checks it again.")
-    static let notLookedAt = Self("eye.slash.fill", .skipped, "Not looked at", phrase: "The search on GitHub leaves the PR out, so Activity does not show it.")
+    static let notLookedAt = Self("magnifyingglass", .skipped, "Not looked at", phrase: "The search on GitHub leaves the PR out, so Activity does not show it.")
     static let skipped = Self("forward.fill", .skipped, "Skipped", phrase: "House Rules does nothing with the PR in this pass. A dry run in Activity shows the reason.")
     static let noNotice = Self("forward.fill", .skipped, "No notice", phrase: "House Rules sends nothing.")
     static let notSent = Self("exclamationmark.triangle.fill", .failed, "Not sent", phrase: "House Rules does not try again. Last Call shows it, with Send Again.")

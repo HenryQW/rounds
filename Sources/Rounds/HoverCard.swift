@@ -193,7 +193,8 @@ private struct HoverCardView: View {
     }
 
     private func item(_ ticket: Ticket) -> some View {
-        let text = ticketCardText(ticket, now: .now, offline: offline(ticket.service), unavailable: unavailable(ticket.service))
+        let problem = unavailable(ticket.service)
+        let text = ticketCardText(ticket, now: .now, offline: offline(ticket.service), unavailable: problem)
         return Button {
             NSWorkspace.shared.open(ticket.url)
             card.close()
@@ -207,7 +208,9 @@ private struct HoverCardView: View {
                 .font(.caption)
                 if let title = text.title { Text(title).fontWeight(.medium).lineLimit(2) }
                 if let details = text.details { Text(details).font(.caption).foregroundStyle(.secondary) }
-                ForEach(text.notes, id: \.self) { Text($0).font(.caption).foregroundStyle(.secondary) }
+                ForEach(text.notes, id: \.self) { note in
+                    if note == problem { NoteLine(note, .needsUser, font: .caption) } else { Text(note).font(.caption).foregroundStyle(.secondary) }
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 8)
