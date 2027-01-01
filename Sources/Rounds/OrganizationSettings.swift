@@ -93,11 +93,16 @@ final class OrganizationSettingsState {
             + folders.joined(separator: ", ") + ". If the folder is there, choose Move in Organizations, then its organization, or Keep Local if that fails. If its drive is off, connect the drive. If the folder is gone for good, choose Move, then Keep Local."
     }
 
-    /// An organization with a project lets this service send. A session in no organization sends nothing (`PushStore.check`).
+    /// An organization with a project lets this service send. A session in no organization sends nothing (`PushStore.check`),
+    /// so a folder whose rule does not put it in its organization is no project: a worktree that stays local.
     func allows(_ channel: PushChannel, destinations: [OrganizationDestination]) -> Bool {
         policy.organizations.contains { organization in
-            policy.rules.contains { $0.organizationID == organization.id }
-                && OrganizationSends(policy, organization.id, destinations: destinations).services.contains(.init(name: channel.title, allowed: true))
+            // The permission first: it costs less than the folders.
+            OrganizationSends(policy, organization.id, destinations: destinations).services.contains(.init(name: channel.title, allowed: true))
+                && policy.rules.contains { rule in
+                    guard rule.organizationID == organization.id, case .directory(let folder) = rule.match else { return false }
+                    return policy.classify(sessionDirectory: folder, gitRemote: .unknown) == .classified(organizationID: organization.id.uuidString)
+                }
         }
     }
 
