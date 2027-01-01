@@ -56,10 +56,17 @@ public struct AutoGitListPage: View {
     }
 }
 
-/// The head of the page Automation, over its tabs: the state, the next pass and the last pass (WIN-2, D53, D88).
+/// The head of the page Automation, over its tabs: the state, the next pass and the last pass, with Start or Stop (WIN-2, D53, D88).
 /// Rounds shows it only while Automation is on.
 public struct AutoGitPageHead: View {
     public init() {}
 
     public var body: some View { AutoGitStateLine(model: AutoGitModel.shared, layout: .page) }
+}
+
+/// The state in the sidebar row of Automation, so that it shows on every page (WIN-2, D88). Only while Automation is on.
+public struct AutoGitRowState: View {
+    public init() {}
+
+    public var body: some View { AutoGitStateLine(model: AutoGitModel.shared, layout: .row) }
 }

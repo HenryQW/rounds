@@ -137,7 +137,7 @@ final class AutoGitModel {
     static let shared = AutoGitModel()
 
     /// On: passes run every interval. Kept across launches; demo mode neither reads nor saves it.
-    private(set) var isOn = Demo.isOn ? false : UserDefaults.standard.bool(forKey: AutoGitModel.onKey)
+    private(set) var isOn = Demo.isOn ? Demo.isRunning : UserDefaults.standard.bool(forKey: AutoGitModel.onKey)
     /// The start of the last live pass; the next pass is due one interval after it.
     private(set) var lastPass: Date?
     private(set) var passRunning = false

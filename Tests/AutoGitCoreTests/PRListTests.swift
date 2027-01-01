@@ -171,7 +171,7 @@ private func summary(dryRun: Bool = false, counts: [PassSummary.Kind: Int]) -> P
                     error: error, counts: counts)
     }
     let ok = StatusLine(isOn: true, passRunning: false, due: due, now: now, problem: nil, recordError: nil, last: summary([.skip: 31]))
-    #expect(ok.state == "Running" && ok.next == "Next pass in 2 min" && ok.tone == .ready)
+    #expect(ok.state == "Running" && ok.next == "Next pass in 2 min" && ok.tone == .ready && ok.word == "Running")
     // A pass with only skips shows them; the day is left out for a pass of today.
     #expect(ok.last.hasSuffix(" · 31 skipped") && !ok.last.contains("2026"))
     // The skips give way to what the pass did. In the one line, the time gives way next.
@@ -186,7 +186,7 @@ private func summary(dryRun: Bool = false, counts: [PassSummary.Kind: Int]) -> P
     #expect(later.briefs.count == 2 && later.briefs[1].hasPrefix("Last pass ") && later.briefs[0].hasSuffix(" · 1 merged"))
     let stopped = StatusLine(isOn: false, passRunning: false, due: due, now: now, problem: nil, recordError: nil, last: nil)
     #expect(stopped.state == "Stopped" && stopped.next == nil && stopped.briefs == ["No passes yet"] && stopped.tone == .muted)
-    #expect(stopped.pageState == "Stopped · No rule runs until you start" && stopped.pageLast == "No passes yet")
+    #expect(stopped.pageState == "Stopped · No rule runs until you start" && stopped.pageLast == "No passes yet" && stopped.word == "Stopped")
     // The one line shows the pass in progress in place of the last pass.
     let running = StatusLine(isOn: true, passRunning: true, due: due, now: now, problem: nil, recordError: nil, last: summary([.skip: 1]))
     #expect(running.briefs == ["Pass in progress"] && running.tone == .running)
@@ -195,10 +195,12 @@ private func summary(dryRun: Bool = false, counts: [PassSummary.Kind: Int]) -> P
     let noGH = StatusLine(isOn: true, passRunning: false, due: due, now: now, problem: "Not signed in to GitHub CLI", needsUser: true, recordError: nil,
                           last: summary([.skip: 1], error: "offline"))
     #expect(noGH.state == "Not signed in to GitHub CLI" && noGH.next == nil && noGH.briefs.isEmpty && noGH.tone == .needsUser)
-    #expect(noGH.pageState == noGH.state && noGH.pageLast.hasSuffix(" · Failed: offline"))
+    #expect(noGH.pageState == noGH.state && noGH.pageLast.hasSuffix(" · Failed: offline") && noGH.word == "Needs you")
     #expect(StatusLine(isOn: true, passRunning: false, due: due, now: now, problem: "gh error", recordError: nil, last: nil).tone == .failed)
-    #expect(StatusLine(isOn: true, passRunning: false, due: due, now: now, problem: nil, recordError: nil,
-                       last: summary([.error: 1], error: "offline")).tone == .failed)
+    for (isOn, word) in [(true, "Running, failed"), (false, "Stopped, failed")] {
+        let failed = StatusLine(isOn: isOn, passRunning: false, due: due, now: now, problem: nil, recordError: nil, last: summary([.error: 1], error: "offline"))
+        #expect(failed.tone == .failed && failed.word == word)
+    }
     #expect(StatusLine(isOn: true, passRunning: false, due: due, now: now, problem: nil, recordError: "locked", last: nil).last == "Cannot read the record: locked")
 }
 
