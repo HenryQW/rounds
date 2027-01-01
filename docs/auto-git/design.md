@@ -1,10 +1,10 @@
 # Design language
 
-How House Rules should feel, and the ideas behind each screen. Specific rules (sizes, controls, colours, labels) are in `docs/requirements.md` with their IDs. When a new screen or control is not covered there, decide it from this file.
+How Automation should feel, and the ideas behind each screen. Specific rules (sizes, controls, colours, labels) are in `docs/requirements.md` with their IDs. When a new screen or control is not covered there, decide it from this file.
 
 ## Character
 
-A quiet switch. One line at the foot of the session window of Rounds says if House Rules is started and what the last pass did; the head of the sidebar of the Rounds window says the same, with when the next pass runs. It asks before it starts, because a pass approves and merges real pull requests. After that it speaks with an alert only when a command fails. The Rounds window holds every list and every settings page behind one sidebar, as Mail or Reminders do, and what a service needs is on the page of that service. My PRs and Activity are one list view with one look (D77): small section labels that fold, and airy rows with a state mark, a title, the state in words, one grey line and a time. Colour is only where it names who acts. The two pages differ only where their questions differ: My PRs has sections by who acts, and Activity by urgency and then by day.
+A quiet switch. One line at the foot of the session window of Rounds says if Automation is started and what the last pass did; the toolbar of the Rounds window has the same state on every page, and the page Automation says when the next pass runs. It asks before it starts, because a pass approves and merges real pull requests. After that it speaks with an alert only when a command fails. The Rounds window holds every list and every settings page behind one sidebar, as Mail or Reminders do, and what a service needs is on the page of that service. My PRs and Activity are one list view with one look (D77): small section labels that fold, and airy rows with a state mark, a title, the state in words, one grey line and a time. Colour is only where it names who acts. The two pages differ only where their questions differ: My PRs has sections by who acts, and Activity by urgency and then by day.
 
 ## Principles
 
@@ -59,8 +59,8 @@ A quiet switch. One line at the foot of the session window of Rounds says if Hou
 - Air never hides a fact and never makes a page scroll that fits in the default window. When it does, take the air from between the cards first.
 - An icon or a colour is on a line only when it says a state, a kind or an action, and a word is beside it. No boxes for decoration. Content comes first, and the toolbar and the sidebar stay quiet.
 - A page starts at the left edge of its area, in each window size. Every page has the same width: its cards, or the rows of its list, grow with the window to 960 pt. The title of a page is at the top of its content (`PageHeading`), never in the toolbar. The tabs of a page go directly under it.
-- A page that has a state now (Keep Awake, Dark Screens, Organizations) says it first: a 28 pt mark, the state in words, one grey line, and the control that changes it at the right (`CardHeading`). A function that is off has a grey symbol with no fill. A note is a grey info mark and a sentence, and the orange mark is for what needs the user (`NoteLine`).
-- An explanation is 560 pt wide at most. The name of a row is at the left edge of the card content, and its control ends at the right edge, in each card. There are two exceptions. In the steps of a rule the fields start in the column of the step. A row with a field that grows (the Linear rows of Tickets) has its name in a column of 240 pt (`labelColumn()`), so the fields start on one edge. A field for a number is 48 pt wide (`numberField()`).
+- A page that has a state now (Keep Awake, Dark Screens, Organizations) says it first: a 28 pt mark, the state in words, one grey line, and the control that changes it at the right (`CardHeading`). A function that is off has a grey symbol with no fill. A note, also the one under a card, is a grey info mark and a sentence, and the orange mark is for what needs the user (`NoteLine`).
+- An explanation is 560 pt wide at most. The name of a row is at the left edge of the card content, and its control ends at the right edge, in each card. The control is in the middle of the name and its explanation. A check box is at the left of its name, because the name is a part of it, and a switch is at the right edge. There are two exceptions to the edges. In the steps of a rule the fields start in the column of the step. A row with a field that grows (the Linear rows of Tickets) has its name in a column of 240 pt (`labelColumn()`), so the fields start on one edge. A field for a number is 48 pt wide (`numberField()`).
 
 ## Rule steps
 
@@ -78,7 +78,7 @@ The Auto Review, Auto Merge and Workflow pages are each the rule itself: its set
 
 ## Type, symbols and numbers
 
-- System text styles only, in three weights: regular, medium and semibold. No tracking: the system font tracks each text style itself. The negative tracking of the root `DESIGN.md` is for its counts and titles with a fixed size, and a House Rules page has none of those. The one exception is a section label, which is taxonomy and not a title: caption, semibold, tracked 0.4 (`sectionLabel()`).
+- System text styles only, in three weights: regular, medium and semibold. No tracking: the system font tracks each text style itself. The negative tracking of the root `DESIGN.md` is for its counts and titles with a fixed size, and a Automation page has none of those. The one exception is a section label, which is taxonomy and not a title: caption, semibold, tracked 0.4 (`sectionLabel()`).
 - Two levels of text to read: primary (titles, values) and secondary (subtitles, explanations, metadata, counts). Tertiary is only for placeholders and disabled text. No custom grey, with one exception: the secondary text of My PRs and Activity is the secondary colour made darker (`Color.quiet`; lighter in the dark appearance), so it reads at 4.5:1.
 - Monospaced only for code, identifiers and numbers. Numbers that change use monospaced digits.
 - SF Symbols for system concepts. A custom symbol only when the domain needs it, drawn to match SF Symbols.

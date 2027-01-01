@@ -271,7 +271,7 @@ struct PanelView: View {
     @ViewBuilder private var noticeSection: some View {
         let rows = shownNotices
         if !rows.isEmpty {
-            sectionHeader(id: Self.noticesId, name: "Bots not told", count: rows.count, help: "Notices to your Orca bots that House Rules could not send") {
+            sectionHeader(id: Self.noticesId, name: "Bots not told", count: rows.count, help: "Notices to your Orca bots that Rounds could not send") {
                 Image(systemName: "paperplane").foregroundStyle(.secondary).frame(width: 16)
             }
             if !state.collapsed.contains(Self.noticesId) {
@@ -288,7 +288,7 @@ struct PanelView: View {
     @ViewBuilder private var pullRequestSection: some View {
         let rows = shownPullRequests
         if !rows.isEmpty {
-            sectionHeader(id: Self.pullRequestsId, name: "Pull requests", count: rows.count, help: "Your open pull requests that need you, from House Rules") {
+            sectionHeader(id: Self.pullRequestsId, name: "Pull requests", count: rows.count, help: "Your open pull requests that need you, from Automation") {
                 Image(systemName: "arrow.triangle.pull").foregroundStyle(.secondary).frame(width: 16)
             }
             if !state.collapsed.contains(Self.pullRequestsId) { ForEach(rows) { pullRequestRow($0) } }

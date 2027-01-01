@@ -20,10 +20,38 @@ private func withDefaults(_ body: (UserDefaults) throws -> Void) rethrows {
     #expect(SettingsPage.saved("activity", houseRules: false) == .general)
     #expect(SettingsPage.saved("auto-merge", houseRules: false) == .autoGit)
     for page in SettingsPage.allCases {
-        let sidebar = [.quota] + SettingsPage.rounds + SettingsPage.autoGit(on: false)
-        #expect(sidebar.contains(page.shown(houseRules: false)))
+        #expect(PageRow.shown(houseRules: false).flatMap { $0.tabs(houseRules: false) }.contains(page.shown(houseRules: false)))
         #expect(page.shown(houseRules: true) == page)
     }
+}
+
+/// The names that Rounds saved before the sidebar had tabs.
+@Test(arguments: [
+    ("my-prs", "Pull Requests", "My PRs"), ("activity", "Pull Requests", "Activity"), ("merged", "Pull Requests", "Merged"),
+    ("ai-quota", "AI Agents", "AI Quota"), ("agents", "AI Agents", "Sources"), ("organizations", "AI Agents", "Organizations"),
+    ("history", "AI Agents", "History"),
+    ("auto-approve", "Automation", "Auto Review"), ("auto-merge", "Automation", "Auto Merge"), ("workflow", "Automation", "Workflow"),
+    ("house-rules", "Automation", "Schedule"),
+    ("notifications", "Notifications", "Notifications"), ("tickets", "Tickets", "Tickets"),
+    ("keep-awake", "This Mac", "Keep Awake"), ("dark-screens", "This Mac", "Dark Screens"),
+    ("general", "General", "App"), ("pill", "General", "Pill"), ("filters", "General", "Filters"), ("keys", "General", "Keys"),
+])
+func aSavedPageOpensItsRowAndTab(saved: String, row: String, tab: String) {
+    let page = SettingsPage.saved(saved, houseRules: true)
+    #expect(page.rawValue == saved && page.row.title == row && page.title == tab)
+}
+
+@Test func eachPageIsInOneRow() {
+    let pages = PageRow.all.flatMap(\.pages)
+    #expect(pages.count == SettingsPage.allCases.count && Set(pages) == Set(SettingsPage.allCases))
+}
+
+@Test func withHouseRulesOffTheListsGoAndAutomationHasOnlySchedule() {
+    let rows = PageRow.shown(houseRules: false)
+    #expect(rows.map(\.title) == ["AI Agents", "Automation", "Notifications", "Tickets", "This Mac", "General"])
+    #expect(SettingsPage.autoApprove.row.tabs(houseRules: false) == [.autoGit])
+    // A click opens the first tab that shows.
+    for row in rows { #expect(row.id.shown(houseRules: false) == row.tabs(houseRules: false).first) }
 }
 
 @Test func settingsOpensTheLastSettingsPage() {

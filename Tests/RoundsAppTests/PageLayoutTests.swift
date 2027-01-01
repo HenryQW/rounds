@@ -41,7 +41,9 @@ private struct PagePicture {
             }
         }
         // A card that goes out of the window has no bottom.
-        return found + (start.map { [$0...height] } ?? [])
+        found += start.map { [$0...height] } ?? []
+        // The line between the tabs and the page that scrolls is not a card.
+        return found.filter { $0.upperBound - $0.lowerBound > 2 }
     }
 
     /// The left and the right edge of a card. The line is in its padding, where it has no content.
@@ -62,6 +64,24 @@ private struct PagePicture {
             let isDivider = last - first > 200 && stride(from: first, through: last, by: 7).allSatisfy(isMark)
             return isDivider ? nil : (y, first, last + step)
         }
+    }
+
+    /// The middle of the name and of the control of a row. nil for a row with no control, which is the part at its right
+    /// that 24 pt or more of ground divides from the rest.
+    func middles(of row: ClosedRange<Double>, left: Double, right: Double) -> (name: Double, control: Double)? {
+        let ground = grey(30.5, row.lowerBound), lines = Array(stride(from: row.lowerBound, through: row.upperBound, by: step))
+        func isMark(_ x: Double, _ y: Double) -> Bool { abs(grey(x, y) - ground) > 12 && grey(x, y) < 250 }
+        func middle(_ part: ClosedRange<Double>) -> Double {
+            let marked = lines.filter { y in stride(from: part.lowerBound, through: part.upperBound, by: step).contains { isMark($0, y) } }
+            return ((marked.first ?? 0) + (marked.last ?? 0)) / 2
+        }
+        var empty = 0.0
+        for x in stride(from: right, through: left, by: -step) {
+            let isEmpty = !lines.contains { isMark(x, $0) }
+            if !isEmpty, empty >= 24 { return (middle(left...x), middle(x + empty...right)) }
+            empty = isEmpty ? empty + step : 0
+        }
+        return nil
     }
 }
 
@@ -95,14 +115,24 @@ private struct PagePicture {
         for size in Self.sizes {
             for page in SettingsPage.allCases {
                 let picture = try PagePicture(folder.appending(path: "\(size)/\(page.rawValue).png"))
-                failures += check(picture, "\(page.rawValue) \(size)", markRoom: [.awake, .dark].contains(page) ? 6 : 0)
+                failures += check(picture, "\(page.rawValue) \(size)", page, markRoom: [.awake, .dark].contains(page) ? 6 : 0)
             }
         }
         #expect(failures.isEmpty, "\(failures.joined(separator: "\n"))")
     }
 
+    /// The pages with columns, a chart or a list of their own. On each other page a row is a name and its control, also on a new page.
+    private static let ownColumns: Set<SettingsPage> = [.myPRs, .activity, .merged, .quota, .history, .notifications, .autoApprove, .autoMerge, .workflow]
+
+    /// The lines of text in `lines`, from the top of the letters to the bottom.
+    private func texts(_ lines: [(y: Double, left: Double, right: Double)]) -> [ClosedRange<Double>] {
+        lines.reduce(into: []) { found, line in
+            if let last = found.last, line.y - last.upperBound <= 2 { found[found.count - 1] = last.lowerBound...line.y } else { found.append(line.y...line.y) }
+        }
+    }
+
     /// `markRoom`: the empty edge of a state mark with no fill, as on a page whose first card says that nothing is on.
-    private func check(_ page: PagePicture, _ name: String, markRoom: Double) -> [String] {
+    private func check(_ page: PagePicture, _ name: String, _ kind: SettingsPage, markRoom: Double) -> [String] {
         let left = PageLayout.margin, right = min(left + PageLayout.card, page.width - left)
         let cards = page.cards, all = page.content(in: PagePicture.top + 4...page.height)
         var failures: [String] = []
@@ -114,7 +144,8 @@ private struct PagePicture {
         let title = zip(all, all.dropFirst()).first { $1.y - $0.y > 1 }?.0.y
         expect("height of the title", title.map { $0 - all[0].y }, 13...20)
         expect("left edge of the content", all.map(\.left).min(), left + PageLayout.inset - 1...left + PageLayout.inset + 1.5)
-        expect("right edge of the controls", all.map(\.right).max(), right - PageLayout.inset - 2.5...right - PageLayout.inset + 1.5)
+        // A button has 2 pt of clear edge, and a screen with one pixel a point, as of a CI runner, puts it on a whole point.
+        expect("right edge of the controls", all.map(\.right).max(), right - PageLayout.inset - 3...right - PageLayout.inset + 1.5)
         // Not the last points of a card that goes out of the window.
         for card in cards where card.upperBound - card.lowerBound > PageLayout.group {
             let edges = page.edges(card)
@@ -123,19 +154,25 @@ private struct PagePicture {
             let first = all.first { $0.y > card.lowerBound + 1 }
             if card.upperBound < page.height { expect("padding over the first row", first.map { $0.y - card.lowerBound }, PageLayout.row - 1...PageLayout.row + 14) }
         }
-        // A row ends on the edge of the controls or well before it. Two rows of a card have 24 pt between their contents.
+        var controls = 0
+        // A control ends on the edge of the controls, and a text on it or well before it. Two rows of a card have 24 pt between their contents.
         for card in cards {
-            var row: (y: Double, right: Double)?
+            var row: (y: Double, right: Double)?, last = 0.0
             func end() {
-                if let row, row.right > right - PageLayout.inset - 16 {
-                    expect("right edge of the row at \(row.y)", row.right, right - PageLayout.inset - 2.5...right - PageLayout.inset + 1.5)
+                guard let row else { return }
+                let middles = Self.ownColumns.contains(kind) ? nil : page.middles(of: row.y...last, left: left + PageLayout.inset, right: row.right)
+                if let middles {
+                    controls += 1
+                    expect("middle of the control from the middle of its name at \(row.y)", middles.control - middles.name, -4...4)
+                }
+                if middles != nil || row.right > right - PageLayout.inset - 16 {
+                    expect("right edge of the row at \(row.y)", row.right, right - PageLayout.inset - 3...right - PageLayout.inset + 1.5)
                 }
             }
             let lines = all.filter { card.contains($0.y) }
             if !lines.isEmpty {
                 expect("left edge of the content of the card at \(card.lowerBound)", lines.map(\.left).min(), left + PageLayout.inset - 1...left + PageLayout.inset + 2 + markRoom)
             }
-            var last = 0.0
             for line in lines {
                 if line.y - last > 16 {
                     end()
@@ -146,8 +183,14 @@ private struct PagePicture {
             }
             end()
         }
+        // The edge, the delay, the alert and Select All. The check box of a display is at the left of its name.
+        if kind == .pill { expect("number of controls at the right", Double(controls), 4...4) }
+        // The summary has one place on the pages with no tabs, one under the tabs, and one under the tabs and the line of Automation.
+        let top = texts(all.filter { $0.y < (cards.first?.lowerBound ?? page.height) }), isAutomation = kind.row.pages.contains(.autoGit)
+        guard let summary = isAutomation ? top.dropFirst(2).first : top.dropFirst().first else { return failures + ["\(name): no summary"] }
+        expect("top of the summary", summary.lowerBound, isAutomation ? 174...178 : kind.row.hasTabs ? 157...161 : 99...103)
         // A list has no card: its first heading is a fill of 4 pt round its words.
-        let heading = all.filter { $0.y < (cards.first?.lowerBound ?? 112) }
+        let heading = all.filter { $0.y < (cards.first?.lowerBound ?? summary.upperBound + 1) }
         expect("gap under the heading", (cards.first?.lowerBound ?? all.first { $0.y > (heading.last?.y ?? 0) + 15 }?.y).map { $0 - (heading.last?.y ?? 0) },
                cards.isEmpty ? PageLayout.heading + 4...PageLayout.heading + 14 : PageLayout.heading...PageLayout.heading + 7)
         for (card, next) in zip(cards, cards.dropFirst()) {

@@ -34,7 +34,7 @@ func thePercentNeverSaysMoreThanThereIs(left: Double, text: String) throws {
 
 /// At 20:07 on Friday 1 January 2027 in Singapore, where the next day starts at 16:00 UTC.
 @Test(arguments: [
-    ("2027-01-01T15:59:00Z", "at 11:59 PM"), ("2027-01-01T16:00:00Z", "Sat 12:00 AM"), ("2027-01-01T17:00:00Z", "Sat 1:00 AM"),
+    ("2027-01-01T15:59:00Z", "11:59 PM"), ("2027-01-01T16:00:00Z", "Sat 12:00 AM"), ("2027-01-01T17:00:00Z", "Sat 1:00 AM"),
     ("2027-01-02T11:00:00Z", "Sat 7:00 PM"), ("2027-01-02T12:07:00Z", "Sat, Jan 2"), ("2027-01-06T11:00:00Z", "Wed, Jan 6"),
 ]) func aResetThatIsNotTodayShowsItsDay(resetsAt: String, text: String) throws {
     let now = try Date("2027-01-01T12:07:00Z", strategy: .iso8601), zone = try #require(TimeZone(identifier: "Asia/Singapore"))
@@ -66,9 +66,13 @@ func thePercentNeverSaysMoreThanThereIs(left: Double, text: String) throws {
     let store: QuotaStore, state = QuotaPageState()
     private let window: PageWindow, host: NSHostingView<AnyView>
 
-    init(_ accounts: [(pin: String?, limits: [(name: String, left: Double)])], hidden: Set<String> = [], width: CGFloat = 730, refreshKey: Bool = true, name: String = "Account 0") throws {
+    init(_ accounts: [(pin: String?, limits: [(name: String, left: Double)])], resetsAt: [Date?] = [], hidden: Set<String> = [], width: CGFloat = 730, refreshKey: Bool = true, name: String = "Account 0") throws {
         let items = accounts.enumerated().map { i, account -> [String: Any] in
-            var item: [String: Any] = ["provider": "codex", "alias": i == 0 ? name : "Account \(i)", "windows": account.limits.map { ["name": $0.name, "remaining": $0.left] }]
+            var item: [String: Any] = ["provider": "codex", "alias": i == 0 ? name : "Account \(i)", "windows": zip(account.limits, resetsAt + [Date?](repeating: nil, count: account.limits.count)).map { limit, resetsAt in
+                var window: [String: Any] = ["name": limit.name, "remaining": limit.left]
+                window["resetsAt"] = resetsAt?.formatted(.iso8601)
+                return window
+            }]
             item["pin"] = account.pin
             item["user"] = account.pin
             item["readAt"] = now.addingTimeInterval(-600).formatted(.iso8601)
@@ -318,6 +322,21 @@ private func brightness(_ image: NSBitmapImageRep, in box: NSRect) -> ClosedRang
     if width < 480 || isHidden { return }
     let name = try difference(plain.image, other.image), value = try difference(plain.image, draw("A", left: 20).image)
     #expect(name.width > 90 && name.maxX + 12 <= value.minX, "name \(name), value \(value)")
+}
+
+/// The longest heading and the longest reset, a weekday and a time, keep the gap of the bars to the next column.
+@Test @MainActor func aLongHeadingAndALongResetStayInTheirColumn() throws {
+    let resets = now.addingTimeInterval(23.5 * 3600)
+    // The second limit has a long reset in each picture, so the heights are the same.
+    func draw(_ name: String, resetsAt: Date?, second: Double = 70) throws -> NSBitmapImageRep {
+        let page = try QuotaPage([("copilot/1", [(name, 70), ("Chat requests", second)])], resetsAt: [resetsAt, resets])
+        defer { page.close() }
+        return try page.draw()
+    }
+    let plain = try draw("Premium requests", resetsAt: resets), next = try difference(plain, draw("Premium requests", resetsAt: resets, second: 20)).minX
+    let heading = try difference(plain, draw("Regular messages", resetsAt: resets)), reset = try difference(plain, draw("Premium requests", resetsAt: nil))
+    #expect(heading.width > 40 && heading.maxX + 12 <= next, "heading \(heading), next \(next)")
+    #expect(reset.width > 40 && reset.maxX + 12 <= next, "reset \(reset), next \(next)")
 }
 
 @Test @MainActor func theHelpOfANameIsTheFullName() {

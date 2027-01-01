@@ -6,6 +6,8 @@ import SwiftUI
 public enum PageLayout {
     /// Round the page.
     public static let margin: CGFloat = 20
+    /// Under the tabs, and then over the page: the tabs stay at the top while the page scrolls.
+    public static let tabs = Space.sm
     /// The widest card. Each page starts at the left and grows to it.
     public static let card: CGFloat = 960
     /// From the edge of a card to its content: the edge of each title and label at the left, and of each control at the right.
@@ -48,8 +50,21 @@ extension View {
     }
 }
 
-/// The title of a page and one line on what the page is for (spec 5.4).
+/// The title of a page (spec 5.4).
+struct PageTitle: View {
+    private let title: String
+
+    init(_ title: String) { self.title = title }
+
+    var body: some View {
+        Text(title).font(.system(size: 20, weight: .semibold)).tracking(-0.4).foregroundStyle(.primary) // style-ok: the page title (spec 5.4)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// The title of a page and one line on what the page is for (spec 5.4). A tab has the line only.
 public struct PageHeading: View {
+    @Environment(\.isTab) private var isTab
     private let title: String
     private let summary: String
     private let full: String?
@@ -59,8 +74,7 @@ public struct PageHeading: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.system(size: 20, weight: .semibold)).tracking(-0.4).foregroundStyle(.primary) // style-ok: the page title (spec 5.4)
-                .accessibilityAddTraits(.isHeader)
+            if !isTab { PageTitle(title) }
             let line = Text(summary.isEmpty ? " " : summary).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if let full { line.help(full).accessibilityLabel(full) } else { line.accessibilityHidden(summary.isEmpty) }
         }
@@ -69,18 +83,21 @@ public struct PageHeading: View {
 
 /// The heading over a page that is not a form: a list, or a page with no data. It is at the place of the heading of a form.
 public struct PageTop: View {
+    @Environment(\.isTab) private var isTab
     private let heading: PageHeading
 
     public init(_ title: String, _ summary: String) { heading = PageHeading(title, summary) }
 
     public var body: some View {
-        heading.padding(.horizontal, PageLayout.margin + PageLayout.inset).padding(.top, PageLayout.margin).padding(.bottom, PageLayout.heading).pageColumn()
+        heading.padding(.horizontal, PageLayout.margin + PageLayout.inset).padding(.top, isTab ? PageLayout.tabs : PageLayout.margin)
+            .padding(.bottom, PageLayout.heading).pageColumn()
     }
 }
 
 /// One settings page (spec 5.4): cards under the page title and one line on what the page is for.
-/// Every page uses it, so the pages of Rounds and of House Rules look the same.
+/// Every page uses it, so the pages of Rounds and of Automation look the same.
 public struct SettingsPageForm<Content: View>: View {
+    @Environment(\.isTab) private var isTab
     private let title: String
     private let summary: String
     private let content: Content
@@ -96,7 +113,7 @@ public struct SettingsPageForm<Content: View>: View {
             Section {} header: { PageHeading(title, summary) }
             content
         }
-        .formStyle(PageFormStyle())
+        .formStyle(PageFormStyle(isTab: isTab))
         // Labels and values are not text to copy.
         .textSelection(.disabled)
     }
@@ -104,6 +121,8 @@ public struct SettingsPageForm<Content: View>: View {
 
 /// The look of the native grouped form with the distances of `PageLayout`: the native one cannot get wider than 704 pt.
 struct PageFormStyle: FormStyle {
+    let isTab: Bool
+
     func makeBody(configuration: Configuration) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: PageLayout.cards) {
@@ -125,6 +144,7 @@ struct PageFormStyle: FormStyle {
             }
             .background(FocusScroll())
             .padding(PageLayout.margin)
+            .padding(.top, isTab ? PageLayout.tabs - PageLayout.margin : 0)
             .pageColumn()
         }
         .toggleStyle(PageRowToggle())
@@ -143,10 +163,11 @@ struct PageFormStyle: FormStyle {
     }
 }
 
-/// The name at the left and the value at the right edge, as in the native form.
+/// The name at the left and the value at the right edge, as in the native form. The value is in the middle of the name and
+/// its explanation, as the control of a `CardHeading`.
 private struct PageRowContent: LabeledContentStyle {
     func makeBody(configuration: Configuration) -> some View {
-        HStack(alignment: .firstTextBaseline) {
+        HStack {
             // VoiceOver reads the name and its explanation, and then the value.
             configuration.label.accessibilitySortPriority(1)
             Spacer(minLength: Space.md)
@@ -155,10 +176,10 @@ private struct PageRowContent: LabeledContentStyle {
     }
 }
 
-/// The name at the left and a small switch at the right edge, as in the native form.
+/// The name at the left and a small switch at the right edge, in the middle as in `PageRowContent`.
 private struct PageRowToggle: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {
-        HStack(alignment: .firstTextBaseline) {
+        HStack {
             // The switch has the same label, so VoiceOver reads it one time.
             configuration.label.accessibilityHidden(true)
             Spacer(minLength: Space.md)

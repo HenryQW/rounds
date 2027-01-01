@@ -101,7 +101,7 @@ enum GitHub {
     /// fails, to tell "not signed in" from other errors.
     static func fetch(config c: ConfigFields, withApprove: Bool, bodies: GitHubData.Bodies = [:]) async -> Fetch {
         // Demo mode runs no gh.
-        if Demo.isOn { return Fetch(state: .signedIn(Demo.user), snapshot: Demo.snapshot(now: Date())) }
+        if Demo.isOn { return Fetch(state: Demo.state == .signIn ? .notSignedIn : .signedIn(Demo.user), snapshot: Demo.snapshot(now: Date())) }
         var f = Fetch()
         f.gh = ghPath()
         guard let gh = f.gh else { f.state = .notInstalled; return f }

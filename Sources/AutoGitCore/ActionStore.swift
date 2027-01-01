@@ -496,7 +496,8 @@ public final class ActionStore {
                 SELECT max(a.id) FROM actions a JOIN passes p ON p.id = a.pass_id
                 WHERE p.dry_run = ? AND p.started_at >= ? AND \(Self.plainSkip) AND a.repo IS NOT NULL
                     AND a.repo || ' #' || a.number || ' · ' || ifnull(json_extract(a.data, '$.author'), '') || char(10)
-                        || ifnull(json_extract(a.data, '$.title'), '') || char(10) || ifnull(json_extract(a.data, '$.reason'), '')
+                        || ifnull(json_extract(a.data, '$.title'), '') || char(10)
+                        || replace(ifnull(json_extract(a.data, '$.reason'), ''), 'House Rules was ', 'Automation was ')
                         LIKE ? ESCAPE '\\'
                 GROUP BY a.repo, a.number)
             ORDER BY a.id DESC

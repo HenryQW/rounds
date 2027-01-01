@@ -100,6 +100,8 @@ enum Demo {
         default: break
         }
         if CommandLine.arguments.contains("--demo-dark") { DarkScreens.shared.toggle() }
+        DrawerSettings.shared.displays = [DisplayInfo(id: "demo-built-in", name: "Built-in Display", builtIn: true), DisplayInfo(id: "demo-desk", name: "Desk Display", builtIn: false)]
+        DrawerSettings.shared.displaysOff = ["demo-desk"]
         if let pages {
             Task { await drawPages(into: URL(filePath: pages), sizes: (argument("--demo-sizes") ?? "960x908").split(separator: ",").map(String.init)) }
             return
@@ -446,7 +448,7 @@ enum Demo {
             DemoAccount(service: "claude", name: "Account B", plan: "Max", age: 26, limits: claude(72, 3, 83, 140, 0, credits: 40)),
             DemoAccount(service: "claude", name: "Account C", plan: "Max", age: 2, limits: claude(14.9, 1, 41, 118, 55)),
             DemoAccount(service: "claude", name: "Account D", plan: "Max", age: 86, limits: claude(100, 3, 9, 118, 100)),
-            DemoAccount(service: "claude", name: "Account E", plan: "Max", age: 11, limits: claude(0, 1.5, 52, 94, 70)),
+            DemoAccount(service: "claude", name: "Account E", plan: "Max", age: 11, limits: claude(0, 1.5, 52, 23.5, 70)),
             DemoAccount(service: "claude", name: "Account F", plan: "Max", age: 146, limits: claude(100, 2, 0, 70, 0)),
             DemoAccount(service: "claude", name: "Account G", plan: "Max", age: 16 * 1440, limits: claude(nil, 0, nil, 0, nil)),
             DemoAccount(service: "claude", name: "Account H", plan: "Max", age: 312, limits: claude(nil, 0, 64, 70, 100)),
@@ -454,7 +456,7 @@ enum Demo {
             DemoAccount(service: "claude", name: "Account J", plan: "Pro", age: 5 * 1440, limits: claude(nil, 0, 77, 46, 100), isOn: false),
             DemoAccount(service: "codex", name: "Account K", plan: "Pro", age: 8, limits: [("7 days", percent(99), 164)]),
             DemoAccount(service: "codex", name: "Account L", plan: "Plus", age: 190, limits: [("5 hours", nil, 0), ("7 days", percent(58), 118)], error: "no answer"),
-            DemoAccount(service: "copilot", name: "Account M", plan: "Pro", age: 8, limits: [("Premium requests", percent(92), 46)], hasPin: false),
+            DemoAccount(service: "copilot", name: "Account M", plan: "Pro", age: 8, limits: [("Premium requests", percent(92), 46), ("Chat requests", percent(61), 46)], hasPin: false),
             DemoAccount(service: "grok", name: "Account N", plan: "SuperGrok"),
             // A service and a limit that Rounds does not know, and a long name.
             DemoAccount(service: "example", name: "Account O of the shared design team", plan: nil, age: 8,

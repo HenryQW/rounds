@@ -61,6 +61,10 @@ public enum Pass {
         "cannot read current Auto Review settings", "cannot read current Auto Merge settings", "Auto Review settings changed during the pass",
     ]
 
+    /// A reason or an error as the user reads it. The record keeps the words that it had before House Rules got the name
+    /// Automation, so old and new lines read the same.
+    public static func shown(_ text: String) -> String { text.replacing("House Rules was ", with: "Automation was ") }
+
     /// The action as it can start now: a skip with the reason when it must not (JOB-8). A pass takes minutes, and the user
     /// can stop it or change the rules in that time. The next pass plans the PR again.
     private static func current(_ action: Action, config c: ConfigFields, now: (config: ConfigFields, error: String?), off: String?) -> Action {

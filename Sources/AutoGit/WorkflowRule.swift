@@ -74,8 +74,8 @@ struct WorkflowRule: Equatable {
                                 // `MergeRules.blocks` drops these two beside another block, and a missing base label never tells.
                                 + (s.basesWithOwnLabel.isEmpty ? "" : " While it waits for the label of its base, \"blocked by branch protection\" and \"\(MergeBlock.notGreen)\" give no notice."))
         }
-        events = [Event(kind: .merged, texts: [.init(text: "House Rules merged your PR, in a pass or from My PRs.")]), blocked,
-                  Event(kind: .mergeFailed, texts: [.init(text: "House Rules tried to merge your PR, and GitHub gave an error.")])]
+        events = [Event(kind: .merged, texts: [.init(text: "Rounds merged your PR, in a pass or from My PRs.")]), blocked,
+                  Event(kind: .mergeFailed, texts: [.init(text: "Rounds tried to merge your PR, and GitHub gave an error.")])]
 
         func step(_ symbol: String, _ role: RuleStep.Role, _ name: String, _ outcomes: [RuleStep.Outcome]) -> RuleStep {
             RuleStep(RuleStep.Part(symbol, role, name, isOff: nothing != nil), nothing == nil ? outcomes : [])

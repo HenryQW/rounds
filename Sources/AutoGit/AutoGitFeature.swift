@@ -23,18 +23,9 @@ public enum AutoGitSettingsPage: String, CaseIterable, Sendable {
         }
     }
 
-    public var symbol: String {
-        switch self {
-        case .autoGit: "timer"
-        case .autoApprove: "checkmark.circle"
-        case .autoMerge: "arrow.triangle.merge"
-        case .workflow: "paperplane"
-        }
-    }
-
     public var summary: String {
         switch self {
-        case .autoGit: "House Rules approves and merges GitHub pull requests on a timer."
+        case .autoGit: "Rounds approves and merges GitHub pull requests on a timer."
         case .autoApprove: "Approves your teammates' PRs that pass the rules, or asks a bot to review them."
         case .autoMerge: "Merges your own PRs when every condition holds."
         case .workflow: "Tells your Orca bots what happens to your PRs."
@@ -79,6 +70,24 @@ public enum AutoGitFeature {
 
     @MainActor public static var myPRsCount: Int { isEnabled ? AutoGitModel.shared.prs.prs.count : 0 }
 
+    /// The switch of a rule, for its tab: Workflow is on while one owner is on. nil for Schedule, and while the settings cannot be read.
+    @MainActor public static func isOn(_ page: AutoGitSettingsPage) -> Bool? {
+        guard isEnabled, AutoGitModel.shared.settings.loadError == nil else { return nil }
+        let fields = AutoGitModel.shared.settings.fields
+        return switch page {
+        case .autoGit: nil
+        case .autoApprove: fields.approve.enabled
+        case .autoMerge: fields.merge.enabled
+        case .workflow: fields.events.routes.contains(where: \.enabled)
+        }
+    }
+
+    /// The line under the title of the page Automation: the next and the last pass (WIN-2).
+    @MainActor public static var pageLine: String? { isEnabled ? AutoGitModel.shared.statusLine.page : nil }
+
+    /// Reads the settings, for the tabs of the rules.
+    @MainActor public static func loadRules() { AutoGitModel.shared.settings.load() }
+
     /// The text of an action that did not start because the user turned House Rules off.
     static let turnedOff = "House Rules was turned off"
 }
@@ -101,7 +110,7 @@ final class SharedStore: RecordStore {
         if Demo.isOn { try Demo.seed(opened, now: Date()) }
         store = opened
         if let moved = opened.movedAside {
-            showAlert("Record Was Damaged", "House Rules moved the damaged record to \(moved.path) and started a new one.")
+            showAlert("Record Was Damaged", "Rounds moved the damaged record to \(moved.path) and started a new one.")
         }
         do {
             try opened.prune(now: Date())
@@ -131,7 +140,7 @@ final class AutoGitModel {
     static let shared = AutoGitModel()
 
     /// On: passes run every interval. Kept across launches; demo mode neither reads nor saves it.
-    private(set) var isOn = Demo.isOn ? false : UserDefaults.standard.bool(forKey: AutoGitModel.onKey)
+    private(set) var isOn = Demo.isOn ? Demo.state != .stopped : UserDefaults.standard.bool(forKey: AutoGitModel.onKey)
     /// The start of the last live pass; the next pass is due one interval after it.
     private(set) var lastPass: Date?
     private(set) var passRunning = false
@@ -208,7 +217,7 @@ final class AutoGitModel {
 
     /// The state and the last pass, for each place that shows them (`AutoGitStateLine`; ATT-3, WIN-2, D53).
     var statusLine: StatusLine {
-        StatusLine(isOn: isOn, passRunning: passRunning, due: Pass.nextDue(last: lastPass, intervalMinutes: intervalMinutes), now: now,
+        StatusLine(isOn: isOn, passRunning: passRunning || Demo.state == .pass, due: Pass.nextDue(last: lastPass, intervalMinutes: intervalMinutes), now: now,
                    problem: prs.github?.statusWarning, needsUser: prs.github?.blocksJob ?? false, recordError: summaryError, last: summary)
     }
 
@@ -218,8 +227,8 @@ final class AutoGitModel {
     func askToStart(opened: () -> Void = {}) {
         while true {
             let (config, error) = loadConfig()
-            let text = error.map { "\($0)\n\nNo pass runs until House Rules can read its settings." } ?? StartPlan.text(config)
-            switch confirm("Start House Rules?", text, button: "Start", second: "Dry Run First") {
+            let text = error.map { "\($0)\n\nNo pass runs until Rounds can read its settings." } ?? StartPlan.text(config)
+            switch confirm("Start Automation?", text, button: "Start", second: "Dry Run First") {
             case .action:
                 if loadConfig() != (config, error) { continue }
                 start()
@@ -375,7 +384,7 @@ final class AutoGitModel {
         }
         activity.reloadIfShown()
         if let err {
-            showAlert(failure, err)
+            showAlert(failure, Pass.shown(err))
         } else {
             // The PR leaves My PRs at once; the next fetch confirms it (D19).
             prs.prs.removeAll { $0.url == pr.url }

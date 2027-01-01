@@ -34,7 +34,7 @@ enum Notifier {
                 content.body = body
                 try await center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
             } catch {
-                NSLog("House Rules cannot post a notification: %@", error.localizedDescription)
+                NSLog("Automation cannot post a notification: %@", error.localizedDescription)
             }
         }
     }

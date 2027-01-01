@@ -35,12 +35,15 @@ final class OrganizationSettingsState {
         : URL.applicationSupportDirectory.appending(path: "Rounds")) {
         self.directory = directory
         reload()
-        // Two fictional organizations for the Organizations demo, in the demo's temporary folder.
+        // Two fictional organizations with projects for the Organizations demo, in the demo's temporary folder.
         if Demo.isOn && loaded && policy.organizations.isEmpty {
+            let folders = ["atlas", "harbor", "sketchbook", "notes"].map { directory.appending(path: $0) }
+            for folder in folders { try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
             change {
-                try $0.addOrganization(name: "Example Labs")
-                try $0.addOrganization(name: "Example Studio")
+                let labs = try $0.addOrganization(name: "Example Labs"), studio = try $0.addOrganization(name: "Example Studio")
+                for (folder, id) in zip(folders, [labs, labs, studio]) { try $0.addRule(organizationID: id, match: .directory(folder.path)) }
             }
+            addedDirectories = [folders[3].path]
         }
     }
 

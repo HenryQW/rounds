@@ -114,7 +114,8 @@ final class EdgeDrawer {
     func apply() {
         let screens = NSScreen.screens
         let infos = screens.map(\.displayInfo)
-        if settings.displays != infos { settings.displays = infos }
+        // The demo has displays of its own.
+        if !Demo.isOn, settings.displays != infos { settings.displays = infos }
         let chosen = Set(pillDisplays(infos, off: settings.displaysOff).map(\.id))
         for (id, pill) in pills where !chosen.contains(id) {
             pill.orderOut(nil)

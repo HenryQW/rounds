@@ -52,7 +52,7 @@ struct AutoReviewRule: Equatable {
     }
 
     static func passes(_ c: ConfigFields) -> String {
-        "A pass runs every \(c.intervalMinutes == 1 ? "minute" : "\(c.intervalMinutes) min") while House Rules is started."
+        "A pass runs every \(c.intervalMinutes == 1 ? "minute" : "\(c.intervalMinutes) min") while Automation runs."
     }
 
     subscript(_ step: Step) -> RuleStep { steps[step.rawValue] }

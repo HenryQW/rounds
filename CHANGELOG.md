@@ -9,6 +9,8 @@ and changes only to code, tests, docs or the build.
 
 ### Features
 
+- The sidebar of the Rounds window has seven rows, one for each subject, and the pages of a subject are tabs.
+- House Rules has the name Automation. Its state and its Start or Stop button are in the toolbar of the Rounds window, on every page.
 - The Auto Review page shows its rule as five steps, from who to what happens then, and each step has its settings. You add a name when you type it in a field, and you remove it with the cross on it or with Delete.
 - The Auto Merge page shows its rule in the same way, as four steps. When you remove a base branch, the page says that its label goes too, and it warns you when that branch comes back without its label.
 - The Workflow page shows its rule in the same way, as two steps: which events give a notice, and which bot gets it. You change the bot and the events of an owner on its line.
@@ -31,7 +33,8 @@ and changes only to code, tests, docs or the build.
 - Auto Review and Auto Merge work again with many open pull requests. Each pass stopped with "Resource limits for this query exceeded". Your list of open pull requests also has no limit of 100 now.
 - A long account name on the AI Quota page stays on one line and does not touch the first value.
 - A negative balance on the AI Quota page has its minus first: -$2.76, or ≈-$2.76 for an estimate.
-- A reset on the AI Quota page that is not today shows its day: "resets Sat 7:00 PM".
+- A reset on the AI Quota page that is not today shows its day: "resets Sat 7:00 PM". A long heading or reset does not touch the next column.
+- The spinner and the account name in the toolbar of My PRs and Merged have space at the edge.
 - A Git worktree of a project in Keep local now stays local, also when the folder of the worktree is in an organization. A worktree of a submodule now always stays local, because Rounds cannot check its main folder. So does a worktree of a bare repository or of a repository with a separate Git folder, unless that Git folder is named `.git`.
 - On the Organizations page, the card of an organization with no project says that nothing leaves this Mac.
 

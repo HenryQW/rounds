@@ -735,6 +735,7 @@ The one call of a pass is now several calls (D89).
 
 ## D82: Each settings page starts at the left, and a rule page grows to 960 pt
 
+- D87 replaces this: all pages have the width of 960 pt in one form style, and `PageLayoutTests.swift` measures them. Each page still starts at the left.
 - Question (2027-01-01): in a large window, each settings page was a form with rows of 684 pt in the middle, and its title moved when the page changed. How does a settings page use the width?
 - Choice (the owner picked it from pictures, 2027-01-01): each page starts at the left. A page with a rule, name fields or a chart (Auto Review, Auto Merge, Workflow, Tickets, Notifications, History) has a card that grows to 960 pt. The other pages stay the native form of 684 pt. AI Quota keeps its width, and also starts at the left. Rejected: the card in the middle, and 1120 pt, which only moves the empty space into the card.
 - The native grouped form stops at 684 pt and centres itself, and no public setting changes that. So the simple pages give the free width to the trailing margin, and the wide pages have a custom `FormStyle` (`WideFormStyle` in `RoundsUI`) with the look of the native form. Rejected: a maximum width on the form, because the scroll bar then moves into the page.
@@ -779,8 +780,23 @@ The one call of a pass is now several calls (D89).
 - Choice: one layout for all 19 pages, in `PageLayout`. The left edge is the same, a card grows to 960 pt, and labels start and controls end 12 pt from the edges of the card. The title is at the top of the page content on each page, also on My PRs, Activity and Merged.
 - Why 960 pt: the rules, the charts and the name fields need it, and a longer line puts a control too far from its name. Why 12 pt: it is the inset that the cards of AI Quota and the steps of a rule had.
 - Rejected: 704 pt for all pages, because the rule pages and History lose their room. The full width for lists, because then a list and a settings page have two right edges. The native grouped form, because it cannot get wider than 704 pt and its distances cannot change.
+- Added (2027-01-01, after a check of all pages): a control is in the middle of the name and its explanation, as on Sources and on the cards that say a state. Before, a switch and a button were on the first line on the other pages. A check box is at the left of its name, as in macOS, and a switch is at the right edge. Each note under a card has the info mark.
 - Cost: `PageFormStyle` draws the cards in place of the system. Rounds must follow when macOS changes the look of its grouped form.
-- Check: `Tests/RoundsAppTests/PageLayoutTests.swift` draws each page of the sidebar in two window sizes and measures the title, the width, the gaps and the edges. A new page is in it with no change to the test.
+- Check: `Tests/RoundsAppTests/PageLayoutTests.swift` draws each page of the sidebar in two window sizes and measures the title, the width, the gaps, the edges and the middle of each control. A new page is in it with no change to the test.
+
+## D88: The sidebar has one row for each subject, and House Rules is Automation
+
+- Question (2027-01-01): the sidebar had 19 rows in four sections, so a page was hard to find. Which pages go together?
+- Choice (the owner picked it from pictures, 2027-01-01): seven rows with no section titles. The pages of a subject are tabs under the title of the row. A click on a row opens its first tab. The state of a switch is a word in its tab.
+- The name "House Rules" goes, because the user did not see what it does. The feature is Automation, and Rounds is the one that acts in a text about a PR. This replaces the name of D52 and the rule of D54 that no page has the name of the feature.
+- Not changed: the saved page (each tab keeps the raw value of its old page), the saved keys, `--house-rules-dry-run`, and the two skip reasons "House Rules was stopped" and "House Rules was turned off" in the record. Activity shows these two with the new name, so old and new lines read the same.
+- The block at the top of the sidebar goes. The state of Automation and its Start… or Stop button are one native item in the toolbar, at the leading edge on every page (the owner asked for the toolbar, 2027-01-01). Rejected from pictures: the state in the sidebar row, and the state over the tabs of the page Automation only. A macOS user looks for a command in the toolbar, and the other side has refresh, account and search.
+- The page Automation has one line under its title for the next and the last pass. While stopped it says "No rule runs until you start", because "Auto Merge: On" is not the full truth while nothing runs.
+- While started, a failed last pass is "Pass Failed", not "Running, failed", which contradicts itself. The Stop button says that it runs.
+- The item is two items for the toolbar, one with and one without the word "Automation". The toolbar does not measure an item again when its text changes while the sidebar moves, and the next item is then over it.
+- The tabs are the segmented control of the system. When they do not fit, a pop-up menu takes their place, because a cut name is not a name.
+- Agents is now Sources and the first page of General is App, so no tab has the name of its row.
+- Check: `Tests/RoundsAppTests/WindowPageTests.swift` (the 19 saved values), `Tests/RoundsAppTests/PageTabsTests.swift`, `Tests/AutoGitCoreTests/ActivityFeedTests.swift`. Not checked: VoiceOver by ear.
 
 ## D89: A pass reads GitHub in several calls
 

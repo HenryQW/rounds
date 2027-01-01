@@ -193,20 +193,20 @@ public enum ActivityFeed {
     private static func row(_ a: ActionRecord, dryRun: Bool, asked: Asked) -> PRRow {
         let (mark, status) = outcome(a, dryRun: dryRun, asked: asked)
         var row = base(a, mark: mark, status: status)
-        row.notes = a.info.map { risks($0.reason ?? "") } ?? [a.detail]
+        row.notes = a.info == nil ? [a.text] : risks(a.reason ?? "")
         return row
     }
 
     private static func failedRow(_ a: ActionRecord) -> PRRow {
         var row = base(a, mark: .error, status: Chip(failedText(a.kind), tone: .failed))
-        row.notes = [a.detail]
+        row.notes = [a.text]
         return row
     }
 
     private static func skipRow(_ a: ActionRecord) -> PRRow {
         var row = base(a, mark: .skipped, status: nil)
         row.time = nil
-        if let reason = a.info?.reason { row.reasons = Chip.reasons(reason) } else { row.notes = [a.detail] }
+        if let reason = a.reason { row.reasons = Chip.reasons(reason) } else { row.notes = [a.text] }
         return row
     }
 
@@ -252,9 +252,9 @@ public enum ActivityFeed {
 
     /// What one pass did with a PR. Nil for the skip of the user's own PR by Auto Review: the skip of Auto Merge says why.
     static func historyText(_ a: ActionRecord, asked: Asked) -> String? {
-        guard a.ok, a.kind != .error else { return "\(failedText(a.kind)): \(a.detail)" }
+        guard a.ok, a.kind != .error else { return "\(failedText(a.kind)): \(a.text)" }
         guard a.kind == .skip else { return outcome(a, dryRun: false, asked: asked).1.text }
-        guard let info = a.info, let reason = info.reason else { return a.detail }
+        guard let info = a.info, let reason = a.reason else { return a.text }
         if reason == ownPR { return nil }
         let text = reason.replacing(Chip.separator, with: ", ")
         // "Not reviewed: review sent" would say two things.
@@ -333,7 +333,7 @@ public enum ActivityFeed {
         let skips = s.latest.filter { a in a.kind == .skip && a.ok && !(a.url.map(failed.contains) ?? false) }
         var rows: [PRRow] = [], others: [ActionRecord] = []
         for a in skips {
-            let reason = a.info?.reason ?? "", asked = reason.hasPrefix(ApproveRules.requestWaits)
+            let reason = a.reason ?? "", asked = reason.hasPrefix(ApproveRules.requestWaits)
             let block = asked ? String(reason.dropFirst(ApproveRules.requestWaits.count)) : reason
             guard ci.contains(block), a.info?.author != nil else {
                 others.append(a)
@@ -347,8 +347,8 @@ public enum ActivityFeed {
             rows.append(row)
         }
         // Auto Review and Auto Merge can both skip a PR of the user. The skip of Auto Merge says why.
-        let mine = Set(others.filter { $0.info?.reason != ownPR }.compactMap(\.url))
-        others.removeAll { a in a.info?.reason == ownPR && (a.url.map(mine.contains) ?? false) }
+        let mine = Set(others.filter { $0.reason != ownPR }.compactMap(\.url))
+        others.removeAll { a in a.reason == ownPR && (a.url.map(mine.contains) ?? false) }
 
         let isOld = s.passes.prefix { $0.id != pass.id }.contains { $0.error != nil } || words.now.timeIntervalSince(pass.started) > 3600
         return PRSection(id: "waiting", title: rows.isEmpty ? "No reviews waiting for CI" : "Reviews waiting for CI to pass",
@@ -374,7 +374,7 @@ public enum ActivityFeed {
 
     /// The reason to act on first; a row from before passes stored the PR facts has only its log line.
     private static func first(of a: ActionRecord) -> String {
-        guard let reason = a.info?.reason else { return "no reason in the record" }
+        guard let reason = a.reason else { return "no reason in the record" }
         return reason.components(separatedBy: Chip.separator)[0]
     }
 
@@ -484,4 +484,10 @@ private struct Words {
     private func daysAgo(_ date: Date) -> Int {
         calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: calendar.startOfDay(for: now)).day ?? 0
     }
+}
+
+private extension ActionRecord {
+    /// Why a PR was skipped, and the log line or the error, both as the user reads them.
+    var reason: String? { info?.reason.map(Pass.shown) }
+    var text: String { Pass.shown(detail) }
 }

@@ -134,7 +134,7 @@ struct QuotaWords: Equatable {
 
     /// The weekday, not "tomorrow": that is too wide for a column.
     private static func time(_ date: Date, now: Date, _ style: Date.FormatStyle) -> String {
-        if style.calendar.isDate(date, inSameDayAs: now) { return "at " + date.formatted(style.hour().minute()) }
+        if style.calendar.isDate(date, inSameDayAs: now) { return date.formatted(style.hour().minute()) }
         let day = style.weekday(.abbreviated)
         return date.formatted(date.timeIntervalSince(now) < 24 * 3600 ? day.hour().minute() : day.day().month(.abbreviated))
     }
@@ -272,6 +272,7 @@ struct QuotaView: View {
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
     @FocusState private var listFocused: Bool
     @Environment(\.controlActiveState) private var windowState
+    @Environment(\.isTab) private var isTab
 
     var body: some View {
         content
@@ -338,7 +339,7 @@ struct QuotaView: View {
         }
     }
 
-    private static let refreshSymbol = "arrow.clockwise"
+    private static let symbol = "gauge.with.dots.needle.33percent", refreshSymbol = "arrow.clockwise"
 
     /// Only for an action of the user.
     private func refresh(_ target: RefreshTarget?) {
@@ -375,7 +376,8 @@ struct QuotaView: View {
         }
         .padding(.leading, PageLayout.margin + CardLayout.leading)
         .padding(.trailing, PageLayout.margin + CardLayout.trailing)
-        .padding(.vertical, PageLayout.margin)
+        .padding(.top, isTab ? PageLayout.tabs : PageLayout.margin)
+        .padding(.bottom, PageLayout.margin)
     }
 
     private static let hiddenSymbol = "rectangle.slash"
@@ -393,7 +395,7 @@ struct QuotaView: View {
     @ViewBuilder private var noList: some View {
         if store.address == nil {
             ContentUnavailableView {
-                Label("Connect to magpie", systemImage: SettingsPage.quota.symbol)
+                Label("Connect to magpie", systemImage: Self.symbol)
             } description: {
                 Text("This page shows the quota that magpie has for each AI account. Rounds needs the address of magpie and a read-only key.")
             } actions: {
@@ -414,7 +416,7 @@ struct QuotaView: View {
         } else if store.reply == nil {
             ProgressView()
         } else {
-            ContentUnavailableView("No Accounts", systemImage: SettingsPage.quota.symbol,
+            ContentUnavailableView("No Accounts", systemImage: Self.symbol,
                                    description: Text("magpie answers, but it has no AI account. Add one in magpie."))
         }
     }
@@ -488,7 +490,7 @@ struct QuotaView: View {
             .id(headingID)
             if !folded {
                 ForEach(rows) { account in
-                    Divider().padding(.leading, CardLayout.leading).padding(.trailing, CardLayout.trailing)
+                    Divider().padding(.horizontal, PageLayout.inset)
                     row(account, s, inColumns: columns)
                 }
             }
@@ -633,7 +635,7 @@ struct QuotaView: View {
                                 Text(limit.name).font(.subheadline.weight(.semibold)).modifier(QuietText())
                                 QuotaLimitView(limit: limit, now: store.now)
                             }
-                            .padding(.trailing, Space.xxs)
+                            .padding(.trailing, Space.sm)
                         }
                     }
                 }
@@ -659,8 +661,9 @@ struct QuotaView: View {
             .padding(.top, 2)
     }
 
+    /// The same gap as after the name. A heading or a reset that is too long for it has two lines.
     private func cell(_ content: some View) -> some View {
-        content.padding(.trailing, Space.xxs).frame(width: scale * QuotaLayout.limit, alignment: .leading)
+        content.padding(.trailing, Space.sm).frame(width: scale * QuotaLayout.limit, alignment: .leading)
     }
 }
 

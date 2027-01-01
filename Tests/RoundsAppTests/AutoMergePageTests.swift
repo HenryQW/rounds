@@ -495,7 +495,7 @@ func theAutoMergeStepsGiveTheBlocksOfThePass(_ c: ConfigFields) {
 }
 
 @Test func theStateOfAutoMergeSaysWhyNothingMerges() {
-    let staging = [MergeBranch(base: "staging")], pass = "A pass runs every 10 min while House Rules is started. My PRs shows every reason."
+    let staging = [MergeBranch(base: "staging")], pass = "A pass runs every 10 min while Automation runs. My PRs shows every reason."
     for (state, c) in [
         ("Off: the settings below have no effect.", mergeConfig { ($0.enabled, $0.branches) = (false, []) }),
         ("Auto Merge has no base branch, so it merges nothing.", mergeConfig { $0.branches = [] }),

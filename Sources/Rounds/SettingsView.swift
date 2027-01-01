@@ -13,6 +13,8 @@ final class SettingsState {
     var installTarget: HookTarget?
     /// The page is not scrolled (WIN-5).
     var pageAtTop = true
+    /// The page has no room for the name of Automation in its toolbar (WIN-2).
+    var isNarrow = false
     var error: String?
     let recorder = RecorderState()
     var isOpen = false
@@ -20,6 +22,7 @@ final class SettingsState {
     var page: SettingsPage {
         didSet {
             guard page != oldValue else { return }
+            endEditing()
             defaults.set(page.rawValue, forKey: Self.pageKey)
             leavePage()
             if !page.isList {
@@ -67,6 +70,12 @@ final class SettingsState {
 
     func showSettings() { show(lastSettingsPage) }
 
+    /// A number field saves its text only when its editing ends, which a page that goes does not do.
+    private func endEditing() {
+        guard let window = NSApp?.windows.first(where: { $0.identifier?.rawValue == Self.windowID }), window.firstResponder is NSText else { return }
+        window.makeFirstResponder(nil)
+    }
+
     /// A page goes: another page shows, or the window closed. A key typed but not saved does not stay in memory.
     func leavePage() {
         recorder.stop()
@@ -81,7 +90,8 @@ final class SettingsState {
     }
 }
 
-/// The pages of the Rounds window in the sidebar (spec 5.4), each with a title; a settings page has one line on what it is for.
+/// The pages of the Rounds window (spec 5.4), each with a title and one line on what it is for. `PageRow` puts them in the
+/// sidebar and its tabs. The raw value is the saved page, so it never changes.
 enum SettingsPage: String, CaseIterable, Identifiable {
     /// The pull request lists (spec 8). The House Rules module owns their names and views; the raw values are the same.
     case myPRs = "my-prs", activity, merged
@@ -92,21 +102,18 @@ enum SettingsPage: String, CaseIterable, Identifiable {
     case autoGit = "house-rules", autoApprove = "auto-approve", autoMerge = "auto-merge", workflow
     var id: Self { self }
 
-    static let lists: [SettingsPage] = [.myPRs, .activity, .merged]
     /// Not a settings page.
     var isList: Bool { self == .quota || listPage != nil }
     var listPage: Page? { Page(rawValue: rawValue) }
-
-    /// The settings pages of Rounds itself, in sidebar order.
-    static let rounds: [SettingsPage] = [.general, .pill, .awake, .dark, .filters, .agents, .organizations, .tickets, .notifications, .history, .keys]
-    /// The House Rules section of the sidebar: its first page (Schedule) has the switch, and the others show while House Rules is on.
-    static func autoGit(on: Bool) -> [SettingsPage] { on ? [.autoGit, .autoApprove, .autoMerge, .workflow] : [.autoGit] }
     var autoGitPage: AutoGitSettingsPage? { AutoGitSettingsPage(rawValue: rawValue) }
 
-    /// The page itself, or the nearest page that the sidebar has: with House Rules off, it has no pull request list and no rule page.
+    /// The page itself, or the nearest page that shows: with House Rules off, there is no pull request list and no rule page.
     func shown(houseRules on: Bool) -> SettingsPage {
-        if on || self == .quota || Self.rounds.contains(self) { return self }
-        return isList ? .general : .autoGit
+        switch self {
+        case .myPRs, .activity, .merged: on ? self : .general
+        case .autoApprove, .autoMerge, .workflow: on ? self : .autoGit
+        default: self
+        }
     }
 
     /// The page that the window opens at, from its saved name. The first page is My PRs, or General with House Rules off.
@@ -123,37 +130,18 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         switch self {
         case .myPRs, .activity, .merged: listPage?.title ?? ""
         case .quota: "AI Quota"
-        case .general: "General"
+        case .general: "App"
         case .pill: "Pill"
         case .awake: "Keep Awake"
         case .dark: "Dark Screens"
         case .filters: "Filters"
-        case .agents: "Agents"
+        case .agents: "Sources"
         case .organizations: "Organizations"
         case .tickets: "Tickets"
         case .notifications: "Notifications"
         case .history: "History"
         case .keys: "Keys"
         case .autoGit, .autoApprove, .autoMerge, .workflow: autoGitPage?.title ?? ""
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .myPRs, .activity, .merged: listPage?.symbol ?? ""
-        case .quota: "gauge.with.dots.needle.33percent"
-        case .general: "gearshape"
-        case .pill: "sidebar.right"
-        case .awake: "cup.and.saucer"
-        case .dark: "eye.slash"
-        case .filters: "line.3.horizontal.decrease.circle"
-        case .agents: "sparkles"
-        case .organizations: "person.2"
-        case .tickets: "ticket"
-        case .notifications: "bell"
-        case .history: "chart.bar"
-        case .keys: "keyboard"
-        case .autoGit, .autoApprove, .autoMerge, .workflow: autoGitPage?.symbol ?? ""
         }
     }
 
@@ -193,27 +181,26 @@ struct SettingsView: View {
 
     /// Every page in one sidebar (spec 5.4).
     var body: some View {
-        let shown = state.page.shown(houseRules: houseRules)
+        let shown = state.page.shown(houseRules: houseRules), row = shown.row
         NavigationSplitView {
             // A stack, not safe-area insets: the list draws its rows under a transparent inset.
             VStack(spacing: 0) {
-                if houseRules { AutoGitSidebarHead().padding(.bottom, 8) }
                 // A click on the empty part of the list keeps the page.
                 ScrollViewReader { scroll in
-                    List(selection: Binding<SettingsPage?>(get: { shown }, set: { if let page = $0 { state.page = page } })) {
-                        if houseRules {
-                            Section("Pull requests") {
-                                ForEach(SettingsPage.lists) { row($0).badge($0 == .myPRs ? AutoGitFeature.myPRsCount : 0) }
-                            }
+                    List(selection: Binding<SettingsPage?>(get: { row.id }, set: { if let page = $0 { open(page.row) } })) {
+                        ForEach(PageRow.shown(houseRules: houseRules)) { row in
+                            Label(row.title, systemImage: row.symbol)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(.rect)
+                                // The list does not report a click on the row that is already selected.
+                                .simultaneousGesture(TapGesture().onEnded { open(row) })
+                                .badge(row.id == .myPRs ? AutoGitFeature.myPRsCount : 0)
                         }
-                        Section("AI accounts") { row(.quota) }
-                        Section("Settings") { ForEach(SettingsPage.rounds) { row($0) } }
-                        Section("House Rules") { ForEach(SettingsPage.autoGit(on: houseRules)) { row($0) } }
                     }
                     .focused($sidebarFocused)
                     // In a low window, the row of a page that opens from a menu or the pill can be out of view.
-                    .onChange(of: shown) { _, page in scroll.scrollTo(page) }
-                    .onGeometryChange(for: CGFloat.self, of: \.size.height) { _ in scroll.scrollTo(shown) }
+                    .onChange(of: row.id) { _, id in scroll.scrollTo(id) }
+                    .onGeometryChange(for: CGFloat.self, of: \.size.height) { _ in scroll.scrollTo(row.id) }
                 }
                 Signature()
             }
@@ -228,8 +215,20 @@ struct SettingsView: View {
                     settings(shown)
                 }
             }
-            // The window title names the page for Mission Control; the page shows its own title.
-            .navigationTitle(shown.title).toolbar(removing: .title)
+            .environment(\.isTab, row.hasTabs)
+            // Outside the page, so a change of the tab keeps the keyboard focus on the tabs.
+            .safeAreaBar(edge: .top, spacing: 0) {
+                if row.hasTabs {
+                    PageTabs(row.title, row.tabs(houseRules: houseRules).map(\.tab), selection: Binding(get: { shown }, set: { state.page = $0 }),
+                             line: row.id == .autoApprove ? AutoGitFeature.pageLine : nil)
+                    .id(row.id)
+                }
+            }
+            // The window title names the row for Mission Control; the page shows its own title.
+            .navigationTitle(row.title).toolbar(removing: .title)
+            .toolbar { if houseRules { AutoGitToolbarItem(isNarrow: state.isNarrow) } }
+            // 480 pt: the longest state, and refresh, the account and the small search of My PRs. With no sidebar, the window buttons take 140 pt.
+            .onGeometryChange(for: Bool.self) { $0.frame(in: .global).maxX - max($0.frame(in: .global).minX, 140) < 480 } action: { state.isNarrow = $1 }
             // Do not hide the toolbar background: the system then draws no scroll edge, a hard one included (WIN-5).
             // A hard edge draws its line also at rest, so a page at its top has the automatic one.
             .scrollEdgeEffectStyle(state.pageAtTop ? .automatic : .hard, for: .top)
@@ -243,7 +242,11 @@ struct SettingsView: View {
         .sheet(isPresented: $state.linearSheet, onDismiss: { state.linearKey = "" }) { linearSheet }
         .sheet(item: $state.pushSheet, onDismiss: { (state.pushValues, state.pushChecking, state.pushError) = ([:], false, nil) }) { pushSheet($0) }
         .sheet(isPresented: Bindable(state.quota).sheet, onDismiss: state.quota.closeSheet) { QuotaConnectionSheet(store: .shared, state: state.quota) }
-        .onChange(of: houseRules, initial: true) { _, on in state.page = state.page.shown(houseRules: on) }
+        .onChange(of: houseRules, initial: true) { _, on in
+            state.page = state.page.shown(houseRules: on)
+            // The tabs show the state of each rule before its page opens.
+            if on { AutoGitFeature.loadRules() }
+        }
         .onAppear {
             // A regular app while the window is open: the menu bar shows Rounds, with a Dock icon (spec 5.4).
             if Demo.pages == nil { NSApp.setActivationPolicy(.regular) }
@@ -266,7 +269,8 @@ struct SettingsView: View {
         }
     }
 
-    private func row(_ page: SettingsPage) -> some View { Label(page.title, systemImage: page.symbol).tag(page) }
+    /// A row opens its first tab.
+    private func open(_ row: PageRow) { state.page = row.id.shown(houseRules: houseRules) }
 
     @ViewBuilder func settings(_ shown: SettingsPage) -> some View {
         switch shown {
@@ -440,7 +444,8 @@ struct SettingsView: View {
                                                    set: { on in
                                                        if on { drawer.displaysOff.remove(display.id) } else { drawer.displaysOff.insert(display.id) }
                                                    }))
-                .toggleStyle(.checkbox)
+                // With the style of the rows, the box goes to the right edge. A check box is at the left of its name (DESIGN.md).
+                .toggleStyle(.checkbox).labeledContentStyle(.automatic)
             }
         } footer: {
             footer(nil, help: "Right-click the pill for Keep Mac Awake, Darken Screens, Settings, Check for Updates and Quit. Hold ⌘ and drag the pill to move it along the edge.")
@@ -974,13 +979,13 @@ struct SettingsView: View {
         }
     }
 
-    /// Section footer: an error in red when there is one, else the help text.
+    /// Section footer: an error in red when there is one, else a note.
     @ViewBuilder
     private func footer(_ error: String?, help: String? = nil) -> some View {
         if let error {
             NoteLine(error, .failed)
         } else if let help {
-            Text(help).foregroundStyle(.secondary)
+            NoteLine(help)
         }
     }
 
