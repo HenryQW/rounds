@@ -788,7 +788,7 @@ Append only. One entry per decision: `D<n>`, date, the question, the options, th
 - Choice (the owner picked it from pictures, 2027-01-01): seven rows with no section titles. The pages of a subject are tabs under the title of the row. A click on a row opens its first tab. The state of a switch is a word in its tab.
 - The name "House Rules" goes, because the user did not see what it does. The feature is Automation, and Rounds is the one that acts in a text about a PR. This replaces the name of D52 and the rule of D54 that no page has the name of the feature.
 - Not changed: the saved page (each tab keeps the raw value of its old page), the saved keys, `--house-rules-dry-run`, and the two skip reasons "House Rules was stopped" and "House Rules was turned off" in the record. Activity shows these two with the new name, so old and new lines read the same.
-- The block at the top of the sidebar goes. Its state is on the page Automation, over the tabs, because "Auto Merge: On" is not the full truth while nothing runs. Start… and Stop are there too. The sidebar row Automation has the dot and the state in one or two words, so each page shows if it runs.
+- The block at the top of the sidebar goes. Its state is on the page Automation, over the tabs, because "Auto Merge: On" is not the full truth while nothing runs.
 - The tabs are the segmented control of the system. When they do not fit, a pop-up menu takes their place, because a cut name is not a name.
 - Agents is now Sources and the first page of General is App, so no tab has the name of its row.
 - Check: `Tests/RoundsAppTests/WindowPageTests.swift` (the 19 saved values), `Tests/RoundsAppTests/PageTabsTests.swift`, `Tests/AutoGitCoreTests/ActivityFeedTests.swift`. Not checked: VoiceOver by ear.

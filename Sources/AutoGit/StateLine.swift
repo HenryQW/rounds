@@ -10,10 +10,8 @@ struct AutoGitStateLine: View {
     enum Layout {
         /// One line with the name, for the foot of the session window: "House Rules · Stopped" and the short detail.
         case line
-        /// The state with the next pass, under it the last pass, and the button, for the head of the page Automation.
+        /// The state with the next pass, and under it the last pass, for the head of the page Automation.
         case page
-        /// The dot and one or two words, for the row of the sidebar.
-        case row
     }
 
     let model: AutoGitModel
@@ -41,27 +39,17 @@ struct AutoGitStateLine: View {
                 button.fixedSize()
             }
         case .page:
-            HStack(spacing: Space.md) {
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
-                        // The dot centres on the middle of the capitals, as the dot of a session row does.
-                        dot(status)
-                            .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + NSFont.preferredFont(forTextStyle: .body).capHeight / 2 }
-                        Text(status.pageState).fontWeight(.medium)
-                    }
-                    Text(status.pageLast).font(.callout).foregroundStyle(.secondary).padding(.leading, 8 + Space.xs)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
+                    // The dot centres on the middle of the capitals, as the dot of a session row does.
+                    dot(status)
+                        .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + NSFont.preferredFont(forTextStyle: .body).capHeight / 2 }
+                    Text(status.pageState).fontWeight(.medium)
                 }
-                .lineLimit(2)
-                .fixedSize(horizontal: false, vertical: true)
-                button.fixedSize()
+                Text(status.pageLast).font(.callout).foregroundStyle(.secondary).padding(.leading, 8 + Space.xs)
             }
-        case .row:
-            HStack(spacing: Space.xs) {
-                dot(status)
-                Text(status.word).font(.caption).foregroundStyle(.secondary)
-            }
-            .lineLimit(1)
-            .fixedSize()
+            .lineLimit(2)
+            .fixedSize(horizontal: false, vertical: true)
         }
     }
 

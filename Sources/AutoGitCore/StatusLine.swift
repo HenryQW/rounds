@@ -12,9 +12,6 @@ public struct StatusLine: Equatable, Sendable {
     /// The two lines of the page Automation. The state with the next pass, or with what Stopped means for a rule that is on,
     /// then the last pass with all its counts, the skips too, or with the error that stopped it.
     public let pageState: String, pageLast: String
-    /// The state in the row of the sidebar, which has room for two words: a state that failed says so, and "Needs you" is a
-    /// gh that the user must install or sign in to.
-    public let word: String
     /// The detail of the one-line form (the foot of the session window), the longest first; the line shows the first
     /// that fits, or none. The pass in progress, else the last pass, then the last pass without its time: a pass of
     /// today keeps what it did, and an older pass keeps its day. A gh warning has no detail, because the warning is
@@ -56,7 +53,6 @@ public struct StatusLine: Equatable, Sendable {
         if let next, passRunning { briefs = [next] }
         self.briefs = problem == nil ? briefs : []
         let failed = problem != nil || recordError != nil || last?.error != nil || (last?.counts[.error] ?? 0) > 0
-        word = needsUser ? "Needs you" : (isOn ? "Running" : "Stopped") + (failed ? ", failed" : "")
         tone = needsUser ? .needsUser : failed ? .failed : !isOn ? .muted : passRunning ? .running : .ready
     }
 

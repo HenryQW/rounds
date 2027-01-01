@@ -187,10 +187,8 @@ struct SettingsView: View {
                 ScrollViewReader { scroll in
                     List(selection: Binding<SettingsPage?>(get: { row.id }, set: { if let page = $0 { open(page.row) } })) {
                         ForEach(PageRow.shown(houseRules: houseRules)) { row in
-                            HStack(spacing: Space.xs) {
-                                Label(row.title, systemImage: row.symbol).frame(maxWidth: .infinity, alignment: .leading)
-                                if houseRules, row.id == .autoApprove { AutoGitRowState() }
-                            }
+                            Label(row.title, systemImage: row.symbol)
+                                .frame(maxWidth: .infinity, alignment: .leading)
                                 .contentShape(.rect)
                                 // The list does not report a click on the row that is already selected.
                                 .simultaneousGesture(TapGesture().onEnded { open(row) })

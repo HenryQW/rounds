@@ -10,7 +10,7 @@ and changes only to code, tests, docs or the build.
 ### Features
 
 - The sidebar of the Rounds window has seven rows, one for each subject, and the pages of a subject are tabs.
-- House Rules has the name Automation. Its row in the sidebar says if it runs, and Start and Stop are at the top of its page.
+- House Rules has the name Automation.
 - The Auto Review page shows its rule as five steps, from who to what happens then, and each step has its settings. You add a name when you type it in a field, and you remove it with the cross on it or with Delete.
 - The Auto Merge page shows its rule in the same way, as four steps. When you remove a base branch, the page says that its label goes too, and it warns you when that branch comes back without its label.
 - The Workflow page shows its rule in the same way, as two steps: which events give a notice, and which bot gets it. You change the bot and the events of an owner on its line.

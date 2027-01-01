@@ -12,15 +12,12 @@ import AutoGitCore
 /// missing): two owners with a sent notice, a notice with no more tries, Orca not running with two notices that wait, or
 /// no owner. `window-prs` has the state `error`, so Last Call shows the notice with no more tries.
 /// `--demo-review approve|bot|no-bot` turns Auto Review on: it approves, asks a bot, or needs a bot.
-/// `--demo-running` shows Automation as started (stopped when missing); no pass runs.
 /// `--demo-key` lets the demo window take focus, so a check sees the active window's look (the toolbar and title draw
 /// differently while it is key). It takes the focus from the user's app: use it only while the user is idle.
 /// `--demo-active-rows` draws a selected row as in an active window, with no focus change.
 /// `--demo-appearance light|dark` sets the appearance (`-AppleInterfaceStyle Light` does not override a dark system).
 enum Demo {
     static let isOn = CommandLine.arguments.contains("--demo")
-    /// Shows the state of a started Automation. A demo runs no pass.
-    static let isRunning = isOn && CommandLine.arguments.contains("--demo-running")
     static let activeRows = isOn && CommandLine.arguments.contains("--demo-active-rows")
     /// One record for each process, so parallel demo copies do not replace each other's open file.
     static let store = store(of: getpid(), in: FileManager.default.temporaryDirectory)
