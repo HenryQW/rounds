@@ -54,6 +54,14 @@ private func wait(_ minutes: Double, _ state: SessionState, _ title: String) -> 
     #expect(page.words.contains { $0.contains("Plan") && $0.contains("Needs input") && $0.contains("atlas · Codex") }, "\(page.words)")
 }
 
+@MainActor @Test func theListsGiveATimeAsTheNumbersDo() {
+    let page = HistoryPage([wait(3025, .needsInput, "Plan")], now: now)
+    defer { page.close() }
+    // The number at the top, the legend, the longest wait and the project.
+    #expect(page.words.filter { $0.contains("50 h 25 min") }.count >= 4, "\(page.words)")
+    #expect(!page.words.contains { $0.contains("3025") }, "\(page.words)")
+}
+
 @MainActor @Test func theCountOfWaitsHasTheSeparatorOfThousands() {
     let page = HistoryPage(Array(repeating: wait(1, .ready, "Tidy"), count: 1234), now: now)
     defer { page.close() }
