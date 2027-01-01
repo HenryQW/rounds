@@ -97,8 +97,8 @@ enum GitHub {
         var failure: String { error ?? state?.reason ?? "unknown error" }
     }
 
-    /// One GraphQL call, and one more for new or edited PR bodies that `bodies` lacks (GH-4). `gh auth status` runs
-    /// only when a call fails, to tell "not signed in" from other errors.
+    /// The GraphQL calls of `GitHubData.fetch` (GH-4), and one or more for Skip paths. `gh auth status` runs only when a call
+    /// fails, to tell "not signed in" from other errors.
     static func fetch(config c: ConfigFields, withApprove: Bool, bodies: GitHubData.Bodies = [:]) async -> Fetch {
         // Demo mode runs no gh.
         if Demo.isOn { return Fetch(state: Demo.state == .signIn ? .notSignedIn : .signedIn(Demo.user), snapshot: Demo.snapshot(now: Date())) }
@@ -109,20 +109,14 @@ enum GitHub {
             try await read(gh, ["api", "graphql", "-f", "query=\(query)"] + fields.flatMap { ["-f", $0] })
         }
         do {
-            let search = withApprove ? GitHubData.searchFields(c.approve) : []
-            let json = try await graphql(GitHubData.query(withApprove ? c.approve : nil, withBodies: bodies.isEmpty), search)
-            var snap = try GitHubData.parse(json, teamKeys: c.linearTeamKeys, bodies: bodies)
-            if !snap.missingBodies.isEmpty {
-                let more = try await graphql(GitHubData.bodyQuery, snap.missingBodies.map { "ids[]=\($0)" })
-                let all = try bodies.merging(GitHubData.parseBodies(more)) { $1 }
-                snap = try GitHubData.parse(json, teamKeys: c.linearTeamKeys, bodies: all)
-            }
+            var snap = try await GitHubData.fetch(approve: withApprove ? c.approve : nil, teamKeys: c.linearTeamKeys,
+                                                  bodies: bodies, ask: graphql)
             // Skip paths: the files of the PRs that every other rule would approve, so a pass asks for few (D40).
             if withApprove, !c.approve.skipPaths.isEmpty {
                 let ids = snap.approveCandidates
                     .filter { !$0.id.isEmpty && ApproveRules.block($0, settings: c.approve) == nil }.map(\.id)
-                for chunk in stride(from: 0, to: ids.count, by: 100).map({ Array(ids[$0..<min($0 + 100, ids.count)]) }) {
-                    snap.addFiles(try GitHubData.parseFiles(try await graphql(GitHubData.filesQuery, chunk.map { "ids[]=\($0)" })))
+                for fields in GitHubData.idFields(ids) {
+                    snap.addFiles(try GitHubData.parseFiles(try await graphql(GitHubData.filesQuery, fields)))
                 }
             }
             f.snapshot = snap

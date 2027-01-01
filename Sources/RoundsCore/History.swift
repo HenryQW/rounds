@@ -25,6 +25,12 @@ public struct WaitInterval: Sendable, Equatable {
 
     public var duration: TimeInterval { end.timeIntervalSince(start) }
 
+    /// The project without the id that the home folder of a bot on another Mac can have at its end ("name-<UUID>").
+    var plainProject: String {
+        let name = project.dropLast(37)
+        return !name.isEmpty && project.dropLast(36).last == "-" && UUID(uuidString: String(project.suffix(36))) != nil ? String(name) : project
+    }
+
     /// One line of a history file: `<start ms>\t<end ms>\t<state>\t<source>\t<row id>\t<project>\t<title>\n`, with no
     /// tab or line break in a text field and the title cut to `titleLimit` characters.
     public var line: String {
@@ -231,7 +237,11 @@ public struct HistorySummary: Sendable, Equatable {
 
     public init(_ intervals: [WaitInterval], period: HistoryPeriod, now: Date, calendar: Calendar) {
         let first = period.start(now: now, calendar: calendar)
-        let inPeriod = intervals.filter { $0.start < now && $0.end > first }
+        let inPeriod = intervals.filter { $0.start < now && $0.end > first }.map { wait in
+            var wait = wait
+            wait.project = wait.plainProject
+            return wait
+        }
         count = inPeriod.count
         median = RoundsCore.median(inPeriod.map(\.duration))
         longest = Array(inPeriod.sorted { $0.duration > $1.duration }.prefix(5))

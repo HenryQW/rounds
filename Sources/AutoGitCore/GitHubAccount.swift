@@ -16,8 +16,13 @@ public struct CommandResult: Sendable, Equatable {
     public var message: String { parts.joined(separator: "\n\n") }
 
     /// The first part only: the stdout of a failed query is the reply of GitHub, for example an HTML page.
+    /// Each line one time: GitHub gives one error for each part of a query, and gh puts "gh: " before the first only.
     var reason: String {
-        (parts.first ?? "").split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        var seen: Set<String> = []
+        return (parts.first ?? "").split(whereSeparator: \.isNewline)
+            .map { $0.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+            .filter { !$0.isEmpty && seen.insert($0.hasPrefix("gh: ") ? String($0.dropFirst(4)) : $0).inserted }
+            .joined(separator: " ")
     }
 
     /// No token leaves here: the text goes to the log, the record and the screen.
@@ -72,14 +77,15 @@ public enum GitHubState: Equatable, Sendable {
         return dirs.map { "\($0)/gh" }.first(where: isExecutable)
     }
 
-    /// The problem state after the PR query, or nil when the query worked. `gh auth status` runs only after a failed
-    /// query, so a working refresh costs one gh call. nil `ghPath` means gh was not found.
+    /// The problem state after a query, or nil when the query worked. `gh auth status` runs only after a failed query, so a
+    /// refresh that works costs no extra gh call. nil `ghPath` means gh was not found.
     public static func problem(ghPath: String?, query: CommandResult?, authStatus: CommandResult?) -> GitHubState? {
         guard ghPath != nil else { return .notInstalled }
         guard let query else { return .failed("The GitHub query did not run.") }
         if query.status == 0 { return nil }
         if let authStatus, authStatus.status != 0 { return .notSignedIn }
-        return .failed(String("\(exited) \(query.status). \(query.reason)".prefix(300)))
+        let text = "\(exited) \(query.status). \(query.reason)"
+        return .failed(text.count > 300 ? text.prefix(299) + "…" : text)
     }
 
     private static let exited = "gh exited with status"

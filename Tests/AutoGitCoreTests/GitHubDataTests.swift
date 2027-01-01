@@ -29,8 +29,13 @@ private func response(_ prs: [String], search: [String]? = nil) -> Data {
     let s = search.map { #", "search": {"nodes": [\#($0.joined(separator: ","))]}"# } ?? ""
     return Data("""
     {"data": {"viewer": {"login": "me", "avatarUrl": "https://avatars.githubusercontent.com/u/1",
-      "pullRequests": {"nodes": [\(prs.joined(separator: ","))]}}\(s)}}
+      "pullRequests": {"pageInfo": {"hasNextPage": false, "endCursor": null}, "nodes": [\(prs.joined(separator: ","))]}}\(s)}}
     """.utf8)
+}
+
+private func parse(_ json: Data, teamKeys: [String] = [], bodies: GitHubData.Bodies = [:]) throws -> GitHubData.Snapshot {
+    let own: GitHubData.Response.Own = try GitHubData.payload(json)
+    return try GitHubData.snapshot([own.viewer], GitHubData.payload(json), teamKeys: teamKeys, bodies: bodies)
 }
 
 private let resolvedThread = #"{"isResolved": true, "isOutdated": false}"#
@@ -38,8 +43,8 @@ private let currentThread = #"{"isResolved": false, "isOutdated": false}"#
 private let outdatedThread = #"{"isResolved": false, "isOutdated": true}"#
 
 @Test func parsesAccountAndMergeFields() throws {
-    let snap = try GitHubData.parse(response([mine(1, updated: "2026-12-07T10:00:00Z",
-                                                    threads: "[\(resolvedThread), \(currentThread)]")]))
+    let snap = try parse(response([mine(1, updated: "2026-12-07T10:00:00Z",
+                                         threads: "[\(resolvedThread), \(currentThread)]")]))
     #expect(snap.user == GitHubUser(login: "me", avatarURL: URL(string: "https://avatars.githubusercontent.com/u/1")))
     let pr = try #require(snap.prs.first)
     #expect(pr.headOid == "sha1" && pr.mergeStateStatus == "CLEAN" && pr.unresolvedThreads == 1)
@@ -50,12 +55,12 @@ private let outdatedThread = #"{"isResolved": false, "isOutdated": true}"#
 
 @Test func threadsThatWereNotReadCountAsUnresolved() throws {
     // GitHub returns the first 100 threads; here 2 of 5, both resolved. The 3 that were not read block auto merge.
-    let snap = try GitHubData.parse(response([mine(1, updated: "2026-12-07T10:00:00Z",
-                                                    threads: "[\(resolvedThread), \(resolvedThread)]", threadCount: 5)]))
+    let snap = try parse(response([mine(1, updated: "2026-12-07T10:00:00Z",
+                                         threads: "[\(resolvedThread), \(resolvedThread)]", threadCount: 5)]))
     let pr = try #require(snap.prs.first)
     #expect(pr.unresolvedThreads == 3)
     #expect(MergeRules.blocks(pr, settings: MergeSettings()).contains(.unresolvedThreads(3)))
-    #expect(GitHubData.query(withApprove: false, withBodies: false).contains("reviewThreads(first: 100) { totalCount"))
+    #expect(GitHubData.ownQuery(withBodies: false).contains("reviewThreads(first: 100) { totalCount"))
 }
 
 @Test(arguments: [
@@ -66,8 +71,8 @@ private let outdatedThread = #"{"isResolved": false, "isOutdated": true}"#
     var c = ConfigFields()
     c.merge.enabled = true
     c.events = EventSettings(command: ["/usr/local/bin/notify-agent"], routes: [EventRoute(repo: "o/*", recipient: "team")])
-    let snap = try GitHubData.parse(response([mine(1, updated: "2026-12-07T10:00:00Z",
-                                                    threads: "[\(threads.joined(separator: ","))]")]))
+    let snap = try parse(response([mine(1, updated: "2026-12-07T10:00:00Z",
+                                         threads: "[\(threads.joined(separator: ","))]")]))
     let pr = try #require(snap.prs.first)
     let args = try #require(MergeRules.ghArguments(pr, settings: c.merge))
     #expect(Pass.plan(snap, config: c) == [reasons.isEmpty ? .merge(pr, arguments: args)
@@ -79,7 +84,7 @@ private let outdatedThread = #"{"isResolved": false, "isOutdated": true}"#
 }
 
 @Test func archivedReposDropAndNewestFirst() throws {
-    let snap = try GitHubData.parse(response([
+    let snap = try parse(response([
         mine(1, updated: "2026-12-05T10:00:00Z"), mine(2, updated: "2026-12-07T10:00:00Z", rollup: "FAILURE"),
         mine(3, updated: "2026-12-06T10:00:00Z"), mine(4, updated: "2026-12-08T10:00:00Z", archived: true),
     ]))
@@ -92,13 +97,13 @@ private let outdatedThread = #"{"isResolved": false, "isOutdated": true}"#
      {"state": "CHANGES_REQUESTED", "author": {"login": "bob"}}, {"state": "APPROVED", "author": null},
      {"state": "APPROVED", "author": {"login": "dave"}}]
     """
-    let pr = try #require(GitHubData.parse(response([mine(1, updated: "2026-12-07T10:00:00Z", reviews: reviews)])).prs.first)
+    let pr = try #require(parse(response([mine(1, updated: "2026-12-07T10:00:00Z", reviews: reviews)])).prs.first)
     #expect(pr.approvals == 2)
     #expect(pr.approvers == ["alice", "dave"] && pr.headRef == "henry/abc-1-fix" && pr.author == "me")
 }
 
 @Test func parsesApproveCandidatesAndSkipsNonPRHits() throws {
-    let snap = try GitHubData.parse(response([], search: [theirs, "{}"]))
+    let snap = try parse(response([], search: [theirs, "{}"]))
     let c = try #require(snap.approveCandidates.first)
     #expect(snap.approveCandidates.count == 1)
     #expect(c.author == "alice" && c.repo == "o/r" && c.rollupState == "SUCCESS" && c.headOid == "c0ffee")
@@ -107,11 +112,11 @@ private let outdatedThread = #"{"isResolved": false, "isOutdated": true}"#
     // A PR that the user already approved is no candidate (the search index can lag); a comment by the user is not an approval.
     let approved = theirs.replacingOccurrences(of: #""state": "COMMENTED""#, with: #""state": "APPROVED""#)
     let other = theirs.replacingOccurrences(of: #""login": "me"}, "state": "COMMENTED""#, with: #""login": "bob"}, "state": "APPROVED""#)
-    #expect(try GitHubData.parse(response([], search: [approved])).approveCandidates.isEmpty)
+    #expect(try parse(response([], search: [approved])).approveCandidates.isEmpty)
     // The user's change request must not get an approval when the search index still returns the PR.
     let rejected = theirs.replacingOccurrences(of: #""state": "COMMENTED""#, with: #""state": "CHANGES_REQUESTED""#)
-    #expect(try GitHubData.parse(response([], search: [rejected])).approveCandidates.isEmpty)
-    #expect(try GitHubData.parse(response([], search: [other])).approveCandidates.count == 1)
+    #expect(try parse(response([], search: [rejected])).approveCandidates.isEmpty)
+    #expect(try parse(response([], search: [other])).approveCandidates.count == 1)
 }
 
 @Test func parsesChangedFilesAndSkipsMissingPRs() throws {
@@ -120,14 +125,16 @@ private let outdatedThread = #"{"isResolved": false, "isOutdated": true}"#
     """#.utf8)
     let files = try GitHubData.parseFiles(json)
     #expect(files.count == 1 && files["PR_1"]?.paths == ["db/Migrations/1.sql"] && files["PR_1"]?.count == 120 && files["PR_1"]?.head == "a1")
-    #expect(GitHubData.query(withApprove: true, withBodies: false).contains("id number title url"))
 }
 
 @Test func approveSearchAsksBodiesOnlyForSkipKeywords() throws {
-    #expect(!GitHubData.query(withApprove: true, withBodies: false).contains("body"))
-    #expect(GitHubData.query(withApprove: true, withBodies: false, approveBodies: true).contains("id number title body url"))
+    var s = ApproveSettings()
+    s.authors = ["alice"]
+    #expect(!GitHubData.searchQuery(s).contains("body") && GitHubData.searchQuery(s).contains("id number title url"))
+    s.skipKeywords = ["WIP"]
+    #expect(GitHubData.searchQuery(s).contains("id number title body url"))
     let withBody = theirs.replacingOccurrences(of: #""number": 3,"#, with: #""number": 3, "body": "WIP, do not approve","#)
-    let c = try #require(GitHubData.parse(response([], search: [withBody])).approveCandidates.first)
+    let c = try #require(parse(response([], search: [withBody])).approveCandidates.first)
     #expect(c.body == "WIP, do not approve")
 }
 
@@ -135,25 +142,25 @@ private func date(_ s: String) -> Date { ISO8601DateFormatter().date(from: s)! }
 
 @Test func cachedBodyServesAnUneditedPR() throws {
     let cache: GitHubData.Bodies = ["PR_1": PRBody(edited: date("2026-12-06T10:00:00Z"), text: "Fixes XYZ-9")]
-    let snap = try GitHubData.parse(response([mine(1, updated: "2026-12-07T10:00:00Z", edited: "2026-12-06T10:00:00Z")]),
-                                    bodies: cache)
+    let snap = try parse(response([mine(1, updated: "2026-12-07T10:00:00Z", edited: "2026-12-06T10:00:00Z")]),
+                         bodies: cache)
     #expect(snap.prs.first?.linearKeys == ["ABC-1", "XYZ-9"])
     #expect(snap.missingBodies.isEmpty && snap.bodies == cache)
 }
 
 @Test func editedPRBodyIsMissing() throws {
     let cache: GitHubData.Bodies = ["PR_1": PRBody(edited: date("2026-12-06T10:00:00Z"), text: "Fixes XYZ-9")]
-    let snap = try GitHubData.parse(response([mine(1, updated: "2026-12-07T10:00:00Z", edited: "2026-12-07T09:00:00Z")]),
-                                    bodies: cache)
+    let snap = try parse(response([mine(1, updated: "2026-12-07T10:00:00Z", edited: "2026-12-07T09:00:00Z")]),
+                         bodies: cache)
     #expect(snap.prs.first?.linearKeys == ["ABC-1"])
     #expect(snap.missingBodies == ["PR_1"] && snap.bodies.isEmpty)
 }
 
 @Test func bodyInResponseIsUsedAndOnlyListedPRsAreKept() throws {
     let cache: GitHubData.Bodies = ["PR_1": PRBody(edited: nil, text: "old"), "PR_9": PRBody(edited: nil, text: "Fixes XYZ-9")]
-    let snap = try GitHubData.parse(response([mine(1, updated: "2026-12-07T10:00:00Z", body: "Fixes XYZ-7"),
-                                              mine(2, updated: "2026-12-07T10:00:00Z", archived: true, body: "x")]),
-                                    bodies: cache)
+    let snap = try parse(response([mine(1, updated: "2026-12-07T10:00:00Z", body: "Fixes XYZ-7"),
+                                   mine(2, updated: "2026-12-07T10:00:00Z", archived: true, body: "x")]),
+                         bodies: cache)
     #expect(snap.prs.first?.linearKeys == ["ABC-1", "XYZ-7"])
     #expect(snap.bodies == ["PR_1": PRBody(edited: nil, text: "Fixes XYZ-7")] && snap.missingBodies.isEmpty)
 }
@@ -165,7 +172,7 @@ private func date(_ s: String) -> Date { ISO8601DateFormatter().date(from: s)! }
 
 @Test func graphQLErrorsThrow() {
     #expect(throws: GitHubData.QueryError.self) {
-        try GitHubData.parse(Data(#"{"data": null, "errors": [{"message": "Bad credentials"}]}"#.utf8))
+        try parse(Data(#"{"data": null, "errors": [{"message": "Bad credentials"}]}"#.utf8))
     }
 }
 
@@ -177,12 +184,27 @@ private func date(_ s: String) -> Date { ISO8601DateFormatter().date(from: s)! }
     let search = "is:pr is:open archived:false -reviewed-by:@me org:Acme author:a author:b"
     #expect(GitHubData.approveSearch(s, now: now) == "\(search) created:>=2026-12-30T23:59:59Z")
     #expect(GitHubData.approveSearch(s, now: now.addingTimeInterval(1)) == "\(search) created:>=2026-12-31T00:00:00Z")
-    #expect(GitHubData.query(withApprove: true, withBodies: false).contains("search(query: $q"))
-    #expect(!GitHubData.query(withApprove: true, withBodies: true).contains("contexts"))
-    #expect(!GitHubData.query(withApprove: false, withBodies: false).contains("search("))
-    #expect(GitHubData.query(withApprove: false, withBodies: false).contains("states: OPEN"))
-    #expect(GitHubData.query(withApprove: false, withBodies: true).contains("body"))
-    #expect(!GitHubData.query(withApprove: false, withBodies: false).contains("body"))
+    #expect(!GitHubData.searchQuery(s).contains("contexts") && !GitHubData.searchQuery(s).contains("pullRequests("))
+    #expect(GitHubData.ownQuery(withBodies: true) == GitHubData.ownQuery(withBodies: false).replacing("lastEditedAt", with: "lastEditedAt body"))
+    #expect(GitHubData.ownQuery(withBodies: false) == """
+    query($after: String) {
+      viewer {
+        login avatarUrl
+        pullRequests(states: OPEN, first: 50, after: $after, orderBy: {field: CREATED_AT, direction: DESC}) {
+          pageInfo { hasNextPage endCursor }
+          nodes {
+            id lastEditedAt
+            number title url isDraft baseRefName headRefName headRefOid updatedAt reviewDecision mergeStateStatus
+            repository { nameWithOwner isArchived viewerDefaultMergeMethod }
+            labels(first: 20) { nodes { name } }
+            reviewThreads(first: 100) { totalCount nodes { isResolved isOutdated } }
+            latestReviews(first: 100) { nodes { state author { login } } }
+            commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+          }
+        }
+      }
+    }
+    """)
 }
 
 @Test func rerunTakesOnlyFailedRunsOfTheHeadCommit() throws {
@@ -211,10 +233,10 @@ private func back(_ state: String, body: String, login: String = "me", number: I
 
 private func candidates(search: [String] = [], back: [String]) throws -> [ApproveCandidate] {
     let json = """
-    {"data": {"viewer": {"login": "me", "avatarUrl": null, "pullRequests": {"nodes": []}},
+    {"data": {"viewer": {"login": "me", "avatarUrl": null, "pullRequests": {"pageInfo": {"hasNextPage": false, "endCursor": null}, "nodes": []}},
       "search": {"nodes": [\(search.joined(separator: ","))]}, "back": {"nodes": [\(back.joined(separator: ","))]}}}
     """
-    return try GitHubData.parse(Data(json.utf8)).approveCandidates
+    return try parse(Data(json.utf8)).approveCandidates
 }
 
 @Test func onlyTheReviewersChangeRequestComesBack() throws {
@@ -253,12 +275,10 @@ private func candidates(search: [String] = [], back: [String]) throws -> [Approv
     s.authors = ["alice"]
     let now = date("2027-01-02T23:59:59Z")
     #expect(GitHubData.searchFields(s, now: now) == ["q=is:pr is:open archived:false -reviewed-by:@me author:alice created:>=2026-12-30T23:59:59Z"])
-    let query = GitHubData.query(withApprove: true, withBodies: false)
-    #expect(query.hasPrefix("query($q: String!) {\n  viewer {"))
-    #expect(query.hasSuffix("""
-          }
-        }
-      }
+    let query = GitHubData.searchQuery(s)
+    #expect(query == """
+    query($q: String!) {
+      viewer { login }
       search(query: $q, type: ISSUE, first: 100) {
         nodes { ... on PullRequest {
           id number title url isDraft baseRefName headRefOid updatedAt author { login }
@@ -268,13 +288,13 @@ private func candidates(search: [String] = [], back: [String]) throws -> [Approv
         } }
       }
     }
-    """))
+    """)
     s.reviewer = "bot:Checker"
     #expect(GitHubData.searchFields(s, now: now) == [
         "q=is:pr is:open archived:false -reviewed-by:@me author:alice created:>=2026-12-30T23:59:59Z",
         "back=is:pr is:open archived:false reviewed-by:@me review:changes_requested author:alice created:>=2026-12-30T23:59:59Z",
     ])
-    let both = GitHubData.query(withApprove: true, withBodies: false, withBack: true)
+    let both = GitHubData.searchQuery(s)
     #expect(both.hasPrefix("query($q: String!, $back: String!) {"))
     #expect(both.contains("  search(query: $q, type: ISSUE, first: 100) {") && both.contains("  back: search(query: $back, type: ISSUE, first: 100) {"))
     #expect(both.contains("latestOpinionatedReviews(first: 100) { nodes { author { login } state body } }"))
@@ -299,22 +319,9 @@ private func requestSettings(authors: [String] = ["alice"]) -> ApproveSettings {
         "q=is:pr is:open archived:false -reviewed-by:@me org:acme author:alice created:>=2026-12-30T23:59:59Z",
         "back=is:pr is:open archived:false reviewed-by:@me review:changes_requested org:acme author:alice created:>=2026-12-30T23:59:59Z",
     ])
-    #expect(GitHubData.query(s, withBodies: false) == """
+    #expect(GitHubData.searchQuery(s) == """
     query($q: String!, $back: String!) {
-      viewer {
-        login avatarUrl
-        pullRequests(states: OPEN, first: 100, orderBy: {field: UPDATED_AT, direction: DESC}) {
-          nodes {
-            id lastEditedAt
-            number title url isDraft baseRefName headRefName headRefOid updatedAt reviewDecision mergeStateStatus
-            repository { nameWithOwner isArchived viewerDefaultMergeMethod }
-            labels(first: 20) { nodes { name } }
-            reviewThreads(first: 100) { totalCount nodes { isResolved isOutdated } }
-            latestReviews(first: 100) { nodes { state author { login } } }
-            commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
-          }
-        }
-      }
+      viewer { login }
       search(query: $q, type: ISSUE, first: 100) {
         nodes { ... on PullRequest {
           id number title url isDraft baseRefName headRefName headRefOid updatedAt author { login }
@@ -337,8 +344,7 @@ private func requestSettings(authors: [String] = ["alice"]) -> ApproveSettings {
     s.requestAuthors = ["bob"]
     s.reviewer = ""
     #expect(GitHubData.searchFields(s, now: now) == ["q=is:pr is:open archived:false -reviewed-by:@me org:acme author:alice created:>=2026-12-30T23:59:59Z"])
-    #expect(GitHubData.query(s, withBodies: false).hasPrefix("query($q: String!) {") && !GitHubData.query(s, withBodies: false).contains("asks"))
-    #expect(GitHubData.query(nil, withBodies: false).hasPrefix("query {") && !GitHubData.query(nil, withBodies: false).contains("search("))
+    #expect(GitHubData.searchQuery(s).hasPrefix("query($q: String!) {") && !GitHubData.searchQuery(s).contains("asks"))
 }
 
 @Test func theSearchForRequestsNamesTheUserAndTheSecondList() {
@@ -346,7 +352,7 @@ private func requestSettings(authors: [String] = ["alice"]) -> ApproveSettings {
     let asks = "asks=is:pr is:open archived:false user-review-requested:@me org:acme author:bob author:carol created:>=2026-12-30T23:59:59Z"
     let fields = GitHubData.searchFields(requestSettings(), now: now)
     #expect(fields.count == 3 && fields.last == asks)
-    let query = GitHubData.query(requestSettings(), withBodies: false)
+    let query = GitHubData.searchQuery(requestSettings())
     #expect(query.hasPrefix("query($q: String!, $back: String!, $asks: String!) {") && query.contains("  asks: search(query: $asks,"))
     #expect(query.contains("""
         reviewDecision viewerLatestReview { submittedAt } pending: reviews(states: PENDING, first: 1) { totalCount }
@@ -358,7 +364,7 @@ private func requestSettings(authors: [String] = ["alice"]) -> ApproveSettings {
         """))
     // With no author, `q` and `back` would find every PR, so they are in neither the variables nor the query.
     #expect(GitHubData.searchFields(requestSettings(authors: []), now: now) == [asks])
-    let alone = GitHubData.query(requestSettings(authors: []), withBodies: false)
+    let alone = GitHubData.searchQuery(requestSettings(authors: []))
     #expect(alone.hasPrefix("query($asks: String!) {") && alone.contains("  asks: search(query: $asks,") && alone.contains("headRefName"))
     #expect(!alone.contains("$q") && !alone.contains("$back") && alone.components(separatedBy: "search(").count == 2)
 }
@@ -382,8 +388,8 @@ private func asking(open: [String] = ["me"], requests: [(String, String)] = [("m
 
 private func requested(_ hit: String, search: [String] = []) throws -> [ApproveCandidate] {
     let q = search.isEmpty ? "" : #""search": {"nodes": [\#(search.joined(separator: ","))]}, "#
-    return try GitHubData.parse(Data("""
-    {"data": {"viewer": {"login": "Me", "avatarUrl": null, "pullRequests": {"nodes": []}}, \(q)"asks": {"nodes": [\(hit), {}]}}}
+    return try parse(Data("""
+    {"data": {"viewer": {"login": "Me", "avatarUrl": null, "pullRequests": {"pageInfo": {"hasNextPage": false, "endCursor": null}, "nodes": []}}, \(q)"asks": {"nodes": [\(hit), {}]}}}
     """.utf8)).approveCandidates
 }
 

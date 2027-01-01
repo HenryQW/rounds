@@ -62,7 +62,13 @@ func aTokenInTheOutputIsHidden(secret: String) {
 @Test func aLongReasonIsCut() {
     let r = CommandResult(status: 1, out: "", err: String(repeating: "x", count: 1000))
     guard case .failed(let text) = GitHubState.problem(ghPath: "/gh", query: r, authStatus: nil) else { Issue.record(); return }
-    #expect(text.count == 300)
+    #expect(text.count == 300 && text.hasSuffix("x…"))
+}
+
+@Test func aLineThatGitHubRepeatsShowsOneTime() {
+    let limit = "Resource limits for this query exceeded."
+    let r = CommandResult(status: 1, out: "", err: "gh: \(limit)\n\(limit)\nField 'nope' doesn't exist\n\(limit)\n")
+    #expect(GitHubState.problem(ghPath: "/gh", query: r, authStatus: nil) == .failed("gh exited with status 1. gh: \(limit) Field 'nope' doesn't exist"))
 }
 
 /// The texts of gh 2.108.0; the reset during a reply has no `Post "https://` before it.
