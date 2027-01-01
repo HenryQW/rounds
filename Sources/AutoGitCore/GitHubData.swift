@@ -98,7 +98,7 @@ public enum GitHubData {
         body.trimmingCharacters(in: .whitespacesAndNewlines).split(whereSeparator: \.isNewline).last.map(String.init) == reviewerMarker
     }
 
-    /// The search fields of `query(_:withBodies:)`. With a reviewer, `back` finds the PRs with a change request that
+    /// The fields of `searchQuery`. With a reviewer, `back` finds the PRs with a change request that
     /// the user reviewed, so a PR comes back to the reviewer after a new commit, and `asks` finds the PRs of
     /// `requestAuthors` that ask the user by name (a request to a team does not count). With no authors, `q` and `back`
     /// are left out: without an `author:` they find every PR.
@@ -109,56 +109,19 @@ public enum GitHubData {
             + (s.readsRequests ? ["asks=" + search("user-review-requested:@me", authors: s.requestAuthors, s, now: now)] : [])
     }
 
-    /// The query of a pass whose variables are `searchFields(s)`, or of a refresh with no search (nil).
-    public static func query(_ s: ApproveSettings?, withBodies: Bool) -> String {
-        guard let s else { return query(withApprove: false, withBodies: withBodies) }
-        return query(withApprove: !s.authors.isEmpty, withBodies: withBodies, approveBodies: !s.skipKeywords.isEmpty,
-                     withBack: !s.reviewer.isEmpty, withAsks: s.readsRequests)
-    }
+    /// The most pages of own PRs that a fetch reads (GH-4).
+    static let maxPages = 20
 
-    /// `gh api graphql -f query=<this> [-f <searchFields>]`. `states: OPEN` leaves out closed and merged PRs.
-    /// `viewer.pullRequests` answers in about 1.2 s, the search API in about 2 s (measured 2026-12-07), so My PRs
-    /// asks without the approve search. Bodies are most of the bytes, so they come only `withBodies` (D19), and the
-    /// search's only `approveBodies`, for skip keywords (D39). `withBack` adds the second search of `searchFields` (D64).
-    /// It reads the opinionated reviews: `latestReviews` drops the user's change request when a review is requested again,
-    /// and shows a later comment in its place. `withAsks` adds the search for review requests (D72), also without the
-    /// others. The user sees no pending review but their own, so `pending` counts only those.
-    /// shortcut: first 100 PRs of each list; page through if a list grows past that.
-    public static func query(withApprove: Bool, withBodies: Bool, approveBodies: Bool = false, withBack: Bool = false,
-                             withAsks: Bool = false) -> String {
-        func search(_ name: String, _ reviews: String) -> String {
-            """
-              \(name) {
-                nodes { ... on PullRequest {
-                  id number title\(approveBodies ? " body" : "") url isDraft baseRefName\(withBack || withAsks ? " headRefName" : "") headRefOid updatedAt author { login }
-                  repository { nameWithOwner }
-                  \(reviews)
-                  commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
-                } }
-              }
-            """
-        }
-        var approve = withApprove ? search("search(query: $q, type: ISSUE, first: 100)", "latestReviews(first: 100) { nodes { author { login } state } }") : ""
-        if withApprove, withBack {
-            approve += "\n" + search("back: search(query: $back, type: ISSUE, first: 100)",
-                                     "latestOpinionatedReviews(first: 100) { nodes { author { login } state body } }")
-        }
-        if withAsks {
-            approve += (approve.isEmpty ? "" : "\n") + search("asks: search(query: $asks, type: ISSUE, first: 100)", """
-                reviewDecision viewerLatestReview { submittedAt } pending: reviews(states: PENDING, first: 1) { totalCount }
-                      reviewRequests(first: 100) { nodes { requestedReviewer { ... on User { login } } } }
-                      latestOpinionatedReviews(first: 100) { nodes { author { login } state body } }
-                      timelineItems(itemTypes: [REVIEW_REQUESTED_EVENT], last: 100) { nodes { ... on ReviewRequestedEvent {
-                        createdAt requestedReviewer { ... on User { login } }
-                      } } }
-                """)
-        }
-        let variables = (withApprove ? ["$q"] + (withBack ? ["$back"] : []) : []) + (withAsks ? ["$asks"] : [])
-        return """
-        query\(variables.isEmpty ? "" : "(\(variables.map { $0 + ": String!" }.joined(separator: ", ")))") {
+    /// `gh api graphql -f query=<this> [-f after=<cursor>]`: one page of the user's open PRs, without the searches, because
+    /// GitHub stops a query at its resource limit (D89). By creation time: a list by update time loses a PR that changes
+    /// between two pages. Bodies are most of the bytes, so they come only `withBodies` (D19).
+    static func ownQuery(withBodies: Bool) -> String {
+        """
+        query($after: String) {
           viewer {
             login avatarUrl
-            pullRequests(states: OPEN, first: 100, orderBy: {field: UPDATED_AT, direction: DESC}) {
+            pullRequests(states: OPEN, first: 50, after: $after, orderBy: {field: CREATED_AT, direction: DESC}) {
+              pageInfo { hasNextPage endCursor }
               nodes {
                 id lastEditedAt\(withBodies ? " body" : "")
                 number title url isDraft baseRefName headRefName headRefOid updatedAt reviewDecision mergeStateStatus
@@ -170,7 +133,50 @@ public enum GitHubData {
               }
             }
           }
-        \(approve)
+        }
+        """
+    }
+
+    /// `gh api graphql -f query=<this> -f <searchFields>`: the searches of Auto Review. The bodies come only for skip
+    /// keywords (D39). `back` (D64) reads the opinionated reviews: `latestReviews` drops the user's change request when a
+    /// review is requested again, and shows a later comment in its place. In `asks` (D72), `pending` counts only the user's
+    /// own reviews, because GitHub shows no other pending review.
+    /// shortcut: first 100 PRs of each search; page through if a search grows past that.
+    static func searchQuery(_ s: ApproveSettings) -> String {
+        func search(_ name: String, _ reviews: String) -> String {
+            """
+              \(name) {
+                nodes { ... on PullRequest {
+                  id number title\(s.skipKeywords.isEmpty ? "" : " body") url isDraft baseRefName\(s.reviewer.isEmpty ? "" : " headRefName") headRefOid updatedAt author { login }
+                  repository { nameWithOwner }
+                  \(reviews)
+                  commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+                } }
+              }
+            """
+        }
+        var searches: [(variable: String, text: String)] = []
+        if !s.authors.isEmpty {
+            searches.append(("$q", search("search(query: $q, type: ISSUE, first: 100)", "latestReviews(first: 100) { nodes { author { login } state } }")))
+            if !s.reviewer.isEmpty {
+                searches.append(("$back", search("back: search(query: $back, type: ISSUE, first: 100)",
+                                                 "latestOpinionatedReviews(first: 100) { nodes { author { login } state body } }")))
+            }
+        }
+        if s.readsRequests {
+            searches.append(("$asks", search("asks: search(query: $asks, type: ISSUE, first: 100)", """
+                reviewDecision viewerLatestReview { submittedAt } pending: reviews(states: PENDING, first: 1) { totalCount }
+                      reviewRequests(first: 100) { nodes { requestedReviewer { ... on User { login } } } }
+                      latestOpinionatedReviews(first: 100) { nodes { author { login } state body } }
+                      timelineItems(itemTypes: [REVIEW_REQUESTED_EVENT], last: 100) { nodes { ... on ReviewRequestedEvent {
+                        createdAt requestedReviewer { ... on User { login } }
+                      } } }
+                """)))
+        }
+        return """
+        query(\(searches.map { $0.variable + ": String!" }.joined(separator: ", "))) {
+          viewer { login }
+        \(searches.map(\.text).joined(separator: "\n"))
         }
         """
     }
@@ -179,12 +185,17 @@ public enum GitHubData {
     public static let bodyQuery = "query($ids: [ID!]!) { nodes(ids: $ids) { ... on PullRequest { id lastEditedAt body } } }"
 
     /// `gh api graphql -f query=<this> -f ids[]=<id> ...`: the changed files of the approve candidates that pass every
-    /// other rule, only with Skip paths (D40). 100 PRs a call at most. The head commit shows whether the files are of
+    /// other rule, only with Skip paths (D40). The head commit shows whether the files are of
     /// the commit that the search checked.
     public static let filesQuery = """
         query($ids: [ID!]!) { nodes(ids: $ids) { ... on PullRequest {
           id headRefOid changedFiles files(first: 100) { nodes { path } } } } }
         """
+
+    /// The fields of each call for `ids`: GitHub takes 100 node ids a call at most.
+    public static func idFields(_ ids: [String]) -> [[String]] {
+        stride(from: 0, to: ids.count, by: 100).map { ids[$0..<min($0 + 100, ids.count)].map { "ids[]=\($0)" } }
+    }
 
     /// The changed files of one PR: the listed paths, the count, and the head commit that they are of.
     public typealias Files = (paths: [String], count: Int, head: String)
@@ -194,6 +205,31 @@ public enum GitHubData {
         let d: Response.Nodes<Response.Files?> = try payload(json)
         return Dictionary(d.nodes.compactMap { $0.map { ($0.id, ($0.files.nodes.map(\.path), $0.changedFiles, $0.headRefOid)) } },
                           uniquingKeysWith: { $1 })
+    }
+
+    /// Reads the snapshot of a pass, or of a refresh with no search (`approve` nil), and the PR bodies that `bodies` lacks
+    /// (GH-4). `ask(query, fields)` runs one call and returns the reply. An error of a call or in a reply stops the fetch, so
+    /// a partial list is never a snapshot. The user's PRs come last: a merge cannot be undone, so its data is the newest.
+    public static func fetch(approve: ApproveSettings?, teamKeys: [String] = [], bodies: Bodies = [:],
+                             ask: (_ query: String, _ fields: [String]) async throws -> Data) async throws -> Snapshot {
+        var searches: Response.Searches?
+        if let approve { searches = try payload(try await ask(searchQuery(approve), searchFields(approve))) }
+        var pages: [Response.Viewer] = [], after: String?
+        repeat {
+            let reply: Response.Own = try payload(try await ask(ownQuery(withBodies: bodies.isEmpty), after.map { ["after=\($0)"] } ?? []))
+            pages.append(reply.viewer)
+            let info = reply.viewer.pullRequests.pageInfo
+            guard info.hasNextPage else { break }
+            guard let next = info.endCursor, next != after, pages.count < maxPages else {
+                throw QueryError(errorDescription: "GitHub did not end the list of your open PRs after \(pages.count) pages.")
+            }
+            after = next
+        } while true
+        let snap = try snapshot(pages, searches, teamKeys: teamKeys, bodies: bodies)
+        guard !snap.missingBodies.isEmpty else { return snap }
+        var all = bodies
+        for fields in idFields(snap.missingBodies) { all.merge(try parseBodies(try await ask(bodyQuery, fields))) { $1 } }
+        return try snapshot(pages, searches, teamKeys: teamKeys, bodies: all)
     }
 
     public struct Snapshot: Equatable, Sendable {
@@ -321,10 +357,15 @@ public enum GitHubData {
         struct Viewer: Decodable {
             let login: String
             let avatarUrl: URL?
-            let pullRequests: Nodes<Mine>
+            let pullRequests: Page
         }
-        struct DataField: Decodable {
-            let viewer: Viewer
+        struct Page: Decodable {
+            let pageInfo: MergedSearch.Response.PageInfo
+            let nodes: [Mine]
+        }
+        struct Own: Decodable { let viewer: Viewer }
+        struct Searches: Decodable {
+            let viewer: Login
             let search: Nodes<Theirs>?
             let back: Nodes<Theirs>?
             let asks: Nodes<Theirs>?
@@ -362,13 +403,19 @@ public enum GitHubData {
                           uniquingKeysWith: { $1 })
     }
 
-    /// Parses the response. My PRs: repos that are not archived, newest update first. A PR's body is the one in the
-    /// response, else the one in `bodies` when the PR was not edited since, else missing.
-    public static func parse(_ json: Data, teamKeys: [String] = [], bodies: Bodies = [:]) throws -> Snapshot {
-        let data: Response.DataField = try payload(json)
-        let v = data.viewer
+    /// Puts the replies of one fetch together. My PRs: repos that are not archived, newest update first. A PR's body is the
+    /// one in the reply, else the one in `bodies` when the PR was not edited since, else missing.
+    static func snapshot(_ pages: [Response.Viewer], _ searches: Response.Searches?, teamKeys: [String] = [],
+                         bodies: Bodies = [:]) throws -> Snapshot {
+        // `gh auth switch` can run between two calls.
+        guard let v = pages.first, (pages.map(\.login) + [searches?.viewer.login ?? v.login]).allSatisfy({ $0 == v.login }) else {
+            throw QueryError(errorDescription: "The GitHub account of gh changed during the fetch.")
+        }
+        // A PR on two pages counts once, with its later state.
+        var ids = Set<String>()
+        let own = pages.reversed().flatMap(\.pullRequests.nodes).filter { ids.insert($0.id).inserted }
         var known: Bodies = [:], missing: [String] = []
-        let prs = v.pullRequests.nodes.filter { $0.repository.isArchived != true }.map { n in
+        let prs = own.filter { $0.repository.isArchived != true }.map { n in
             // Logins compare without case, as GitHub does; the first spelling stays.
             var seen = Set<String>()
             let approvers = n.latestReviews.nodes.filter { $0.state == "APPROVED" }.compactMap { $0.author?.login }
@@ -391,7 +438,7 @@ public enum GitHubData {
         .sorted { $0.updatedAt > $1.updatedAt }
         func mine(_ r: Response.Review) -> Bool { r.author?.login.caseInsensitiveCompare(v.login) == .orderedSame }
         // GH-7: a change request that the user wrote (no marker) never comes back.
-        let back = (data.back?.nodes ?? []).filter {
+        let back = (searches?.back?.nodes ?? []).filter {
             ($0.latestOpinionatedReviews?.nodes ?? []).contains {
                 mine($0) && $0.state == "CHANGES_REQUESTED" && endsWithMarker($0.body ?? "")
             }
@@ -410,7 +457,7 @@ public enum GitHubData {
                                  changesAskedByUser: opinion?.state == "CHANGES_REQUESTED" && !endsWithMarker(opinion?.body ?? ""),
                                  reviewInProgress: (n.pending?.totalCount ?? 0) > 0 || (n.viewerLatestReview != nil && submitted == nil))
         }
-        let asks = data.asks?.nodes ?? []
+        let asks = searches?.asks?.nodes ?? []
         let requests = Dictionary(asks.compactMap { n in n.url.flatMap { url in request(n).map { (url, $0) } } }, uniquingKeysWith: { $1 })
         var listed = Set<URL>()
         func candidate(_ n: Response.Theirs, byAuthors: Bool) -> ApproveCandidate? {
@@ -430,7 +477,7 @@ public enum GitHubData {
                 title: n.title ?? "", body: n.body ?? "", updatedAt: n.updatedAt, byAuthors: byAuthors, request: requests[url])
         }
         // A PR in both counts once, as one of the authors.
-        let candidates = ((data.search?.nodes ?? []) + back).compactMap { candidate($0, byAuthors: true) }
+        let candidates = ((searches?.search?.nodes ?? []) + back).compactMap { candidate($0, byAuthors: true) }
             + asks.filter { $0.url.map { requests[$0] != nil } ?? false }.compactMap { candidate($0, byAuthors: false) }
         return Snapshot(user: GitHubUser(login: v.login, avatarURL: v.avatarUrl), prs: prs, approveCandidates: candidates,
                         bodies: known, missingBodies: missing)

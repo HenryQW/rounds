@@ -28,6 +28,7 @@ and changes only to code, tests, docs or the build.
 
 ### Fixes
 
+- Auto Review and Auto Merge work again with many open pull requests. Each pass stopped with "Resource limits for this query exceeded". Your list of open pull requests also has no limit of 100 now.
 - A long account name on the AI Quota page stays on one line and does not touch the first value.
 - A negative balance on the AI Quota page has its minus first: -$2.76, or ≈-$2.76 for an estimate.
 - A reset on the AI Quota page that is not today shows its day: "resets Sat 7:00 PM".
