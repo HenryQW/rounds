@@ -5,9 +5,11 @@ import SwiftUI
 import TestDefaults
 import Testing
 
+/// Deferred: a window that the window server knows gets a "moved" event from it, which stops the main run loop. Between two tests that
+/// ends the process with status 0, and no later test runs.
 @MainActor private func window(_ view: some View, width: Double) -> (PageWindow, NSHostingView<AnyView>) {
-    let frame = NSRect(x: -4000, y: -4000, width: width, height: 200)
-    let window = PageWindow(contentRect: frame, styleMask: [.titled], backing: .buffered, defer: false)
+    let frame = NSRect(x: -20_000, y: 0, width: width, height: 200)
+    let window = PageWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: true)
     window.isReleasedWhenClosed = false
     let host = NSHostingView(rootView: AnyView(view.frame(width: width)))
     window.contentView = host
@@ -24,7 +26,7 @@ import Testing
     var heights: [Double] = []
     for (width, isMenu) in [(700.0, false), (260, true)] {
         let (window, host) = window(PageTabs("Automation", tabs, selection: .constant("merge")), width: width)
-        defer { window.close() }
+        defer { window.contentView = nil }
         let menu = Element(object: host).all.first { $0.role == "AXPopUpButton" }, control = views(host).compactMap { $0 as? NSSegmentedControl }.first
         #expect((menu != nil) == isMenu && (control != nil) == !isMenu, "\(width)")
         if let control { #expect((0..<3).map { control.label(forSegment: $0) } == ["Auto Review: On", "Auto Merge: Off", "Schedule"] && control.selectedSegment == 1) }
@@ -49,11 +51,7 @@ import Testing
     let state = SettingsState(defaults: MemoryDefaults(), houseRules: true)
     state.page = .filters
     let (window, _) = window(EmptyView(), width: 300)
-    defer {
-        window.close()
-        // The end of the edit leaves a block that stops the run loop. After the test it stops the loop of the process, which then ends with status 0 and runs no more tests.
-        RunLoop.main.run(until: Date() + 0.1)
-    }
+    defer { window.contentView = nil }
     window.identifier = NSUserInterfaceItemIdentifier(SettingsState.windowID)
     let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 100, height: 22))
     window.contentView?.addSubview(field)
