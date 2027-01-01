@@ -29,5 +29,7 @@ jobs:
           sh scripts/tests/check-architecture.sh
       - name: Check the update feed
         run: sh scripts/tests/appcast.sh
+      - name: Check that a stopped test run fails
+        run: sh scripts/tests/test.sh
       - name: Test Rounds
         run: scripts/test.sh --no-parallel
