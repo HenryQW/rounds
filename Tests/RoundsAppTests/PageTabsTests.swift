@@ -36,6 +36,19 @@ import Testing
     #expect(heights[0] == heights[1])
 }
 
+/// At the least width of the window, the three rules have their states beside the menu of Schedule.
+@MainActor @Test func theStatesBesideTheMenuStayInTheHeightOfTheTabs() throws {
+    let tabs = [PageTab("review", "Auto Review", isOn: false), PageTab("merge", "Auto Merge", isOn: false), PageTab("workflow", "Workflow", isOn: false),
+                PageTab("schedule", "Schedule")]
+    Element.turnOn()
+    let (window, host) = window(PageTabs("Automation", tabs, selection: .constant("schedule")), width: 370)
+    defer { window.contentView = nil }
+    let all = Element(object: host).all, menu = try #require(all.first { $0.role == "AXPopUpButton" }).frame
+    let states = all.filter { ($0.label + $0.text).contains(": Off") }
+    #expect(states.map { $0.label + $0.text } == ["Auto Review: Off\nAuto Merge: Off", "Workflow: Off"])
+    for state in states { #expect(state.frame.height <= 26 && abs(state.frame.midY - menu.midY) <= 1 && state.frame.maxX <= window.frame.maxX - 20, "\(state.frame) \(menu)") }
+}
+
 /// The window asks for the height of its content at the least width. A line with no limit then makes the page higher than the window.
 @MainActor @Test func aLongLineUnderTheTitleStaysLowInANarrowPage() {
     let line = "Next pass in 4 min · Last pass 9:35 PM · Failed: gh: HTTP 502 from api.github.com"

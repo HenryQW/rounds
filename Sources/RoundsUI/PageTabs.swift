@@ -27,8 +27,8 @@ public struct PageTab<ID: Hashable>: Identifiable {
 
 /// The title of a page with tabs and its tabs, which stay at the top while the page scrolls (spec 5.4).
 public struct PageTabs<ID: Hashable>: View {
-    /// Of the segmented control and of the pop-up menu, so a window that gets narrower moves nothing.
-    private static var height: CGFloat { 24 }
+    /// Of the segmented control and of the pop-up menu, so a window that gets narrower moves nothing. Two lines of states fit.
+    private static var height: CGFloat { 26 }
     private let title: String
     private let tabs: [PageTab<ID>]
     @Binding private var selection: ID
@@ -54,8 +54,10 @@ public struct PageTabs<ID: Hashable>: View {
                     picker.pickerStyle(.segmented).fixedSize()
                     HStack(spacing: Space.sm) {
                         picker.pickerStyle(.menu).fixedSize()
-                        Text(tabs.filter { $0.hasState && $0.id != selection }.map(\.title).joined(separator: "\n"))
-                            .font(.caption).foregroundStyle(.secondary).fixedSize()
+                        ForEach(Array(stride(from: 0, to: states.count, by: 2)), id: \.self) {
+                            Text(states[$0..<min($0 + 2, states.count)].joined(separator: "\n"))
+                                .font(.caption).foregroundStyle(.secondary).fixedSize()
+                        }
                     }
                 }
                 .frame(height: Self.height)
@@ -64,6 +66,9 @@ public struct PageTabs<ID: Hashable>: View {
         .padding(EdgeInsets(top: PageLayout.margin, leading: PageLayout.margin + PageLayout.inset, bottom: PageLayout.tabs, trailing: PageLayout.margin + PageLayout.inset))
         .frame(maxWidth: .infinity, alignment: .leading)
     }
+
+    /// The states of the tabs that do not show.
+    private var states: [String] { tabs.filter { $0.hasState && $0.id != selection }.map(\.title) }
 
     private var picker: some View {
         Picker("\(title) tabs", selection: $selection) { ForEach(tabs) { Text($0.title).tag($0.id) } }.labelsHidden()

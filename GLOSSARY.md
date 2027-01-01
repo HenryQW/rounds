@@ -219,7 +219,7 @@ The window that slides out from the pill's edge with the filter bar and the list
 _Avoid_: drawer, panel, popover
 
 **Rounds window**:
-The one main window of the app, with one sidebar for every page. The sidebar has a row for each subject: Pull Requests (only while Automation is on), AI Agents, Automation, Notifications, Tickets, This Mac and General. Its title is the name of the page (D69).
+The one main window of the app, with one sidebar for every page. The sidebar has a row for each subject: Pull Requests (only while Automation is on), AI Agents, Automation, Notifications, Tickets, This Mac and General. Its title is the name of the row (D69).
 _Avoid_: Settings window, Pull Requests window, Rounds Settings, House Rules window (the two windows until D69, and their names), main window
 
 **Tab**:

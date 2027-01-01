@@ -266,7 +266,7 @@ final class OrcaMonitor {
         onUpdate(report)
     }
 
-    /// The state of each other Mac that does not give all, for Settings > Agents.
+    /// The state of each other Mac that does not give all, for Settings > Sources.
     private func awayLines() -> [String] {
         let servers = hosts.compactMap { server, host in server.map { ($0.name, host) } }
         // The own calls of a server that Rounds knows are newer than the bot list.

@@ -41,6 +41,20 @@ func aSavedPageOpensItsRowAndTab(saved: String, row: String, tab: String) {
     #expect(page.rawValue == saved && page.row.title == row && page.title == tab)
 }
 
+/// The order that the owner chose (D88), written out: a row opens its first tab.
+@Test func theRowsAndTabsHaveTheOrderThatTheOwnerChose() {
+    let rows = PageRow.shown(houseRules: true).map { row in row.title + ": " + row.tabs(houseRules: true).map(\.title).joined(separator: ", ") }
+    #expect(rows == [
+        "Pull Requests: My PRs, Activity, Merged",
+        "AI Agents: AI Quota, Sources, Organizations, History",
+        "Automation: Auto Review, Auto Merge, Workflow, Schedule",
+        "Notifications: Notifications",
+        "Tickets: Tickets",
+        "This Mac: Keep Awake, Dark Screens",
+        "General: App, Pill, Filters, Keys",
+    ])
+}
+
 @Test func eachPageIsInOneRow() {
     let pages = PageRow.all.flatMap(\.pages)
     #expect(pages.count == SettingsPage.allCases.count && Set(pages) == Set(SettingsPage.allCases))

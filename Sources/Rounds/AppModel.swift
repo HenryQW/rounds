@@ -125,7 +125,7 @@ final class AppModel {
     @ObservationIgnored private(set) lazy var history = HistoryStore.shared
     @ObservationIgnored private var herdrAgents: [HerdrAgent] = []
     @ObservationIgnored private var herdr: HerdrMonitor?
-    /// Settings > Agents: Orca bot chats are a source (spec 2.5.1); off until the user turns it on.
+    /// Settings > Sources: Orca bot chats are a source (spec 2.5.1); off until the user turns it on.
     var orcaOn = appDefaults.bool(forKey: "orcaChats") {
         didSet {
             guard orcaOn != oldValue else { return }
