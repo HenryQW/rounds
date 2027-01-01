@@ -21,7 +21,7 @@ and changes only to code, tests, docs or the build.
 - Keep Awake and Dark Screens say their state at the top of the page, with the button that changes it. Keep Awake also says which of your apps run.
 - Each card on the Organizations page says which services its projects may send to.
 - Refresh on the AI Quota page makes magpie ask the AI providers again, for all accounts, one service or one account, and says which ones have new values. It needs a second magpie key. Without it, the page still reads the last values of magpie, but Refresh is off.
-- Each settings page and AI Quota start at the left edge of a large window. Auto Review, Auto Merge, Workflow, Tickets, Notifications and History use up to 960 points of the width.
+- All pages have one layout: the same left edge, the same width of up to 960 points, the same gaps, and the controls on one edge. The title of My PRs, Activity and Merged is at the top of the page, as on the other pages.
 - The History page shows its three numbers in one line with the period, the time of each state above the chart, and the state of each long wait with its colour.
 - The bars of the Merged page are purple, the colour that means merged on the other pages.
 - An icon or a colour means the same on each page. A failure is a red triangle, and what you must do is orange, also "gh not signed in" and "gh not found". A pull request that is ready to merge has a green check, because the merge sign means merged.
@@ -31,7 +31,8 @@ and changes only to code, tests, docs or the build.
 ### Fixes
 
 - A long account name on the AI Quota page stays on one line and does not touch the first value.
-- A negative balance on the AI Quota page has its minus first: -$2.76.
+- A negative balance on the AI Quota page has its minus first: -$2.76, or ≈-$2.76 for an estimate.
+- A reset on the AI Quota page that is not today shows its day: "resets Sat 7:00 PM".
 - A Git worktree of a project in Keep local now stays local, also when the folder of the worktree is in an organization. A worktree of a submodule now always stays local, because Rounds cannot check its main folder. So does a worktree of a bare repository or of a repository with a separate Git folder, unless that Git folder is named `.git`.
 - On the Organizations page, the card of an organization with no project says that nothing leaves this Mac.
 

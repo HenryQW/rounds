@@ -19,12 +19,12 @@ struct DarkScreensSettings: View {
         }
         Section {
             Toggle(isOn: $dark.followsSharing) {
-                described("Darken during Screen Sharing", "Starts when another Mac connects. The screens stay dark after it disconnects.", column: false)
+                described("Darken during Screen Sharing", "Starts when another Mac connects. The screens stay dark after it disconnects.")
             }
             LabeledContent {
                 ShortcutRecorder(shortcut: hotkey.current, state: recorder) { hotkey.register($0) }
             } label: {
-                described("Dark screens shortcut", "Darkens or lights up the screens, but not while Screen Sharing is in front on this Mac.", column: false)
+                described("Dark screens shortcut", "Darkens or lights up the screens, but not while Screen Sharing is in front on this Mac.")
             }
             .help("Works while the switch is on or the screens are dark. If Screen Sharing is in front on this Mac, bring another app to the front first.")
             if hotkey.current == nil {

@@ -176,6 +176,8 @@ struct MyPRsPage: View {
             }
         }
         .toolbar {
+            // With no window title, the buttons would go to the left.
+            ToolbarSpacer(.flexible)
             if model.loading {
                 ToolbarItem(placement: .primaryAction) { ProgressView().controlSize(.small) }
             }

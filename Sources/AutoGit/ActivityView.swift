@@ -281,6 +281,8 @@ struct ActivityPage: View {
         }
         // The scope is in the toolbar (LST-1); in the content, rows scrolled under it.
         .toolbar {
+            // With no window title, the buttons would go to the left.
+            ToolbarSpacer(.flexible)
             ToolbarItem(placement: .primaryAction) {
                 Picker("Passes", selection: $model.scope) {
                     Text("Live").tag(ActivityModel.Scope.live)

@@ -56,7 +56,7 @@ public struct PageTabs<ID: Hashable, Head: View>: View {
                 .frame(height: Self.height)
             }
         }
-        .padding(EdgeInsets(top: 20, leading: 30, bottom: Space.sm, trailing: 30))
+        .padding(EdgeInsets(top: PageLayout.margin, leading: PageLayout.margin + PageLayout.inset, bottom: PageLayout.tabs, trailing: PageLayout.margin + PageLayout.inset))
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 

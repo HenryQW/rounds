@@ -1,4 +1,5 @@
 import AppKit
+import RoundsUI
 import SwiftUI
 import TestDefaults
 import Testing
@@ -26,9 +27,25 @@ func thePercentNeverSaysMoreThanThereIs(left: Double, text: String) throws {
 
 @Test func anEmptyLimitComesBackAndAnotherResets() throws {
     let soon = now.addingTimeInterval(3600).formatted(.iso8601)
-    #expect(try words(["remaining": 0.0, "resetsAt": soon]).line?.hasPrefix("back at ") == true)
-    #expect(try words(["remaining": 5.0, "resetsAt": soon]).line?.hasPrefix("resets at ") == true)
+    #expect(try words(["remaining": 0.0, "resetsAt": soon]).line?.hasPrefix("back ") == true)
+    #expect(try words(["remaining": 5.0, "resetsAt": soon]).line?.hasPrefix("resets ") == true)
     #expect(try words(["remaining": 5.0]).line == nil)
+}
+
+/// At 20:07 on Friday 1 January 2027 in Singapore, where the next day starts at 16:00 UTC.
+@Test(arguments: [
+    ("2027-01-01T15:59:00Z", "at 11:59 PM"), ("2027-01-01T16:00:00Z", "Sat 12:00 AM"), ("2027-01-01T17:00:00Z", "Sat 1:00 AM"),
+    ("2027-01-02T11:00:00Z", "Sat 7:00 PM"), ("2027-01-02T12:07:00Z", "Sat, Jan 2"), ("2027-01-06T11:00:00Z", "Wed, Jan 6"),
+]) func aResetThatIsNotTodayShowsItsDay(resetsAt: String, text: String) throws {
+    let now = try Date("2027-01-01T12:07:00Z", strategy: .iso8601), zone = try #require(TimeZone(identifier: "Asia/Singapore"))
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = zone
+    let style = Date.FormatStyle(locale: Locale(identifier: "en_US"), calendar: calendar, timeZone: zone)
+    for (left, verb) in [(0.0, "back "), (5, "resets ")] {
+        let limit = try #require(QuotaLimit(window: ["name": "5 hours", "remaining": left, "resetsAt": resetsAt]))
+        // The system puts a narrow space before AM and PM.
+        #expect(QuotaWords(limit, now: now, style: style).line?.replacing("\u{202F}", with: " ") == verb + text)
+    }
 }
 
 /// The page is the window without the sidebar (230 pt), and without a scroll bar that always shows (17 pt).
@@ -39,12 +56,9 @@ func thePercentNeverSaysMoreThanThereIs(left: Double, text: String) throws {
     #expect(!QuotaLayout.hasColumns(1, width: 600 - 230))
 }
 
-/// 704 pt and two margins: a grouped form of the system in a wide window.
-@Test func aWideWindowMakesThePageWiderOnlyForColumns() {
-    #expect(QuotaLayout.maxWidth(widest: 4) == 744)
-    for (count, scale) in [(5, 1), (4, 1.3), (6, 1.3)] as [(Int, CGFloat)] {
-        #expect(QuotaLayout.hasColumns(count, width: QuotaLayout.maxWidth(widest: count, scale: scale), scale: scale))
-    }
+@Test func theWidestPageHasColumnsForSixLimits() {
+    let width = PageLayout.card + 2 * PageLayout.margin
+    for (count, scale) in [(6, 1), (4, 1.3)] as [(Int, CGFloat)] { #expect(QuotaLayout.hasColumns(count, width: width, scale: scale)) }
 }
 
 /// The page in a window off the screen, with one account for each item of `accounts`: its pin, and its limits with their percent left.
@@ -162,7 +176,7 @@ private func leftEdge(_ a: NSBitmapImageRep, _ b: NSBitmapImageRep) throws -> CG
     let page = try QuotaPage([("codex/1", [("7 days", 70)])], width: 1470)
     defer { page.close() }
     let row = try page.row("Account 0, Has quota").frame
-    #expect((-20_000 ... -19_970).contains(row.minX) && (690...704).contains(row.width), "\(row)")
+    #expect((-20_000 ... -19_970).contains(row.minX) && (946...960).contains(row.width), "\(row)")
 }
 
 @Test @MainActor func aHiddenLastAccountHasAWayBack() throws {

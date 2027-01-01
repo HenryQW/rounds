@@ -26,6 +26,9 @@ enum Demo {
     /// check from a terminal that has no Screen Recording permission (the app needs none to draw itself). The scene
     /// then takes no focus, so it never takes the user's keystrokes; the window has the look of an inactive window.
     static let snapshot = argument("--demo-snapshot")
+    /// `--demo-pages <folder> --demo-sizes <width>x<height>,…`: the app draws every page of the sidebar in each size into
+    /// `<folder>/<size>/<page>.png` and quits. Nothing comes on the screen. `PageLayoutTests` measures the pictures.
+    static let pages = argument("--demo-pages")
     /// `--demo-key` lets the Rounds window take the focus from the user's app (see the Demo of House Rules).
     static let takesFocus = CommandLine.arguments.contains("--demo-key")
     /// The content size of the Rounds window: `--demo-size`, else the first size, larger for
@@ -35,8 +38,39 @@ enum Demo {
     }
     /// `--demo-size <width>x<height>`: the content size in points of the Rounds window, and of the window that the snapshot draws.
     private static let snapshotSize: NSSize? = argument("--demo-size").flatMap { text in
+        size(text)
+    }
+
+    private static func size(_ text: String) -> NSSize? {
         let parts = text.split(separator: "x").compactMap { Double($0) }
         return parts.count == 2 ? NSSize(width: parts[0], height: parts[1]) : nil
+    }
+
+    @MainActor private static func drawPages(into folder: URL, sizes: [String]) async {
+        showQuota(nil)
+        SettingsState.shared.show(.general)
+        do {
+            try await Task.sleep(for: .seconds(1))
+            guard let window = NSApp.windows.first(where: { $0.identifier?.rawValue == SettingsState.windowID }) else { throw CocoaError(.fileNoSuchFile) }
+            for name in sizes {
+                guard let size = size(name) else { throw CocoaError(.formatting) }
+                let folder = folder.appending(path: name)
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                window.setContentSize(size)
+                try await Task.sleep(for: .milliseconds(500))
+                for page in SettingsPage.allCases {
+                    SettingsState.shared.page = page
+                    try await Task.sleep(for: .milliseconds(300))
+                    prepareSnapshot()
+                    try await Task.sleep(for: .milliseconds(50))
+                    try draw(window).write(to: folder.appending(path: page.rawValue + ".png"))
+                }
+            }
+        } catch {
+            FileHandle.standardError.write(Data("pages: \(error.localizedDescription)\n".utf8))
+            exit(1)
+        }
+        exit(0)
     }
     /// Scenes with no session in Your Turn: the running pill, and windows that open on Last Call with the Another round?
     /// banner. window-turn starts so, and after 2 s two sessions need the user, for `scripts/watch-frames.sh` (the banner
@@ -66,6 +100,10 @@ enum Demo {
         default: break
         }
         if CommandLine.arguments.contains("--demo-dark") { DarkScreens.shared.toggle() }
+        if let pages {
+            Task { await drawPages(into: URL(filePath: pages), sizes: (argument("--demo-sizes") ?? "960x908").split(separator: ",").map(String.init)) }
+            return
+        }
         if let snapshot {
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) { MainActor.assumeIsolated { prepareSnapshot() } }
             DispatchQueue.main.asyncAfter(deadline: .now() + 4) { MainActor.assumeIsolated { writeSnapshot(snapshot) } }
@@ -131,11 +169,28 @@ enum Demo {
     @MainActor private static func writeSnapshot(_ path: String) {
         let window = NSApp.windows.filter { $0.isVisible && $0.level == .normal }
             .max { $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height }
-        guard let view = window?.contentView?.superview ?? window?.contentView,
-              let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
-            FileHandle.standardError.write(Data("snapshot: no window to draw\n".utf8))
+        do {
+            guard let window else { throw CocoaError(.fileNoSuchFile) }
+            try draw(window).write(to: URL(fileURLWithPath: path))
+        } catch {
+            FileHandle.standardError.write(Data("snapshot: \(error.localizedDescription)\n".utf8))
             exit(1)
         }
+        exit(0)
+    }
+
+    /// Two pixels a point on each screen, so a hairline is as clear on a screen with one (a CI runner has one).
+    private static func bitmap(_ size: NSSize) -> NSBitmapImageRep? {
+        let image = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(ceil(size.width * 2)), pixelsHigh: Int(ceil(size.height * 2)), bitsPerSample: 8, samplesPerPixel: 4,
+                                     hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
+        image?.size = size
+        return image
+    }
+
+    /// The window with its title bar, as a PNG.
+    @MainActor private static func draw(_ window: NSWindow) throws -> Data {
+        guard let view = window.contentView?.superview ?? window.contentView,
+              let image = bitmap(view.bounds.size) else { throw CocoaError(.fileWriteUnknown) }
         view.cacheDisplay(in: view.bounds, to: image)
         // A list draws its rows in views of their own, which the draw of the window leaves out: draw each row over it,
         // inside the part of its list that shows (rows scroll under the bars at the head and the foot of a sidebar).
@@ -147,7 +202,7 @@ enum Demo {
                 return frame
             }
             func draw(_ part: NSView) {
-                guard let bitmap = part.bitmapImageRepForCachingDisplay(in: part.bounds) else { return }
+                guard let bitmap = bitmap(part.bounds.size) else { return }
                 part.cacheDisplay(in: part.bounds, to: bitmap)
                 bitmap.draw(in: place(part), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: false, hints: nil)
             }
@@ -167,7 +222,7 @@ enum Demo {
                 if row.isSelected {
                     // The selection of a list in a window that is not active: a grey fill. The row's own fill needs the
                     // window server and draws black here.
-                    (window?.effectiveAppearance ?? NSApp.effectiveAppearance).performAsCurrentDrawingAppearance {
+                    window.effectiveAppearance.performAsCurrentDrawingAppearance {
                         NSColor.unemphasizedSelectedContentBackgroundColor.setFill()
                         NSBezierPath(roundedRect: place(row), xRadius: 6, yRadius: 6).fill()
                     }
@@ -179,14 +234,8 @@ enum Demo {
             }
             NSGraphicsContext.restoreGraphicsState()
         }
-        do {
-            guard let png = image.representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }
-            try png.write(to: URL(fileURLWithPath: path))
-        } catch {
-            FileHandle.standardError.write(Data("snapshot: \(error.localizedDescription)\n".utf8))
-            exit(1)
-        }
-        exit(0)
+        guard let png = image.representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }
+        return png
     }
 
     /// The placeholder sessions: every state, a Ready row the user opened (seen), a starred row, a parent with a direct and an isolated child, background

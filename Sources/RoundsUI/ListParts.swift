@@ -268,7 +268,7 @@ public struct ErrorLine: View {
                 Spacer(minLength: 0)
             }
             .font(.callout)
-            .padding(.horizontal, 16)
+            .padding(.horizontal, PageLayout.margin + PageLayout.inset)
             .padding(.vertical, 8)
             Divider()
         }

@@ -32,7 +32,7 @@ struct RoundsApp: App {
         // NSApp does not exist yet in App.init; the drawer makes its pill once the app runs. The pill is the app's only
         // visible entry point: there is no menu bar item (spec 5.1).
         DispatchQueue.main.async {
-            EdgeDrawer.shared.start()
+            if Demo.pages == nil { EdgeDrawer.shared.start() }
             PanelController.shared.prepare()
             Demo.start()
             KeepAwake.shared.start()
