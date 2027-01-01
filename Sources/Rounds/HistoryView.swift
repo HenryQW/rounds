@@ -126,7 +126,7 @@ struct HistorySections: View {
                     .pickerStyle(.segmented).labelsHidden().fixedSize()
                 }
                 let shares = Array((state.split == .project ? s.byProject : s.byAgent).prefix(8))
-                ForEach(shares, id: \.name) { share in shareRow(share, top: shares[0].seconds) }
+                ForEach(shares, id: \.name) { share in shareRow(share, of: shares) }
             }
         }
     }
@@ -224,13 +224,13 @@ struct HistorySections: View {
     /// The minutes of each state in the bar under the pointer.
     private func barTip(_ bars: [HistorySummary.Bar], at start: Date) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(Self.minutes(bars.map(\.seconds).reduce(0, +))).font(.caption.weight(.semibold)).monospacedDigit()
+            Text(Self.duration(bars.map(\.seconds).reduce(0, +))).font(.caption.weight(.semibold)).monospacedDigit()
             Text(state.period == .today ? start.formatted(date: .omitted, time: .shortened) : Self.day(start))
                 .font(.caption).foregroundStyle(.secondary)
             ForEach(bars, id: \.state) { bar in
                 HStack(spacing: 6) {
                     dot(bar.state)
-                    Text(Self.minutes(bar.seconds)).monospacedDigit()
+                    Text(Self.duration(bar.seconds)).monospacedDigit()
                     Text(bar.state.title).foregroundStyle(.secondary)
                 }
                 .font(.caption)
@@ -268,7 +268,7 @@ struct HistorySections: View {
                             .cornerRadius(2)
                             // VoiceOver: "Monday, 09:00 to 10:00", "12 min".
                             .accessibilityLabel("\(days[weekday - 1]), \(label(hour)):00 to \(label((hour + 1) % 24)):00")
-                            .accessibilityValue(Self.minutes(seconds[weekday * 24 + hour] ?? 0))
+                            .accessibilityValue(Self.duration(seconds[weekday * 24 + hour] ?? 0))
                     }
                 }
             }
@@ -288,7 +288,7 @@ struct HistorySections: View {
             HStack(spacing: 4) {
                 Text("0 min")
                 ForEach(0..<5, id: \.self) { RoundedRectangle(cornerRadius: 2).fill(shade(top * Double($0) / 4)).frame(width: 12, height: 8) }
-                Text(Self.minutes(top))
+                Text(Self.duration(top))
             }
             .font(.caption).foregroundStyle(.secondary).monospacedDigit()
         }
@@ -314,7 +314,7 @@ struct HistorySections: View {
                 .layoutPriority(1)
                 Spacer(minLength: 8)
                 VStack(alignment: .trailing, spacing: 2) {
-                    Text(Self.minutes(wait.duration)).monospacedDigit()
+                    Text(Self.duration(wait.duration)).monospacedDigit()
                     Text(Self.when(wait.start)).font(.caption.monospaced()).foregroundStyle(.secondary)
                 }
                 .fixedSize()
@@ -330,17 +330,22 @@ struct HistorySections: View {
         .help(row == nil ? "This session is no longer in the list." : "Open the session")
     }
 
-    private func shareRow(_ share: HistorySummary.Share, top: TimeInterval) -> some View {
+    private func shareRow(_ share: HistorySummary.Share, of shares: [HistorySummary.Share]) -> some View {
         HStack(spacing: 8) {
             if state.split == .project { Badge(icon: nil, name: share.name, size: 16, letterScale: 0.65) } else { Badge.origin(share.name, size: 16) }
             Text(state.split == .project ? share.name : Self.agent(share.name)).lineLimit(1).frame(width: 120, alignment: .leading)
             GeometryReader { g in
                 RoundedRectangle(cornerRadius: 2).fill(.gray.opacity(0.6))
-                    .frame(width: max(3, g.size.width * share.seconds / max(top, 1)), height: 6)
+                    .frame(width: max(3, g.size.width * share.seconds / max(shares[0].seconds, 1)), height: 6)
                     .frame(maxHeight: .infinity)
             }
             .frame(height: 14)
-            Text(Self.minutes(share.seconds)).monospacedDigit().foregroundStyle(.secondary).frame(minWidth: 56, alignment: .trailing)
+            // As wide as the widest time of the list, so the bars end at one line.
+            ZStack(alignment: .trailing) {
+                ForEach(shares, id: \.name) { Text(Self.duration($0.seconds)).hidden() }
+                Text(Self.duration(share.seconds))
+            }
+            .monospacedDigit().foregroundStyle(.secondary).fixedSize().frame(minWidth: 56, alignment: .trailing)
         }
     }
 

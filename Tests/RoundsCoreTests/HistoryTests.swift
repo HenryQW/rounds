@@ -231,6 +231,18 @@ private let utc: Calendar = {
     #expect(week.cells.filter { $0.hour == 23 } == [HistorySummary.Cell(weekday: 1, hour: 23, seconds: 15 * 60)])
 }
 
+@Test func aBotOnAnotherMacCountsUnderItsPlainName() {
+    let id = "3b0c1f6e-8a52-4d1e-9c77-5f2a6e0d4b19"
+    func wait(_ project: String, minutes: Double) -> WaitInterval {
+        WaitInterval(start: at(0), end: at(minutes * 60), state: .ready, source: "orca", rowId: "r", project: project, title: "T")
+    }
+    // A name that is only an id, or that ends with a part of one, stays.
+    let s = HistorySummary([wait("nova-\(id)", minutes: 30), wait("nova", minutes: 20), wait(id, minutes: 10), wait("atlas-9c77", minutes: 5)],
+                           period: .today, now: at(7200), calendar: utc)
+    #expect(s.byProject == [.init(name: "nova", seconds: 3000), .init(name: id, seconds: 600), .init(name: "atlas-9c77", seconds: 300)])
+    #expect(s.longest.map(\.project) == ["nova", "nova", id, "atlas-9c77"])
+}
+
 @Test func monthCellsAverageByWeekday() {
     let now = utc.date(from: DateComponents(year: 2026, month: 11, day: 9, hour: 12))!  // a Monday
     let monday = utc.date(from: DateComponents(year: 2026, month: 11, day: 2, hour: 10))!
