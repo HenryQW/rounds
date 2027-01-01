@@ -75,7 +75,7 @@ components:
   row-selected: { fill: "{colors.selection}", text: white }
   settings-integration-row: { logo-tile: "28pt, logo 18pt, corner 7pt, {colors.hairline} 0.5pt, no fill or shadow", content: "two lines 2pt apart: the name, one callout line in secondary, or a wrapping orange explanation when action is needed", end: "right-aligned, centred: a status menu (7pt state dot and borderless menu), a native button, a repair or update button with a secondary removal menu, or the dot and word only", width: "full, no label column (Agents and Tickets pages)" }
   keycap: { padding: "6 by 2pt", min-width: 20pt, rounded: "{rounded.xs}", hairline: "{colors.hairline} 0.5pt" }
-  settings-sidebar: { width: 230pt, head: "while Automation is on: a state dot, Automation, Start or Stop, and two caption lines", rows: "seven, one for each subject, with no section titles; the pages of a row are tabs under its title" }
+  settings-sidebar: { width: 230pt, rows: "seven, one for each subject, with no section titles; the pages of a row are tabs under its title" }
 ---
 
 ## Overview

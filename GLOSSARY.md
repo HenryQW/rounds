@@ -219,7 +219,7 @@ The window that slides out from the pill's edge with the filter bar and the list
 _Avoid_: drawer, panel, popover
 
 **Rounds window**:
-The one main window of the app, with one sidebar for every page. The sidebar has a row for each subject: Pull Requests (only while Automation is on), AI Agents, Automation, Notifications, Tickets, This Mac and General. Its head shows the state of Automation. Its title is the name of the page (D69).
+The one main window of the app, with one sidebar for every page. The sidebar has a row for each subject: Pull Requests (only while Automation is on), AI Agents, Automation, Notifications, Tickets, This Mac and General. Its title is the name of the page (D69).
 _Avoid_: Settings window, Pull Requests window, Rounds Settings, House Rules window (the two windows until D69, and their names), main window
 
 **Tab**:
@@ -308,7 +308,7 @@ One part of a rule on its Settings page. Auto Review has five: Who, Where, Skip 
 _Avoid_: diagram, pipeline, flow chart (the older decisions use it)
 
 **Started / Stopped**:
-Started means passes run every interval while the app is open; Stopped means no pass runs. The state line shows the words "Running" and "Stopped" with one Start or Stop button, in the status row of the session window and the head of the sidebar of the Rounds window. Start asks first and says what the first pass does.
+Started means passes run every interval while the app is open; Stopped means no pass runs. The state line shows the words "Running" and "Stopped" with one Start or Stop button, in the status row of the session window and the head of the page Automation. Start asks first and says what the first pass does.
 _Avoid_: running, loaded
 
 **Dry run**:

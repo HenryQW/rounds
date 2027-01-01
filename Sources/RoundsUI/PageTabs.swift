@@ -26,20 +26,23 @@ public struct PageTab<ID: Hashable>: Identifiable {
 }
 
 /// The title of a page with tabs and its tabs, which stay at the top while the page scrolls (spec 5.4).
-public struct PageTabs<ID: Hashable>: View {
+public struct PageTabs<ID: Hashable, Head: View>: View {
     /// Of the segmented control and of the pop-up menu, so a window that gets narrower moves nothing.
     private static var height: CGFloat { 24 }
     private let title: String
     private let tabs: [PageTab<ID>]
     @Binding private var selection: ID
+    private let head: Head
 
-    public init(_ title: String, _ tabs: [PageTab<ID>], selection: Binding<ID>) {
-        (self.title, self.tabs, _selection) = (title, tabs, selection)
+    /// - Parameter head: what is true for each tab, between the title and the tabs.
+    public init(_ title: String, _ tabs: [PageTab<ID>], selection: Binding<ID>, @ViewBuilder head: () -> Head) {
+        (self.title, self.tabs, _selection, self.head) = (title, tabs, selection, head())
     }
 
     public var body: some View {
         VStack(alignment: .leading, spacing: Space.sm) {
             PageTitle(title)
+            head.padding(.bottom, Space.xs)
             if tabs.count > 1 {
                 // A pop-up menu takes the place of tabs that do not fit, with the states of the other tabs beside it.
                 ViewThatFits(in: .horizontal) {

@@ -23,7 +23,7 @@ import Testing
     Element.turnOn()
     var heights: [Double] = []
     for (width, isMenu) in [(700.0, false), (260, true)] {
-        let (window, host) = window(PageTabs("Automation", tabs, selection: .constant("merge")), width: width)
+        let (window, host) = window(PageTabs("Automation", tabs, selection: .constant("merge")) {}, width: width)
         defer { window.close() }
         let menu = Element(object: host).all.first { $0.role == "AXPopUpButton" }, control = views(host).compactMap { $0 as? NSSegmentedControl }.first
         #expect((menu != nil) == isMenu && (control != nil) == !isMenu, "\(width)")

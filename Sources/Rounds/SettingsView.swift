@@ -183,7 +183,6 @@ struct SettingsView: View {
         NavigationSplitView {
             // A stack, not safe-area insets: the list draws its rows under a transparent inset.
             VStack(spacing: 0) {
-                if houseRules { AutoGitSidebarHead().padding(.bottom, 8) }
                 // A click on the empty part of the list keeps the page.
                 ScrollViewReader { scroll in
                     List(selection: Binding<SettingsPage?>(get: { row.id }, set: { if let page = $0 { open(page.row) } })) {
@@ -219,7 +218,10 @@ struct SettingsView: View {
             // Outside the page, so a change of the tab keeps the keyboard focus on the tabs.
             .safeAreaBar(edge: .top, spacing: 0) {
                 if row.hasTabs {
-                    PageTabs(row.title, row.tabs(houseRules: houseRules).map(\.tab), selection: Binding(get: { shown }, set: { state.page = $0 })).id(row.id)
+                    PageTabs(row.title, row.tabs(houseRules: houseRules).map(\.tab), selection: Binding(get: { shown }, set: { state.page = $0 })) {
+                        if houseRules, row.id == .autoApprove { AutoGitPageHead() }
+                    }
+                    .id(row.id)
                 }
             }
             // Do not hide the toolbar background: the system then draws no scroll edge, a hard one included (WIN-5).

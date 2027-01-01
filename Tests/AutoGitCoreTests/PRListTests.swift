@@ -178,12 +178,15 @@ private func summary(dryRun: Bool = false, counts: [PassSummary.Kind: Int]) -> P
     let did = StatusLine(isOn: true, passRunning: false, due: due, now: now, problem: nil, recordError: nil,
                          last: summary([.approved: 2, .merged: 1, .skip: 5]))
     #expect(did.last.hasSuffix(" · 2 approved, 1 merged") && did.briefs == [did.last, "2 approved, 1 merged"])
+    // The page Automation has the room for the skips.
+    #expect(did.pageState == "Running · Next pass in 2 min" && did.pageLast.hasPrefix("Last pass ") && did.pageLast.hasSuffix(" · 2 approved, 1 merged, 5 skipped"))
     // An older pass keeps its day, not its counts.
     let later = StatusLine(isOn: false, passRunning: false, due: due, now: now.addingTimeInterval(3 * 86400), problem: nil, recordError: nil,
                            last: summary([.merged: 1]))
     #expect(later.briefs.count == 2 && later.briefs[1].hasPrefix("Last pass ") && later.briefs[0].hasSuffix(" · 1 merged"))
     let stopped = StatusLine(isOn: false, passRunning: false, due: due, now: now, problem: nil, recordError: nil, last: nil)
     #expect(stopped.state == "Stopped" && stopped.next == nil && stopped.briefs == ["No passes yet"] && stopped.tone == .muted)
+    #expect(stopped.pageState == "Stopped · No rule runs until you start" && stopped.pageLast == "No passes yet")
     // The one line shows the pass in progress in place of the last pass.
     let running = StatusLine(isOn: true, passRunning: true, due: due, now: now, problem: nil, recordError: nil, last: summary([.skip: 1]))
     #expect(running.briefs == ["Pass in progress"] && running.tone == .running)
@@ -192,6 +195,7 @@ private func summary(dryRun: Bool = false, counts: [PassSummary.Kind: Int]) -> P
     let noGH = StatusLine(isOn: true, passRunning: false, due: due, now: now, problem: "Not signed in to GitHub CLI", needsUser: true, recordError: nil,
                           last: summary([.skip: 1], error: "offline"))
     #expect(noGH.state == "Not signed in to GitHub CLI" && noGH.next == nil && noGH.briefs.isEmpty && noGH.tone == .needsUser)
+    #expect(noGH.pageState == noGH.state && noGH.pageLast.hasSuffix(" · Failed: offline"))
     #expect(StatusLine(isOn: true, passRunning: false, due: due, now: now, problem: "gh error", recordError: nil, last: nil).tone == .failed)
     #expect(StatusLine(isOn: true, passRunning: false, due: due, now: now, problem: nil, recordError: nil,
                        last: summary([.error: 1], error: "offline")).tone == .failed)

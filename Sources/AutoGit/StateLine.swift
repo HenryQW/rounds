@@ -5,17 +5,17 @@ import SwiftUI
 
 /// The state of House Rules and its one Start or Stop button (D53): the dot, the state word and the detail of
 /// `StatusLine`. Every place that shows the state uses this view, so the words and the colours are the same: the foot
-/// of the session window (ATT-3) and the head of the sidebar of the Rounds window (WIN-2).
+/// of the session window (ATT-3) and the head of the page Automation in the Rounds window (WIN-2).
 struct AutoGitStateLine: View {
     enum Layout {
         /// One line with the name, for the foot of the session window: "House Rules · Stopped" and the short detail.
         case line
-        /// The name, and under it the state word with the next pass, then the last pass.
-        case block
+        /// The state with the next pass, and under it the last pass, for the head of the page Automation.
+        case page
     }
 
     let model: AutoGitModel
-    var layout = Layout.block
+    let layout: Layout
     /// Runs after a command of the line opened the Rounds window.
     var opened: () -> Void = {}
     /// A click on the text of the one line, where it is a button.
@@ -38,21 +38,15 @@ struct AutoGitStateLine: View {
                 }
                 button.fixedSize()
             }
-        case .block:
+        case .page:
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
-                    // The dot centres on the middle of the name's capitals, as the dot of a session row does.
+                    // The dot centres on the middle of the capitals, as the dot of a session row does.
                     dot(status)
                         .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + NSFont.preferredFont(forTextStyle: .body).capHeight / 2 }
-                    Text("Automation").fontWeight(.medium).frame(maxWidth: .infinity, alignment: .leading)
-                    button
+                    Text(status.pageState).fontWeight(.medium)
                 }
-                // Under the name, and under the button, so the last pass has the full width.
-                Group {
-                    Text([status.state, status.next].compactMap(\.self).joined(separator: " · "))
-                    Text(status.last)
-                }
-                .font(.caption).foregroundStyle(.secondary).padding(.leading, 8 + Space.xs)
+                Text(status.pageLast).font(.callout).foregroundStyle(.secondary).padding(.leading, 8 + Space.xs)
             }
             .lineLimit(2)
             .fixedSize(horizontal: false, vertical: true)
