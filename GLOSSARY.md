@@ -219,14 +219,18 @@ The window that slides out from the pill's edge with the filter bar and the list
 _Avoid_: drawer, panel, popover
 
 **Rounds window**:
-The one main window of the app, with one sidebar for every page: My PRs, Activity and Merged (only while House Rules is on), the settings pages, and the pages of House Rules. Its head shows the state of House Rules. Its title is the name of the page (D69).
+The one main window of the app, with one sidebar for every page. The sidebar has a row for each subject: Pull Requests (only while Automation is on), AI Agents, Automation, Notifications, Tickets, This Mac and General. Its head shows the state of Automation. Its title is the name of the page (D69).
 _Avoid_: Settings window, Pull Requests window, Rounds Settings, House Rules window (the two windows until D69, and their names), main window
 
+**Tab**:
+One page of a sidebar row that has more than one, in the control under the title. Its name has the state of its switch, if it has one: "Auto Merge: On".
+_Avoid_: section, subpage
+
 **List page**:
-My PRs, Activity or Merged. It shows only while House Rules is on.
+My PRs, Activity or Merged. It shows only while Automation is on.
 
 **Settings page**:
-Each other page of the Rounds window: General to Keys, and the pages of House Rules. "Settings" in a text means these pages. Settings… opens the last one that showed.
+Each other page of the Rounds window: the pages of AI Agents other than AI Quota, Automation, Notifications, Tickets, This Mac and General. "Settings" in a text means these pages. Settings… opens the last one that showed.
 _Avoid_: preferences
 
 **Filter bar**:
@@ -277,26 +281,26 @@ _Avoid_: API key, main key
 The optional second magpie key, which Rounds uses only for a refresh and to test it. Without it, Refresh is off.
 _Avoid_: write key, admin key
 
-## House Rules
+## Automation
 
 Approves teammates' PRs, merges my own when they are ready, and lists my open PRs.
 
-**House Rules**:
-The part of Rounds that approves and merges pull requests by the user's rules. A top-level name, as Last Call is; the plain words beside it are "pull request rules". It names the feature only: its section and its state in the sidebar of the Rounds window, its switch and the status row. No page and no window has this name (D54).
-_Avoid_: Auto Git (its first name, which the code and its files keep), auto-git, PR bot
+**Automation**:
+The part of Rounds that approves and merges pull requests by the user's rules. A top-level name, as Last Call is; the plain words beside it are "pull request rules". It names the feature: its row and its state in the sidebar of the Rounds window, its switch and the status row (D88). In a text about a PR, Rounds is the one that acts: "Rounds merges it".
+_Avoid_: House Rules (its name until 2027-01-01, which the saved keys, the command line and the website of the last release keep), Auto Git (its first name, which the code and its files keep), auto-git, PR bot
 
 **Schedule**:
-The first Settings page of House Rules: the switch that turns it on, and the time between passes. Auto Review, Auto Merge and Workflow are the other three.
-_Avoid_: House Rules page, General
+The last tab of Automation: the switch that turns it on, and the time between passes. Auto Review, Auto Merge and Workflow are the other three.
+_Avoid_: General
 
-## House Rules: Passes
+## Automation: Passes
 
 **Pass**:
 One run of the rules that are on: one GitHub query, then the approvals and merges it allows, each written to the record and the log.
 _Avoid_: job, run
 
 **Rule**:
-Auto Review or Auto Merge, the two rules of House Rules; each has its own section in the rules (the Rounds setting `houseRules`) and its own Settings page, with an enabled switch. The two names have capitals and no hyphen in every text the user sees.
+Auto Review or Auto Merge, the two rules of Automation; each has its own section in the rules (the Rounds setting `houseRules`) and its own Settings page, with an enabled switch. The two names have capitals and no hyphen in every text the user sees.
 _Avoid_: function (the code comments and the older decisions use it), auto-merge, Auto Approve (the old name of Auto Review)
 
 **Step**:
@@ -331,11 +335,11 @@ The one summary notification of a fetch or a pass ("2 PRs changed"), NTF-1.
 _Avoid_: alert, banner
 
 **Event command**:
-The local program that House Rules runs, with no shell, when it merges a PR, when an open PR of the user has a merge conflict or failing CI or is blocked from Auto Merge, when a merge fails and when the Reviewer is to review a PR: one run for each change of state, with the JSON payload on stdin (EVT, D56). It is not a Notice: a Notice is a macOS notification on this Mac, and the event command lets another tool tell the user.
+The local program that Automation runs, with no shell, when it merges a PR, when an open PR of the user has a merge conflict or failing CI or is blocked from Auto Merge, when a merge fails and when the Reviewer is to review a PR: one run for each change of state, with the JSON payload on stdin (EVT, D56). It is not a Notice: a Notice is a macOS notification on this Mac, and the event command lets another tool tell the user.
 _Avoid_: webhook, hook (the Rounds hook is another thing), notification
 
 **Workflow**:
-The Settings page of House Rules that shows which events give a notice, and edits the routes of the event command to Orca bots: one line for each owner, with its bot, its events and the status of its last notice (SET-10, D61, D80).
+The Settings page of Automation that shows which events give a notice, and edits the routes of the event command to Orca bots: one line for each owner, with its bot, its events and the status of its last notice (SET-10, D61, D80).
 _Avoid_: Integrations, Orca page
 
 **Bot not told**:
@@ -365,7 +369,7 @@ _Avoid_: waiting, pending
 **Part week**:
 A week of the Merged chart that the range covers for fewer than 7 days: the first or the current week (D32).
 
-## House Rules: PRs
+## Automation: PRs
 
 **My PRs**:
 The user's own open PRs, from `gh` (author `@me`).

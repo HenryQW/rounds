@@ -336,9 +336,9 @@ func aFileThatCannotBeReadImportsNothing(text: String) throws { try withSettings
 @Test func aBadValueInTheSettingsIsAnErrorAndTheFileIsNotRead() throws { try withSettings(file: flat) { defaults, file in
     defaults.set("not rules", forKey: "houseRules")
     let error = #expect(throws: ConfigError.self) { try ConfigDocument.load(from: defaults, importing: file) }
-    #expect(error?.errorDescription == #"Cannot read the House Rules settings: The value of "houseRules" has the wrong type."#)
+    #expect(error?.errorDescription == #"Cannot read the Automation settings: The value of "houseRules" has the wrong type."#)
     defaults.set(["merge": ["bases": "dev"]], forKey: "houseRules")
-    #expect(throws: ConfigError.cannotRead("the House Rules settings", #"The value of "merge.bases" has the wrong type."#)) {
+    #expect(throws: ConfigError.cannotRead("the Automation settings", #"The value of "merge.bases" has the wrong type."#)) {
         try ConfigDocument.load(from: defaults, importing: file)
     }
     #expect(stored(defaults)?["authors"] == nil)

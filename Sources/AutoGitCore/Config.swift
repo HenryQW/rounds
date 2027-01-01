@@ -363,13 +363,13 @@ public struct ConfigDocument {
             if names[key] != nil {
                 labels[key, default: []].insert(trim(label))
             } else {
-                configLog.warning("House Rules dropped the label \(label, privacy: .public) of \(base, privacy: .public): Auto Merge does not merge into that base.")
+                configLog.warning("Automation dropped the label \(label, privacy: .public) of \(base, privacy: .public): Auto Merge does not merge into that base.")
             }
         }
         let branches = keys.compactMap { key -> MergeBranch? in
             let l = (labels[key] ?? []).sorted()
             guard l.count < 2 else {
-                configLog.warning("House Rules does not merge into \(names[key]!, privacy: .public): it has the labels \(l.joined(separator: ", "), privacy: .public), and only one can be required.")
+                configLog.warning("Automation does not merge into \(names[key]!, privacy: .public): it has the labels \(l.joined(separator: ", "), privacy: .public), and only one can be required.")
                 return nil
             }
             return MergeBranch(base: names[key]!, label: l.first ?? "")
@@ -500,7 +500,7 @@ public struct ConfigDocument {
                 if doc.migrated { defaults.set(doc.raw, forKey: defaultsKey) }
                 return doc
             } catch {
-                throw ConfigError.cannotRead("the House Rules settings", error.localizedDescription)
+                throw ConfigError.cannotRead("the Automation settings", error.localizedDescription)
             }
         }
         if defaults.bool(forKey: importedKey) { return try ConfigDocument(dictionary: [:]) }

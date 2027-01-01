@@ -27,8 +27,21 @@ public enum PageLayout {
     static let wideCard: CGFloat = 960
 }
 
-/// The title of a page and one line on what the page is for (spec 5.4).
+/// The title of a page (spec 5.4).
+struct PageTitle: View {
+    private let title: String
+
+    init(_ title: String) { self.title = title }
+
+    var body: some View {
+        Text(title).font(.system(size: 20, weight: .semibold)).tracking(-0.4).foregroundStyle(.primary) // style-ok: the page title (spec 5.4)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// The title of a page and one line on what the page is for (spec 5.4). A tab has the line only.
 public struct PageHeading: View {
+    @Environment(\.isTab) private var isTab
     private let title: String
     private let summary: String
     private let full: String?
@@ -38,7 +51,7 @@ public struct PageHeading: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.system(size: 20, weight: .semibold)).tracking(-0.4).foregroundStyle(.primary) // style-ok: the page title (spec 5.4)
+            if !isTab { PageTitle(title) }
             let line = Text(summary).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if let full { line.help(full).accessibilityLabel(full) } else { line }
         }

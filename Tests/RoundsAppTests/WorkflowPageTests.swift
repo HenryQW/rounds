@@ -247,7 +247,7 @@ private var plain: [String: Any] { ["repo": "acme/*", "recipient": "bot:Builder"
 }
 
 @MainActor @Test func theWarningAndSendTestFollowOrca() throws {
-    let warning = "Orca is not running. House Rules keeps each notice and sends it when Orca opens."
+    let warning = "Orca is not running. Rounds keeps each notice and sends it when Orca opens."
     for (state, says) in [(Orca.State.running, false), (.notRunning, true)] {
         let page = try Hosted([acme], orca: state)
         defer { page.close() }
@@ -312,7 +312,7 @@ private var plain: [String: Any] { ["repo": "acme/*", "recipient": "bot:Builder"
     for control in controls { #expect(control.frame.minX >= frame.minX && control.frame.maxX <= frame.maxX, "\(control.label)") }
     let rule = WorkflowRule(page.model.fields)
     for outcome in rule.when.outcomes + rule.tell.outcomes { #expect(page.texts.contains(outcome.phrase)) }
-    #expect(page.texts.contains("Merged: House Rules merged your PR, in a pass or from My PRs."))
+    #expect(page.texts.contains("Merged: Rounds merged your PR, in a pass or from My PRs."))
 }
 
 @MainActor @Test(arguments: [370.0, 560, 700]) func aLongNameStaysInItsLineAndALongBotInTheBox(_ width: Double) throws {

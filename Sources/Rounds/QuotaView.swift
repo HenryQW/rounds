@@ -339,7 +339,7 @@ struct QuotaView: View {
         }
     }
 
-    private static let refreshSymbol = "arrow.clockwise"
+    private static let symbol = "gauge.with.dots.needle.33percent", refreshSymbol = "arrow.clockwise"
 
     /// Only for an action of the user.
     private func refresh(_ target: RefreshTarget?) {
@@ -394,7 +394,7 @@ struct QuotaView: View {
     @ViewBuilder private var noList: some View {
         if store.address == nil {
             ContentUnavailableView {
-                Label("Connect to magpie", systemImage: SettingsPage.quota.symbol)
+                Label("Connect to magpie", systemImage: Self.symbol)
             } description: {
                 Text("This page shows the quota that magpie has for each AI account. Rounds needs the address of magpie and a read-only key.")
             } actions: {
@@ -415,7 +415,7 @@ struct QuotaView: View {
         } else if store.reply == nil {
             ProgressView()
         } else {
-            ContentUnavailableView("No Accounts", systemImage: SettingsPage.quota.symbol,
+            ContentUnavailableView("No Accounts", systemImage: Self.symbol,
                                    description: Text("magpie answers, but it has no AI account. Add one in magpie."))
         }
     }

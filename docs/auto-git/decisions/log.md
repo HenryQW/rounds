@@ -770,3 +770,13 @@ Append only. One entry per decision: `D<n>`, date, the question, the options, th
 - Limit: when the Git folder of a bare repository or a separate Git folder is named `.git`, Git shows the folder that holds it as the main checkout, and Rounds uses that folder. So the worktree can send when that folder has the rule. A rule on the real checkout of a separate Git folder does not count.
 - The line under Keep local says that the Git worktrees of a project go with it or stay local. The error of a move and the repair text of a broken rule name Keep Local as the way out.
 - Check: `Tests/RoundsCoreTests/OrganizationBoundaryTests.swift` and `Tests/RoundsCoreTests/OrganizationPolicyTests.swift`. Not checked: a real privacy denial of macOS.
+
+## D88: The sidebar has one row for each subject, and House Rules is Automation
+
+- Question (2027-01-01): the sidebar had 19 rows in four sections, so a page was hard to find. Which pages go together?
+- Choice (the owner picked it from pictures, 2027-01-01): seven rows with no section titles. The pages of a subject are tabs under the title of the row. A click on a row opens its first tab. The state of a switch is a word in its tab.
+- The name "House Rules" goes, because the user did not see what it does. The feature is Automation, and Rounds is the one that acts in a text about a PR. This replaces the name of D52 and the rule of D54 that no page has the name of the feature.
+- Not changed: the saved page (each tab keeps the raw value of its old page), the saved keys, `--house-rules-dry-run`, and the two skip reasons "House Rules was stopped" and "House Rules was turned off" in the record. Activity shows these two with the new name, so old and new lines read the same.
+- The tabs are the segmented control of the system. When they do not fit, a pop-up menu takes their place, because a cut name is not a name.
+- Agents is now Sources and the first page of General is App, so no tab has the name of its row.
+- Check: `Tests/RoundsAppTests/WindowPageTests.swift` (the 19 saved values), `Tests/RoundsAppTests/PageTabsTests.swift`, `Tests/AutoGitCoreTests/ActivityFeedTests.swift`. Not checked: VoiceOver by ear.

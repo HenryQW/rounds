@@ -153,8 +153,8 @@ public struct AutoGitStatusRow: View {
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .fixedSize()
-            .help("More House Rules commands")
-            .accessibilityLabel("More House Rules commands")
+            .help("More Automation commands")
+            .accessibilityLabel("More Automation commands")
         }
         .controlSize(.small)
     }

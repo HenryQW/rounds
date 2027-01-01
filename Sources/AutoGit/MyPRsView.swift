@@ -83,7 +83,7 @@ final class PRsModel {
         let error = await write()
         busy[pr.url] = nil
         if let error {
-            showAlert(failure, error)
+            showAlert(failure, Pass.shown(error))
             return
         }
         try? await Task.sleep(for: .seconds(5))
@@ -210,7 +210,7 @@ struct MyPRsPage: View {
                        available: failing) { Task { await model.rerunFailedJobs(pr) } },
             RowCommand(title: "Update Branch", symbol: "arrow.triangle.branch", available: behind) { Task { await model.updateBranch(pr) } },
             RowCommand(title: "Merge…", symbol: "arrow.triangle.merge", available: args != nil) {
-                guard let args, confirm("Merge \(pr.repo) #\(pr.number) into \(pr.base)?", "\(pr.title)\n\nHouse Rules merges it with \(how).",
+                guard let args, confirm("Merge \(pr.repo) #\(pr.number) into \(pr.base)?", "\(pr.title)\n\nRounds merges it with \(how).",
                                         button: "Merge") == .action else { return }
                 Task { await manual(.merge(pr, arguments: args)) }
             },

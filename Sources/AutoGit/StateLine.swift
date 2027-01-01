@@ -44,7 +44,7 @@ struct AutoGitStateLine: View {
                     // The dot centres on the middle of the name's capitals, as the dot of a session row does.
                     dot(status)
                         .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + NSFont.preferredFont(forTextStyle: .body).capHeight / 2 }
-                    Text("House Rules").fontWeight(.medium).frame(maxWidth: .infinity, alignment: .leading)
+                    Text("Automation").fontWeight(.medium).frame(maxWidth: .infinity, alignment: .leading)
                     button
                 }
                 // Under the name, and under the button, so the last pass has the full width.
@@ -61,7 +61,7 @@ struct AutoGitStateLine: View {
 
     /// The text of the one line: a button where a click does something, and one element for VoiceOver.
     @ViewBuilder private func label(_ status: StatusLine, @ViewBuilder _ text: () -> some View) -> some View {
-        let spoken = (["House Rules", status.state] + (status.next.map { [$0] } ?? []) + [status.last]).joined(separator: ". ")
+        let spoken = (["Automation", status.state] + (status.next.map { [$0] } ?? []) + [status.last]).joined(separator: ". ")
         if let textAction {
             Button(action: textAction) { text().contentShape(.rect) }.buttonStyle(.plain).accessibilityLabel(spoken)
         } else {
@@ -83,7 +83,7 @@ struct AutoGitStateLine: View {
     private func line(_ status: StatusLine, name: Bool, detail: String?) -> some View {
         HStack(spacing: Space.xs) {
             dot(status)
-            Text(name ? "House Rules · \(status.state)" : status.state).font(.caption.weight(.medium))
+            Text(name ? "Automation · \(status.state)" : status.state).font(.caption.weight(.medium))
             if let detail { Text(detail).font(.caption).foregroundStyle(.secondary) }
         }
         .lineLimit(1)

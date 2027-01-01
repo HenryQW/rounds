@@ -300,7 +300,7 @@ struct EnableSection: View {
                 // The pull requests that need you come into Last Call, or leave it.
                 AutoGitAttention.noteChange()
             })) {
-                described("House Rules", "Your PRs that need you show in Last Call. Nothing runs until you click Start.")
+                described("Automation", "Your PRs that need you show in Last Call. Nothing runs until you click Start.")
             }
         }
     }
@@ -486,7 +486,7 @@ struct SettingsView: View {
                 if asksBot {
                     help("Each time you are asked by name, not by team, if the PR needs your review.")
                 } else {
-                    note("No effect while House Rules approves by itself. Pick Ask a Bot to Review It.")
+                    note("No effect while Rounds approves by itself. Pick Ask a Bot to Review It.")
                 }
             }
         case .place:

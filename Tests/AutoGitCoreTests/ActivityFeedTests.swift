@@ -232,6 +232,18 @@ private func ending(_ after: (Record) throws -> Void) throws -> String? {
     } == "No error in the pass at 11:00 AM")
 }
 
+/// The record keeps the old name in these two reasons, so old and new passes have the same words in Activity.
+@Test(arguments: ["stopped", "turned off"])
+func aReasonWithTheOldNameShowsTheNewName(end: String) throws {
+    let r = try Record(), saved = "House Rules was \(end)", shown = "Automation was \(end)"
+    try r.pass(at(9), [notMerged(1, saved)])
+    let records = try r.store.skips(matching: shown, since: at(0), dryRun: false)
+    #expect(records.map(\.info?.reason) == [saved] && Pass.interruptions.contains(saved))
+    let page = try r.page(at(9, 1)).joined(separator: "\n")
+    #expect(page.contains(shown) && !page.contains("House Rules"), "\(page)")
+    #expect(ActivityFeed.historyText(records[0], asked: .init([], [])) == "Not merged: \(shown)")
+}
+
 @Test func aMergeThatFailsInEachPassIsOneOpenFailureWithTheUserInAuthors() throws {
     let r = try Record()
     for minute in [0, 10, 20] { try r.pass(at(9, minute), [notReviewedOwn(1), merge(1)], failing: [1: "HTTP 405"]) }
@@ -490,7 +502,7 @@ private func stopped(by block: MergeBlock) -> PullRequest {
     try r.pass(at(9), skips)
     let section = try r.sections(at(9, 1))[0], fold = try #require(section.folds.first)
     #expect(text(fold) == "14 other PRs skipped: 1 with merge conflicts, 2 with unresolved threads, 1 has changes requested, 3 drafts, "
-            + "2 into other bases, 2 need approval, 1 with \"a reason of tomorrow\", 1 with \"House Rules was stopped\", 1 sent for review")
+            + "2 into other bases, 2 need approval, 1 with \"a reason of tomorrow\", 1 with \"Automation was stopped\", 1 sent for review")
     // One of the 16 skips waits for CI, and one is the second skip of a PR.
     #expect(section.rows.count == 1 && fold.counts.map(\.number).reduce(0, +) == 14 && fold.folds.map(\.rows.count) == fold.counts.map(\.number))
     #expect(fold.folds.first { $0.label == "Into other bases" }?.rows.map(text)

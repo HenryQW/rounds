@@ -324,8 +324,8 @@ extension SettingsView {
         HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
             // With no command, House Rules keeps no notice.
             let keeps = !model.fields.events.command.isEmpty
-            note(orca == .notInstalled ? "Orca not found. " + (keeps ? "House Rules keeps each notice. Install Orca to send them." : "Install it to pick a bot or to send a test.")
-                    : "Orca is not running. " + (keeps ? "House Rules keeps each notice and sends it when Orca opens." : "Open it to pick a bot or to send a test."), isRisk: true)
+            note(orca == .notInstalled ? "Orca not found. " + (keeps ? "Rounds keeps each notice. Install Orca to send them." : "Install it to pick a bot or to send a test.")
+                    : "Orca is not running. " + (keeps ? "Rounds keeps each notice and sends it when Orca opens." : "Open it to pick a bot or to send a test."), isRisk: true)
             if orca == .notRunning {
                 Button("Open Orca") { NSWorkspace.shared.open(URL(filePath: Orca.app)) }
             }
@@ -432,10 +432,10 @@ struct ReviewerAction: View {
                 bot.purpose.frame(minHeight: 24)
             }
         }
-        Text(reviewer.isEmpty ? "House Rules approves it with your GitHub login." : "House Rules approves nothing. The bot reviews with your GitHub login.")
+        Text(reviewer.isEmpty ? "Rounds approves it with your GitHub login." : "Rounds approves nothing. The bot reviews with your GitHub login.")
             .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         if settings.fields.approve.needsBot {
-            NoteLine("Pick a bot. Until then, House Rules approves nothing and asks nobody.", .needsUser)
+            NoteLine("Pick a bot. Until then, Rounds approves nothing and asks nobody.", .needsUser)
         } else if !reviewer.isEmpty {
             if settings.fields.events.command.isEmpty {
                 Flow(spacing: Space.xs) {
@@ -490,7 +490,7 @@ private struct RouteSheet: View {
         VStack(alignment: .leading, spacing: Space.md) {
             VStack(alignment: .leading, spacing: Space.xxs) {
                 Text(draft.index == nil ? "Add Owner" : "Edit Owner").font(.headline)
-                Text("House Rules sends a notice to the bot when it merges or cannot merge a PR of this owner, and when your PR has a merge conflict or failing CI.")
+                Text("Rounds sends a notice to the bot when it merges or cannot merge a PR of this owner, and when your PR has a merge conflict or failing CI.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             Form {

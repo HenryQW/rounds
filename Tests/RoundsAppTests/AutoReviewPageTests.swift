@@ -567,7 +567,7 @@ func theLastNameRemovedSaysThatAllCount(_ label: String, _ text: String) throws 
     Element.turnOn()
     let page = try Hosted { $0.authors = ["ana"] }
     defer { page.close() }
-    let noBot = "Pick a bot. Until then, House Rules approves nothing and asks nobody."
+    let noBot = "Pick a bot. Until then, Rounds approves nothing and asks nobody."
     func shows(_ labels: String...) -> [Bool] { let texts = page.texts; return labels.map(texts.contains) }
     #expect(shows("Review body", "Edit Skip paths", "Edit Risk paths", noBot) == [true, true, false, false])
     page.workflow.setAsksBot(true, settings: page.model)
@@ -771,7 +771,7 @@ func theAutoReviewStepsTellWhatThePassDoes(_ c: ConfigFields) throws {
         #expect(rule.steps.allSatisfy { $0.part.isOff && $0.outcomes.isEmpty })
         return
     }
-    #expect(rule.state == "A pass runs every \(c.intervalMinutes) min while House Rules is started." && rule.steps.allSatisfy { !$0.part.isOff })
+    #expect(rule.state == "A pass runs every \(c.intervalMinutes) min while Automation runs." && rule.steps.allSatisfy { !$0.part.isOff })
     var given: [AutoReviewRule.Step: Set<String>] = [:], approves: Set<Bool> = []
     func run(_ pr: Theirs) throws {
         let plan = pr.plan(c)
