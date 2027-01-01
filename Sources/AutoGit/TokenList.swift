@@ -1,5 +1,6 @@
 import AppKit
 import AutoGitCore
+import RoundsUI
 import SwiftUI
 
 /// A list of names in one field, each saved name as a token with a cross: Return adds the typed text, the cross or Delete
@@ -16,7 +17,7 @@ struct TokenList: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             TokenField(list: self, items: settings.fields[keyPath: path], input: model.input)
-            if let error = model.error { InvalidValueLine(text: error).fixedSize(horizontal: false, vertical: true) }
+            if let error = model.error { NoteLine(error, .failed) }
         }
     }
 

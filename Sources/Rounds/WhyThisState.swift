@@ -1,5 +1,6 @@
 import AppKit
 import RoundsCore
+import RoundsUI
 import SwiftUI
 
 /// The open Why This State… popover (spec 5.2): the row, its classifier input and the explanation, taken when it
@@ -107,7 +108,7 @@ struct WhyThisStateView: View {
         }
         .fixedSize()
         if let error = why.error {
-            Label(error, systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.secondary)
+            NoteLine(error, .failed)
         }
         HStack {
             Spacer()

@@ -26,7 +26,7 @@ struct KeepAwakeSettings: View {
             CardHeading("While an app runs", line: "Any of these apps keeps the Mac awake.") { Button("Add App…", action: addApps) }
             ForEach(awake.apps, id: \.self, content: app)
             if let error = awake.addError {
-                Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
+                NoteLine(error, .failed)
             }
         }
         Section {
@@ -47,7 +47,7 @@ struct KeepAwakeSettings: View {
                 LabeledContent {
                     Button("Allow…", action: awake.askForAccess)
                 } label: {
-                    NoteLine("The mouse move is off: macOS needs the Accessibility permission for Rounds.", needsUser: true)
+                    NoteLine("The mouse move is off: macOS needs the Accessibility permission for Rounds.", .needsUser)
                 }
             }
         } footer: {
