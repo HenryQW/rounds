@@ -167,7 +167,7 @@ enum SettingsPage: String, CaseIterable, Identifiable {
         case .dark: "Black screens while you control this Mac from another Mac."
         case .filters: "What Last Call counts, and when a session is Aged."
         case .agents: "Where the live state of each session comes from."
-        case .organizations: "Which organizations may send session information."
+        case .organizations: "Which projects may send session information, and to which service."
         case .tickets: "Shows the Linear and GitHub issues of each session."
         case .notifications: "Sounds on this Mac, and remote messages when you are away."
         case .history: "When agents waited for you, today or in the last 7 or 30 days."

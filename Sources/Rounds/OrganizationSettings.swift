@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import Observation
 import RoundsCore
+import RoundsUI
 import SwiftUI
 
 /// Local organization rules. The store refuses corrupt data and reloads before every change.
@@ -75,8 +76,17 @@ final class OrganizationSettingsState {
         if loaded { TicketStore.shared.checkGitHub() }
     }
 
+    /// The broken folders at the last `checkFolders`, so that an open page follows a drive that goes or comes back.
+    private(set) var brokenFolders: [String] = []
+
+    func checkFolders() {
+        let broken = policy.brokenDirectories
+        if broken != brokenFolders { brokenFolders = broken }
+    }
+
     /// Names the folders whose rule no longer holds; nil when each rule holds. Read from the disk at each call.
     var brokenRules: String? {
+        _ = brokenFolders
         let folders = policy.brokenDirectories
         guard !folders.isEmpty else { return nil }
         return "All projects stay local, because \(folders.count == 1 ? "this folder is" : "these folders are") gone or replaced: "
@@ -209,54 +219,53 @@ final class OrganizationSettingsState {
     }
 }
 
+/// What a card of the page says about its organization, from the check that each send makes.
+struct OrganizationSends: Equatable {
+    struct Service: Equatable {
+        let name: String
+        let allowed: Bool
+    }
+
+    let services: [Service]
+    /// A rule is broken, so nothing is sent.
+    let isBlocked: Bool
+
+    init(_ policy: OrganizationPolicy, _ organization: UUID, destinations: [OrganizationDestination]) {
+        isBlocked = !policy.brokenDirectories.isEmpty
+        let known = destinations.map { destination in
+            Service(name: destination.title, allowed: policy.allowsTransmission(.classified(organizationID: organization.uuidString),
+                                                                               service: destination.service, destinationIdentity: destination.identity))
+        }
+        // A destination that Rounds cannot name now (Keychain not read, GitHub offline) can come back, and its permission counts then.
+        let other = Set(policy.grants.filter { $0.organizationID == organization }.map(\.service)).subtracting(destinations.map(\.service))
+        services = known + other.sorted().map { Service(name: Self.names[$0] ?? $0, allowed: true) }
+    }
+
+    private static let names = ["push-telegram": "Telegram", "push-bark": "Bark", "ticket-linear": "Linear", "ticket-github": "GitHub"]
+
+    var sends: Bool { !isBlocked && services.contains(where: \.allowed) }
+
+    var line: String {
+        if isBlocked { return "Blocked now: nothing leaves this Mac." }
+        return sends ? "Sends session information to the allowed services." : "No service is allowed: nothing leaves this Mac."
+    }
+}
+
 struct OrganizationSettingsView: View {
     let model: AppModel
     @Bindable private var state = OrganizationSettingsState.shared
-
-    private var paths: [String] {
-        let stored = state.policy.rules.compactMap { rule -> String? in
-            if case .directory(let path) = rule.match { return path }
-            return nil
-        }
-        // A worktree or a subfolder shows as its project: a rule on the main checkout covers its worktrees.
-        // Gone and temporary folders do not show.
-        let known = model.organizationDirectories.compactMap(organizationProject) + state.addedDirectories
-        return Array(Set(known + stored)).sorted()
-    }
-
-    private func organization(for path: String) -> UUID? {
-        guard case .classified(let id) = state.policy.classify(sessionDirectory: path, gitRemote: .unknown) else { return nil }
-        return UUID(uuidString: id)
-    }
+    private let pushes = PushStore.shared, tickets = TicketStore.shared
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                Text("Organizations").font(.title2.bold())
-                Text("Drag a project to an organization, or use its menu.").foregroundStyle(.secondary)
-                if let error = state.error { Text(error).foregroundStyle(.red).textSelection(.enabled) }
-                if let warning = state.warning { Text(warning).foregroundStyle(.orange).textSelection(.enabled) }
-                if let broken = state.brokenRules { Text(broken).foregroundStyle(.orange).textSelection(.enabled) }
-                if !state.loaded && !state.needsRecovery && state.mayRetry { Button("Retry") { state.retry() } }
-                if state.needsRecovery {
-                    Button("Recover Rules…") { state.confirmRecovery = true }
-                }
-                if state.loaded {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(alignment: .top, spacing: 20) {
-                            localColumn
-                            organizationsColumn
-                        }
-                        .frame(minWidth: 560, alignment: .topLeading)
-                        VStack(alignment: .leading, spacing: 20) {
-                            localColumn
-                            organizationsColumn
-                        }
-                    }
-                    Text("Rules apply to every Rounds session.").font(.caption).foregroundStyle(.secondary)
-                }
-            }
-            .padding(20)
+        // The Linear key is not observed, and this changes with it.
+        let _ = tickets.hasLinearKey
+        // A worktree or a subfolder shows as its project: a rule on the main checkout covers its worktrees.
+        // Gone and temporary folders do not show.
+        OrganizationsPage(state: state, projects: model.organizationDirectories.compactMap(organizationProject),
+                          destinations: pushes.organizationDestinations + tickets.organizationDestinations)
+        .onAppear {
+            pushes.prepareOrganizationDestinations()
+            tickets.prepareOrganizationDestinations()
         }
         .alert("Recover organization rules?", isPresented: $state.confirmRecovery) {
             Button("Cancel", role: .cancel) {}
@@ -281,63 +290,152 @@ struct OrganizationSettingsView: View {
             .padding(20).frame(width: 360)
         }
     }
+}
 
-    private var localColumn: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack { Text("Keep local").font(.headline); Spacer(); Button("Add Project…") { state.addProject() } }
-            Text("No ticket lookups or remote alerts. Moving a folder here also keeps its assigned child projects local.")
-                .font(.caption).foregroundStyle(.secondary)
-            projectList(paths.filter { organization(for: $0) == nil }, target: nil)
-            Text("Unmatched or conflicting rules stay local.").font(.caption).foregroundStyle(.secondary)
-        }.frame(maxWidth: .infinity, alignment: .topLeading)
+/// The Organizations page (spec 2.7.1): a card for each organization, with what it sends, and one for the projects that stay local.
+struct OrganizationsPage: View {
+    let state: OrganizationSettingsState
+    /// The projects of the sessions.
+    let projects: [String]
+    let destinations: [OrganizationDestination]
+
+    private var paths: [String] {
+        let stored = state.policy.rules.compactMap { rule -> String? in
+            if case .directory(let path) = rule.match { return path }
+            return nil
+        }
+        return Array(Set(projects + state.addedDirectories + stored)).sorted()
     }
 
-    private var organizationsColumn: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack { Text("Organizations").font(.headline); Spacer(); Button("Add Organization…") { state.addingOrganization = true } }
-            Text("Projects and their Git worktrees inherit their organization's rules.").font(.caption).foregroundStyle(.secondary)
-            ForEach(state.policy.organizations) { item in
-                GroupBox(item.name) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        projectList(paths.filter { organization(for: $0) == item.id }, target: item.id)
-                        Divider()
-                        Button("Review Permissions…") { state.permissionOrganization = item }
-                    }
-                }
-            }
-        }.frame(maxWidth: .infinity, alignment: .topLeading)
-    }
-
-    private func projectList(_ items: [String], target: UUID?) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            if items.isEmpty { Text("Drop projects here.").font(.caption).foregroundStyle(.secondary).padding(8) }
-            ForEach(items, id: \.self) { path in
-                HStack {
-                    Image(systemName: "line.3.horizontal").foregroundStyle(.secondary)
-                    VStack(alignment: .leading) {
-                        Text(URL(fileURLWithPath: path).lastPathComponent)
-                        Text(path).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
-                    }
-                    Spacer()
-                    Menu("Move") {
-                        Button("Keep Local") { state.assign(path, to: nil) }
-                        ForEach(state.policy.organizations) { organization in
-                            Button(organization.name) { state.assign(path, to: organization.id) }
+    var body: some View {
+        SettingsPageForm(SettingsPage.organizations.title, SettingsPage.organizations.summary) {
+            problems
+            if state.loaded {
+                let groups = state.policy.grouped(paths)
+                // Not in the ForEach: it does not run again for a folder that is gone, because its organizations are the same.
+                let allSends = Dictionary(uniqueKeysWithValues: state.policy.organizations.map { ($0.id, OrganizationSends(state.policy, $0.id, destinations: destinations)) })
+                ForEach(state.policy.organizations) { item in
+                    let sends = allSends[item.id]!
+                    card(item.id, groups[item.id] ?? []) {
+                        CardHeading(item.name, line: sends.line, mark: mark(sends: sends.sends)) {
+                            Button("Permissions…") { state.permissionOrganization = item }.accessibilityLabel("Permissions for \(item.name)…")
                         }
+                        if sends.sends { part(services(sends.services)) }
                     }
-                    .accessibilityLabel("Move \(URL(fileURLWithPath: path).lastPathComponent)")
                 }
-                .padding(8)
-                .draggable(path)
+                card(nil, groups[nil] ?? []) {
+                    CardHeading("Keep local", line: "Nothing leaves this Mac: no ticket lookup, no remote alert.", mark: mark(sends: false)) {
+                        Button("Add Project…") { state.addProject() }
+                    }
+                } notes: {
+                    VStack(alignment: .leading, spacing: Space.xxs) {
+                        NoteLine("Drag a project to an organization, or use its menu. Its Git worktrees go with it, in every session.")
+                        NoteLine("A project with no rule, or with rules that conflict, stays local. Moving a folder to Keep local also keeps its assigned child projects local.")
+                    }
+                }
+                Section {
+                    LabeledContent {
+                        Button("Add Organization…") { state.addingOrganization = true }
+                    } label: {
+                        Text("Each organization has its own projects and permissions.").font(.callout).foregroundStyle(.secondary)
+                    }
+                }
             }
         }
-        .frame(maxWidth: .infinity, minHeight: 58, alignment: .topLeading)
-        .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 6))
-        .dropDestination(for: String.self) { items, _ in
-            guard let path = items.first, paths.contains(path) else { return false }
-            state.assign(path, to: target)
-            return true
+        .task {
+            while !Task.isCancelled {
+                state.checkFolders()
+                try? await Task.sleep(for: .seconds(2))
+            }
         }
+    }
+
+    @ViewBuilder private var problems: some View {
+        let broken = state.brokenRules, canRetry = !state.loaded && !state.needsRecovery && state.mayRetry
+        if state.error != nil || state.warning != nil || broken != nil || canRetry || state.needsRecovery {
+            Section {
+                if let error = state.error { Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red).textSelection(.enabled) }
+                if let warning = state.warning { NoteLine(warning, needsUser: true).textSelection(.enabled) }
+                if let broken { NoteLine(broken, needsUser: true).textSelection(.enabled) }
+                if canRetry { Button("Retry") { state.retry() } }
+                if state.needsRecovery { Button("Recover Rules…") { state.confirmRecovery = true } }
+            }
+        }
+    }
+
+    private func mark(sends: Bool) -> FilledMark {
+        FilledMark(symbol: sends ? "paperplane.fill" : "lock.fill", base: sends ? .systemGreen : .systemGray, size: FilledMark.large)
+    }
+
+    /// One row of the form, so that a drop anywhere on the card counts.
+    private func card(_ target: UUID?, _ items: [String], @ViewBuilder heading: () -> some View, @ViewBuilder notes: () -> some View = { EmptyView() }) -> some View {
+        Section {
+            VStack(alignment: .leading, spacing: 0) {
+                heading()
+                if items.isEmpty { part(Text("No project. Drop one here.").font(.callout).foregroundStyle(.secondary).padding(.leading, CardLayout.gutter)) }
+                ForEach(items, id: \.self) { path in part(project(path)) }
+            }
+            .contentShape(.rect)
+            .dropDestination(for: String.self) { items, _ in
+                guard let path = items.first, paths.contains(path) else { return false }
+                state.assign(path, to: target)
+                return true
+            }
+        } footer: {
+            notes()
+        }
+    }
+
+    private func part(_ content: some View) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Divider().padding(.vertical, 9)
+            content
+        }
+    }
+
+    private func services(_ all: [OrganizationSends.Service]) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: Space.md) { serviceNames(all) }
+            VStack(alignment: .leading, spacing: Space.xxs) { serviceNames(all) }
+        }
+        .font(.callout).padding(.leading, CardLayout.gutter)
+    }
+
+    private func serviceNames(_ all: [OrganizationSends.Service]) -> some View {
+        ForEach(all, id: \.name) { service in
+            HStack(spacing: 6) {
+                Image(systemName: service.allowed ? "checkmark" : "lock.fill").font(.caption.weight(.semibold))
+                    .foregroundStyle(service.allowed ? AnyShapeStyle(Color.stateText(.systemGreen)) : AnyShapeStyle(.secondary))
+                    .accessibilityHidden(true)
+                Text(service.name).foregroundStyle(service.allowed ? .primary : .secondary)
+                Text(service.allowed ? "allowed" : "not allowed").foregroundStyle(.secondary)
+            }
+            .fixedSize()
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    private func project(_ path: String) -> some View {
+        let name = URL(fileURLWithPath: path).lastPathComponent
+        return HStack(spacing: Space.sm) {
+            Image(systemName: "line.3.horizontal").foregroundStyle(.secondary).frame(width: FilledMark.large).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name)
+                Text(path).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle).help(path)
+            }
+            .accessibilityElement(children: .combine)
+            Spacer(minLength: 0)
+            Menu("Move") {
+                Button("Keep Local") { state.assign(path, to: nil) }
+                ForEach(state.policy.organizations) { organization in
+                    Button(organization.name) { state.assign(path, to: organization.id) }
+                }
+            }
+            .fixedSize()
+            .menuName("Move \(name)")
+        }
+        .contentShape(.rect)
+        .draggable(path)
     }
 }
 
@@ -372,7 +470,7 @@ private struct OrganizationPermissionsView: View {
                         Text(destination.detail).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
                     }
                     Spacer()
-                    Text(allowed ? "Allowed" : "Local only").foregroundStyle(.secondary)
+                    Text(allowed ? "Allowed" : "Not allowed").foregroundStyle(.secondary)
                     if allowed {
                         Button("Revoke") { state.setPermission(organization: organization.id, destination: destination, allowed: false) }
                     } else {

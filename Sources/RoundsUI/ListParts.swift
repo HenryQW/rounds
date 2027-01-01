@@ -102,6 +102,8 @@ public struct CardHeading<Icon: View, Note: View, Columns: View, Control: View>:
     private let columns: Columns
     private let control: Control
     private let isFormRow: Bool
+    private let line: String?
+    private let mark: FilledMark?
     /// From the hover fill to the icon.
     private static var inset: CGFloat { Space.lg }
 
@@ -112,19 +114,35 @@ public struct CardHeading<Icon: View, Note: View, Columns: View, Control: View>:
         (self.title, self.count, self.label, self.titleWidth) = (title, count, label, titleWidth)
         (self.folded, self.hovered, self.selected, self.onHover, self.toggle) = (folded, hovered, selected, onHover, toggle)
         (self.icon, self.note, self.columns, self.control) = (icon(), note(), columns(), control())
-        isFormRow = false
+        (isFormRow, line, mark) = (false, nil, nil)
     }
 
-    /// The first row of a card in a settings form, which gives the insets.
-    public init(_ title: String, @ViewBuilder control: () -> Control = { EmptyView() }) where Icon == EmptyView, Note == EmptyView, Columns == EmptyView {
+    /// The first row of a card in a settings form, which gives the insets. `line`: one grey line under the title, for a card that says its state.
+    public init(_ title: String, line: String? = nil, mark: FilledMark? = nil, @ViewBuilder control: () -> Control = { EmptyView() }) where Icon == EmptyView, Note == EmptyView, Columns == EmptyView {
         (self.title, self.count, self.label, self.titleWidth) = (title, nil, title, nil)
         (self.folded, self.hovered, self.selected, self.onHover, self.toggle) = (nil, false, false, { _ in }, {})
         (self.icon, self.note, self.columns, self.control) = (EmptyView(), EmptyView(), EmptyView(), control())
-        isFormRow = true
+        (self.isFormRow, self.line, self.mark) = (true, line, mark)
     }
 
     public var body: some View {
-        if isFormRow {
+        if let line {
+            HStack(spacing: Space.sm) {
+                mark.accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    name()
+                    Text(line).font(.callout).foregroundStyle(.secondary).explanationWidth()
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                // The text takes the width that the control leaves.
+                .layoutPriority(1)
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
+                control.fixedSize()
+            }
+            .padding(.vertical, mark == nil ? 0 : Space.xxs)
+        } else if isFormRow {
             // In a narrow window the control goes under the title.
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: Space.xs) {
@@ -183,6 +201,32 @@ public struct CardHeading<Icon: View, Note: View, Columns: View, Control: View>:
             columns
         }
         .frame(minHeight: 22)
+    }
+}
+
+extension View {
+    /// The name of a menu for VoiceOver. A menu with a text label drops each name of its own (macOS 27), so a group has it.
+    public func menuName(_ name: String) -> some View { accessibilityElement(children: .contain).accessibilityLabel(name) }
+}
+
+/// A note under or in a card: a grey info mark, or the orange mark of what needs the user.
+public struct NoteLine: View {
+    private let text: String
+    private let needsUser: Bool
+    private let symbol: String
+
+    public init(_ text: String, needsUser: Bool = false, symbol: String? = nil) {
+        (self.text, self.needsUser) = (text, needsUser)
+        self.symbol = symbol ?? (needsUser ? "exclamationmark.circle.fill" : "info.circle")
+    }
+
+    public var body: some View {
+        Label {
+            Text(text).foregroundStyle(needsUser ? AnyShapeStyle(Color.stateText(.systemOrange)) : AnyShapeStyle(.secondary))
+        } icon: {
+            Image(systemName: symbol).foregroundStyle(needsUser ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
+        }
+        .font(.callout).fixedSize(horizontal: false, vertical: true).explanationWidth()
     }
 }
 

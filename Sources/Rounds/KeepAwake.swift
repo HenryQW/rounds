@@ -45,6 +45,8 @@ final class KeepAwake {
 
     private(set) var session = AwakeSession()
     private(set) var minutesLeft: Int?
+    /// The selected apps that run now, also while they do not keep the Mac awake.
+    private(set) var running: Set<String> = []
     /// macOS lets Rounds post the mouse move.
     private(set) var canMove = false
     /// The apps, by bundle id, that keep the Mac awake while they run.
@@ -121,7 +123,8 @@ final class KeepAwake {
         timer?.cancel()
         (timer, nextTick) = (nil, nil)
         let now = mac.now()
-        session.update(now: now, running: apps.isEmpty ? [] : mac.running().intersection(apps))
+        running = apps.isEmpty ? [] : mac.running().intersection(apps)
+        session.update(now: now, running: running)
         hold.isOn = session.hold != nil && !Demo.isOn
         minutesLeft = session.minutesLeft(now: now)
         canMove = mac.canPost()

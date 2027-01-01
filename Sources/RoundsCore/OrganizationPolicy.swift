@@ -89,9 +89,7 @@ public struct OrganizationPolicy: Sendable {
         }
         if let organizationID { try result.addRule(organizationID: organizationID, match: .directory(path)) }
         // Another broken rule blocks each send, but not the repair of this one.
-        var holding = result
-        let broken = Set(holding.brokenDirectories)
-        holding.rules.removeAll { if case .directory(let folder) = $0.match { broken.contains(folder) } else { false } }
+        let holding = result.withoutBrokenRules
         let match = holding.classify(sessionDirectory: path, gitRemote: .unknown)
         if let organizationID {
             guard match == .classified(organizationID: organizationID.uuidString) else { throw OrganizationPolicyError.conflict }
@@ -153,6 +151,27 @@ public struct OrganizationPolicy: Sendable {
             if let identity = directoryIdentity(path), identity.path.utf8.elementsEqual((rule.resolvedDirectory ?? "").utf8),
                identity.volume == rule.directoryVolume, identity.inode == rule.directoryInode { return nil }
             return path
+        }
+    }
+
+    private var withoutBrokenRules: Self {
+        var holding = self
+        let broken = Set(brokenDirectories)
+        holding.rules.removeAll { if case .directory(let folder) = $0.match { broken.contains(folder) } else { false } }
+        return holding
+    }
+
+    /// The folders under the organization that each one is in, or nil. For the settings page only: a broken rule blocks each
+    /// send, but its folder and the others stay in their organizations.
+    public func grouped(_ folders: [String]) -> [UUID?: [String]] {
+        let broken = Set(brokenDirectories), holding = withoutBrokenRules
+        return Dictionary(grouping: folders) { folder in
+            if broken.contains(folder) {
+                let owners = Set(rules.filter { $0.match == .directory(folder) }.map(\.organizationID))
+                return owners.count == 1 ? owners.first : nil
+            }
+            guard case .classified(let id) = holding.classify(sessionDirectory: folder, gitRemote: .unknown) else { return nil }
+            return UUID(uuidString: id)
         }
     }
 
