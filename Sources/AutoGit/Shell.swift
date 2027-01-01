@@ -109,14 +109,8 @@ enum GitHub {
             try await read(gh, ["api", "graphql", "-f", "query=\(query)"] + fields.flatMap { ["-f", $0] })
         }
         do {
-            let search = withApprove ? GitHubData.searchFields(c.approve) : []
-            let json = try await graphql(GitHubData.query(withApprove ? c.approve : nil, withBodies: bodies.isEmpty), search)
-            var snap = try GitHubData.parse(json, teamKeys: c.linearTeamKeys, bodies: bodies)
-            if !snap.missingBodies.isEmpty {
-                let more = try await graphql(GitHubData.bodyQuery, snap.missingBodies.map { "ids[]=\($0)" })
-                let all = try bodies.merging(GitHubData.parseBodies(more)) { $1 }
-                snap = try GitHubData.parse(json, teamKeys: c.linearTeamKeys, bodies: all)
-            }
+            var snap = try await GitHubData.fetch(approve: withApprove ? c.approve : nil, teamKeys: c.linearTeamKeys,
+                                                  bodies: bodies, ask: graphql)
             // Skip paths: the files of the PRs that every other rule would approve, so a pass asks for few (D40).
             if withApprove, !c.approve.skipPaths.isEmpty {
                 let ids = snap.approveCandidates

@@ -196,6 +196,17 @@ public enum GitHubData {
                           uniquingKeysWith: { $1 })
     }
 
+    /// Reads the snapshot of a pass, or of a refresh with no search (`approve` nil), and the PR bodies that `bodies` lacks
+    /// (GH-4). `ask(query, fields)` runs one call and returns the reply; its error stops the fetch.
+    public static func fetch(approve: ApproveSettings?, teamKeys: [String] = [], bodies: Bodies = [:],
+                             ask: (_ query: String, _ fields: [String]) async throws -> Data) async throws -> Snapshot {
+        let json = try await ask(query(approve, withBodies: bodies.isEmpty), approve.map { searchFields($0) } ?? [])
+        let snap = try parse(json, teamKeys: teamKeys, bodies: bodies)
+        guard !snap.missingBodies.isEmpty else { return snap }
+        let more = try await ask(bodyQuery, snap.missingBodies.map { "ids[]=\($0)" })
+        return try parse(json, teamKeys: teamKeys, bodies: bodies.merging(parseBodies(more)) { $1 })
+    }
+
     public struct Snapshot: Equatable, Sendable {
         public let user: GitHubUser
         public let prs: [PullRequest]
