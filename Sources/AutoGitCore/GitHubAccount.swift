@@ -72,8 +72,8 @@ public enum GitHubState: Equatable, Sendable {
         return dirs.map { "\($0)/gh" }.first(where: isExecutable)
     }
 
-    /// The problem state after the PR query, or nil when the query worked. `gh auth status` runs only after a failed
-    /// query, so a working refresh costs one gh call. nil `ghPath` means gh was not found.
+    /// The problem state after a query, or nil when the query worked. `gh auth status` runs only after a failed query, so a
+    /// refresh that works costs no extra gh call. nil `ghPath` means gh was not found.
     public static func problem(ghPath: String?, query: CommandResult?, authStatus: CommandResult?) -> GitHubState? {
         guard ghPath != nil else { return .notInstalled }
         guard let query else { return .failed("The GitHub query did not run.") }
