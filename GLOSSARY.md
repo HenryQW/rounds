@@ -286,7 +286,7 @@ _Avoid_: write key, admin key
 Approves teammates' PRs, merges my own when they are ready, and lists my open PRs.
 
 **Automation**:
-The part of Rounds that approves and merges pull requests by the user's rules. A top-level name, as Last Call is; the plain words beside it are "pull request rules". It names the feature: its row and its state in the sidebar of the Rounds window, its switch and the status row (D88). In a text about a PR, Rounds is the one that acts: "Rounds merges it".
+The part of Rounds that approves and merges pull requests by the user's rules. A top-level name, as Last Call is; the plain words beside it are "pull request rules". It names the feature: its row in the sidebar and its state in the toolbar of the Rounds window, its switch and the status row (D88). In a text about a PR, Rounds is the one that acts: "Rounds merges it".
 _Avoid_: House Rules (its name until 2027-01-01, which the saved keys, the command line and the website of the last release keep), Auto Git (its first name, which the code and its files keep), auto-git, PR bot
 
 **Schedule**:
@@ -308,7 +308,7 @@ One part of a rule on its Settings page. Auto Review has five: Who, Where, Skip 
 _Avoid_: diagram, pipeline, flow chart (the older decisions use it)
 
 **Started / Stopped**:
-Started means passes run every interval while the app is open; Stopped means no pass runs. The state line shows the words "Running" and "Stopped" with one Start or Stop button, in the status row of the session window and the head of the page Automation. Start asks first and says what the first pass does.
+Started means passes run every interval while the app is open; Stopped means no pass runs. The state shows as "Running" or "Stopped" with one Start or Stop button, in the status row of the session window and the toolbar of the Rounds window. "Pass Failed" means started, and the last pass had an error. Start asks first and says what the first pass does.
 _Avoid_: running, loaded
 
 **Dry run**:

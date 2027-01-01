@@ -23,7 +23,7 @@ import Testing
     Element.turnOn()
     var heights: [Double] = []
     for (width, isMenu) in [(700.0, false), (260, true)] {
-        let (window, host) = window(PageTabs("Automation", tabs, selection: .constant("merge")) {}, width: width)
+        let (window, host) = window(PageTabs("Automation", tabs, selection: .constant("merge")), width: width)
         defer { window.close() }
         let menu = Element(object: host).all.first { $0.role == "AXPopUpButton" }, control = views(host).compactMap { $0 as? NSSegmentedControl }.first
         #expect((menu != nil) == isMenu && (control != nil) == !isMenu, "\(width)")
@@ -32,6 +32,16 @@ import Testing
         heights.append(host.fittingSize.height)
     }
     #expect(heights[0] == heights[1])
+}
+
+/// The window asks for the height of its content at the least width. A line with no limit then makes the page higher than the window.
+@MainActor @Test func aLongLineUnderTheTitleStaysLowInANarrowPage() {
+    let line = "Next pass in 4 min · Last pass 9:35 PM · Failed: gh: HTTP 502 from api.github.com"
+    let heights = [nil, line].map { line in
+        let view = PageTabs("Automation", [PageTab("review", "Auto Review"), PageTab("merge", "Auto Merge")], selection: .constant("merge"), line: line)
+        return NSHostingController(rootView: view).sizeThatFits(in: NSSize(width: 1, height: 1000)).height
+    }
+    #expect(heights[1] - heights[0] < 40, "\(heights)")
 }
 
 /// A number field saves only when its edit ends, which a page that goes does not do.

@@ -171,7 +171,7 @@ private func summary(dryRun: Bool = false, counts: [PassSummary.Kind: Int]) -> P
                     error: error, counts: counts)
     }
     let ok = StatusLine(isOn: true, passRunning: false, due: due, now: now, problem: nil, recordError: nil, last: summary([.skip: 31]))
-    #expect(ok.state == "Running" && ok.next == "Next pass in 2 min" && ok.tone == .ready)
+    #expect(ok.state == "Running" && ok.next == "Next pass in 2 min" && ok.tone == .ready && ok.word == "Running")
     // A pass with only skips shows them; the day is left out for a pass of today.
     #expect(ok.last.hasSuffix(" · 31 skipped") && !ok.last.contains("2026"))
     // The skips give way to what the pass did. In the one line, the time gives way next.
@@ -179,14 +179,14 @@ private func summary(dryRun: Bool = false, counts: [PassSummary.Kind: Int]) -> P
                          last: summary([.approved: 2, .merged: 1, .skip: 5]))
     #expect(did.last.hasSuffix(" · 2 approved, 1 merged") && did.briefs == [did.last, "2 approved, 1 merged"])
     // The page Automation has the room for the skips.
-    #expect(did.pageState == "Running · Next pass in 2 min" && did.pageLast.hasPrefix("Last pass ") && did.pageLast.hasSuffix(" · 2 approved, 1 merged, 5 skipped"))
+    #expect(did.page.hasPrefix("Next pass in 2 min · Last pass ") && did.page.hasSuffix(" · 2 approved, 1 merged, 5 skipped"))
     // An older pass keeps its day, not its counts.
     let later = StatusLine(isOn: false, passRunning: false, due: due, now: now.addingTimeInterval(3 * 86400), problem: nil, recordError: nil,
                            last: summary([.merged: 1]))
     #expect(later.briefs.count == 2 && later.briefs[1].hasPrefix("Last pass ") && later.briefs[0].hasSuffix(" · 1 merged"))
     let stopped = StatusLine(isOn: false, passRunning: false, due: due, now: now, problem: nil, recordError: nil, last: nil)
     #expect(stopped.state == "Stopped" && stopped.next == nil && stopped.briefs == ["No passes yet"] && stopped.tone == .muted)
-    #expect(stopped.pageState == "Stopped · No rule runs until you start" && stopped.pageLast == "No passes yet")
+    #expect(stopped.page == "No rule runs until you start · No passes yet" && stopped.word == "Stopped")
     // The one line shows the pass in progress in place of the last pass.
     let running = StatusLine(isOn: true, passRunning: true, due: due, now: now, problem: nil, recordError: nil, last: summary([.skip: 1]))
     #expect(running.briefs == ["Pass in progress"] && running.tone == .running)
@@ -195,11 +195,17 @@ private func summary(dryRun: Bool = false, counts: [PassSummary.Kind: Int]) -> P
     let noGH = StatusLine(isOn: true, passRunning: false, due: due, now: now, problem: "Not signed in to GitHub CLI", needsUser: true, recordError: nil,
                           last: summary([.skip: 1], error: "offline"))
     #expect(noGH.state == "Not signed in to GitHub CLI" && noGH.next == nil && noGH.briefs.isEmpty && noGH.tone == .needsUser)
-    #expect(noGH.pageState == noGH.state && noGH.pageLast.hasSuffix(" · Failed: offline"))
+    #expect(noGH.page.hasPrefix("Not signed in to GitHub CLI · Last pass ") && noGH.page.hasSuffix(" · Failed: offline") && noGH.word == noGH.state)
+    #expect(StatusLine(isOn: true, passRunning: false, due: due, now: now, problem: GitHubState.notSignedInText, needsUser: true, recordError: nil, last: nil).word
+            == "Needs Sign-In")
     #expect(StatusLine(isOn: true, passRunning: false, due: due, now: now, problem: "gh error", recordError: nil, last: nil).tone == .failed)
-    #expect(StatusLine(isOn: true, passRunning: false, due: due, now: now, problem: nil, recordError: nil,
-                       last: summary([.error: 1], error: "offline")).tone == .failed)
-    #expect(StatusLine(isOn: true, passRunning: false, due: due, now: now, problem: nil, recordError: "locked", last: nil).last == "Cannot read the record: locked")
+    for (isOn, word) in [(true, "Pass Failed"), (false, "Stopped, failed")] {
+        let failed = StatusLine(isOn: isOn, passRunning: false, due: due, now: now, problem: nil, recordError: nil, last: summary([.error: 1], error: "offline"))
+        #expect(failed.tone == .failed && failed.state == word && failed.word == word)
+    }
+    // A record that cannot be read says nothing on the last pass.
+    let locked = StatusLine(isOn: true, passRunning: false, due: due, now: now, problem: nil, recordError: "locked", last: summary([:], error: "offline"))
+    #expect(locked.last == "Cannot read the record: locked" && locked.state == "Running" && locked.word == "Record Error" && locked.tone == .failed)
 }
 
 @Test func aDryRunSaysThatABotIsNeeded() {

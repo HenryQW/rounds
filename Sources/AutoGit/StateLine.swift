@@ -3,22 +3,22 @@ import AutoGitCore
 import RoundsUI
 import SwiftUI
 
-/// The state of House Rules and its one Start or Stop button (D53): the dot, the state word and the detail of
+/// The state of Automation and its one Start or Stop button (D53): the dot, the state word and the detail of
 /// `StatusLine`. Every place that shows the state uses this view, so the words and the colours are the same: the foot
-/// of the session window (ATT-3) and the head of the page Automation in the Rounds window (WIN-2).
+/// of the session window (ATT-3) and the toolbar of the Rounds window (WIN-2).
 struct AutoGitStateLine: View {
     enum Layout {
-        /// One line with the name, for the foot of the session window: "House Rules · Stopped" and the short detail.
+        /// One line with the name, for the foot of the session window: "Automation · Stopped" and the short detail.
         case line
-        /// The state with the next pass, and under it the last pass, for the head of the page Automation.
-        case page
+        /// The name, the state and the button, for the toolbar of the Rounds window. A narrow window has no room for the name.
+        case toolbar(isNarrow: Bool)
     }
 
     let model: AutoGitModel
     let layout: Layout
     /// Runs after a command of the line opened the Rounds window.
     var opened: () -> Void = {}
-    /// A click on the text of the one line, where it is a button.
+    /// A click on the text, where it is a button.
     var textAction: (() -> Void)?
 
     var body: some View {
@@ -38,24 +38,27 @@ struct AutoGitStateLine: View {
                 }
                 button.fixedSize()
             }
-        case .page:
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
-                    // The dot centres on the middle of the capitals, as the dot of a session row does.
-                    dot(status)
-                        .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + NSFont.preferredFont(forTextStyle: .body).capHeight / 2 }
-                    Text(status.pageState).fontWeight(.medium)
+        case .toolbar(let isNarrow):
+            HStack(spacing: Space.sm) {
+                label(status, state: status.word) {
+                    HStack(spacing: Space.xs) {
+                        dot(status)
+                        if !isNarrow { Text("Automation").foregroundStyle(.secondary) }
+                        Text(status.word).fontWeight(.medium)
+                    }
+                    .lineLimit(1)
                 }
-                Text(status.pageLast).font(.callout).foregroundStyle(.secondary).padding(.leading, 8 + Space.xs)
+                .help("Open Automation")
+                button.buttonStyle(.bordered).controlSize(.small)
             }
-            .lineLimit(2)
-            .fixedSize(horizontal: false, vertical: true)
+            .fixedSize()
+            .accessibilityElement(children: .contain)
         }
     }
 
-    /// The text of the one line: a button where a click does something, and one element for VoiceOver.
-    @ViewBuilder private func label(_ status: StatusLine, @ViewBuilder _ text: () -> some View) -> some View {
-        let spoken = (["Automation", status.state] + (status.next.map { [$0] } ?? []) + [status.last]).joined(separator: ". ")
+    /// The text: a button where a click does something, and one element for VoiceOver.
+    @ViewBuilder private func label(_ status: StatusLine, state: String? = nil, @ViewBuilder _ text: () -> some View) -> some View {
+        let spoken = (["Automation", state ?? status.state] + (status.next.map { [$0] } ?? []) + [status.last]).joined(separator: ". ")
         if let textAction {
             Button(action: textAction) { text().contentShape(.rect) }.buttonStyle(.plain).accessibilityLabel(spoken)
         } else {
@@ -65,12 +68,13 @@ struct AutoGitStateLine: View {
 
     @ViewBuilder private var button: some View {
         if model.isOn {
-            Button("Stop") { model.stop() }.help("Stop the passes")
+            Button("Stop") { model.stop() }.help("Stop the passes").accessibilityLabel("Stop Automation")
         } else {
             // No gh or no gh login: a pass would fail, so it does not start (GH-3).
             Button("Start…") { model.askToStart(opened: opened) }
                 .disabled(model.prs.github?.blocksJob ?? false)
                 .help("Asks first. Then a pass runs now, and on the timer.")
+                .accessibilityLabel("Start Automation…")
         }
     }
 

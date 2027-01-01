@@ -56,10 +56,25 @@ public struct AutoGitListPage: View {
     }
 }
 
-/// The head of the page Automation, over its tabs: the state, the next pass and the last pass (WIN-2, D53, D88).
-/// Rounds shows it only while Automation is on.
-public struct AutoGitPageHead: View {
-    public init() {}
+/// The state of Automation with Start or Stop, at the leading edge of the toolbar on every page of the Rounds window (WIN-2, D53,
+/// D88). A click on the state opens the page Automation. Rounds shows it only while Automation is on.
+public struct AutoGitToolbarItem: ToolbarContent {
+    private let isNarrow: Bool
 
-    public var body: some View { AutoGitStateLine(model: AutoGitModel.shared, layout: .page) }
+    public init(isNarrow: Bool) { self.isNarrow = isNarrow }
+
+    public var body: some ToolbarContent {
+        // Two items: the toolbar does not measure an item again when its text changes while the sidebar moves, and the next item is then over it.
+        if isNarrow { item } else { item }
+    }
+
+    private var item: some ToolbarContent {
+        ToolbarItem(placement: .navigation) {
+            AutoGitStateLine(model: AutoGitModel.shared, layout: .toolbar(isNarrow: isNarrow),
+                             textAction: { AutoGitFeature.showPage(AutoGitSettingsPage.autoApprove.rawValue) })
+                .padding(.horizontal, Space.xs)
+        }
+        // The other items go to the overflow menu before it.
+        .visibilityPriority(.high)
+    }
 }
