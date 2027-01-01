@@ -70,7 +70,7 @@ public struct PRBody: Equatable, Sendable {
     }
 }
 
-/// One GraphQL call that feeds My PRs, the merge function and, when asked, the approve function.
+/// The GraphQL calls that feed My PRs, the merge function and, when asked, the approve function (GH-4).
 public enum GitHubData {
     /// PR bodies by PR node id.
     public typealias Bodies = [String: PRBody]

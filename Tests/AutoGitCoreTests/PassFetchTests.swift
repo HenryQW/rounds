@@ -31,6 +31,9 @@ private final class FakeGitHub {
             guard ids.count <= 100 else { throw GitHubData.QueryError(errorDescription: "more than 100 ids") }
             return try json(["nodes": ids.map { id in ["id": "PR_\(id)", "body": "Fixes XYZ-\(id)"] }])
         }
+        for variable in query.matches(of: /\$(\w+): String!/) where !fields.contains(where: { $0.hasPrefix("\(variable.1)=") }) {
+            throw GitHubData.QueryError(errorDescription: "Variable $\(variable.1) of type String! was provided invalid value")
+        }
         var viewer: [String: Any] = ["login": login], data: [String: Any] = [:]
         let own = query.firstMatch(of: /pullRequests\(states: OPEN, first: (\d+).*field: (\w+)/)
         if let own {
@@ -159,6 +162,26 @@ func aListThatDoesNotEndIsAnError(_ cursor: String?) async throws {
     #expect(github.calls.count == (cursor == nil ? GitHubData.maxPages : cursor == "null" ? 1 : 2))
 }
 
+@Test func aPageWithNoPageInfoOrWithANullPRIsAnError() async throws {
+    func read(_ page: String) async throws -> GitHubData.Snapshot {
+        let github = FakeGitHub(1)
+        github.replyOverride = { _ in #"{"data": {"viewer": {"login": "me", "avatarUrl": null, "pullRequests": {\#(page)}}}}"# }
+        return try await github.snapshot(approve: nil)
+    }
+    let lastPage = #""pageInfo": {"hasNextPage": false, "endCursor": null}"#
+    #expect(try await read(#"\#(lastPage), "nodes": []"#).prs.isEmpty)
+    await #expect(throws: DecodingError.self) { try await read(#""nodes": []"#) }
+    await #expect(throws: DecodingError.self) { try await read(#"\#(lastPage), "nodes": [null]"#) }
+}
+
+@Test func theSearchCallHasAFieldForEachSearch() async throws {
+    let github = FakeGitHub(1)
+    var s = FakeGitHub.authors
+    (s.reviewer, s.requestAuthors) = ("bot:Checker", ["bob"])
+    _ = try await github.snapshot(approve: s)
+    #expect(github.calls.first?.fields.map { $0.prefix { $0 != "=" } } == ["q", "back", "asks"])
+}
+
 @Test(arguments: [2, 3])
 func anotherAccountInTheMiddleOfAFetchIsAnError(_ call: Int) async throws {
     let github = FakeGitHub(60)
@@ -172,6 +195,17 @@ func anotherAccountInTheMiddleOfAFetchIsAnError(_ call: Int) async throws {
     #expect(github.calls.filter { $0.query == GitHubData.bodyQuery }.map(\.fields.count) == [100, 20])
     #expect(snap.missingBodies.isEmpty && snap.prs.allSatisfy { $0.linearKeys == ["XYZ-\($0.number)"] })
     #expect(try await github.snapshot(bodies: [:]).bodies.count == 120 && github.calls.filter { $0.query == GitHubData.bodyQuery }.count == 2)
+}
+
+@Test func cachedBodiesStayWhenAnotherPRIsNewOrEdited() async throws {
+    let github = FakeGitHub(3)
+    // PR 1 is not edited since, PR 2 is edited, PR 3 is new. The fake gives PR n the body "Fixes XYZ-n".
+    let snap = try await github.snapshot(approve: nil, bodies: [
+        "PR_1": PRBody(edited: nil, text: "Fixes XYZ-71"), "PR_2": PRBody(edited: .distantPast, text: "Fixes XYZ-72"),
+    ])
+    #expect(github.calls.last?.fields.sorted() == ["ids[]=PR_2", "ids[]=PR_3"])
+    #expect(snap.prs.sorted { $0.number < $1.number }.map(\.linearKeys) == [["XYZ-71"], ["XYZ-2"], ["XYZ-3"]])
+    #expect(snap.missingBodies.isEmpty && snap.bodies.count == 3)
 }
 
 @Test func anOwnPRThatIsAlsoASearchHitMergesOnItsPageAlone() async throws {
