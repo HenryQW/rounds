@@ -111,6 +111,8 @@ Append only. One entry per decision: `D<n>`, date, the question, the options, th
 
 ## D19: Fewer and smaller gh calls
 
+The one call of a pass is now several calls (D89).
+
 - Question (2026-12-08): how to cut the number and the size of the `gh` calls with no change to what the user sees? Measured on live data: a pass fetch is 79,235 B of JSON, and 45,109 B of it is the check list (`statusCheckRollup.contexts`) of 34 teammate PRs. A refresh is 19,068 B, and PR bodies are 14,492 B of it (83 % of the gzip bytes).
 - Choice:
   - Teammates' PRs ask only the check rollup state. SUCCESS gave the same answer as the old check-by-check rule on all 34 live candidates. The `Check` type and its rule are gone.
@@ -779,3 +781,18 @@ Append only. One entry per decision: `D<n>`, date, the question, the options, th
 - Rejected: 704 pt for all pages, because the rule pages and History lose their room. The full width for lists, because then a list and a settings page have two right edges. The native grouped form, because it cannot get wider than 704 pt and its distances cannot change.
 - Cost: `PageFormStyle` draws the cards in place of the system. Rounds must follow when macOS changes the look of its grouped form.
 - Check: `Tests/RoundsAppTests/PageLayoutTests.swift` draws each page of the sidebar in two window sizes and measures the title, the width, the gaps and the edges. A new page is in it with no change to the test.
+
+## D89: A pass reads GitHub in several calls
+
+- Question (2027-01-01): most passes stopped with "Resource limits for this query exceeded". The one query of a pass (D19) had 95 open PRs of the user and 56 PRs of teammates, and failed 4 of 4 times. With 78 and 45 PRs, the size of the day before, it worked 3 of 3 times. Both parts grow. How does a pass read them?
+- Choice: the searches in one call, then the user's open PRs in calls of 50, newest created first, until the last page. The fields, the rules and the schedule do not change. The slowest call now takes about 5 s, and GitHub stops a query at about 10 s.
+- Order by creation time, because it never changes. A list by update time loses a PR that changes between two pages. The cursor of GitHub holds the time and the id of the last PR, not a count, so a PR that closes between two pages moves nothing (checked with the cursors of 4 closed PRs).
+- A snapshot now has data from different times. It cannot start a wrong action:
+  - A merge uses only the data of its own PR, which comes from one reply. A review or an approval uses only the data of its candidate, which comes from one reply. No rule compares two PRs or reads both lists. The searches skip a PR of the user ("your own PR").
+  - The time from a read to its action exists with one query too. The guards are the same: `--match-head-commit` for a merge, `commit_id` for an approval, and the head commit in the notice for a review. The user's PRs come last, because a merge cannot be undone.
+  - `@me` in a search and the login of each page must be the same account, or the fetch fails.
+- Any failed call or GraphQL error fails the whole fetch. So do a cursor that does not move and a list with more than 20 pages.
+- Cost: 13 points of the hourly limit of 5000 for a pass with 2 pages and 3 searches, the same as the one query. Each page more costs 2 points and about 4 s.
+- Rejected: two calls with no pages, because 95 own PRs alone take 7 to 8 s and the list grows. Pages of 25, because a pass then takes 15 s in place of 12 s with no gain. A try again after the limit error, because the same query fails again. `mergeStateStatus` left out (it takes about half of the time), because Auto Merge needs it. Calls at the same time, because GitHub asks for calls one after the other.
+- Limit: each search still reads its first 100 PRs (created in the last 72 hours, GH-8).
+- Check: `Tests/AutoGitCoreTests/PassFetchTests.swift`.

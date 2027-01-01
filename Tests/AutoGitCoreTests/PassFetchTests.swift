@@ -2,8 +2,8 @@ import Foundation
 import Testing
 @testable import AutoGitCore
 
-/// The user's open PRs on GitHub, which can change before each call. A cursor is the creation time and the number of the
-/// last PR of a page, as GitHub's is (`cursor:v2:` with a time and an id), so it does not move when a PR leaves the list.
+/// The user's open PRs on GitHub. A cursor is the sort time and the number of the last PR of a page, as GitHub's is
+/// (`cursor:v2:` with a time and an id), so it does not move when a PR leaves the list. Calls count from 1.
 private final class FakeGitHub {
     struct PR {
         var number: Int, created: Int, updated: Int
@@ -13,10 +13,8 @@ private final class FakeGitHub {
     var open: [PR]
     var hits: [[String: Any]] = []
     var login = "me"
-    /// Runs before the call with this number, from 1.
-    var change: (Int, FakeGitHub) -> Void = { _, _ in }
-    /// The reply to the call with this number in place of the true one.
-    var reply: (Int) -> String? = { _ in nil }
+    var beforeCall: (Int, FakeGitHub) -> Void = { _, _ in }
+    var replyOverride: (Int) -> String? = { _ in nil }
     private(set) var calls: [(query: String, fields: [String])] = []
 
     init(_ count: Int) { open = (1...count).map { PR(number: $0, created: $0, updated: $0) } }
@@ -26,8 +24,8 @@ private final class FakeGitHub {
 
     func ask(_ query: String, _ fields: [String]) throws -> Data {
         calls.append((query, fields))
-        change(calls.count, self)
-        if let text = reply(calls.count) { return Data(text.utf8) }
+        beforeCall(calls.count, self)
+        if let text = replyOverride(calls.count) { return Data(text.utf8) }
         if query == GitHubData.bodyQuery {
             let ids = fields.map { $0.replacing("ids[]=PR_", with: "") }
             guard ids.count <= 100 else { throw GitHubData.QueryError(errorDescription: "more than 100 ids") }
@@ -48,8 +46,7 @@ private final class FakeGitHub {
         }
         data["viewer"] = viewer
         if query.contains("search(") { data["search"] = ["nodes": hits] }
-        // Measured on 2027-01-01: 95 own PRs with the searches are over the limit of GitHub, and 95 alone take 8 of the 10 s
-        // that a query has. So this GitHub takes 50 own PRs, and no search with them.
+        // Measured on 2027-01-01 (D89): GitHub refuses 95 own PRs with the searches, and 95 alone take 8 of its 10 s.
         let isTooLarge = own.map { Int($0.1)! > 50 || query.contains("search(") } ?? false
         return try json(data, errors: isTooLarge ? [["message": "Resource limits for this query exceeded."]] : nil)
     }
@@ -72,7 +69,6 @@ private final class FakeGitHub {
         return body ? out.merging(["body": pr.body]) { $1 } : out
     }
 
-    /// A PR as the search returns it.
     static func hit(_ n: Int, by author: String, head: String = "a") -> [String: Any] {
         ["id": "PR_\(n)", "number": n, "title": "PR \(n)", "url": url(n), "isDraft": false, "baseRefName": "dev", "headRefName": "fix",
          "headRefOid": head, "updatedAt": "2027-01-01T00:00:00Z", "author": ["login": author], "repository": ["nameWithOwner": "o/r"],
@@ -90,6 +86,9 @@ private final class FakeGitHub {
     }
 }
 
+/// With a search: 1 is the searches, 2 the first page.
+private let secondPageCall = 3
+
 private func numbers(_ s: GitHubData.Snapshot) -> [Int] { s.prs.map(\.number).sorted() }
 
 @Test func aPassReadsEachOpenPROfALongList() async throws {
@@ -97,7 +96,6 @@ private func numbers(_ s: GitHubData.Snapshot) -> [Int] { s.prs.map(\.number).so
     github.hits = [FakeGitHub.hit(900, by: "alice")]
     let snap = try await github.snapshot()
     #expect(numbers(snap) == Array(1...120) && snap.approveCandidates.map(\.number) == [900])
-    // Newest update first, whatever the order of the pages.
     #expect(snap.prs.first?.number == 120)
 }
 
@@ -107,18 +105,87 @@ private func numbers(_ s: GitHubData.Snapshot) -> [Int] { s.prs.map(\.number).so
     #expect(!github.calls.contains { $0.query.contains("search(") || $0.fields.contains { $0.hasPrefix("q=") } })
 }
 
-/// Pages: 120...71, 70...21, 20...1. The change comes after the first page.
+/// Pages: 120...71, 70...21, 20...1.
 @Test func aPRThatChangesBetweenTwoPagesIsNeverLostOrReadTwice() async throws {
     let github = FakeGitHub(120)
-    github.change = { call, github in
-        guard call == 3 else { return }
+    github.beforeCall = { call, github in
+        guard call == secondPageCall else { return }
         github.open.removeAll { [115, 60].contains($0.number) }
         github.open.append(.init(number: 121, created: 121, updated: 121))
-        // An update moves a PR to the top of a list by update time, before the cursor.
         for i in github.open.indices where github.open[i].number == 30 { github.open[i].updated = 500 }
     }
     let snap = try await github.snapshot()
-    // 115 closed after it was read, as after any fetch. 121 is for the next pass.
+    // 115 closed after its page was read. 121 is for the next pass.
     #expect(numbers(snap) == (1...120).filter { $0 != 60 })
     #expect(snap.prs.first?.number == 30)
+}
+
+@Test func aPROnTwoPagesCountsOnceWithItsLaterState() async throws {
+    let github = FakeGitHub(60)
+    github.beforeCall = { call, github in
+        guard call == secondPageCall else { return }
+        // `created: 0` puts PR 60 on the second page too.
+        github.open = github.open.filter { $0.number <= 10 } + [.init(number: 60, created: 0, updated: 99, draft: true)]
+    }
+    let snap = try await github.snapshot()
+    #expect(numbers(snap) == Array(1...60))
+    #expect(snap.prs.first { $0.number == 60 }?.isDraft == true)
+}
+
+/// The calls of this fetch: the searches, 3 pages, 2 groups of bodies.
+@Test(arguments: 1...6, [true, false])
+func aFailedCallLeavesNoSnapshot(_ failed: Int, thrown: Bool) async throws {
+    struct Failure: Error {}
+    let github = FakeGitHub(120)
+    // The data of a reply with an error is not complete, as the one for the resource limit.
+    github.replyOverride = { $0 == failed && !thrown ? #"{"data": {"viewer": {"login": "me", "avatarUrl": null, "pullRequests": {"pageInfo": {"hasNextPage": false, "endCursor": null}, "nodes": []}}, "nodes": []}, "errors": [\#(FakeGitHub.tooLarge)]}"# : nil }
+    await #expect(throws: (any Error).self) {
+        try await GitHubData.fetch(approve: FakeGitHub.authors, bodies: ["other": PRBody(edited: nil, text: "")]) {
+            if thrown, github.calls.count + 1 == failed { throw Failure() }
+            return try github.ask($0, $1)
+        }
+    }
+    #expect(github.calls.count == (thrown ? failed - 1 : failed))
+}
+
+@Test(arguments: [#""same""#, "null", nil])
+func aListThatDoesNotEndIsAnError(_ cursor: String?) async throws {
+    let github = FakeGitHub(1)
+    github.replyOverride = { call in
+        let next = cursor ?? "\"\(call)\""
+        return #"{"data": {"viewer": {"login": "me", "avatarUrl": null, "pullRequests": {"pageInfo": {"hasNextPage": true, "endCursor": \#(next)}, "nodes": []}}}}"#
+    }
+    await #expect(throws: GitHubData.QueryError.self) { try await github.snapshot(approve: nil) }
+    #expect(github.calls.count == (cursor == nil ? GitHubData.maxPages : cursor == "null" ? 1 : 2))
+}
+
+@Test(arguments: [2, 3])
+func anotherAccountInTheMiddleOfAFetchIsAnError(_ call: Int) async throws {
+    let github = FakeGitHub(60)
+    github.beforeCall = { if $0 == call { $1.login = "other" } }
+    await #expect(throws: GitHubData.QueryError.self) { try await github.snapshot() }
+}
+
+@Test func theBodiesOfALongListComeInGroups() async throws {
+    let github = FakeGitHub(120)
+    let snap = try await github.snapshot()
+    #expect(github.calls.filter { $0.query == GitHubData.bodyQuery }.map(\.fields.count) == [100, 20])
+    #expect(snap.missingBodies.isEmpty && snap.prs.allSatisfy { $0.linearKeys == ["XYZ-\($0.number)"] })
+    #expect(try await github.snapshot(bodies: [:]).bodies.count == 120 && github.calls.filter { $0.query == GitHubData.bodyQuery }.count == 2)
+}
+
+@Test func anOwnPRThatIsAlsoASearchHitMergesOnItsPageAlone() async throws {
+    let github = FakeGitHub(1)
+    github.hits = [FakeGitHub.hit(1, by: "me", head: "old")]
+    github.beforeCall = { if $0 == 2 { $1.open[0].head = "new" } }
+    var c = ConfigFields()
+    c.approve = FakeGitHub.authors
+    c.merge.enabled = true
+    let plan = Pass.plan(try await github.snapshot(), config: c)
+    #expect(plan.count == 2 && plan.first == .skip(url: URL(string: FakeGitHub.url(1))!, who: "me", reason: "your own PR", title: "PR 1"))
+    guard case .merge(let pr, let arguments) = plan.last else { Issue.record("no merge"); return }
+    let guarded = try #require(arguments.firstIndex(of: "--match-head-commit"))
+    #expect(pr.headOid == "new" && arguments[guarded + 1] == "new")
+    github.beforeCall = { if $0 == 4 { $1.open[0].draft = true } }
+    #expect(!Pass.plan(try await github.snapshot(), config: c).contains { if case .merge = $0 { true } else { false } })
 }

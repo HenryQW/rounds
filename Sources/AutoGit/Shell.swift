@@ -97,8 +97,8 @@ enum GitHub {
         var failure: String { error ?? state?.reason ?? "unknown error" }
     }
 
-    /// One GraphQL call, and one more for new or edited PR bodies that `bodies` lacks (GH-4). `gh auth status` runs
-    /// only when a call fails, to tell "not signed in" from other errors.
+    /// The GraphQL calls of `GitHubData.fetch` (GH-4), and one or more for Skip paths. `gh auth status` runs only when a call
+    /// fails, to tell "not signed in" from other errors.
     static func fetch(config c: ConfigFields, withApprove: Bool, bodies: GitHubData.Bodies = [:]) async -> Fetch {
         // Demo mode runs no gh.
         if Demo.isOn { return Fetch(state: .signedIn(Demo.user), snapshot: Demo.snapshot(now: Date())) }
@@ -115,8 +115,8 @@ enum GitHub {
             if withApprove, !c.approve.skipPaths.isEmpty {
                 let ids = snap.approveCandidates
                     .filter { !$0.id.isEmpty && ApproveRules.block($0, settings: c.approve) == nil }.map(\.id)
-                for chunk in stride(from: 0, to: ids.count, by: 100).map({ Array(ids[$0..<min($0 + 100, ids.count)]) }) {
-                    snap.addFiles(try GitHubData.parseFiles(try await graphql(GitHubData.filesQuery, chunk.map { "ids[]=\($0)" })))
+                for fields in GitHubData.idFields(ids) {
+                    snap.addFiles(try GitHubData.parseFiles(try await graphql(GitHubData.filesQuery, fields)))
                 }
             }
             f.snapshot = snap
