@@ -55,6 +55,98 @@ import Testing
         #expect(resolveOrganizationBoundary(rules: [repoRule, directoryRule("other", worktree.path)], sessionDirectory: worktree.path, gitRemote: .absent) == .localOnly(.conflicting))
     }
 
+    @Test func aFolderRuleCoversAWorktreeOnlyWithItsRepository() throws {
+        let base = try tempDir()
+        defer { try? FileManager.default.removeItem(at: base) }
+        let fm = FileManager.default
+        let repo = base.appending(path: "repo"), folder = base.appending(path: "worktrees")
+        func write(_ text: String, _ path: String) throws {
+            let url = base.appending(path: path)
+            try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try text.write(to: url, atomically: true, encoding: .utf8)
+        }
+        func link(_ name: String, _ gitFolder: String) throws {
+            try linkWorktree(folder.appending(path: name), gitFolder: base.appending(path: gitFolder))
+        }
+        func repository(_ gitFolder: String) throws {
+            for name in ["objects", "refs"] {
+                try fm.createDirectory(at: base.appending(path: "\(gitFolder)/\(name)"), withIntermediateDirectories: true)
+            }
+            try write("ref: refs/heads/main\n", "\(gitFolder)/HEAD")
+        }
+        try link("linked", "repo/.git/worktrees/linked")
+        try fm.createDirectory(at: folder.appending(path: "linked/src/deep"), withIntermediateDirectories: true)
+        try write("gitdir: ../../../repo/.git/worktrees/linked/modules/sub\n", "worktrees/linked/sub/.git")
+        try repository("repo/.git/worktrees/linked/modules/sub")
+        // This mark joins the slash before it into one character.
+        try write("gitdir: ../../../repo/.git/worktrees/linked/modules/\u{301}sub\n", "worktrees/linked/\u{301}sub/.git")
+        try repository("repo/.git/worktrees/linked/modules/\u{301}sub")
+        try repository("worktrees/linked/clone/.git")
+        // Git does not use these entries.
+        try fm.createDirectory(at: folder.appending(path: "linked/empty/.git"), withIntermediateDirectories: true)
+        try repository("worktrees/linked/broken/.git")
+        try write("", "worktrees/linked/broken/.git/HEAD")
+        try write("no link\n", "worktrees/linked/text/.git")
+        try write("gitdir: \(base.path)/nowhere\n", "worktrees/linked/lost/.git")
+        // The layout of `git worktree add --relative-paths`.
+        try link("relative", "repo/.git/worktrees/relative")
+        try write("gitdir: ../../repo/.git/worktrees/relative\n", "worktrees/relative/.git")
+        try write("../../../../worktrees/relative/.git\n", "repo/.git/worktrees/relative/gitdir")
+        try link("gone", "gone/.git/worktrees/gone")
+        try fm.removeItem(at: base.appending(path: "gone"))
+        try link("wrong", "repo/.git/worktrees/wrong")
+        try write("\(folder.path)/linked/.git\n", "repo/.git/worktrees/wrong/gitdir")
+        try link("bare", "bare.git/worktrees/bare")
+        try link("nested", "repo/.git/worktrees/linked/modules/sub/worktrees/nested")
+        // The `.git` entry does not have the path of a worktree, but its Git folder has the files of one.
+        try link("symlink", "repo/.git/worktrees/symlink")
+        try fm.removeItem(at: folder.appending(path: "symlink/.git"))
+        try fm.createSymbolicLink(at: folder.appending(path: "symlink/.git"), withDestinationURL: repo.appending(path: ".git/worktrees/symlink"))
+        try link("alias", "repo/.git/worktrees/alias")
+        try fm.createSymbolicLink(at: base.appending(path: "other-name"), withDestinationURL: repo.appending(path: ".git/worktrees/alias"))
+        try write("gitdir: \(base.path)/other-name\n", "worktrees/alias/.git")
+        try fm.createDirectory(at: folder.appending(path: "closed"), withIntermediateDirectories: true)
+        try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: folder.appending(path: "closed").path)
+        try write("gitdir: \(repo.path)/.git\n", "worktrees/unreadable/.git")
+        try fm.setAttributes([.posixPermissions: 0], ofItemAtPath: folder.appending(path: "unreadable/.git").path)
+        try write("gitdir: \(base.path)/store\n", "worktrees/separate/.git")
+        try repository("store")
+        try write("gitdir: ../../.git/modules/worktrees/foo\n", "worktrees/plain/worktrees/foo/.git")
+        try repository("worktrees/plain/.git")
+        try repository("worktrees/plain/.git/modules/worktrees/foo")
+        try write("no link\n", "worktrees/text/.git")
+
+        let team = OrganizationBoundaryResult.classified(organizationID: "team")
+        let unmatched = OrganizationBoundaryResult.localOnly(.unmatched), unknown = OrganizationBoundaryResult.localOnly(.unknownInput)
+        let conflict = OrganizationBoundaryResult.localOnly(.conflicting)
+        let onFolder = directoryRule("team", folder.path), onRepo = directoryRule("team", repo.path)
+        let cases: [(String, OrganizationBoundaryResult, OrganizationBoundaryResult, OrganizationBoundaryResult, OrganizationBoundaryResult)] = [
+            ("linked", unmatched, team, conflict, team), ("linked/src/deep", unmatched, team, conflict, team),
+            ("linked/sub", unmatched, team, conflict, unmatched), ("linked/\u{301}sub", unmatched, team, conflict, unmatched),
+            ("linked/empty", unmatched, team, conflict, unmatched), ("linked/broken", unmatched, team, conflict, unmatched),
+            ("linked/text", unmatched, team, conflict, unmatched), ("linked/lost", unmatched, team, conflict, unmatched),
+            ("linked/clone", team, team, team, unmatched), ("relative", unmatched, team, conflict, unmatched),
+            ("gone", unknown, unknown, unknown, unmatched), ("wrong", unknown, unknown, unknown, unmatched),
+            ("bare", unknown, unknown, unknown, unmatched), ("unreadable", unknown, unknown, unknown, unmatched),
+            ("nested", unknown, unknown, unknown, unmatched), ("symlink", unknown, unknown, unknown, unmatched),
+            ("alias", unknown, unknown, unknown, unmatched), ("closed", unknown, unknown, unknown, unmatched),
+            ("separate", team, team, team, unmatched), ("plain/worktrees/foo", team, team, team, unmatched),
+            ("text", team, team, team, unmatched),
+        ]
+        for (name, folderOnly, both, other, repositoryOnly) in cases {
+            func result(_ rules: [OrganizationBoundaryRule], _ gitRemote: OrganizationBoundaryRemote = .absent) -> OrganizationBoundaryResult {
+                resolveOrganizationBoundary(rules: rules, sessionDirectory: folder.appending(path: name).path, gitRemote: gitRemote)
+            }
+            #expect(result([onFolder]) == folderOnly, "\(name)")
+            #expect(result([onFolder, onRepo]) == both, "\(name)")
+            #expect(result([onFolder, directoryRule("other", repo.path)]) == other, "\(name)")
+            #expect(result([onRepo]) == repositoryOnly, "\(name)")
+            let withRemote = folderOnly == unknown ? unknown : team
+            #expect(result([onFolder, remoteRule("team", remote)], .observed([remote])) == withRemote, "\(name)")
+            #expect(result([remoteRule("team", remote)], .observed([remote])) == withRemote, "\(name)")
+        }
+    }
+
     @Test func symlinksResolveBeforeMatchingAndDotDot() throws {
         let base = try tempDir()
         defer { try? FileManager.default.removeItem(at: base) }

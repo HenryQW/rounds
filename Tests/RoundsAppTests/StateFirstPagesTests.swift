@@ -180,6 +180,21 @@ import Testing
     #expect(o.state.addingOrganization)
 }
 
+@MainActor @Test func anOrganizationWithNoProjectSaysThatNothingLeaves() throws {
+    let o = try Organizations()
+    let page = try hosted(o.page([o.telegram]))
+    defer { page.close(); o.remove() }
+    page.window.setContentSize(NSSize(width: 730, height: 900))
+    try o.edit { try $0.grant(organizationID: o.ids[0], service: o.telegram.service, destinationIdentity: o.telegram.identity) }
+    page.settle()
+    #expect(says("Sends session information", page) && !says("No project: nothing leaves", page))
+    try o.edit { try $0.assignDirectory(o.path("atlas"), to: nil) }
+    page.settle()
+    #expect(!says("Sends session information", page) && says("No project: nothing leaves this Mac.", page))
+    #expect(says("Telegram", page), "the allowed services stay")
+    #expect(!OrganizationSends(o.state.policy, o.ids[0], destinations: [o.telegram]).sends, "the mark is the lock")
+}
+
 /// A drag of one text, as AppKit gives it to the page.
 @MainActor private final class Drag: NSObject, @preconcurrency NSDraggingInfo {
     let draggingPasteboard = NSPasteboard.withUniqueName()

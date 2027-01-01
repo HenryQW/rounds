@@ -90,14 +90,19 @@ final class OrganizationSettingsState {
         let folders = policy.brokenDirectories
         guard !folders.isEmpty else { return nil }
         return "All projects stay local, because \(folders.count == 1 ? "this folder is" : "these folders are") gone or replaced: "
-            + folders.joined(separator: ", ") + ". If the folder is there, choose Move in Organizations, then its organization. If its drive is off, connect the drive. If the folder is gone for good, choose Move, then Keep Local."
+            + folders.joined(separator: ", ") + ". If the folder is there, choose Move in Organizations, then its organization, or Keep Local if that fails. If its drive is off, connect the drive. If the folder is gone for good, choose Move, then Keep Local."
     }
 
-    /// An organization with a project lets this service send. A session in no organization sends nothing (`PushStore.check`).
+    /// An organization with a project lets this service send. A session in no organization sends nothing (`PushStore.check`),
+    /// so a folder whose rule does not put it in its organization is no project: a worktree that stays local.
     func allows(_ channel: PushChannel, destinations: [OrganizationDestination]) -> Bool {
         policy.organizations.contains { organization in
-            policy.rules.contains { $0.organizationID == organization.id }
-                && OrganizationSends(policy, organization.id, destinations: destinations).services.contains(.init(name: channel.title, allowed: true))
+            // The permission first: it costs less than the folders.
+            OrganizationSends(policy, organization.id, destinations: destinations).services.contains(.init(name: channel.title, allowed: true))
+                && policy.rules.contains { rule in
+                    guard rule.organizationID == organization.id, case .directory(let folder) = rule.match else { return false }
+                    return policy.classify(sessionDirectory: folder, gitRemote: .unknown) == .classified(organizationID: organization.id.uuidString)
+                }
         }
     }
 
@@ -209,6 +214,8 @@ final class OrganizationSettingsState {
             case .inheritedRule: message = "This folder inherits a rule from a parent folder. Change the parent rule first."
             case .assignedChildren: message = "Move this folder's assigned child projects first."
             case .remoteRulesUnavailable: message = "Git remote rules cannot be checked here. Projects stay local until their remotes can be verified."
+            case .repositoryStaysLocal: message = "This folder is in a Git worktree, and its repository stays local. Choose Keep Local for this folder, then move the repository."
+            case .repositoryUnproven: message = "Rounds cannot check the Git repository of this folder, so the folder stays local."
             default: message = error.localizedDescription
             }
             reload()
@@ -237,9 +244,13 @@ struct OrganizationSends: Equatable {
     let services: [Service]
     /// A rule is broken, so nothing is sent.
     let isBlocked: Bool
+    /// With no rule, no session is in the organization. A rule on a worktree that stays local counts, because a
+    /// repository of its own in that worktree can send.
+    let hasRule: Bool
 
     init(_ policy: OrganizationPolicy, _ organization: UUID, destinations: [OrganizationDestination]) {
         isBlocked = !policy.brokenDirectories.isEmpty
+        hasRule = policy.rules.contains { $0.organizationID == organization }
         let known = destinations.map { destination in
             Service(name: destination.title, allowed: policy.allowsTransmission(.classified(organizationID: organization.uuidString),
                                                                                service: destination.service, destinationIdentity: destination.identity))
@@ -251,11 +262,13 @@ struct OrganizationSends: Equatable {
 
     private static let names = ["push-telegram": "Telegram", "push-bark": "Bark", "ticket-linear": "Linear", "ticket-github": "GitHub"]
 
-    var sends: Bool { !isBlocked && services.contains(where: \.allowed) }
+    var showsServices: Bool { !isBlocked && services.contains(where: \.allowed) }
+    var sends: Bool { showsServices && hasRule }
 
     var line: String {
         if isBlocked { return "Blocked now: nothing leaves this Mac." }
-        return sends ? "Sends session information to the allowed services." : "No service is allowed: nothing leaves this Mac."
+        if !showsServices { return "No service is allowed: nothing leaves this Mac." }
+        return hasRule ? "Sends session information to the allowed services." : "No project: nothing leaves this Mac."
     }
 }
 
@@ -328,7 +341,7 @@ struct OrganizationsPage: View {
                         CardHeading(item.name, line: sends.line, mark: mark(sends: sends.sends)) {
                             Button("Permissions…") { state.permissionOrganization = item }.accessibilityLabel("Permissions for \(item.name)…")
                         }
-                        if sends.sends { part(services(sends.services)) }
+                        if sends.showsServices { part(services(sends.services)) }
                     }
                 }
                 card(nil, groups[nil] ?? []) {
@@ -337,7 +350,7 @@ struct OrganizationsPage: View {
                     }
                 } notes: {
                     VStack(alignment: .leading, spacing: Space.xxs) {
-                        NoteLine("Drag a project to an organization, or use its menu. Its Git worktrees go with it, in every session.")
+                        NoteLine("Drag a project to an organization, or use its menu. Its Git worktrees go with it or stay local.")
                         NoteLine("A project with no rule, or with rules that conflict, stays local. Moving a folder to Keep local also keeps its assigned child projects local.")
                     }
                 }

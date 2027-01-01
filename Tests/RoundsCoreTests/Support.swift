@@ -12,5 +12,13 @@ func tempDir() throws -> URL {
     return url
 }
 
+/// The link files that `git worktree add` writes.
+func linkWorktree(_ worktree: URL, gitFolder: URL) throws {
+    for dir in [worktree, gitFolder] { try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true) }
+    try "gitdir: \(gitFolder.path)\n".write(to: worktree.appending(path: ".git"), atomically: true, encoding: .utf8)
+    try "\(worktree.path)/.git\n".write(to: gitFolder.appending(path: "gitdir"), atomically: true, encoding: .utf8)
+    try "../..\n".write(to: gitFolder.appending(path: "commondir"), atomically: true, encoding: .utf8)
+}
+
 import Synchronization
 typealias Locked<T: Sendable> = Mutex<T>

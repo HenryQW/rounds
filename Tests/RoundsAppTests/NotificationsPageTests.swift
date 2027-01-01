@@ -134,11 +134,11 @@ private let keys = ["pushStates", "pushSounds", "pushSoundNames", "pushAwayMinut
     func check(_ organizations: OrganizationSettingsState, _ text: String, _ channels: [String] = ["telegram"], works: Bool = false) throws {
         try notifications(["pushChannels": channels], organizations) { page, push, _ in
             #expect(SettingsView.steps(push, organizations).away.part.role == (works ? .done : .needsYou), "\(text)")
-            #expect(page.texts.contains("Telegram: Blocked") && page.texts.contains { $0.contains(text) }, "\(text): \(page.texts)")
+            #expect(page.texts.contains { $0.hasSuffix(": Blocked") } && page.texts.contains { $0.contains(text) }, "\(text): \(page.texts)")
             if works { #expect(page.texts.contains("Bark: Connected")) }
         }
     }
-    let closed = "No organization with a project allows Telegram, so no message goes out. Change it in Organizations."
+    let closed = "No organization with a project allows Telegram. Change it in Organizations."
     for (project, allowed) in [(true, [PushChannel]()), (false, PushChannel.allCases)] {
         let (state, folder) = try rules(project: project, allowed: allowed)
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -147,6 +147,25 @@ private let keys = ["pushStates", "pushSounds", "pushSoundNames", "pushAwayMinut
     let (state, folder) = try rules(allowed: [.bark])
     defer { try? FileManager.default.removeItem(at: folder) }
     try check(state, closed, ["telegram", "bark"], works: true)
+
+    // The only folder with a rule becomes a worktree: of a repository in Keep local, then of one that has a rule too.
+    let atlas = folder.appending(path: "atlas"), link = folder.appending(path: "notes/.git/worktrees/atlas")
+    try FileManager.default.createDirectory(at: link, withIntermediateDirectories: true)
+    try "gitdir: \(link.path)\n".write(to: atlas.appending(path: ".git"), atomically: true, encoding: .utf8)
+    try "\(atlas.path)/.git\n".write(to: link.appending(path: "gitdir"), atomically: true, encoding: .utf8)
+    try check(state, closed.replacing("Telegram", with: "Bark"), ["bark"])
+    #expect(state.policy.grouped([atlas.path]) == [nil: [atlas.path]])
+    let id = try #require(state.policy.organizations.first?.id)
+    #expect(OrganizationSends(state.policy, id, destinations: []).sends, "a repository of its own in the worktree can send")
+    try state.store.update { try $0.addRule(organizationID: id, match: .directory(folder.appending(path: "notes").path)) }
+    state.reload()
+    #expect(state.allows(.bark, destinations: []))
+    try state.store.update { try $0.removeRule(organizationID: id, match: .directory(folder.appending(path: "notes").path)) }
+    state.reload()
+    // Rounds cannot prove its repository.
+    try FileManager.default.removeItem(at: link)
+    try check(state, closed.replacing("Telegram", with: "Bark"), ["bark"])
+    try FileManager.default.removeItem(at: atlas.appending(path: ".git"))
 
     // The first state holds the rules, so this one is another Rounds.
     try check(OrganizationSettingsState(directory: folder), "Another Rounds instance manages organization permissions.")

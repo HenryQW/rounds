@@ -650,14 +650,14 @@ struct SettingsView: View {
         return (atOnce, RuleStep(.init("paperplane.fill", works ? .done : .needsYou, "Away", isOff: !noMessage.isEmpty), noMessage))
     }
 
-    /// What is wrong with a connected service. `stops`: no message goes out through it.
+    /// What is wrong with a connected service. `stops`: Away does not count it as a service that works.
     static func problem(_ channel: PushChannel, _ push: PushStore, _ organizations: OrganizationSettingsState) -> (word: String, text: String, stops: Bool)? {
         let status = push.status(of: channel)
         guard status != .notSet else { return nil }
         // While the rules are loaded, `error` is that of an edit on the Organizations page.
         if let blocked = organizations.loaded ? organizations.brokenRules : organizations.error { return ("Blocked", blocked, true) }
         if !organizations.allows(channel, destinations: push.organizationDestinations) {
-            return ("Blocked", "No organization with a project allows \(channel.title), so no message goes out. Change it in Organizations.", true)
+            return ("Blocked", "No organization with a project allows \(channel.title). Change it in Organizations.", true)
         }
         guard case .failed(let text) = status else { return nil }
         return text == PushStore.unsaved ? ("Not saved", text, false) : ("Send failed", text, true)

@@ -283,6 +283,67 @@ import Testing
         #expect(throws: OrganizationPolicyError.invalidFile) { try OrganizationPolicyStore(url: linked).load() }
     }
 
+    @Test func aWorktreeOfARepositoryInKeepLocalNeverSends() throws {
+        let base = try tempDir()
+        defer { try? FileManager.default.removeItem(at: base) }
+        let notes = base.appending(path: "notes"), worktrees = base.appending(path: "worktrees")
+        let worktree = worktrees.appending(path: "notes-draft")
+        try linkWorktree(worktree, gitFolder: notes.appending(path: ".git/worktrees/notes-draft"))
+        var policy = OrganizationPolicy()
+        let team = try policy.addOrganization(name: "Team")
+        try policy.addRule(organizationID: team, match: .directory(worktrees.path))
+        try policy.grant(organizationID: team, service: "linear", destinationIdentity: "workspace:team")
+        func sends(_ folder: URL) -> Bool {
+            policy.allowsTransmission(sessionDirectory: folder.path, gitRemote: .absent, service: "linear", destinationIdentity: "workspace:team")
+        }
+        #expect(sends(worktrees))
+        #expect(!sends(worktree))
+        try policy.addRule(organizationID: team, match: .directory(notes.path))
+        #expect(sends(worktree))
+    }
+
+    @Test func aWorktreeMovesOnlyWithItsRepository() throws {
+        let base = try tempDir()
+        defer { try? FileManager.default.removeItem(at: base) }
+        let notes = base.appending(path: "notes")
+        let worktree = base.appending(path: "notes-draft"), lost = base.appending(path: "lost")
+        try linkWorktree(worktree, gitFolder: notes.appending(path: ".git/worktrees/notes-draft"))
+        try linkWorktree(lost, gitFolder: base.appending(path: "bare.git/worktrees/lost"))
+        var policy = OrganizationPolicy()
+        let team = try policy.addOrganization(name: "Team")
+        #expect(throws: OrganizationPolicyError.repositoryStaysLocal) { try policy.assignDirectory(worktree.path, to: team) }
+        #expect(throws: OrganizationPolicyError.repositoryUnproven) { try policy.assignDirectory(lost.path, to: team) }
+        #expect(policy.rules.isEmpty)
+        try policy.assignDirectory(notes.path, to: team)
+        try policy.assignDirectory(worktree.path, to: team)
+        #expect(policy.rules.count == 2)
+    }
+
+    /// The ways out that the texts of Settings name.
+    @Test func keepLocalFreesAWorktreeThatCannotMove() throws {
+        let base = try tempDir()
+        defer { try? FileManager.default.removeItem(at: base) }
+        let notes = base.appending(path: "notes"), inner = notes.appending(path: "trees/draft"), lost = base.appending(path: "lost")
+        try linkWorktree(inner, gitFolder: notes.appending(path: ".git/worktrees/draft"))
+        try linkWorktree(lost, gitFolder: base.appending(path: "bare.git/worktrees/lost"))
+        var policy = OrganizationPolicy()
+        let team = try policy.addOrganization(name: "Team")
+        try policy.addRule(organizationID: team, match: .directory(inner.path))
+        #expect(throws: OrganizationPolicyError.repositoryStaysLocal) { try policy.assignDirectory(inner.path, to: team) }
+        #expect(throws: OrganizationPolicyError.assignedChildren) { try policy.assignDirectory(notes.path, to: team) }
+        try policy.assignDirectory(inner.path, to: nil)
+        try policy.assignDirectory(notes.path, to: team)
+        #expect(policy.classify(sessionDirectory: inner.path, gitRemote: .unknown) == .classified(organizationID: team.uuidString))
+
+        try policy.addRule(organizationID: team, match: .directory(lost.path))
+        try FileManager.default.removeItem(at: lost)
+        try linkWorktree(lost, gitFolder: base.appending(path: "bare.git/worktrees/lost"))
+        #expect(policy.brokenDirectories == [lost.path])
+        #expect(throws: OrganizationPolicyError.repositoryUnproven) { try policy.assignDirectory(lost.path, to: team) }
+        try policy.assignDirectory(lost.path, to: nil)
+        #expect(policy.brokenDirectories.isEmpty)
+    }
+
     @Test func keepingParentLocalAlsoKeepsAssignedChildrenLocal() throws {
         let base = try tempDir()
         defer { try? FileManager.default.removeItem(at: base) }
