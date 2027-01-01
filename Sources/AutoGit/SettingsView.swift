@@ -359,7 +359,7 @@ struct SettingsView: View {
             lifecycle(VStack(spacing: 0) {
                 if let error = model.loadError {
                     // The switch stays: a file that cannot be read must not keep the user from turning House Rules off.
-                    SettingsPageForm(page.title, page.summary, isWide: page != .autoGit) {
+                    SettingsPageForm(page.title, page.summary) {
                         if page == .autoGit { EnableSection() }
                         Section {
                             NoteLine(error, .failed)
@@ -396,7 +396,7 @@ struct SettingsView: View {
     }
 
     @ViewBuilder private func form(_ page: AutoGitSettingsPage) -> some View {
-        let form = SettingsPageForm(page.title, page.summary, isWide: page != .autoGit) {
+        let form = SettingsPageForm(page.title, page.summary) {
             switch page {
             case .autoGit:
                 EnableSection()
@@ -436,13 +436,9 @@ struct SettingsView: View {
         Section {
             LabeledContent {
                 // Any value typed in the field, or 1 min steps with the arrows.
-                HStack(alignment: .firstTextBaseline) {
+                HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
                     committing(TextField("Minutes between passes", text: model.text(.interval))
-                        .textFieldStyle(.roundedBorder)
-                        .labelsHidden()
-                        .multilineTextAlignment(.trailing)
-                        .monospacedDigit()
-                        .frame(width: 48), .interval)
+                        .numberField(), .interval)
                     Text("min")
                     Stepper("Minutes between passes",
                             value: Binding(get: { model.fields.intervalMinutes },
@@ -462,7 +458,7 @@ struct SettingsView: View {
     @ViewBuilder private var approve: some View {
         let rule = AutoReviewRule(model.fields), steps = AutoReviewRule.Step.allCases
         Section {
-            Toggle(isOn: model.binding(\.approve.enabled)) { described("Review teammates' PRs", rule.state, column: false) }
+            Toggle(isOn: model.binding(\.approve.enabled)) { described("Review teammates' PRs", rule.state) }
                 .accessibilityLabel("Review teammates' PRs").accessibilityHint(rule.state)
         }
         Section {
@@ -571,7 +567,7 @@ struct SettingsView: View {
     @ViewBuilder private var merge: some View {
         let rule = AutoMergeRule(model.fields), steps = AutoMergeRule.Step.allCases
         Section {
-            Toggle(isOn: model.binding(\.merge.enabled)) { described("Merge my PRs", rule.state, column: false) }
+            Toggle(isOn: model.binding(\.merge.enabled)) { described("Merge my PRs", rule.state) }
                 .accessibilityLabel("Merge my PRs").accessibilityHint(rule.state)
         }
         Section {
@@ -703,7 +699,7 @@ struct SettingsView: View {
 
     private func linearRow(_ title: String, _ explanation: String, @ViewBuilder field: () -> some View) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.md) {
-            described(title, explanation)
+            described(title, explanation).labelColumn()
             VStack(alignment: .leading, spacing: Space.xxs) { field() }.frame(maxWidth: .infinity, alignment: .leading)
         }
     }
@@ -729,8 +725,7 @@ struct ListEditor: View {
     var body: some View {
         ScrollViewReader { list in
             VStack(alignment: .leading, spacing: Space.sm) {
-                // No control beside it, so the explanation takes the full width.
-                described(title, help, column: false)
+                described(title, help)
                 editor(list)
             }
         }

@@ -770,3 +770,12 @@ Append only. One entry per decision: `D<n>`, date, the question, the options, th
 - Limit: when the Git folder of a bare repository or a separate Git folder is named `.git`, Git shows the folder that holds it as the main checkout, and Rounds uses that folder. So the worktree can send when that folder has the rule. A rule on the real checkout of a separate Git folder does not count.
 - The line under Keep local says that the Git worktrees of a project go with it or stay local. The error of a move and the repair text of a broken rule name Keep Local as the way out.
 - Check: `Tests/RoundsCoreTests/OrganizationBoundaryTests.swift` and `Tests/RoundsCoreTests/OrganizationPolicyTests.swift`. Not checked: a real privacy denial of macOS.
+
+## D87: All pages have one layout
+
+- Question (the owner, 2027-01-01): the widths and the gaps of the pages are not the same, and buttons, labels, texts and fields do not align.
+- Choice: one layout for all 19 pages, in `PageLayout`. The left edge is the same, a card grows to 960 pt, and labels start and controls end 12 pt from the edges of the card. The title is at the top of the page content on each page, also on My PRs, Activity and Merged.
+- Why 960 pt: the rules, the charts and the name fields need it, and a longer line puts a control too far from its name. Why 12 pt: it is the inset that the cards of AI Quota and the steps of a rule had.
+- Rejected: 704 pt for all pages, because the rule pages and History lose their room. The full width for lists, because then a list and a settings page have two right edges. The native grouped form, because it cannot get wider than 704 pt and its distances cannot change.
+- Cost: `PageFormStyle` draws the cards in place of the system. Rounds must follow when macOS changes the look of its grouped form.
+- Check: `Tests/RoundsAppTests/PageLayoutTests.swift` draws each page of the sidebar in two window sizes and measures the title, the width, the gaps and the edges. A new page is in it with no change to the test.

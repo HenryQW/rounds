@@ -117,12 +117,12 @@ struct MergedPage: View {
         let stats = model.stats
         content(stats)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .navigationTitle("Merged")
-            .navigationSubtitle(subtitle(stats))
             .safeAreaInset(edge: .top, spacing: 0) {
                 if let error = model.error { ErrorLine(text: error) }
             }
             .toolbar {
+                // With no window title, the buttons would go to the left.
+                ToolbarSpacer(.flexible)
                 if model.loading {
                     ToolbarItem(placement: .primaryAction) { ProgressView().controlSize(.small) }
                 }
@@ -156,6 +156,21 @@ struct MergedPage: View {
 
     @ViewBuilder
     private func content(_ stats: MergedStats) -> some View {
+        if model.problem == nil, model.span != nil, !stats.repos.isEmpty {
+            SettingsPageForm(Page.merged.title, subtitle(stats)) {
+                Section { numbers(stats).padding(.vertical, Space.xxs) }
+                Section { weekChart(stats) }
+                Section { repoList(stats) }
+            }
+        } else {
+            VStack(spacing: 0) {
+                PageTop(Page.merged.title, subtitle(stats))
+                empty.frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+    }
+
+    @ViewBuilder private var empty: some View {
         if let problem = model.problem {
             GitHubProblemView(state: problem)
         } else if model.span == nil {
@@ -165,27 +180,16 @@ struct MergedPage: View {
                 ContentUnavailableView("Merged PRs Not Loaded", systemImage: Page.merged.symbol,
                                        description: Text("Refresh loads them again."))
             }
-        } else if stats.repos.isEmpty {
+        } else {
             ContentUnavailableView("No Merged PRs", systemImage: Page.merged.symbol,
                                    description: Text("You merged no PRs in the last \(model.range.phrase)."))
-        } else {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
-                    numbers(stats)
-                    weekChart(stats)
-                    repoList(stats)
-                }
-                .padding(.horizontal, 24)
-                .padding(.vertical, 16)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
         }
     }
 
     // MARK: Numbers
 
     private func numbers(_ stats: MergedStats) -> some View {
-        HStack(alignment: .top, spacing: 32) {
+        HStack(alignment: .top, spacing: Space.xl) {
             PageNumber("\(stats.total)", "merged")
             // With a repo filter the repo count is always 1, and the subtitle names the repo.
             if model.repo == nil { PageNumber("\(stats.repoCount)", stats.repoCount == 1 ? "repo" : "repos") }
@@ -194,16 +198,11 @@ struct MergedPage: View {
         }
     }
 
-    private func heading(_ text: String) -> some View {
-        Text(text).sectionLabel()
-            .accessibilityAddTraits(.isHeader)
-    }
-
     // MARK: Week chart
 
     private func weekChart(_ stats: MergedStats) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            heading(model.repo.map { "Merged per week · \($0)" } ?? "Merged per week")
+            CardHeading(model.repo.map { "Merged per week · \($0)" } ?? "Merged per week")
             Chart(stats.weeks) { week in
                 // A part week (the first or the current one) is lighter, so its low count does not read as a slow week.
                 BarMark(x: .value("Week", week.start, unit: .weekOfYear), y: .value("Merged", week.count))
@@ -247,7 +246,7 @@ struct MergedPage: View {
         let font = NSFont.systemFont(ofSize: NSFont.systemFontSize, weight: .semibold)
         let nameWidth = min(160, ceil(stats.repos.map { ($0.label as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0))
         return VStack(alignment: .leading, spacing: 8) {
-            heading("Merged per repo")
+            CardHeading("Merged per repo")
             VStack(spacing: 0) {
                 ForEach(stats.repos) { repoRow($0, most: most, nameWidth: nameWidth) }
             }
@@ -297,11 +296,12 @@ struct MergedPage: View {
             .frame(height: 10)
             Text("\(r.count)").monospacedDigit().frame(minWidth: 32, alignment: .trailing)
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
+        .padding(4)
         if let name = r.repo {
             line
                 .hoverFill(model.hovered == name)
+                // The name and the count stay on the edges of the card, and the fill goes past them.
+                .padding(.horizontal, -4)
                 .contentShape(.rect)
                 .onTapGesture {
                     model.toggle(name)
@@ -326,7 +326,7 @@ struct MergedPage: View {
                 .accessibilityAction { model.toggle(name) }
                 .accessibilityAction(named: "Open Merged PRs on GitHub") { model.openOnGitHub(name) }
         } else {
-            line
+            line.padding(.horizontal, -4)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("\(r.label) repos, \(r.count) merged")
         }
