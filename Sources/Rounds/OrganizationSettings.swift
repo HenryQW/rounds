@@ -244,9 +244,13 @@ struct OrganizationSends: Equatable {
     let services: [Service]
     /// A rule is broken, so nothing is sent.
     let isBlocked: Bool
+    /// With no rule, no session is in the organization. A rule on a worktree that stays local counts, because a
+    /// repository of its own in that worktree can send.
+    let hasRule: Bool
 
     init(_ policy: OrganizationPolicy, _ organization: UUID, destinations: [OrganizationDestination]) {
         isBlocked = !policy.brokenDirectories.isEmpty
+        hasRule = policy.rules.contains { $0.organizationID == organization }
         let known = destinations.map { destination in
             Service(name: destination.title, allowed: policy.allowsTransmission(.classified(organizationID: organization.uuidString),
                                                                                service: destination.service, destinationIdentity: destination.identity))
@@ -258,11 +262,13 @@ struct OrganizationSends: Equatable {
 
     private static let names = ["push-telegram": "Telegram", "push-bark": "Bark", "ticket-linear": "Linear", "ticket-github": "GitHub"]
 
-    var sends: Bool { !isBlocked && services.contains(where: \.allowed) }
+    var showsServices: Bool { !isBlocked && services.contains(where: \.allowed) }
+    var sends: Bool { showsServices && hasRule }
 
     var line: String {
         if isBlocked { return "Blocked now: nothing leaves this Mac." }
-        return sends ? "Sends session information to the allowed services." : "No service is allowed: nothing leaves this Mac."
+        if !showsServices { return "No service is allowed: nothing leaves this Mac." }
+        return hasRule ? "Sends session information to the allowed services." : "No project: nothing leaves this Mac."
     }
 }
 
@@ -335,7 +341,7 @@ struct OrganizationsPage: View {
                         CardHeading(item.name, line: sends.line, mark: mark(sends: sends.sends)) {
                             Button("Permissions…") { state.permissionOrganization = item }.accessibilityLabel("Permissions for \(item.name)…")
                         }
-                        if sends.sends { part(services(sends.services)) }
+                        if sends.showsServices { part(services(sends.services)) }
                     }
                 }
                 card(nil, groups[nil] ?? []) {

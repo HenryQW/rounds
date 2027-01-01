@@ -156,6 +156,7 @@ private let keys = ["pushStates", "pushSounds", "pushSoundNames", "pushAwayMinut
     try check(state, closed.replacing("Telegram", with: "Bark"), ["bark"])
     #expect(state.policy.grouped([atlas.path]) == [nil: [atlas.path]])
     let id = try #require(state.policy.organizations.first?.id)
+    #expect(OrganizationSends(state.policy, id, destinations: []).sends, "a repository of its own in the worktree can send")
     try state.store.update { try $0.addRule(organizationID: id, match: .directory(folder.appending(path: "notes").path)) }
     state.reload()
     #expect(state.allows(.bark, destinations: []))
