@@ -571,7 +571,7 @@ Rounds keeps the displays of this Mac black for people near it while the user co
 - Pill: while the screens are dark, `eye.slash.fill` (9 pt) is at the top of the pill, above the glass and the count, in each pill state. It has the colour, the tab and the place while the pill peeks that the cup of Keep Awake has (5.9). The cup does not show for the hold of Dark Screens. VoiceOver reads "Screens are dark" as part of the value of the pill. The remote view shows the pill; the black screens hide it on this Mac.
 - Menu: after Keep Mac Awake, Darken Screens; while the screens are dark, "Screens are dark" and Light Up Screens.
 - Settings, state card: "Screens are normal" and Darken Screens, or "Screens are dark" and Light Up Screens. The buttons do the same as the menu and the shortcut.
-- Settings: the switch, then the shortcut. With no shortcut, or while macOS refuses it, an orange line says that only the pill lights up the screens. These explanations take the width of the row, not the label column.
+- Settings: the switch, then the shortcut. With no shortcut, or while macOS refuses it, an orange line says that only the pill and this page light up the screens, and that the user cannot see them on this Mac. These explanations take the width of the row, not the label column.
 
 What it does not protect:
 

@@ -330,7 +330,7 @@ struct OrganizationsPage: View {
                 } notes: {
                     VStack(alignment: .leading, spacing: Space.xxs) {
                         NoteLine("Drag a project to an organization, or use its menu. Its Git worktrees go with it, in every session.")
-                        NoteLine("A project with no rule, or with rules that conflict, stays local. A folder in Keep local also keeps its child projects local.")
+                        NoteLine("A project with no rule, or with rules that conflict, stays local. Moving a folder to Keep local also keeps its assigned child projects local.")
                     }
                 }
                 Section {
