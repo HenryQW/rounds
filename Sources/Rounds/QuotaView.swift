@@ -99,7 +99,7 @@ final class QuotaPageState {
 enum QuotaLayout {
     /// The slot at the end of a row.
     static let menu: CGFloat = 20
-    static let name: CGFloat = 132, limit: CGFloat = 99, age: CGFloat = 64
+    static let name: CGFloat = 112, limit: CGFloat = 96, age: CGFloat = 64
     /// The height of a name with one line under it.
     static let nameWithLine: CGFloat = 31
 
@@ -272,7 +272,6 @@ struct QuotaView: View {
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
     @FocusState private var listFocused: Bool
     @Environment(\.controlActiveState) private var windowState
-    @Environment(\.isTab) private var isTab
 
     var body: some View {
         content
@@ -376,8 +375,8 @@ struct QuotaView: View {
         }
         .padding(.leading, PageLayout.margin + CardLayout.leading)
         .padding(.trailing, PageLayout.margin + CardLayout.trailing)
-        .padding(.top, isTab ? PageLayout.tabs : PageLayout.margin)
-        .padding(.bottom, PageLayout.margin)
+        .padding(.top, PageLayout.margin)
+        .padding(.bottom, PageLayout.heading)
     }
 
     private static let hiddenSymbol = "rectangle.slash"
@@ -648,7 +647,7 @@ struct QuotaView: View {
                 .opacity(selected || state.hovered == account.id ? 1 : 0)
                 .help("Refresh or hide this account")
         }
-        .padding(.vertical, 7)
+        .padding(.vertical, PageLayout.listRow - 2)
     }
 
     /// Overlays, so the row and its values do not move.

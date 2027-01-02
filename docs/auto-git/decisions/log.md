@@ -812,3 +812,16 @@ The one call of a pass is now several calls (D89).
 - Rejected: two calls with no pages, because 95 own PRs alone take 7 to 8 s and the list grows. Pages of 25, because a pass then takes 15 s in place of 12 s with no gain. A try again after the limit error, because the same query fails again. `mergeStateStatus` left out (it takes about half of the time), because Auto Merge needs it. Calls at the same time, because GitHub asks for calls one after the other.
 - Limit: each search still reads its first 100 PRs (created in the last 72 hours, GH-8).
 - Check: `Tests/AutoGitCoreTests/PassFetchTests.swift`.
+
+## D90: The tabs are in the toolbar, and the pages have more air
+
+- Question (2027-01-02): the owner looked at version 0.2.0.23 beta and asked for the tabs at the top in the native macOS glass, and for "airy" elements with more gaps.
+- Choice (the owner asked for the place and the glass; the values come from pictures, 2027-01-02): the tabs are an item of the window toolbar, and the system draws the glass. This replaces the place under the title of D88 and the values of D87. The widest card, the left start and the text sizes stay.
+- `NSSegmentedControl` with the role `tabs`, and not `.pickerStyle(.tabs)`, because the SwiftUI style makes each tab as wide as the widest one. Rejected: a glass bar under the toolbar, because all items fit in the toolbar at the default window.
+- On the pages of Automation the line of the next and the last pass is the only line under the title. The line on what the page is for goes, because the first card says it.
+- The scope of Activity is a menu, because a second segmented control beside the tabs looks like tabs. The line under the title says which runs show, because a dry run must not look like a live pass.
+- The states of the other tabs are only in the menu in a narrow window. The open page has its state as a word at each width.
+- A list has less air than a form: a row of two lines is 61 pt high (53 pt before), so about 12 of them fit in the default window (13 before, by calculation).
+- AI Quota: 112 pt for the account and 96 pt for a limit, so four limits are in columns in the default window with the new edges.
+- Limit: with the sidebar closed and a window of about 660 to 740 pt, the tabs of My PRs are a menu while the search field is open again (`DESIGN.md`).
+- Check: `Tests/RoundsAppTests/PageLayoutTests.swift` (the place of the tabs and the title, the gaps, the help lines) and `Tests/RoundsAppTests/PageTabsTests.swift`. Not checked: VoiceOver by ear.

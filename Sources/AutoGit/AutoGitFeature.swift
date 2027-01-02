@@ -83,7 +83,7 @@ public enum AutoGitFeature {
     }
 
     /// The line under the title of the page Automation: the next and the last pass (WIN-2).
-    @MainActor public static var pageLine: String? { isEnabled ? AutoGitModel.shared.statusLine.page : nil }
+    @MainActor static var pageLine: String? { isEnabled ? AutoGitModel.shared.statusLine.page : nil }
 
     /// Reads the settings, for the tabs of the rules.
     @MainActor public static func loadRules() { AutoGitModel.shared.settings.load() }

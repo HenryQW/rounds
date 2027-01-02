@@ -8,6 +8,8 @@ import RoundsUI
 private struct PagePicture {
     /// The width of the sidebar and the height of the toolbar.
     static let sidebar = 230.0, top = 56.0
+    /// Between the edge of a card and its content, past its round corner.
+    static let ground = PageLayout.margin + 10.5
     let width: Double, height: Double
     private let pixels: [UInt8], columns: Int, scale: Double
 
@@ -35,7 +37,7 @@ private struct PagePicture {
     var cards: [ClosedRange<Double>] {
         var found: [ClosedRange<Double>] = [], start: Double?
         for y in stride(from: Self.top, to: height, by: step) {
-            if grey(30.5, y) < 253 { start = start ?? y } else if let top = start {
+            if grey(Self.ground, y) < 253 { start = start ?? y } else if let top = start {
                 found.append(top...y)
                 start = nil
             }
@@ -55,21 +57,38 @@ private struct PagePicture {
     }
 
     /// The first and the last point of each line that is not the ground, which is the page or a card. A divider is not content.
-    func content(in lines: ClosedRange<Double>) -> [(y: Double, left: Double, right: Double)] {
+    func content(in lines: ClosedRange<Double>, from start: Double = PageLayout.margin + 1) -> [(y: Double, left: Double, right: Double)] {
         stride(from: lines.lowerBound, to: min(lines.upperBound, height - 1), by: step).compactMap { y in
-            let ground = grey(30.5, y)
+            let ground = grey(Self.ground, y)
             func isMark(_ x: Double) -> Bool { abs(grey(x, y) - ground) > 12 && grey(x, y) < 250 }
-            guard let first = stride(from: 21, to: width - 1, by: step).first(where: isMark),
+            guard let first = stride(from: start, to: width - 1, by: step).first(where: isMark),
                   let last = stride(from: width - 1 - step, through: first, by: -step).first(where: isMark) else { return nil }
             let isDivider = last - first > 200 && stride(from: first, through: last, by: 7).allSatisfy(isMark)
             return isDivider ? nil : (y, first, last + step)
         }
     }
 
+    /// Whether the toolbar has words after the state of Automation, where the tabs are. The glass is not in the picture, its words are.
+    var hasTabs: Bool {
+        stride(from: 260, to: width / 2 + 120, by: step).contains { x in stride(from: 20, to: 36, by: step).contains { abs(grey(x, $0) - grey(x, 8)) > 40 } }
+    }
+
+    /// The fields of a card, on a line near their right end: white between two lines of the card.
+    func fields(in card: ClosedRange<Double>, x: Double) -> [ClosedRange<Double>] {
+        var found: [ClosedRange<Double>] = [], start: Double?
+        for y in stride(from: card.lowerBound + 2, to: card.upperBound - 2, by: step) {
+            if grey(x, y) > 252 { start = start ?? y } else if let top = start {
+                if y - top > 16 { found.append(top...y) }
+                start = nil
+            }
+        }
+        return found
+    }
+
     /// The middle of the name and of the control of a row. nil for a row with no control, which is the part at its right
     /// that 24 pt or more of ground divides from the rest.
     func middles(of row: ClosedRange<Double>, left: Double, right: Double) -> (name: Double, control: Double)? {
-        let ground = grey(30.5, row.lowerBound), lines = Array(stride(from: row.lowerBound, through: row.upperBound, by: step))
+        let ground = grey(Self.ground, row.lowerBound), lines = Array(stride(from: row.lowerBound, through: row.upperBound, by: step))
         func isMark(_ x: Double, _ y: Double) -> Bool { abs(grey(x, y) - ground) > 12 && grey(x, y) < 250 }
         func middle(_ part: ClosedRange<Double>) -> Double {
             let marked = lines.filter { y in stride(from: part.lowerBound, through: part.upperBound, by: step).contains { isMark($0, y) } }
@@ -142,7 +161,9 @@ private struct PagePicture {
         func expect(_ what: String, _ value: Double?, _ range: ClosedRange<Double>) {
             if value.map(range.contains) != true { failures.append("\(name): \(what) is \(value.map { "\($0)" } ?? "missing"), not in \(range)") }
         }
-        expect("top of the title", all.first?.y, 74...78)
+        if page.hasTabs != kind.row.hasTabs { failures.append("\(name): the toolbar has \(page.hasTabs ? "" : "no ")tabs") }
+        // One place, with and without tabs.
+        expect("top of the title", all.first?.y, 82...86)
         // From the top of the capitals to the last line before the summary: 14 pt, or 18 pt with a tail.
         let title = zip(all, all.dropFirst()).first { $1.y - $0.y > 1 }?.0.y
         expect("height of the title", title.map { $0 - all[0].y }, 13...20)
@@ -155,7 +176,8 @@ private struct PagePicture {
             expect("left edge of a card", edges.left, left - 1...left + 1)
             expect("right edge of a card", edges.right, right - 1...right + 1)
             let first = all.first { $0.y > card.lowerBound + 1 }
-            if card.upperBound < page.height { expect("padding over the first row", first.map { $0.y - card.lowerBound }, PageLayout.row - 1...PageLayout.row + 14) }
+            let padding = kind == .quota ? PageLayout.listRow : PageLayout.row
+            if card.upperBound < page.height { expect("padding over the first row", first.map { $0.y - card.lowerBound }, padding - 1...padding + 14) }
         }
         var controls = 0
         // A control ends on the edge of the controls, and a text on it or well before it. Two rows of a card have 24 pt between their contents.
@@ -188,10 +210,27 @@ private struct PagePicture {
         }
         // The edge, the delay, the alert and Select All. The check box of a display is at the left of its name.
         if kind == .pill { expect("number of controls at the right", Double(controls), 4...4) }
-        // The summary has one place on the pages with no tabs, one under the tabs, and one under the tabs and the line of Automation.
-        let top = texts(all.filter { $0.y < (cards.first?.lowerBound ?? page.height) }), isAutomation = kind.row.pages.contains(.autoGit)
-        guard let summary = isAutomation ? top.dropFirst(2).first : top.dropFirst().first else { return failures + ["\(name): no summary"] }
-        expect("top of the summary", summary.lowerBound, isAutomation ? 176...180 : kind.row.hasTabs ? 159...163 : 99...103)
+        // A help line is clearly nearer to its own field than to what comes next.
+        if kind == .autoApprove {
+            // Without the line that joins the steps.
+            let all = page.content(in: PagePicture.top + 4...page.height, from: 260)
+            var helps = 0
+            for card in cards.dropFirst() {
+                for field in page.fields(in: card, x: right - PageLayout.inset - 12) {
+                    let under = texts(all.filter { $0.y > field.upperBound + 2 && $0.y < card.upperBound })
+                    // Two lines of one text have up to 7 pt between their letters.
+                    guard let first = under.first, first.lowerBound - field.upperBound < PageLayout.field,
+                          let end = zip(under, under.dropFirst()).first(where: { $1.lowerBound - $0.upperBound > 8 })?.0 else { continue }
+                    helps += 1
+                    let next = under.first { $0.lowerBound > end.upperBound }!.lowerBound
+                    expect("gap after the help line at \(first.lowerBound), from its gap of \(first.lowerBound - field.upperBound)", next - end.upperBound, (first.lowerBound - field.upperBound) * 1.4...200)
+                }
+            }
+            expect("number of help lines under a field", Double(helps), 3...12)
+        }
+        let top = texts(all.filter { $0.y < (cards.first?.lowerBound ?? page.height) })
+        guard let summary = top.dropFirst().first else { return failures + ["\(name): no summary"] }
+        expect("top of the summary", summary.lowerBound, 107...111)
         // A list has no card: its first heading is a fill of 4 pt round its words.
         let heading = all.filter { $0.y < (cards.first?.lowerBound ?? summary.upperBound + 1) }
         expect("gap under the heading", (cards.first?.lowerBound ?? all.first { $0.y > (heading.last?.y ?? 0) + 15 }?.y).map { $0 - (heading.last?.y ?? 0) },

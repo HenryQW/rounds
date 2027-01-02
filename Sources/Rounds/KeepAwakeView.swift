@@ -52,7 +52,7 @@ struct KeepAwakeSettings: View {
                 }
             }
         } footer: {
-            VStack(alignment: .leading, spacing: Space.xxs) {
+            VStack(alignment: .leading, spacing: PageLayout.help) {
                 NoteLine("A closed lid still puts the Mac to sleep.")
                 NoteLine("Right-click the pill to start or stop from any app.")
             }

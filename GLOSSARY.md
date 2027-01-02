@@ -223,7 +223,7 @@ The one main window of the app, with one sidebar for every page. The sidebar has
 _Avoid_: Settings window, Pull Requests window, Rounds Settings, House Rules window (the two windows until D69, and their names), main window
 
 **Tab**:
-One page of a sidebar row that has more than one, in the control under the title. Its name has the state of its switch, if it has one: "Auto Merge: On".
+One page of a sidebar row that has more than one, in the control at the top of the window, in the toolbar. Its name has the state of its switch, if it has one: "Auto Merge: On".
 _Avoid_: section, subpage
 
 **List page**:

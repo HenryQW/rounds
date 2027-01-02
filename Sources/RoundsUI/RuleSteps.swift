@@ -54,14 +54,14 @@ public struct RuleStepView<Rows: View>: View {
             if !step.outcomes.isEmpty {
                 ViewThatFits(in: .horizontal) {
                     HStack(alignment: .top, spacing: Space.md) { outcomes(arrowAtEach: false) }
-                    VStack(alignment: .leading, spacing: 2) { outcomes(arrowAtEach: true) }
+                    VStack(alignment: .leading, spacing: PageLayout.help) { outcomes(arrowAtEach: true) }
                 }
                 .layoutValue(key: RuleSlot.self, value: .outcomes)
             }
         }
         // A form draws a checkbox as a labelled row, so the row style of a wide card would put its box after its name.
         .labeledContentStyle(.automatic)
-        .padding(.bottom, next == nil ? 0 : Space.sm)
+        .padding(.bottom, next == nil ? 0 : PageLayout.step)
         .background(alignment: .topLeading) {
             if let next {
                 GeometryReader { g in
@@ -139,7 +139,7 @@ public struct RuleRow<Content: View>: View {
             .lineLimit(way == nil ? nil : 2).truncationMode(.middle).help(way == nil ? "" : name)
             .anchorPreference(key: RuleWays.self, value: .bounds) { bounds in way.map { [RuleWay(part: $0, bounds: bounds)] } ?? [] }
             .layoutValue(key: RuleSlot.self, value: .label).accessibilityHidden(true)
-        VStack(alignment: .leading, spacing: Space.xxs) { content }.layoutValue(key: RuleSlot.self, value: .field)
+        VStack(alignment: .leading, spacing: PageLayout.help) { content }.layoutValue(key: RuleSlot.self, value: .field)
     }
 }
 
@@ -177,7 +177,7 @@ private enum RuleSlot: LayoutValueKey {
 /// in the state and the size cannot loop.
 private struct RuleStepLayout: Layout {
     static let tile: CGFloat = 28, indent: CGFloat = 40
-    private static let name: CGFloat = 52, label: CGFloat = 98, gap: CGFloat = 6, line: CGFloat = 24, narrow: CGFloat = 480
+    private static let name: CGFloat = 52, label: CGFloat = 98, gap = PageLayout.field, line: CGFloat = 24, narrow: CGFloat = 480
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let width = proposal.replacingUnspecifiedDimensions(by: CGSize(width: Self.narrow, height: 0)).width
@@ -222,8 +222,8 @@ private struct RuleStepLayout: Layout {
                 end = y
                 y += Self.gap
             case .outcomes:
-                place(view, CGPoint(x: x, y: end + 4), room)
-                end += 4 + height
+                place(view, CGPoint(x: x, y: end + Self.gap), room)
+                end += Self.gap + height
             }
         }
         return end
