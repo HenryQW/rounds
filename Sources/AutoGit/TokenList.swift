@@ -186,11 +186,25 @@ private struct TokenField: NSViewRepresentable {
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView field: NSTokenField, context: Context) -> CGSize? {
         guard let width = proposal.width, width.isFinite, width > 0, let cell = field.cell else { return nil }
-        return CGSize(width: width, height: cell.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: 10_000)).height)
+        // 1 pt more, because the tokens are 1 pt lower than the text: the space over the first line and under the last one is the same.
+        return CGSize(width: width, height: cell.cellSize(forBounds: NSRect(x: 0, y: 0, width: width, height: 10_000)).height + 1)
     }
 
-    final class Field: NSTokenField {
+    final class Field: NSTokenField, @preconcurrency NSTextStorageDelegate {
         private var crosses: [Cross] = []
+
+        /// A token is 1 pt lower than its line of text, so this gives the 6 pt that the system has between two tokens.
+        private static let lines = {
+            let style = NSMutableParagraphStyle()
+            style.lineSpacing = 5
+            return style
+        }()
+
+        private static func space(_ text: NSMutableAttributedString, _ range: NSRange) { text.addAttribute(.paragraphStyle, value: lines, range: range) }
+
+        /// The editor makes its text new after many edits, and then the space between the lines goes. Only the range of the edit: a
+        /// change outside it moves the caret.
+        func textStorage(_ text: NSTextStorage, willProcessEditing: NSTextStorageEditActions, range: NSRange, changeInLength: Int) { Self.space(text, range) }
 
         func showCrosses(_ names: [String], _ coordinator: Coordinator) {
             needsLayout = true
@@ -207,6 +221,16 @@ private struct TokenField: NSViewRepresentable {
 
         /// SwiftUI writes over the actions that are set on the cell.
         private final class Cell: NSTokenFieldCell {
+            /// The cell draws and measures this text. It drops a style that is set from outside.
+            override var attributedStringValue: NSAttributedString {
+                get {
+                    let text = NSMutableAttributedString(attributedString: super.attributedStringValue)
+                    Field.space(text, NSRange(location: 0, length: text.length))
+                    return text
+                }
+                set { super.attributedStringValue = newValue }
+            }
+
             override func accessibilityCustomActions() -> [NSAccessibilityCustomAction]? {
                 (super.accessibilityCustomActions() ?? []) + ((controlView as? Field)?.crosses ?? []).map { cross in
                     NSAccessibilityCustomAction(name: "Remove \(cross.name)") { cross.sendAction(cross.action, to: cross.target) }
@@ -246,11 +270,15 @@ private struct TokenField: NSViewRepresentable {
             container.lineFragmentPadding = 2
             manager.addTextContainer(container)
             storage.addLayoutManager(manager)
+            let line = font.map(manager.defaultLineHeight)
             return { character in
                 // The manager does not keep its storage.
                 withExtendedLifetime(storage) {
-                    manager.boundingRect(forGlyphRange: manager.glyphRange(forCharacterRange: NSRange(location: character, length: 1), actualCharacterRange: nil), in: container)
+                    var place = manager.boundingRect(forGlyphRange: manager.glyphRange(forCharacterRange: NSRange(location: character, length: 1), actualCharacterRange: nil), in: container)
                         .offsetBy(dx: title.minX, dy: title.minY)
+                    // With no space to the next line, as the editor gives it.
+                    if let line { place.size.height = min(place.height, line) }
+                    return place
                 }
             }
         }
@@ -260,6 +288,10 @@ private struct TokenField: NSViewRepresentable {
             let became = super.becomeFirstResponder()
             if let editor = currentEditor() as? NSTextView, let coordinator = delegate as? Coordinator {
                 editor.allowsUndo = false
+                if let text = editor.textStorage {
+                    text.delegate = self
+                    text.edited(.editedAttributes, range: NSRange(location: 0, length: text.length), changeInLength: 0)
+                }
                 // An input method that is cancelled tells only this.
                 let center = NotificationCenter.default, name = NSTextView.didChangeSelectionNotification
                 center.removeObserver(coordinator, name: name, object: nil)
@@ -271,6 +303,8 @@ private struct TokenField: NSViewRepresentable {
 
         override func textDidEndEditing(_ notification: Notification) {
             super.textDidEndEditing(notification)
+            // The window has one editor for all its token fields.
+            if let text = (notification.object as? NSTextView)?.textStorage, text.delegate === self, currentEditor() == nil { text.delegate = nil }
             (delegate as? Coordinator)?.editingEnded()
         }
     }

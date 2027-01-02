@@ -36,3 +36,11 @@ import Testing
     }
     #expect(purple > 500 && blue == 0, "purple \(purple), blue \(blue)")
 }
+
+/// A long name has the room that it needs, and the bars keep half of the card.
+@MainActor @Test func theNameColumnIsAsWideAsTheLongestNameUpToHalfOfTheCard() {
+    #expect(MergedPage.nameWidth(longest: 90, list: 634) == 90)
+    #expect(MergedPage.nameWidth(longest: 290, list: 634) == 290)
+    #expect(MergedPage.nameWidth(longest: 400, list: 634) == 317)
+    #expect(MergedPage.nameWidth(longest: 290, list: 274) == 160)
+}
