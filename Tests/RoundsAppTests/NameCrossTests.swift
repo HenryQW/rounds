@@ -173,8 +173,48 @@ func aCrossKeepsTheCaretAndTheTypedText(_ start: Int, _ length: Int, _ newStart:
     #expect(try page.crosses().map { page.characterAfter($0, editor) } == Array(1...names.count))
     for (i, frame) in inEditing.enumerated() {
         // The editor and the field do not cut a long name at the same letter.
-        #expect(abs(atRest[i].minX - frame.minX) < (names[i] == long ? 12 : 1) && abs(atRest[i].minY - frame.minY) < 1, "\(names[i])")
+        #expect(abs(atRest[i].minX - frame.minX) < (names[i] == long ? 12 : 1) && abs(atRest[i].minY - frame.minY) < 1 && abs(atRest[i].midY - frame.midY) < 1, "\(names[i])")
     }
+}
+
+/// Two lines of names have the space of two names side by side between them, at rest and while the field edits.
+@MainActor @Test func theLinesOfNamesAreAsFarApartAsTheNames() throws {
+    let names = ["ana", "ben-ito", "cleo-morgan", "dev-omar", "eli-stone", "fay-wu", "gus-gray", "hana-lee", "ivy", "jo-park", "kim-ray", "lou-fox"]
+    let page = try Hosted(authors: names)
+    defer { page.close() }
+    page.window.appearance = NSAppearance(named: .aqua)
+    page.settle()
+    let field = try page.field("Authors")
+    func check(_ state: String) throws {
+        let image = try #require(field.bitmapImageRepForCachingDisplay(in: field.bounds))
+        field.cacheDisplay(in: field.bounds, to: image)
+        let scale = Double(image.pixelsWide) / field.bounds.width
+        func isToken(_ x: Int, _ y: Int) -> Bool { (image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)).map { $0.alphaComponent > 0.5 && $0.blueComponent - $0.redComponent > 0.08 } ?? false }
+        func runs(_ line: [Bool]) -> [(isToken: Bool, length: Double)] {
+            line.reduce(into: []) { if $0.last?.isToken == $1 { $0[$0.count - 1].length += 1 / scale } else { $0.append(($1, 1 / scale)) } }
+        }
+        // The empty start of the first name of each line, and the edge over the letters of the first line.
+        let down = runs((0..<image.pixelsHigh).map { isToken(Int(12 * scale), $0) }), top = try #require(down.first).length
+        let across = runs((0..<image.pixelsWide).map { isToken($0, Int((top + 1.5) * scale)) })
+        try #require(down.count >= 5 && across.count >= 5, "\(state): \(down) \(across)")
+        #expect(abs(down[0].length - down[down.count - 1].length) < 0.6, "\(state): \(down)")
+        for gap in down.dropFirst().dropLast() where !gap.isToken { #expect(abs(gap.length - across[2].length) < 0.6, "\(state): \(gap.length), \(across[2].length)") }
+    }
+    try check("at rest")
+    let editor = try page.edit("Authors")
+    page.settle()
+    try check("editing")
+    // The editor makes its text new in each of these steps.
+    try page.type("mia", in: "Authors")
+    try check("typed text")
+    editor.setSelectedRange(NSRange(location: 2, length: 6))
+    try page.key(#selector(NSResponder.deleteBackward(_:)))
+    try page.expect(Array(names[..<2] + names[8...]), typed: "mia")
+    // The typed text goes first (D78).
+    page.undo()
+    page.undo()
+    try page.expect(names)
+    try check("undo of two lines")
 }
 
 @MainActor @Test func eachCrossIsAButtonAndAnActionOfTheField() throws {

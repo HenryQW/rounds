@@ -71,7 +71,8 @@ enum Demo {
         case .noBot: ApproveSettings.noBot
         case .approve, nil: ""
         }
-        c.approve.authors = ["bob", "carol"]
+        // More than one line of names, also in the default window.
+        c.approve.authors = ["bob", "carol", "frank-miller", "grace-h", "heidi", "ivan-petrov", "judy-alvarez", "mallory-w"]
         c.approve.owners = ["acme"]
         c.approve.approveWithoutChecks = true
         c.merge.enabled = true
@@ -266,7 +267,8 @@ enum Demo {
     /// page fetches nothing.
     private static func seedMerged(_ s: ActionStore, now: Date) throws {
         let repos = [("acme/api", 48), ("acme/web", 30), ("acme/infra", 19), ("acme/billing", 15), ("acme/mobile", 12),
-                     ("acme/docs", 5), ("acme/search", 4), ("acme/auth", 4), ("acme/data", 3), ("acme/design", 2)]
+                     ("acme/docs", 5), ("acme/search", 4), ("acme/auth", 4), ("acme/data", 3), ("acme/design", 2),
+                     ("acme-labs/customer-notification-delivery", 24)]
         // A fixed sequence, so each launch shows the same data.
         var state: UInt64 = 42
         func next(_ n: Int) -> Int {

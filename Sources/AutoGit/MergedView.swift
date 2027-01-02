@@ -15,6 +15,8 @@ final class MergedModel {
     var repo: String?
     /// The repo row under the pointer, which then shows the grey hover fill.
     var hovered: String?
+    /// The width of the repo list, for its name column.
+    var listWidth: CGFloat = 0
     private(set) var prs: [MergedPR] = []
     /// What the record covers; nil before the first fetch.
     private(set) var span: MergedSpan?
@@ -241,15 +243,15 @@ struct MergedPage: View {
     private func repoList(_ stats: MergedStats) -> some View {
         let names = stats.repos.compactMap(\.repo)
         let most = stats.repos.map(\.count).max() ?? 1
-        // The name column is as wide as the longest name (semibold, as a selected row), 160 pt at most, so the bars
-        // keep their room in a narrow window.
+        // As wide as the longest name (semibold, as a selected row), so all bars start at one edge.
         let font = NSFont.systemFont(ofSize: NSFont.systemFontSize, weight: .semibold)
-        let nameWidth = min(160, ceil(stats.repos.map { ($0.label as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0))
+        let nameWidth = Self.nameWidth(longest: ceil(stats.repos.map { ($0.label as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0), list: model.listWidth)
         return VStack(alignment: .leading, spacing: PageLayout.header) {
             CardHeading("Merged per repo")
             VStack(spacing: Space.xs) {
                 ForEach(stats.repos) { repoRow($0, most: most, nameWidth: nameWidth) }
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { model.listWidth = $0 }
             .focusable()
             .focused($reposFocused)
             .focusEffectDisabled()
@@ -267,6 +269,9 @@ struct MergedPage: View {
             }
         }
     }
+
+    /// Half of the list at most, so the bars keep their room; 160 pt in a narrow window.
+    static func nameWidth(longest: CGFloat, list: CGFloat) -> CGFloat { min(longest, max(160, (list / 2).rounded(.down))) }
 
     /// The arrow keys move the repo filter through the named repos.
     private func move(_ step: Int, _ names: [String]) -> KeyPress.Result {
