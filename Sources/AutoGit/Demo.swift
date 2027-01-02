@@ -44,9 +44,9 @@ enum Demo {
 
     enum Workflow: String { case normal, error, orcaOff = "orca-off", empty }
     static var workflow: Workflow { argument("--demo-workflow").flatMap(Workflow.init) ?? (scene == "window-prs" ? .error : .normal) }
-    /// `--demo-state running|pass|failed|sign-in`: a started Automation, the same while a pass runs, after a pass that failed, or
-    /// with no gh login. Else it is stopped. A demo runs no pass.
-    enum State: String { case running, pass, failed, signIn = "sign-in", stopped }
+    /// `--demo-state running|pass|failed|sign-in|stopped-failed`: a started Automation, the same while a pass runs, after a pass that
+    /// failed, or with no gh login; or a stopped one after a pass that failed. Else it is stopped. A demo runs no pass.
+    enum State: String { case running, pass, failed, signIn = "sign-in", stopped, stoppedFailed = "stopped-failed" }
     static let state: State? = isOn ? argument("--demo-state").flatMap(State.init) ?? .stopped : nil
     private enum Review: String { case approve, bot, noBot = "no-bot" }
     private static var review: Review? { argument("--demo-review").flatMap(Review.init) }
@@ -216,7 +216,7 @@ enum Demo {
                 try pass(at(step).addingTimeInterval(60), .dryRun, Pass.plan(snapshot(now: now), config: c, includeOff: true))
             }
         }
-        if state == .failed { try pass(now.addingTimeInterval(-60), .schedule, error: "gh: HTTP 502 from api.github.com", []) }
+        if state == .failed || state == .stoppedFailed { try pass(now.addingTimeInterval(-60), .schedule, error: "gh: HTTP 502 from api.github.com", []) }
         try seedMerged(s, now: now)
         try seedEvents(s, now: now)
     }

@@ -24,7 +24,8 @@ private func branches(_ list: [String]) -> [MergeBranch] {
             $0.merge.branches = branches(bases)
             change(&$0.merge)
         }
-        window.setContentSize(NSSize(width: 700, height: 1000))
+        // The full page: the parts of a scroll bar are buttons with no name.
+        window.setContentSize(NSSize(width: 700, height: 1200))
         settle()
     }
 

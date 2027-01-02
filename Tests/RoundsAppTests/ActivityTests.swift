@@ -224,6 +224,16 @@ private func skip(_ n: Int, _ reason: String) -> Pass.Action {
     #expect(try line().rows.map(\.title) == ["PR 1", "PR 2"])
 }
 
+/// The menu of the scope can be in the overflow menu, and a dry run must not look like a live pass.
+@MainActor @Test func theLineUnderTheTitleSaysWhichRunsThePageShows() {
+    #expect(ActivityPage.subtitle(.live, hasDryRun: false).hasPrefix("Live passes"))
+    #expect(ActivityPage.subtitle(.live, hasDryRun: true).hasPrefix("The last dry run, then the live passes"))
+    for hasDryRun in [false, true] {
+        let line = ActivityPage.subtitle(.dryRuns, hasDryRun: hasDryRun)
+        #expect(line.hasPrefix("Dry runs") && line.contains("nothing on GitHub"))
+    }
+}
+
 @MainActor @Test func anOpenPassKeepsItsRowsWhenTheScopeChanges() async throws {
     let page = try Page()
     let live = try page.pass(-5, [approve(1), skip(2, "draft")]), dry = try page.pass(-4, [approve(3)], dryRun: true)
@@ -265,8 +275,8 @@ private func skip(_ n: Int, _ reason: String) -> Pass.Action {
         (fold.note, fold.passID) = (note, 1)
         let list = PRListView(title: "", subtitle: "", sections: [PRSection(id: "day", title: "", rows: [], folds: [fold])], state: PRListState(),
                               commands: { _ in [] }, details: { _ in AnyView(EmptyView()) }) { EmptyView() }
-        let view = NSHostingView(rootView: list.frame(width: 520, height: 120))
-        view.frame = NSRect(x: 0, y: 0, width: 520, height: 120)
+        let view = NSHostingView(rootView: list.frame(width: 520, height: 160))
+        view.frame = NSRect(x: 0, y: 0, width: 520, height: 160)
         let window = NSWindow(contentRect: view.frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: .aqua)

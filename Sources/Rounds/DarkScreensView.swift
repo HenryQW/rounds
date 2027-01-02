@@ -31,7 +31,7 @@ struct DarkScreensSettings: View {
                 NoteLine("With no shortcut, only the pill and this page light up the screens, and you cannot see them on this Mac.", .needsUser)
             }
         } footer: {
-            VStack(alignment: .leading, spacing: Space.xxs) {
+            VStack(alignment: .leading, spacing: PageLayout.help) {
                 if let message = recorder.message {
                     NoteLine(message, .failed)
                 }

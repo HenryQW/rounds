@@ -184,14 +184,14 @@ struct PRListView<Empty: View>: View {
     }
 
     /// From the edge of a fill to the section name and the row mark.
-    private var inset: CGFloat { state.narrow ? Space.lg : Space.xl }
+    private var inset: CGFloat { trailing + (state.narrow ? Space.md : Space.lg) }
     /// To the edge of the controls in a card.
     private let trailing = PageLayout.inset - CardLayout.fillInset
 
     @ViewBuilder
     private func section(_ s: PRSection, isFirst: Bool) -> some View {
         heading(s)
-            .padding(.top, isFirst ? 0 : PageLayout.group)
+            .padding(.top, isFirst ? 0 : PageLayout.cards)
             .padding(.bottom, Space.xxs)
         if !state.isFolded(s) {
             ForEach(s.rows) { item($0) }
@@ -343,7 +343,7 @@ struct PRListView<Empty: View>: View {
                          commands: own.filter { $0.isButton || ($0.symbol != nil && (hovered || selected)) })
             .padding(.leading, inset)
             .padding(.trailing, trailing)
-            .padding(.vertical, inFold ? Space.xxs : Space.xs)
+            .padding(.vertical, inFold ? Space.xs : PageLayout.listRow)
             .rowFill(selected: selected, hovered: hovered, active: active)
             .contentShape(.rect)
             .onTapGesture {

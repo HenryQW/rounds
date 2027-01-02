@@ -359,7 +359,7 @@ struct SettingsView: View {
             lifecycle(VStack(spacing: 0) {
                 if let error = model.loadError {
                     // The switch stays: a file that cannot be read must not keep the user from turning House Rules off.
-                    SettingsPageForm(page.title, page.summary) {
+                    SettingsPageForm(page.title, heading(page)) {
                         if page == .autoGit { EnableSection() }
                         Section {
                             NoteLine(error, .failed)
@@ -395,8 +395,11 @@ struct SettingsView: View {
             }
     }
 
+    /// The next and the last pass. What the page is for is in its first card.
+    private func heading(_ page: AutoGitSettingsPage) -> String { AutoGitFeature.pageLine ?? page.summary }
+
     @ViewBuilder private func form(_ page: AutoGitSettingsPage) -> some View {
-        let form = SettingsPageForm(page.title, page.summary) {
+        let form = SettingsPageForm(page.title, heading(page)) {
             switch page {
             case .autoGit:
                 EnableSection()
@@ -476,7 +479,7 @@ struct SettingsView: View {
         switch step {
         case .who:
             names("Authors", "None. Type a GitHub login.", \.approve.authors, model.authors, Validation.add(login:to:)) {
-                help(asksBot ? "One review per commit and base. After it, only when the bot asked for changes." : "Each open PR, until you review it.")
+                help(asksBot ? "One review per commit and base, then only if the bot asked for changes." : "Each open PR, until you review it.")
             }
             names("On request", "None. Type a GitHub login.", \.approve.requestAuthors, model.requestAuthors, Validation.add(login:to:), isDimmed: !asksBot) {
                 if asksBot {
@@ -649,7 +652,7 @@ struct SettingsView: View {
 
     @ViewBuilder private var labelsByBase: some View {
         let s = model.fields.merge
-        Grid(alignment: .leading, horizontalSpacing: Space.sm, verticalSpacing: Space.xxs) {
+        Grid(alignment: .leading, horizontalSpacing: Space.sm, verticalSpacing: PageLayout.help) {
             ForEach(s.bases, id: \.self) { base in
                 GridRow {
                     Text(base).foregroundStyle(s.enabled ? AnyShapeStyle(TagColor(name: base).branchText) : AnyShapeStyle(.secondary))
@@ -700,7 +703,7 @@ struct SettingsView: View {
     private func linearRow(_ title: String, _ explanation: String, @ViewBuilder field: () -> some View) -> some View {
         HStack(spacing: Space.md) {
             described(title, explanation).labelColumn()
-            VStack(alignment: .leading, spacing: Space.xxs) { field() }.frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: PageLayout.help) { field() }.frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }

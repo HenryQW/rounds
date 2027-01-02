@@ -159,7 +159,7 @@ private func leftEdge(_ a: NSBitmapImageRep, _ b: NSBitmapImageRep) throws -> CG
     return CGFloat(try #require(x)) * a.size.width / CGFloat(a.pixelsWide)
 }
 
-/// Changes one heading, then one value: each time, only that text differs. The columns are 99 pt apart.
+/// Changes one heading, then one value: each time, only that text differs. The columns are 96 pt apart.
 @Test(arguments: [["7 days"], ["5 hours", "Balance"], ["Balance"], ["5 hours", "7 days", "Balance"]], [false, true])
 @MainActor func eachValueIsUnderItsHeadingWhenAnAccountLacksALimit(has: [String], withHidden: Bool) throws {
     func page(_ name: String = "", as heading: String = "", left: Double = 70) throws -> NSBitmapImageRep {
@@ -169,7 +169,7 @@ private func leftEdge(_ a: NSBitmapImageRep, _ b: NSBitmapImageRep) throws -> CG
     }
     let plain = try page()
     for name in has {
-        let place = 204.0 + 99 * Double(["5 hours", "7 days", "Balance"].firstIndex(of: name)!)
+        let place = 192.0 + 96 * Double(["5 hours", "7 days", "Balance"].firstIndex(of: name)!)
         let heading = try leftEdge(plain, page(name, as: "Month")), value = try leftEdge(plain, page(name, left: 20))
         #expect(abs(heading - value) < 4, "\(name): heading at \(heading), value at \(value)")
         #expect(abs(value - place) < 10, "\(name): value at \(value), not at \(place). A column of the hidden account moves it.")
@@ -180,7 +180,7 @@ private func leftEdge(_ a: NSBitmapImageRep, _ b: NSBitmapImageRep) throws -> CG
     let page = try QuotaPage([("codex/1", [("7 days", 70)])], width: 1470)
     defer { page.close() }
     let row = try page.row("Account 0, Has quota").frame
-    #expect((-20_000 ... -19_970).contains(row.minX) && (946...960).contains(row.width), "\(row)")
+    #expect((-20_000 ... -19_990 + PageLayout.margin).contains(row.minX) && (946...960).contains(row.width), "\(row)")
 }
 
 @Test @MainActor func aHiddenLastAccountHasAWayBack() throws {
@@ -263,7 +263,7 @@ private func difference(_ a: NSBitmapImageRep, _ b: NSBitmapImageRep) throws -> 
         #expect(try frames() == places)
         let changed = try difference(plain, card())
         if result == .updated { #expect(changed.isNull); continue }
-        #expect(!changed.isNull && changed.minX > width - 120, "\(target) \(String(describing: result)): \(changed)")
+        #expect(!changed.isNull && changed.minX > width - 100 - PageLayout.margin - PageLayout.inset, "\(target) \(String(describing: result)): \(changed)")
     }
     let long = String(repeating: "A long sentence on what failed. ", count: 6)
     for (result, failures) in [(nil, []), (.notUpdated, []), (.notUpdated, [long])] as [(QuotaResult?, [String])] {

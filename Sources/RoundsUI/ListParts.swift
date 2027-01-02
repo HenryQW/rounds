@@ -52,12 +52,12 @@ public struct FoldHeading<Content: View>: View {
         Button(action: toggle) {
             HStack(alignment: alignment, spacing: 0) {
                 Image(systemName: "chevron.right").rotationEffect(.degrees(folded ? 0 : 90))
-                    .frame(width: inset - Space.xs, alignment: .leading)
+                    .frame(width: inset - CardLayout.chevron, alignment: .leading)
                 content
                 Spacer(minLength: 0)
             }
             .sectionLabel(prominence == .increased ? Color.white.opacity(0.85) : .quiet)
-            .padding(.leading, Space.xs)
+            .padding(.leading, CardLayout.chevron)
             .padding(.vertical, Space.xxs)
             .hoverFill(hovered)
             .contentShape(.rect)
@@ -78,9 +78,11 @@ public enum CardLayout {
     /// From the edge of the card to the hover fill of a heading or a row.
     public static let fillInset = Space.xxs
     /// From the edges of the card to its content.
-    public static let leading = Space.sm, trailing = Space.xs
+    public static let leading: CGFloat = 20, trailing = Space.md
     /// The mark of a row, or the chevron and the icon of the heading, up to the name.
     public static let gutter = FilledMark.large + Space.sm
+    /// From the hover fill of a heading to its chevron, which is at the edge of the content.
+    static let chevron = leading - fillInset
 }
 
 /// The heading of a card: an icon, the title and its count, with `note` under them and `columns` after them. `control` is
@@ -105,7 +107,7 @@ public struct CardHeading<Icon: View, Note: View, Columns: View, Control: View>:
     private let line: String?
     private let mark: FilledMark?
     /// From the hover fill to the icon.
-    private static var inset: CGFloat { Space.lg }
+    private static var inset: CGFloat { CardLayout.chevron + Space.md }
 
     /// `label`: what VoiceOver says. `folded`: nil for a card that does not fold, which has no chevron.
     public init(_ title: String, count: Int?, label: String, titleWidth: CGFloat? = nil, folded: Bool?, hovered: Bool, selected: Bool = false,
@@ -129,7 +131,7 @@ public struct CardHeading<Icon: View, Note: View, Columns: View, Control: View>:
         if let line {
             HStack(spacing: Space.sm) {
                 mark.accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: PageLayout.line) {
                     name()
                     Text(line).font(.callout).foregroundStyle(.secondary).explanationWidth()
                 }
@@ -269,7 +271,7 @@ public struct ErrorLine: View {
             }
             .font(.callout)
             .padding(.horizontal, PageLayout.margin + PageLayout.inset)
-            .padding(.vertical, 8)
+            .padding(.vertical, Space.sm)
             Divider()
         }
     }

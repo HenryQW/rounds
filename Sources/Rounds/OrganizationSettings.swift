@@ -352,7 +352,7 @@ struct OrganizationsPage: View {
                         Button("Add Project…") { state.addProject() }
                     }
                 } notes: {
-                    VStack(alignment: .leading, spacing: Space.xxs) {
+                    VStack(alignment: .leading, spacing: PageLayout.help) {
                         NoteLine("Drag a project to an organization, or use its menu. Its Git worktrees go with it or stay local.")
                         NoteLine("A project with no rule, or with rules that conflict, stays local. Moving a folder to Keep local also keeps its assigned child projects local.")
                     }
@@ -412,7 +412,7 @@ struct OrganizationsPage: View {
 
     private func part(_ content: some View) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Divider().padding(.vertical, 9)
+            Divider().padding(.vertical, PageLayout.listRow)
             content
         }
     }

@@ -201,7 +201,7 @@ struct MergedPage: View {
     // MARK: Week chart
 
     private func weekChart(_ stats: MergedStats) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: PageLayout.header) {
             CardHeading(model.repo.map { "Merged per week · \($0)" } ?? "Merged per week")
             Chart(stats.weeks) { week in
                 // A part week (the first or the current one) is lighter, so its low count does not read as a slow week.
@@ -245,9 +245,9 @@ struct MergedPage: View {
         // keep their room in a narrow window.
         let font = NSFont.systemFont(ofSize: NSFont.systemFontSize, weight: .semibold)
         let nameWidth = min(160, ceil(stats.repos.map { ($0.label as NSString).size(withAttributes: [.font: font]).width }.max() ?? 0))
-        return VStack(alignment: .leading, spacing: 8) {
+        return VStack(alignment: .leading, spacing: PageLayout.header) {
             CardHeading("Merged per repo")
-            VStack(spacing: 0) {
+            VStack(spacing: Space.xs) {
                 ForEach(stats.repos) { repoRow($0, most: most, nameWidth: nameWidth) }
             }
             .focusable()

@@ -90,7 +90,7 @@ struct HistorySections: View {
             .padding(.vertical, Space.xxs)
         }
         Section {
-            VStack(alignment: .leading, spacing: Space.xs) {
+            VStack(alignment: .leading, spacing: PageLayout.header) {
                 CardHeading(state.shownChart == .slowHours ? "By hour and weekday" : state.period == .today ? "By hour" : "By day") {
                     Picker("Chart", selection: Binding(get: { state.shownChart }, set: { state.chart = $0 })) {
                         Text("Minutes Waited").tag(HistoryState.ChartTab.minutes)
@@ -219,7 +219,7 @@ struct HistorySections: View {
         }
         return ViewThatFits(in: .horizontal) {
             HStack(spacing: Space.md) { items }
-            VStack(alignment: .leading, spacing: Space.xxs) { items }
+            VStack(alignment: .leading, spacing: PageLayout.line) { items }
         }
         .font(.callout)
     }
@@ -330,6 +330,7 @@ struct HistorySections: View {
             .hoverFill(row != nil && state.hoveredWait == i)
             .padding(-4)
             .contentShape(.rect)
+            .listRow()
         }
         .buttonStyle(.plain)
         .disabled(row == nil)
@@ -354,6 +355,7 @@ struct HistorySections: View {
             }
             .monospacedDigit().foregroundStyle(.secondary).fixedSize().frame(minWidth: 56, alignment: .trailing)
         }
+        .listRow()
     }
 
     // MARK: - Words

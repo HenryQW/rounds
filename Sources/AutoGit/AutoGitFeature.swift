@@ -83,7 +83,7 @@ public enum AutoGitFeature {
     }
 
     /// The line under the title of the page Automation: the next and the last pass (WIN-2).
-    @MainActor public static var pageLine: String? { isEnabled ? AutoGitModel.shared.statusLine.page : nil }
+    @MainActor static var pageLine: String? { isEnabled ? AutoGitModel.shared.statusLine.page : nil }
 
     /// Reads the settings, for the tabs of the rules.
     @MainActor public static func loadRules() { AutoGitModel.shared.settings.load() }
@@ -140,7 +140,7 @@ final class AutoGitModel {
     static let shared = AutoGitModel()
 
     /// On: passes run every interval. Kept across launches; demo mode neither reads nor saves it.
-    private(set) var isOn = Demo.isOn ? Demo.state != .stopped : UserDefaults.standard.bool(forKey: AutoGitModel.onKey)
+    private(set) var isOn = Demo.isOn ? Demo.state != .stopped && Demo.state != .stoppedFailed : UserDefaults.standard.bool(forKey: AutoGitModel.onKey)
     /// The start of the last live pass; the next pass is due one interval after it.
     private(set) var lastPass: Date?
     private(set) var passRunning = false
