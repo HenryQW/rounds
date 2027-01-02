@@ -823,5 +823,5 @@ The one call of a pass is now several calls (D89).
 - The states of the other tabs are only in the menu in a narrow window. The open page has its state as a word at each width.
 - A list has less air than a form: a row of two lines is 61 pt high (53 pt before), so about 12 of them fit in the default window (13 before, by calculation).
 - AI Quota: 112 pt for the account and 96 pt for a limit, so four limits are in columns in the default window with the new edges.
-- Limit: with the sidebar closed and a window of about 660 to 780 pt, the tabs of My PRs are a menu while the search field is open again (`DESIGN.md`).
+- Limit: with the sidebar closed and a window of about 660 to 780 pt, the tabs of My PRs and Activity are a menu while the search field is open again (`DESIGN.md`).
 - Check: `Tests/RoundsAppTests/PageLayoutTests.swift` (the place of the tabs and the title, the gaps, the help lines) and `Tests/RoundsAppTests/PageTabsTests.swift`. Not checked: VoiceOver by ear.

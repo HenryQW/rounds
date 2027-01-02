@@ -100,7 +100,7 @@ The tabs are the tab control of the system (`NSSegmentedControl` with the role `
 
 The tabs are in the middle of the window when there is room, else directly after the state of Automation. When the window gets narrower, things give way in this order: the search field becomes a button, the word "Automation" goes (the toolbar over the page has less than 720 pt), the tabs become a pop-up menu (less than 640 pt), and last the other items go to the overflow menu. The state word with Start… or Stop and the tabs or their menu always show. `PageTabsTests` measures the longest state beside the tabs of each page, so a longer name of a state or a tab fails the test before it takes the tabs away.
 
-Known limit: with the sidebar closed and a window of about 660 to 780 pt, the tabs of My PRs are a menu while the search field is open again. macOS has no way to keep a toolbar search small in SwiftUI.
+Known limit: with the sidebar closed and a window of about 660 to 780 pt, the tabs of My PRs and Activity are a menu while the search field is open again. macOS has no way to keep a toolbar search small in SwiftUI.
 
 ## Elevation
 
