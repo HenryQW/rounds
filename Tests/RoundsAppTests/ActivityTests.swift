@@ -226,8 +226,12 @@ private func skip(_ n: Int, _ reason: String) -> Pass.Action {
 
 /// The menu of the scope can be in the overflow menu, and a dry run must not look like a live pass.
 @MainActor @Test func theLineUnderTheTitleSaysWhichRunsThePageShows() {
-    #expect(ActivityPage.subtitle(.live).hasPrefix("Live passes"))
-    #expect(ActivityPage.subtitle(.dryRuns).hasPrefix("Dry runs") && ActivityPage.subtitle(.dryRuns).contains("nothing on GitHub"))
+    #expect(ActivityPage.subtitle(.live, hasDryRun: false).hasPrefix("Live passes"))
+    #expect(ActivityPage.subtitle(.live, hasDryRun: true).hasPrefix("The last dry run, then the live passes"))
+    for hasDryRun in [false, true] {
+        let line = ActivityPage.subtitle(.dryRuns, hasDryRun: hasDryRun)
+        #expect(line.hasPrefix("Dry runs") && line.contains("nothing on GitHub"))
+    }
 }
 
 @MainActor @Test func anOpenPassKeepsItsRowsWhenTheScopeChanges() async throws {

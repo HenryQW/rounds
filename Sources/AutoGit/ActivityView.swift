@@ -267,7 +267,7 @@ struct ActivityPage: View {
     let openPage: (String) -> Void
 
     var body: some View {
-        PRListView(title: "Activity", subtitle: Self.subtitle(model.scope), sections: Self.sections(model, dryRun), state: list,
+        PRListView(title: "Activity", subtitle: Self.subtitle(model.scope, hasDryRun: dryRun.section != nil), sections: Self.sections(model, dryRun), state: list,
                    search: model.shown, commands: commands, openNote: openPage, opened: { model.open($0) },
                    details: { AnyView(ActivityDetailsView(row: $0, model: model)) }) {
             // Before the first answer the page says nothing, not that it is empty.
@@ -308,8 +308,9 @@ struct ActivityPage: View {
     }
 
     /// The page says which runs it shows also when the menu of the toolbar is in the overflow menu.
-    static func subtitle(_ scope: ActivityModel.Scope) -> String {
-        scope == .live ? "Live passes of the last 7 days" : "Dry runs of the last 7 days. They changed nothing on GitHub."
+    /// - Parameter hasDryRun: the dry run of this launch is the first section, also over the live passes.
+    static func subtitle(_ scope: ActivityModel.Scope, hasDryRun: Bool) -> String {
+        scope == .live ? hasDryRun ? "The last dry run, then the live passes of the last 7 days" : "Live passes of the last 7 days" : "Dry runs of the last 7 days. They changed nothing on GitHub."
     }
 
     static func sections(_ model: ActivityModel, _ dryRun: DryRunModel) -> [PRSection] {

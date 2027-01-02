@@ -40,20 +40,22 @@ struct AutoGitStateLine: View {
             }
         case .toolbar(let isNarrow):
             HStack(spacing: Space.sm) {
-                label(status, state: status.word) {
-                    HStack(spacing: Space.xs) {
-                        dot(status)
-                        if !isNarrow { Text("Automation").foregroundStyle(.secondary) }
-                        Text(status.word).fontWeight(.medium)
-                    }
-                    .lineLimit(1)
-                }
+                label(status, state: status.word) { Self.toolbarText(status, isNarrow: isNarrow) }
                 .help("Open Automation")
                 button.buttonStyle(.bordered).controlSize(.small)
             }
             .fixedSize()
             .accessibilityElement(children: .contain)
         }
+    }
+
+    static func toolbarText(_ status: StatusLine, isNarrow: Bool) -> some View {
+        HStack(spacing: Space.xs) {
+            dot(status)
+            if !isNarrow { Text("Automation").foregroundStyle(.secondary) }
+            Text(status.word).fontWeight(.medium)
+        }
+        .lineLimit(1)
     }
 
     /// The text: a button where a click does something, and one element for VoiceOver.
@@ -66,12 +68,14 @@ struct AutoGitStateLine: View {
         }
     }
 
+    static func buttonTitle(isOn: Bool) -> String { isOn ? "Stop" : "Start…" }
+
     @ViewBuilder private var button: some View {
         if model.isOn {
-            Button("Stop") { model.stop() }.help("Stop the passes").accessibilityLabel("Stop Automation")
+            Button(Self.buttonTitle(isOn: true)) { model.stop() }.help("Stop the passes").accessibilityLabel("Stop Automation")
         } else {
             // No gh or no gh login: a pass would fail, so it does not start (GH-3).
-            Button("Start…") { model.askToStart(opened: opened) }
+            Button(Self.buttonTitle(isOn: false)) { model.askToStart(opened: opened) }
                 .disabled(model.prs.github?.blocksJob ?? false)
                 .help("Asks first. Then a pass runs now, and on the timer.")
                 .accessibilityLabel("Start Automation…")
@@ -80,7 +84,7 @@ struct AutoGitStateLine: View {
 
     private func line(_ status: StatusLine, name: Bool, detail: String?) -> some View {
         HStack(spacing: Space.xs) {
-            dot(status)
+            Self.dot(status)
             Text(name ? "Automation · \(status.state)" : status.state).font(.caption.weight(.medium))
             if let detail { Text(detail).font(.caption).foregroundStyle(.secondary) }
         }
@@ -88,7 +92,7 @@ struct AutoGitStateLine: View {
         .fixedSize()
     }
 
-    private func dot(_ status: StatusLine) -> some View {
+    private static func dot(_ status: StatusLine) -> some View {
         Image(systemName: "circle.fill").font(.system(size: 8, weight: .semibold)).foregroundStyle(status.tone.color).frame(width: 8)
             .accessibilityHidden(true)
     }

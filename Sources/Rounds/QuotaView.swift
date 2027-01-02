@@ -647,7 +647,7 @@ struct QuotaView: View {
                 .opacity(selected || state.hovered == account.id ? 1 : 0)
                 .help("Refresh or hide this account")
         }
-        .padding(.vertical, PageLayout.listRow - 2)
+        .padding(.vertical, PageLayout.listRow)
     }
 
     /// Overlays, so the row and its values do not move.

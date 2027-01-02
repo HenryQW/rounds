@@ -1,4 +1,6 @@
 import AppKit
+@testable import AutoGit
+@testable import AutoGitCore
 @testable import Rounds
 import RoundsUI
 import SwiftUI
@@ -43,6 +45,44 @@ import Testing
 @Test func theDefaultWindowHasRoomForTheTabsAndTheLeastWindowHasTheMenu() {
     #expect(ToolbarRoom(960 - 230) == .wide)
     #expect(ToolbarRoom(600 - 230) == .small)
+}
+
+/// A limit that is too low takes the tabs away and shows no menu (WIN-2). The sum of these widths is what a real toolbar needs: with
+/// the rules on, the tabs came at 628 pt with no name and at 706 pt with it.
+@MainActor @Test func eachLimitHasRoomForTheLongestStateBesideTheTabsOfEachPage() {
+    func width(_ view: some View) -> CGFloat { NSHostingView(rootView: view.fixedSize()).fittingSize.width }
+    let now = Date(), failed = PassSummary(id: 1, started: now, finished: now, source: .app, trigger: .schedule, dryRun: false, error: "gh", counts: [:])
+    let problems = [nil, GitHubState.notInstalled, .notSignedIn, .failed("")].map { $0?.statusWarning }
+    var states: [(isOn: Bool, line: StatusLine)] = []
+    for isOn in [true, false] {
+        for passRunning in [true, false] {
+            for last in [nil, failed] {
+                for recordError in [nil, "locked"] {
+                    states += problems.map {
+                        (isOn, StatusLine(isOn: isOn, passRunning: passRunning, due: now, now: now, problem: $0, recordError: recordError, last: last))
+                    }
+                }
+            }
+        }
+    }
+    #expect(Set(states.map(\.line.word)).isSuperset(of: ["Running", "Pass Failed", "Stopped", "Stopped, failed", "Needs Sign-In", "Record Error", "gh not found"]))
+    // "Off" is wider than "On".
+    let withState: Set<SettingsPage> = [.autoApprove, .autoMerge, .workflow, .awake, .dark]
+    // Connection and Refresh, measured in a real window.
+    let quotaButtons = 101.0
+    let tabs = PageRow.all.filter(\.hasTabs).map { row in
+        width(PageTabs(row.title, row.pages.map { PageTab($0, $0.title, isOn: withState.contains($0) ? false : nil) }, selection: .constant(row.id)))
+            + (row.pages.contains(.quota) ? quotaButtons : 0)
+    }.max()!
+    for (isNarrow, limit) in [(true, ToolbarRoom.tabs), (false, ToolbarRoom.name)] {
+        let state = states.map { state in
+            width(HStack(spacing: Space.sm) {
+                AutoGitStateLine.toolbarText(state.line, isNarrow: isNarrow)
+                Button(AutoGitStateLine.buttonTitle(isOn: state.isOn)) {}.buttonStyle(.bordered).controlSize(.small)
+            })
+        }.max()!
+        #expect(state + tabs <= limit, "state \(state), tabs \(tabs)")
+    }
 }
 
 @MainActor @Test func aClickOnATabOpensItsPage() throws {

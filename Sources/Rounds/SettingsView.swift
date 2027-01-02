@@ -175,8 +175,10 @@ enum ToolbarRoom: Int, Comparable {
     case wide
 
     /// Each limit has room for the longest state ("Stopped, failed" with Start…), the widest tabs and the buttons of each page. With a
-    /// lower limit, an item goes to the overflow menu.
-    init(_ width: CGFloat) { self = width < 430 ? .small : width < 600 ? .medium : width < 670 ? .narrow : .wide }
+    /// lower limit, the tabs go and no menu takes their place. The default window has 730 pt. A test measures the real widths.
+    static let tabs: CGFloat = 640, name: CGFloat = 720
+
+    init(_ width: CGFloat) { self = width < 430 ? .small : width < Self.tabs ? .medium : width < Self.name ? .narrow : .wide }
 
     static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
 }
